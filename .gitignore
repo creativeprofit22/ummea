@@ -29,3 +29,4 @@ desktop.ini
 
 # Logs
 *.log
+*.edit-timing.*
