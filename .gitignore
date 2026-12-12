@@ -3,6 +3,7 @@
 !.gg/bench/
 .gg/bench/*
 !.gg/bench/*.json
+.gg/bench/criteria*.json
 !.gg/commands/
 !.gg/skills/
 !.gg/style-pack.md

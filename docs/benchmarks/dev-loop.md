@@ -1,0 +1,105 @@
+# Dev-loop benchmarks
+
+Baseline for the dev loop, measured with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/<name>.json`). Numbers are pasted exactly as `/bench` printed them.
+
+- Date: 2026-12-12.
+- Machine: Intel Core i7-8700, GTX 1080, Windows 10 Pro (10.0.19045); the repo sits on `E:`, a spinning hard disk.
+- Bun 1.4.5, TypeScript 7.0.2.
+
+## Method
+
+- Each config races `base` against `yours`. `base` runs in `UMMEA_BASE_DIR` (default: this repo), so this baseline is the same tree raced against itself. To check a change for slowdowns, point `UMMEA_BASE_DIR` at a checkout of the older commit.
+- [`test.json`](../../.gg/bench/test.json): `bun test`, wall time.
+- [`typecheck.json`](../../.gg/bench/typecheck.json): `bun run typecheck`, wall time. `incremental` is on, so this is a warm-cache typecheck.
+- [`edit-loop.json`](../../.gg/bench/edit-loop.json): `bun scripts/edit-timing.ts packages/core/src/index.ts` appends a comment to the file, times `bun run typecheck` then `bun test`, restores the file and prints `BENCH editLoopMs=` (plus `typecheckMs` and `testMs`).
+- `timeoutFactor` is 20 because, with bench's default of 5, a slow spinning-disk run went past the time limit and all three first runs ended with "No answer" (exit 1).
+
+## test
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**yours and base are the same speed: any difference is under 16% (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 204 ms | ⚪ about even |
+| all | 204 ms | ⚪ about even (base 212 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 188 ms | 172 ms |
+| Peak memory | 69 MB | 72 MB |
+
+Stopped after 25 of 30 runs.
+54 runs re-done because the machine was busy. 4 runs skipped because the machine stayed busy.
+exit=0
+```
+
+## typecheck
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**yours and base are the same speed: any difference is under 85% (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 448 ms | ⚪ about even |
+| all | 448 ms | ⚪ about even (base 472 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 1.03 s | 1.05 s |
+| Peak memory | 189 MB | 193 MB |
+
+Stopped after 13 of 30 runs.
+20 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
+exit=0
+```
+
+## edit-loop
+
+```text
+bench: comparing yours with base, up to 20 runs, seed 1
+**yours and base score the same on editLoopMs: any difference is under 14% (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ editLoopMs
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 628 ms | ⚪ about even |
+| packages/core/src/index.ts | 628 ms | ⚪ about even (base 651 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| Wall time | 718 ms | 693 ms |
+| CPU time | 1.3 s | 1.25 s |
+| Peak memory | 241 MB | 229 MB |
+| typecheckMs | 457 ms | 444 ms |
+| testMs | 186 ms | 176 ms |
+
+Stopped after 13 of 20 runs.
+37 runs re-done because the machine was busy. 2 runs skipped because the machine stayed busy.
+exit=0
+```

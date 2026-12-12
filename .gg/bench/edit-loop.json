@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "base", "command": "bash", "args": ["-c", "cd \"${UMMEA_BASE_DIR:-.}\" && bun scripts/edit-timing.ts {item}"] },
+    { "name": "yours", "command": "bash", "args": ["-c", "bun scripts/edit-timing.ts {item}"] }
+  ],
+  "items": ["packages/core/src/index.ts"],
+  "metric": "editLoopMs",
+  "direction": "lower",
+  "minEffect": 0.05,
+  "maxRuns": 20,
+  "timeoutFactor": 20,
+  "seed": 1
+}

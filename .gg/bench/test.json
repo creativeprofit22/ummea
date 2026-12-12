@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "base", "command": "bash", "args": ["-c", "cd \"${UMMEA_BASE_DIR:-.}\" && bun test"] },
+    { "name": "yours", "command": "bash", "args": ["-c", "bun test"] }
+  ],
+  "items": ["all"],
+  "metric": "wallMs",
+  "direction": "lower",
+  "minEffect": 0.05,
+  "maxRuns": 30,
+  "timeoutFactor": 20,
+  "seed": 1
+}

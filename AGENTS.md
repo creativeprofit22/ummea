@@ -58,6 +58,7 @@
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.
 - Every speed number comes from `/bench` (`bench run .gg/bench/<name>.json`; else `bun E:/Projects/benchmaxxxing/bin/bench.ts`). Quote its output as printed; never compute or round numbers yourself.
+- Dev-loop configs live in `.gg/bench/` (`test`, `typecheck`, `edit-loop`); baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
 
 ## No ceremony
 
