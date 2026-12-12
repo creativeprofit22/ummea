@@ -69,7 +69,8 @@
 
 ## Commands
 
-- Filled in by FOUND-1 (not wired yet): `bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run test`, `bun run check` (all of the above).
+- `bun run typecheck`, `bun run lint`, `bun run format:check` (`bun run format` to fix), `bun run test`.
+- `bun run check` runs all of the above; CI runs it too.
 
 ## Ports
 
