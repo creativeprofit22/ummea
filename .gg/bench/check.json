@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "bun-test", "command": "bun", "args": ["test"] },
+    { "name": "check", "command": "bun", "args": ["run", "check"] }
+  ],
+  "items": ["all"],
+  "metric": "wallMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

@@ -1,5 +1,18 @@
-# Local agent/tool state
-.gg/
+# Local agent/tool state (shared pieces kept in git)
+.gg/*
+!.gg/bench/
+.gg/bench/*
+!.gg/bench/*.json
+!.gg/commands/
+!.gg/skills/
+!.gg/style-pack.md
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+.cache/
 
 # OS / editor
 .DS_Store
