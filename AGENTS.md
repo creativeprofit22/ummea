@@ -79,5 +79,11 @@
 
 ## Git and CI
 
-- CI lives in `.github/workflows/ci.yml` and must stay green.
+- CI lives in `.github/workflows/ci.yml`.
+- Never wait for GitHub CI: local `bun run check` is the gate. Push and move on; the owner fixes red CI later if needed.
 - Never commit with `--no-verify`.
+
+## Roadmap
+
+- When a phase meets every doneWhen item (checked locally, with evidence), mark it Done right away with `roadmap_status`; this is standing authorization, don't ask first.
+- If an item can't be verified, report it and leave the phase open.
