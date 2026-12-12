@@ -4,6 +4,16 @@ staged=$(git diff --cached --name-only --diff-filter=ACMR)
 fmt=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|md|yml|yaml|toml|html|css)$')
 code=$(printf '%s\n' "$fmt" | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$')
 
+# oxfmt/oxlint read the working tree, so it must match what is staged.
+unstaged=$(git -c core.safecrlf=false diff --name-only)
+drift=$(printf '%s\n' "$fmt" | grep -Fx -e "$unstaged")
+if [ -n "$unstaged" ] && [ -n "$drift" ]; then
+  printf '%s\n' "$drift" | while IFS= read -r f; do
+    echo "pre-commit: $f has unstaged changes; stage or stash them so the checked content matches the commit." >&2
+  done
+  exit 1
+fi
+
 if [ -n "$fmt" ]; then
   printf '%s\n' "$fmt" | xargs bunx oxfmt --check --no-error-on-unmatched-pattern || {
     echo "pre-commit: formatting issues. Fix with: bun run format, then re-stage." >&2
