@@ -12,7 +12,9 @@ export type Build = {
   exeSha256: string;
 };
 
-// 8.1.2 pins from supa media-toolchain/manifest.v1.json; 7.1 kept for NVENC on drivers < 570.
+// 8.1.2 pins from supa media-toolchain/manifest.v1.json.
+// 7.1 (nv-codec-headers 12.x) kept for NVENC on drivers < 610, which 8.1.2's NVENC API 13.1
+// requires; GTX 10-series cards top out at the 580 driver line.
 export const BUILDS: Record<string, Build> = {
   "8.1.2": {
     id: "ffmpeg-8.1.2-essentials_build",

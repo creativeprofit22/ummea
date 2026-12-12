@@ -8,7 +8,7 @@ Recorded 2026-12-12. Throwaway spike: `scripts/spike-export.ts`, config `.gg/ben
 - Drawing: CPU Skia via `@napi-rs/canvas` 1.2.1 (MIT), per [docs/research/render.md](../research/render.md); 3 Bun workers, frames sent back as transferred buffers, written in order to FFmpeg stdin with `drain` backpressure (at most 2 frames in flight per worker).
 - Scene: supa's graphics bench (1080x1920, 30 fps, 300 frames, 8 rounded rects + 8 Arial text lines, each animating position and/or opacity with easing).
 - Colour: RGBA is converted with the bt709 matrix and tagged bt709/tv (ffprobe on every output: `yuv420p,tv,bt709,bt709,bt709`).
-- FFmpeg builds (`bun scripts/bootstrap-ffmpeg.ts [8.1.2|7.1]`, into git-ignored `.gg/tools/`):
+- FFmpeg builds (fetched and hash-checked automatically by the spike, or by hand with `bun scripts/bootstrap-ffmpeg.ts [8.1.2|7.1]`, into git-ignored `.gg/tools/`):
 
 | Build                 | Archive SHA-256 (bytes)                                                        | ffmpeg.exe SHA-256                                                 | Used for               |
 | --------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ---------------------- |

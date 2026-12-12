@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BUILDS, exePath } from "./bootstrap-ffmpeg";
+import { bootstrap } from "./bootstrap-ffmpeg";
 
 export const W = 1080;
 export const H = 1920;
@@ -72,9 +72,24 @@ export function encoderArgs(encoder: Encoder): string[] {
   }
 }
 
-// NVENC needs nv-codec-headers <= 12.2 on driver 561, so it runs on the 7.1 build.
+// NVENC runs on the 7.1 build (nv-codec-headers 12.x): 8.1.2 needs driver 610+ (API 13.1).
 export const buildFor = (encoder: Encoder) => (encoder === "h264_nvenc" ? "7.1" : "8.1.2");
-const ffmpeg = (encoder: Encoder) => exePath(BUILDS[buildFor(encoder)]!);
+// Downloads the build if missing and checks its pinned SHA-256; once per build per run.
+const ready = new Map<string, Promise<string>>();
+export function ensureFfmpeg(encoder: Encoder): Promise<string> {
+  const build = buildFor(encoder);
+  let exe = ready.get(build);
+  if (!exe) {
+    exe = bootstrap(build).catch((error: Error) => {
+      ready.delete(build);
+      throw new Error(
+        `FFmpeg ${build} unavailable (bun scripts/bootstrap-ffmpeg.ts ${build}): ${error.message}`,
+      );
+    });
+    ready.set(build, exe);
+  }
+  return exe;
+}
 
 export const workerFor = (frame: number, workers: number) => frame % workers;
 
@@ -93,13 +108,27 @@ export async function pickEncoder(
   return { chosen: "libx264", results };
 }
 
+export function probeStatus(results: ProbeResult[] | null, failedEncoder?: Encoder): string {
+  let status = !results
+    ? "skipped"
+    : results.some((r) => r.ok)
+      ? "ok"
+      : "all failed, libx264 fallback";
+  if (failedEncoder) status += `; reran on libx264 after ${failedEncoder} failed`;
+  return status;
+}
+
 const lastLine = (text: string) => text.trim().split(/\r?\n/).at(-1) ?? "";
 
 async function probeEncoder(encoder: Encoder): Promise<ProbeResult> {
-  if (!existsSync(ffmpeg(encoder)))
-    return { encoder, ok: false, detail: `missing ${ffmpeg(encoder)}` };
+  let exe: string;
+  try {
+    exe = await ensureFfmpeg(encoder);
+  } catch (error) {
+    return { encoder, ok: false, detail: (error as Error).message };
+  }
   const args = ["-hide_banner", "-f", "lavfi", "-i", `testsrc2=s=${W}x${H}:r=${FPS}`, "-t", "2"];
-  const proc = Bun.spawn([ffmpeg(encoder), ...args, ...encoderArgs(encoder), "-f", "null", "-"], {
+  const proc = Bun.spawn([exe, ...args, ...encoderArgs(encoder), "-f", "null", "-"], {
     stderr: "pipe",
   });
   const stderr = await new Response(proc.stderr).text();
@@ -173,6 +202,32 @@ if (!Bun.isMainThread) {
 
 type FrameMsg = { frame: number; pixels: Uint8Array };
 
+// Frames arrive out of order; a worker error must wake the waiter, or the export hangs silently.
+export function frameQueue() {
+  const ready = new Map<number, Uint8Array>();
+  let failure: string | null = null;
+  let wake: (() => void) | null = null;
+  return {
+    deliver(frame: number, pixels: Uint8Array) {
+      ready.set(frame, pixels);
+      wake?.();
+    },
+    fail(message: string) {
+      failure ??= message;
+      wake?.();
+    },
+    async take(next: number): Promise<Uint8Array> {
+      while (!ready.has(next)) {
+        if (failure !== null) throw new Error(`worker failed drawing frame ${next}: ${failure}`);
+        await new Promise<void>((ok) => (wake = ok));
+      }
+      const pixels = ready.get(next)!;
+      ready.delete(next);
+      return pixels;
+    },
+  };
+}
+
 function startWorkers(count: number): Promise<Worker[]> {
   return Promise.all(
     Array.from({ length: count }, () => {
@@ -229,6 +284,7 @@ async function encode(
   out: string,
   ffTemp: string,
 ): Promise<{ ms: number; ffCpuS: number }> {
+  const exe = await ensureFfmpeg(encoder);
   const workers = await startWorkers(WORKERS);
   const args = [
     "-hide_banner",
@@ -248,22 +304,26 @@ async function encode(
     out,
   ];
   const started = performance.now();
-  const ff = spawn(ffmpeg(encoder), args, {
+  const ff = spawn(exe, args, {
     stdio: ["pipe", "ignore", "pipe"],
     env: { ...process.env, TEMP: ffTemp, TMP: ffTemp },
   });
   let stderr = "";
   ff.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-  const exited = new Promise<number>((ok) => ff.on("close", (code) => ok(code ?? -1)));
+  let spawnError = "";
+  const exited = new Promise<number>((ok) => {
+    ff.on("close", (code) => ok(code ?? -1));
+    ff.on("error", (error) => {
+      spawnError = `could not run ${exe}: ${error.message}`;
+      ok(-1);
+    });
+  });
   ff.stdin.on("error", () => {}); // a dying FFmpeg reports through its exit code
 
-  const ready = new Map<number, Uint8Array>();
-  let wake: (() => void) | null = null;
+  const queue = frameQueue();
   for (const worker of workers) {
-    worker.onmessage = (e: MessageEvent<FrameMsg>) => {
-      ready.set(e.data.frame, e.data.pixels);
-      wake?.();
-    };
+    worker.onmessage = (e: MessageEvent<FrameMsg>) => queue.deliver(e.data.frame, e.data.pixels);
+    worker.onerror = (e) => queue.fail(e.message || "unknown worker error");
   }
   let requested = 0;
   const window = WORKERS * IN_FLIGHT_PER_WORKER;
@@ -272,31 +332,44 @@ async function encode(
       while (requested < FRAMES && requested < next + window) {
         workers[workerFor(requested, WORKERS)]!.postMessage(requested++);
       }
-      while (!ready.has(next)) await new Promise<void>((ok) => (wake = ok));
-      const pixels = ready.get(next)!;
-      ready.delete(next);
-      if (ff.exitCode !== null) break;
+      const pixels = await queue.take(next);
+      if (ff.exitCode !== null || spawnError) break;
       if (!ff.stdin.write(pixels)) await Promise.race([once(ff.stdin, "drain"), exited]);
     }
     ff.stdin.end();
+  } catch (error) {
+    ff.kill();
+    await exited;
+    throw error;
   } finally {
     for (const worker of workers) worker.terminate();
   }
   const code = await exited;
   const ms = Math.round(performance.now() - started);
-  if (code !== 0) throw new Error(`${encoder} failed (exit ${code}): ${lastLine(stderr)}`);
+  if (code !== 0)
+    throw new Error(`${encoder} failed (exit ${code}): ${spawnError || lastLine(stderr)}`);
   const bench = /utime=([\d.]+)s stime=([\d.]+)s/.exec(stderr);
   return { ms, ffCpuS: bench ? Number(bench[1]) + Number(bench[2]) : NaN };
 }
 
+// FFmpeg -y creates the output at start, so a failed encoder leaves a partial file behind.
+export function discardFailedAttempt(out: string, ffTemp: string): void {
+  rmSync(out, { force: true });
+  rmSync(ffTemp, { recursive: true, force: true });
+  mkdirSync(ffTemp);
+}
+
 async function exportOnce(
   requested: Encoder | "auto",
-): Promise<{ encoder: Encoder; out: string; ms: number }> {
+): Promise<{ encoder: Encoder; out: string; ms: number; probe: string }> {
   let encoder: Encoder = requested === "auto" ? "libx264" : requested;
+  let probeResults: ProbeResult[] | null = null;
+  let failedEncoder: Encoder | undefined;
   if (requested === "auto") {
     const pick = await pickEncoder(PROBE_ORDER, probeEncoder);
     for (const r of pick.results) console.log(`probe ${r.encoder}: ${r.detail}`);
     encoder = pick.chosen;
+    probeResults = pick.results;
   }
   mkdirSync(OUT_DIR, { recursive: true });
   const temp = tmpdir();
@@ -314,6 +387,8 @@ async function exportOnce(
   } catch (error) {
     if (encoder === "libx264" || encoder === "libx264-ref") throw error;
     console.log(`${(error as Error).message}; rerunning on libx264`);
+    discardFailedAttempt(out, ffTemp);
+    failedEncoder = encoder;
     encoder = "libx264";
     out = join(OUT_DIR, `${encoder}.mp4`);
     result = await encode(encoder, out, ffTemp);
@@ -346,7 +421,7 @@ async function exportOnce(
   console.log(
     `no-disk check ok: only ${outName} written (ffmpeg TEMP empty; ${newTmp.length} small unrelated files in ${temp})`,
   );
-  return { encoder, out, ms: result.ms };
+  return { encoder, out, ms: result.ms, probe: probeStatus(probeResults, failedEncoder) };
 }
 
 async function still(frame: number) {
@@ -371,23 +446,12 @@ async function vmaf() {
     available.push(encoder);
   }
   const ref = join(OUT_DIR, "libx264-ref.mp4");
+  const exe = await ensureFfmpeg("libx264");
   for (const encoder of available) {
     const graph = "[0:v]setpts=N/(30*TB)[d];[1:v]setpts=N/(30*TB)[r];[d][r]libvmaf=n_threads=6";
     const dist = join(OUT_DIR, `${encoder}.mp4`);
     const proc = Bun.spawn(
-      [
-        ffmpeg("libx264"),
-        "-hide_banner",
-        "-i",
-        dist,
-        "-i",
-        ref,
-        "-lavfi",
-        graph,
-        "-f",
-        "null",
-        "-",
-      ],
+      [exe, "-hide_banner", "-i", dist, "-i", ref, "-lavfi", graph, "-f", "null", "-"],
       {
         stderr: "pipe",
       },
@@ -417,7 +481,7 @@ if (Bun.isMainThread && import.meta.main) {
       const done = await exportOnce(wanted);
       console.log(`BENCH exportMs=${done.ms}`);
       console.log(
-        `export done in ${(done.ms / 1000).toFixed(2)} s, encoder ${done.encoder}, probe ok`,
+        `export done in ${(done.ms / 1000).toFixed(2)} s, encoder ${done.encoder}, probe ${done.probe}`,
       );
     } else if (mode === "--still") {
       await still(Number(value ?? 150));
