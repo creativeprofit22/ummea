@@ -1,0 +1,12 @@
+#!/bin/sh
+# Type-check and test only the workspaces touched by this push.
+dirs=$(bun scripts/changed.ts) || {
+  echo "pre-push: changed.ts failed; checking all workspaces." >&2
+  dirs=$(ls -d apps/*/ packages/*/ 2>/dev/null | sed 's:/$::')
+}
+[ -z "$dirs" ] && { echo "pre-push: no package changes."; exit 0; }
+for dir in $dirs; do
+  echo "pre-push: $dir"
+  bun run --cwd "$dir" typecheck || exit 1
+  bun test "$dir" || exit 1
+done

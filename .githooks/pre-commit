@@ -1,0 +1,23 @@
+#!/bin/sh
+# Fast checks on staged files only: format, lint, secret scan. No type checks or tests here.
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+fmt=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|md|yml|yaml|toml|html|css)$')
+code=$(printf '%s\n' "$fmt" | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$')
+
+if [ -n "$fmt" ]; then
+  printf '%s\n' "$fmt" | xargs bunx oxfmt --check --no-error-on-unmatched-pattern || {
+    echo "pre-commit: formatting issues. Fix with: bun run format, then re-stage." >&2
+    exit 1
+  }
+fi
+if [ -n "$code" ]; then
+  printf '%s\n' "$code" | xargs bunx oxlint || { echo "pre-commit: lint errors above." >&2; exit 1; }
+fi
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --redact --no-banner . || {
+    echo "pre-commit: possible secret staged. Remove it from the commit." >&2
+    exit 1
+  }
+else
+  echo "pre-commit: gitleaks not installed, secret scan skipped."
+fi

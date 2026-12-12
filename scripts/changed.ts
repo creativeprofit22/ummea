@@ -1,0 +1,56 @@
+// Prints the workspace dirs affected by a push. Reads git's pre-push stdin lines.
+import { existsSync, readdirSync } from "node:fs";
+
+const everything = (f: string) =>
+  f.startsWith("packages/core/") ||
+  f === "bun.lock" ||
+  f === "package.json" ||
+  f.startsWith("tsconfig") ||
+  f === ".oxlintrc.json" ||
+  f === ".oxfmtrc.json";
+
+export function selectWorkspaces(
+  changed: string[],
+  workspaces: string[],
+  diffFailed: boolean,
+): string[] {
+  if (diffFailed || changed.some(everything)) return workspaces;
+  return workspaces.filter((dir) => changed.some((f) => f.startsWith(`${dir}/`)));
+}
+
+export function listWorkspaces(): string[] {
+  return ["apps", "packages"]
+    .filter((root) => existsSync(root))
+    .flatMap((root) => readdirSync(root).map((name) => `${root}/${name}`))
+    .filter((dir) => existsSync(`${dir}/package.json`));
+}
+
+if (import.meta.main) {
+  const zero = /^0+$/;
+  const files = new Set<string>();
+  let diffFailed = false;
+  // Fail safe: an undiffable range (e.g. unfetched remote sha) means check everything.
+  const diff = (range: string) => {
+    const out = Bun.spawnSync(["git", "diff", "--name-only", range]);
+    if (out.exitCode !== 0) {
+      diffFailed = true;
+      console.error(`changed.ts: could not diff ${range}; checking all workspaces`);
+      return;
+    }
+    for (const f of out.stdout.toString().split("\n").filter(Boolean)) files.add(f);
+  };
+
+  const input = process.stdin.isTTY ? "" : await Bun.stdin.text();
+  for (const line of input.split("\n").filter(Boolean)) {
+    const [, localSha, , remoteSha] = line.split(" ");
+    if (!localSha || zero.test(localSha)) continue; // branch deletion
+    diff(
+      remoteSha && !zero.test(remoteSha)
+        ? `${remoteSha}..${localSha}`
+        : `origin/main...${localSha}`,
+    );
+  }
+  if (!input.trim()) diff("origin/main...HEAD");
+
+  console.log(selectWorkspaces([...files], listWorkspaces(), diffFailed).join("\n"));
+}
