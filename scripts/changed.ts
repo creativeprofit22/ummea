@@ -1,4 +1,4 @@
-// Prints the workspace dirs affected by a push. Reads git's pre-push stdin lines.
+// Prints the workspace dirs (and scripts) affected by a push. Reads git's pre-push stdin lines.
 import { existsSync, readdirSync } from "node:fs";
 
 const everything = (f: string) =>
@@ -15,14 +15,26 @@ export function selectWorkspaces(
   diffFailed: boolean,
 ): string[] {
   if (diffFailed || changed.some(everything)) return workspaces;
-  return workspaces.filter((dir) => changed.some((f) => f.startsWith(`${dir}/`)));
+  return workspaces.filter((dir) =>
+    changed.some(
+      (f) => f.startsWith(`${dir}/`) || (dir === "scripts" && f.startsWith(".githooks/")),
+    ),
+  );
 }
 
 export function listWorkspaces(): string[] {
-  return ["apps", "packages"]
-    .filter((root) => existsSync(root))
-    .flatMap((root) => readdirSync(root).map((name) => `${root}/${name}`))
-    .filter((dir) => existsSync(`${dir}/package.json`));
+  return (
+    ["apps", "packages"]
+      .filter((root) => existsSync(root))
+      .flatMap((root) => readdirSync(root).map((name) => `${root}/${name}`))
+      .filter((dir) => existsSync(`${dir}/package.json`))
+      // scripts/ has no package.json but its tests decide what every push checks.
+      .concat(
+        existsSync("scripts") && readdirSync("scripts").some((f) => f.endsWith(".test.ts"))
+          ? ["scripts"]
+          : [],
+      )
+  );
 }
 
 if (import.meta.main) {

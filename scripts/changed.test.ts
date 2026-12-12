@@ -33,3 +33,9 @@ test("a sibling with a shared prefix is not core", () => {
     "packages/core-extra",
   ]);
 });
+
+test("script or hook changes select scripts", () => {
+  const withScripts = [...all, "scripts"];
+  expect(selectWorkspaces(["scripts/changed.ts"], withScripts, false)).toEqual(["scripts"]);
+  expect(selectWorkspaces([".githooks/pre-push"], withScripts, false)).toEqual(["scripts"]);
+});
