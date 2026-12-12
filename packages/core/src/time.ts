@@ -153,11 +153,15 @@ export function createFrameRate(numerator: number, denominator: number): FrameRa
   return Object.freeze({ numerator: numerator / divisor, denominator: denominator / divisor });
 }
 
-export function createRationalTime(value: number, rate: FrameRate): RationalTime {
+function requireReducedRate(rate: FrameRate): void {
   requirePositiveRate(rate.numerator, rate.denominator);
   if (gcd(rate.numerator, rate.denominator) !== 1) {
     throw new TimeError("invalid_time", "Rate must be reduced", { ...rate });
   }
+}
+
+export function createRationalTime(value: number, rate: FrameRate): RationalTime {
+  requireReducedRate(rate);
   requireSafeInteger(value, "Frame value");
   if (value < 0) {
     throw new TimeError("invalid_time", "Frame value must be non-negative", { value });
@@ -199,6 +203,7 @@ export function rescaleRationalTime(
   targetRate: FrameRate,
   mode: RescaleMode,
 ): RationalTime {
+  requireReducedRate(targetRate);
   const value = scale(
     time.value,
     time.rateDenominator,
@@ -239,6 +244,7 @@ export function frameRangeDuration(range: FrameRange): RationalTime {
 // The converter set: frames <-> microseconds <-> seconds. Signed inputs are allowed (deltas).
 
 export function framesToMicroseconds(frames: number, rate: FrameRate, mode: RoundingMode): number {
+  requireReducedRate(rate);
   requireSafeInteger(frames, "Frames");
   return scale(frames, rate.denominator, 1_000_000, rate.numerator, 1, mode, "Microsecond value");
 }
@@ -248,6 +254,7 @@ export function microsecondsToFrames(
   rate: FrameRate,
   mode: RoundingMode,
 ): number {
+  requireReducedRate(rate);
   requireSafeInteger(microseconds, "Microseconds");
   return scale(microseconds, rate.numerator, 1, rate.denominator, 1_000_000, mode, "Frame value");
 }

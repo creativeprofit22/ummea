@@ -188,3 +188,25 @@ describe("schemas", () => {
     ).toBe(false);
   });
 });
+
+describe("rate checks on conversions", () => {
+  test("rescale rejects an unreduced target rate", () => {
+    const time = createRationalTime(30, ntsc);
+    expect(() =>
+      rescaleRationalTime(time, { numerator: 60_000, denominator: 2_002 }, "floor"),
+    ).toThrow(TimeError);
+    expect(() =>
+      rescaleRationalTime(time, { numerator: 60_000, denominator: 2_002 }, "floor"),
+    ).toThrow("reduced");
+  });
+
+  test("converters reject a zero rate part instead of returning NaN", () => {
+    for (const rate of [
+      { numerator: 0, denominator: 1 },
+      { numerator: 1, denominator: 0 },
+    ]) {
+      expect(() => framesToMicroseconds(1, rate, "floor")).toThrow(TimeError);
+      expect(() => microsecondsToFrames(1, rate, "floor")).toThrow(TimeError);
+    }
+  });
+});
