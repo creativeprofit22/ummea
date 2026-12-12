@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Electroview } from "electrobun/view";
 import type { GpuStatus, ShellRPC } from "../../shared/rpc-schema";
-import { shellViewRPCConfig } from "./handlers";
+import { gpuLabel, shellViewRPCConfig } from "./handlers";
 
 let setGpu: (status: GpuStatus) => void = () => {};
 const rpc = Electroview.defineRPC<ShellRPC>(
@@ -23,6 +23,17 @@ function App() {
 
   useEffect(() => {
     setGpu = setGpuState;
+    // Pull the current status: pushes sent before mount were dropped.
+    rpc.request
+      .gpuStatus()
+      .then(setGpuState)
+      .catch((error: unknown) =>
+        setGpuState({
+          state: "failed",
+          adapter: null,
+          error: `gpuStatus failed: ${String(error)}`,
+        }),
+      );
     rpc.request
       .sampleVideo()
       .then((v) => setSrc(v.url))
@@ -54,14 +65,7 @@ function App() {
         />
       )}
       <p>video: {video}</p>
-      <p>
-        webgpu:{" "}
-        {gpu === null
-          ? "waiting"
-          : gpu.ok
-            ? `ok, adapter ${gpu.adapter}`
-            : `failed: ${gpu.error ?? "not started"}`}
-      </p>
+      <p>webgpu: {gpuLabel(gpu)}</p>
     </main>
   );
 }

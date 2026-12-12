@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
-import { shellBunRPCConfig } from "../bun/rpc";
-import { shellViewRPCConfig } from "../views/main/handlers";
+import { readyMarker, readyTime, shellBunRPCConfig } from "../bun/rpc";
+import { gpuLabel, shellViewRPCConfig } from "../views/main/handlers";
 import type { GpuStatus, ShellRPC, ViewReady } from "./rpc-schema";
 
 type Handler = (message: unknown) => void;
@@ -18,6 +18,7 @@ function linkedTransports(): [RPCTransport, RPCTransport] {
   return [side(0), side(1)];
 }
 
+const current: GpuStatus = { state: "failed", adapter: null, error: "no adapter" };
 const video = { path: "C:/app/views/main/sample.mp4", url: "views://main/sample.mp4" };
 
 function setup() {
@@ -25,7 +26,7 @@ function setup() {
   const gpu = mock((_status: GpuStatus) => {});
   const bun = defineElectrobunRPC<ShellRPC, "bun">(
     "bun",
-    shellBunRPCConfig({ sampleVideo: () => video, onReady: ready }),
+    shellBunRPCConfig({ sampleVideo: () => video, gpuStatus: () => current, onReady: ready }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">(
     "webview",
@@ -57,8 +58,29 @@ test("viewReady reaches the main process; malformed ones are dropped", async () 
 
 test("main process sends GPU status to the window", async () => {
   const { bun, gpu } = setup();
-  const status = { ok: true, adapter: "NVIDIA GeForce GTX 1080", error: null };
+  const status = { state: "ok" as const, adapter: "NVIDIA GeForce GTX 1080", error: null };
   bun.send.gpuStatus(status);
   await Bun.sleep(0);
   expect(gpu).toHaveBeenCalledWith(status);
+});
+
+test("startup bench fails loudly when the video failed", () => {
+  expect(readyTime(readyMarker({ ms: 1, videoOk: true }, 1234))).toBe(1234);
+  const failed = readyMarker(
+    { ms: 1, videoOk: false, error: "MEDIA_ERR_SRC_NOT_SUPPORTED (4): x" },
+    1234,
+  );
+  expect(() => readyTime(failed)).toThrow("failed: MEDIA_ERR_SRC_NOT_SUPPORTED (4): x");
+});
+
+test("GPU still starting is not shown as a failure", () => {
+  expect(gpuLabel({ state: "starting", adapter: null, error: null })).toBe("starting");
+  expect(gpuLabel({ state: "failed", adapter: null, error: "no adapter" })).toBe(
+    "failed: no adapter",
+  );
+});
+
+test("window pulls the current GPU status it may have missed before mounting", async () => {
+  const { view } = setup();
+  expect(await view.request.gpuStatus()).toEqual(current);
 });

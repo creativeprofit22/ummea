@@ -39,18 +39,18 @@ export async function startGpu({ log, report }: GpuDeps): Promise<void> {
     };
     draw();
     log(`webgpu ready adapter=${name} in ${Math.round(performance.now() - started)} ms`);
-    report({ ok: true, adapter: name, error: null });
+    report({ state: "ok", adapter: name, error: null });
     const timer = setInterval(() => {
       try {
         draw();
       } catch (error) {
         clearInterval(timer);
         log(`webgpu frame failed: ${message(error)}`);
-        report({ ok: false, adapter: name, error: message(error) });
+        report({ state: "failed", adapter: name, error: message(error) });
       }
     }, 1000 / 60);
   } catch (error) {
     log(`webgpu failed: ${message(error)}`);
-    report({ ok: false, adapter: null, error: message(error) });
+    report({ state: "failed", adapter: null, error: message(error) });
   }
 }
