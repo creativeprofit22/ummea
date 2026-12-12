@@ -9,6 +9,7 @@ Baseline for the dev loop, measured with `/bench` (`bun E:/Projects/benchmaxxxin
 ## Method
 
 - Each config races `base` against `yours`. `base` runs in `UMMEA_BASE_DIR` (default: this repo), so this baseline is the same tree raced against itself. To check a change for slowdowns, point `UMMEA_BASE_DIR` at a checkout of the older commit.
+- The older checkout needs `bun install` first (`tsc` lives in `node_modules`): `git worktree add ../ummea-base <commit> && (cd ../ummea-base && bun install)`, then `UMMEA_BASE_DIR=../ummea-base bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/typecheck.json`. `edit-loop.json` can only compare against commits that contain `scripts/edit-timing.ts`.
 - [`test.json`](../../.gg/bench/test.json): `bun test`, wall time.
 - [`typecheck.json`](../../.gg/bench/typecheck.json): `bun run typecheck`, wall time. `incremental` is on, so this is a warm-cache typecheck.
 - [`edit-loop.json`](../../.gg/bench/edit-loop.json): `bun scripts/edit-timing.ts packages/core/src/index.ts` appends a comment to the file, times `bun run typecheck` then `bun test`, restores the file and prints `BENCH editLoopMs=` (plus `typecheckMs` and `testMs`).
