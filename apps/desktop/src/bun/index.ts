@@ -1,0 +1,52 @@
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { BrowserView, BrowserWindow, PATHS, Utils } from "electrobun/main";
+import type { GpuStatus, ShellRPC } from "../shared/rpc-schema";
+import { startGpu } from "./gpu";
+import { shellBunRPCConfig } from "./rpc";
+
+const logs = join(Utils.paths.userData, "logs");
+mkdirSync(logs, { recursive: true });
+const log = (line: string) =>
+  appendFileSync(join(logs, "main.log"), `${new Date().toISOString()} ${line}\n`);
+const sinceStart = () => Math.round(performance.now());
+
+// Set by scripts/startup.ts: write the ready time there and quit, for the startup bench.
+const readyFile = process.env.UMMEA_READY_FILE;
+
+log(`start pid=${process.pid}`);
+let lastGpu: GpuStatus = { ok: false, adapter: null, error: null };
+
+const rpc = BrowserView.defineRPC<ShellRPC>(
+  shellBunRPCConfig({
+    sampleVideo: () => ({
+      path: join(PATHS.VIEWS_FOLDER, "main", "sample.mp4"),
+      url: "views://main/sample.mp4",
+    }),
+    onReady: ({ ms, videoOk, error }) => {
+      log(`window ready in ${sinceStart()} ms (view ${Math.round(ms)} ms)`);
+      log(videoOk ? "video ok" : `video failed: ${error ?? "unknown"}`);
+      rpc.send.gpuStatus(lastGpu);
+      if (readyFile) {
+        writeFileSync(readyFile, String(Date.now()));
+        Utils.quit(0);
+      }
+    },
+  }),
+);
+
+new BrowserWindow({
+  title: "ummea",
+  url: "views://main/index.html",
+  frame: { x: 120, y: 80, width: 900, height: 600 },
+  rpc,
+});
+log(`window opened in ${sinceStart()} ms`);
+
+void startGpu({
+  log,
+  report: (status) => {
+    lastGpu = status;
+    rpc.send.gpuStatus(status);
+  },
+});

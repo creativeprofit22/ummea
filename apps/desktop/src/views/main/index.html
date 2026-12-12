@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- style-src hashes: the <style> tags Electrobun's preload injects (see csp.test.ts).
+         connect-src 'self': its drag-region scan fetches each linked stylesheet. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-pb6tr48jo/72xlFmYeWAq48QQF96uxG/67T0AT3gxZ8=' 'sha256-6hVXuF2irZpbiSs48+gaA+tAl66eX4TjcomGKxk37ec=' 'sha256-yS2b/Z4xJ+/6VvjBc3IsGljrraZb6UyiWBwso1J1mzc=' 'sha256-yqlQAy5JK3Ksx0tLY9ua2iKKzODGZeCsPvwGepyhGgs=' 'sha256-SEy4ehLZTqr4BKasafnBeW+Y2e2YrIFMDavkLtUalMw=' 'sha256-tbO/UFJ1HJhXcb7TTyYOq1BiYjuoi+i9S7a0ZvaKG8U=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'sha256-Qhge/qk9vS8wJeO8SjbKcDsmGK5v8tr7yUK+ci+IGW0='; media-src 'self' views:; img-src 'self'; connect-src 'self' ws://127.0.0.1:*; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+    />
+    <title>ummea</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="index.js"></script>
+  </body>
+</html>

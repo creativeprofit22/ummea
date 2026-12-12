@@ -31,3 +31,7 @@ desktop.ini
 # Logs
 *.log
 *.edit-timing.*
+
+# Electrobun devkit and build output
+.hutch/
+artifacts/

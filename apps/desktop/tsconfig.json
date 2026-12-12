@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/desktop.tsbuildinfo",
+    "paths": {
+      "electrobun": ["./.hutch/devkit/api/sdks/main/index.ts"],
+      "electrobun/main": ["./.hutch/devkit/api/sdks/main/index.ts"],
+      "electrobun/view": ["./.hutch/devkit/api/browser/index.ts"],
+      "electrobun/rpc": ["./.hutch/devkit/api/shared/rpc.ts"]
+    },
+    "jsx": "react-jsx"
+  },
+  "include": ["src", "scripts", "electrobun.config.ts"]
+}

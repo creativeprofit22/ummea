@@ -1,0 +1,20 @@
+{
+  "name": "@ummea/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "electrobun dev",
+    "build": "electrobun build",
+    "typecheck": "electrobun prepare && tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "electrobun": "2.0.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  }
+}
