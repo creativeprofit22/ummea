@@ -1,0 +1,373 @@
+import { z } from "zod";
+import { frameRangeSchema, frameRateSchema, rationalTimeSchema } from "./time-schema";
+
+const int = z.int();
+const nonNegativeInt = z.int().nonnegative();
+const name = z.string().trim().min(1).max(200);
+const colorSchema = z
+  .string()
+  .regex(/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i, "Colour must be #rrggbb or #rrggbbaa");
+
+export const assetSchema = z
+  .object({
+    id: z.uuid(),
+    name,
+    path: z.string().min(1),
+    media: z.enum(["video", "audio", "image"]),
+  })
+  .strict();
+
+export const transformSchema = z
+  .object({
+    positionXPermille: int.min(-1_000_000).max(1_000_000),
+    positionYPermille: int.min(-1_000_000).max(1_000_000),
+    scaleXPermille: int.positive().max(1_000_000),
+    scaleYPermille: int.positive().max(1_000_000),
+    rotationMilliDegrees: int.min(-360_000_000).max(360_000_000),
+    opacityPermille: int.min(0).max(1_000),
+  })
+  .strict();
+
+export const itemGainMilliDecibelsSchema = int.min(-96_000).max(24_000);
+export const trackGainMilliDecibelsSchema = int.min(-96_000).max(12_000);
+
+export const itemSourceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("asset"), assetId: z.uuid() }).strict(),
+  z.object({ kind: z.literal("sequence"), sequenceId: z.uuid() }).strict(),
+]);
+
+const itemBase = { id: z.uuid(), range: frameRangeSchema };
+
+export const videoItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("video"),
+    source: itemSourceSchema,
+    sourceIn: rationalTimeSchema,
+    transform: transformSchema,
+    gainMilliDecibels: itemGainMilliDecibelsSchema,
+  })
+  .strict();
+
+export const audioItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("audio"),
+    source: itemSourceSchema,
+    sourceIn: rationalTimeSchema,
+    gainMilliDecibels: itemGainMilliDecibelsSchema,
+    fades: z.object({ inFrames: nonNegativeInt, outFrames: nonNegativeInt }).strict().optional(),
+  })
+  .strict();
+
+export const imageItemSchema = z
+  .object({ ...itemBase, kind: z.literal("image"), assetId: z.uuid(), transform: transformSchema })
+  .strict();
+
+export const captionItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("caption"),
+    text: z.string().min(1).max(10_000),
+    language: z.string().min(2).max(35).optional(),
+  })
+  .strict();
+
+const boxSchema = z
+  .object({
+    xPermille: int.min(0).max(1_000),
+    yPermille: int.min(0).max(1_000),
+    widthPermille: int.positive().max(1_000),
+    heightPermille: int.positive().max(1_000),
+  })
+  .strict();
+
+export const graphicsLayerSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("text"),
+      box: boxSchema,
+      text: z.string().min(1).max(10_000),
+      color: colorSchema,
+      fontSizePermille: int.positive().max(1_000),
+    })
+    .strict(),
+  z.object({ kind: z.literal("rect"), box: boxSchema, color: colorSchema }).strict(),
+]);
+
+export const graphicsItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("graphics"),
+    transform: transformSchema,
+    layers: z.array(graphicsLayerSchema),
+  })
+  .strict();
+
+export const midiNoteSchema = z
+  .object({
+    startTick: nonNegativeInt,
+    durationTicks: int.positive(),
+    pitch: int.min(0).max(127),
+    velocity: int.min(1).max(127),
+  })
+  .strict();
+
+export const tempoPointSchema = z
+  .object({ tick: nonNegativeInt, microsecondsPerQuarter: int.positive().max(60_000_000) })
+  .strict();
+
+export const midiItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("midi"),
+    ticksPerQuarter: int.positive().max(32_767),
+    lengthTicks: int.positive(),
+    tempoMap: z.array(tempoPointSchema).min(1),
+    instrumentId: z.string().min(1).max(200),
+    notes: z.array(midiNoteSchema),
+    gainMilliDecibels: itemGainMilliDecibelsSchema,
+  })
+  .strict();
+
+export const timelineItemSchema = z.discriminatedUnion("kind", [
+  videoItemSchema,
+  audioItemSchema,
+  imageItemSchema,
+  captionItemSchema,
+  graphicsItemSchema,
+  midiItemSchema,
+]);
+
+// Array order is stacking (visual) and mix order; overlap is allowed on every track.
+const trackBase = {
+  id: z.uuid(),
+  items: z.array(timelineItemSchema),
+  label: z.string().max(200).optional(),
+  locked: z.boolean().optional(),
+};
+
+export const duckingSchema = z
+  .object({
+    sidechainTrackIds: z.array(z.uuid()).min(1),
+    depthMilliDecibels: int.min(-96_000).max(0),
+    attackMs: nonNegativeInt.max(10_000),
+    releaseMs: nonNegativeInt.max(10_000),
+  })
+  .strict();
+
+export const trackSchema = z.discriminatedUnion("kind", [
+  z.object({ ...trackBase, kind: z.literal("video"), hidden: z.boolean().optional() }).strict(),
+  z
+    .object({
+      ...trackBase,
+      kind: z.literal("audio"),
+      muted: z.boolean().optional(),
+      solo: z.boolean().optional(),
+      gainMilliDecibels: trackGainMilliDecibelsSchema.optional(),
+      ducking: duckingSchema.optional(),
+    })
+    .strict(),
+  z.object({ ...trackBase, kind: z.literal("caption"), hidden: z.boolean().optional() }).strict(),
+  z.object({ ...trackBase, kind: z.literal("graphics"), hidden: z.boolean().optional() }).strict(),
+]);
+
+const evenDimension = int.positive().max(16_384).multipleOf(2);
+
+export const sequenceSchema = z
+  .object({
+    id: z.uuid(),
+    name,
+    rate: frameRateSchema,
+    width: evenDimension,
+    height: evenDimension,
+    audioSampleRate: int.min(8_000).max(384_000),
+    tracks: z.array(trackSchema),
+  })
+  .strict();
+
+export const allowedItemKinds = {
+  video: ["video", "image"],
+  audio: ["audio", "midi"],
+  caption: ["caption"],
+  graphics: ["graphics"],
+} as const satisfies Record<Track["kind"], readonly TimelineItem["kind"][]>;
+
+const assetMediaForItem = {
+  video: ["video"],
+  audio: ["audio", "video"],
+  image: ["image"],
+} as const;
+
+type Path = (string | number)[];
+
+function checkSequence(
+  sequence: Sequence,
+  sequencePath: Path,
+  assets: ReadonlyMap<string, Asset>,
+  sequenceIds: ReadonlySet<string>,
+  edges: Set<string>,
+  issue: (message: string, path: Path) => void,
+): void {
+  const rate = sequence.rate;
+  const sameRate = (time: { rateNumerator: number; rateDenominator: number }) =>
+    time.rateNumerator === rate.numerator && time.rateDenominator === rate.denominator;
+  const audioTrackIds = new Set(sequence.tracks.filter((t) => t.kind === "audio").map((t) => t.id));
+
+  sequence.tracks.forEach((track, j) => {
+    const trackPath = [...sequencePath, "tracks", j];
+    if (track.kind === "audio" && track.ducking) {
+      track.ducking.sidechainTrackIds.forEach((id, d) => {
+        if (id === track.id || !audioTrackIds.has(id)) {
+          issue("Ducking sidechain must name another audio track in this sequence", [
+            ...trackPath,
+            "ducking",
+            "sidechainTrackIds",
+            d,
+          ]);
+        }
+      });
+    }
+
+    track.items.forEach((item, k) => {
+      const itemPath = [...trackPath, "items", k];
+      const allowed: readonly string[] = allowedItemKinds[track.kind];
+      if (!allowed.includes(item.kind)) {
+        issue(`A ${track.kind} track cannot hold a ${item.kind} item`, [...itemPath, "kind"]);
+      }
+      if (!sameRate(item.range.in)) {
+        issue("Item range must use the sequence rate", [...itemPath, "range"]);
+      }
+
+      const checkAsset = (assetId: string, media: readonly string[], path: Path) => {
+        const asset = assets.get(assetId);
+        if (!asset) issue("Asset does not exist", path);
+        else if (!media.includes(asset.media)) {
+          issue(`A ${item.kind} item cannot use a ${asset.media} asset`, path);
+        }
+      };
+
+      if (item.kind === "video" || item.kind === "audio") {
+        if (!sameRate(item.sourceIn)) {
+          issue("Item sourceIn must use the sequence rate", [...itemPath, "sourceIn"]);
+        }
+        if (item.source.kind === "asset") {
+          checkAsset(item.source.assetId, assetMediaForItem[item.kind], [
+            ...itemPath,
+            "source",
+            "assetId",
+          ]);
+        } else if (!sequenceIds.has(item.source.sequenceId)) {
+          issue("Nested sequence does not exist", [...itemPath, "source", "sequenceId"]);
+        } else {
+          edges.add(`${sequence.id}>${item.source.sequenceId}`);
+        }
+      }
+      if (item.kind === "audio" && item.fades) {
+        const length = item.range.out.value - item.range.in.value;
+        if (item.fades.inFrames + item.fades.outFrames > length) {
+          issue("Fades cannot be longer than the item", [...itemPath, "fades"]);
+        }
+      }
+      if (item.kind === "image") {
+        checkAsset(item.assetId, assetMediaForItem.image, [...itemPath, "assetId"]);
+      }
+      if (item.kind === "midi") {
+        if (item.tempoMap[0]?.tick !== 0) {
+          issue("Tempo map must start at tick 0", [...itemPath, "tempoMap", 0, "tick"]);
+        }
+        for (let p = 1; p < item.tempoMap.length; p++) {
+          if (item.tempoMap[p]!.tick <= item.tempoMap[p - 1]!.tick) {
+            issue("Tempo map ticks must strictly increase", [...itemPath, "tempoMap", p, "tick"]);
+          }
+        }
+        item.notes.forEach((note, n) => {
+          if (note.startTick + note.durationTicks > item.lengthTicks) {
+            issue("MIDI note must end within the item", [...itemPath, "notes", n]);
+          }
+        });
+      }
+    });
+  });
+}
+
+function findCycle(sequences: readonly Sequence[], edges: ReadonlySet<string>): number {
+  const children = new Map<string, string[]>();
+  for (const edge of edges) {
+    const [from, to] = edge.split(">") as [string, string];
+    children.set(from, [...(children.get(from) ?? []), to]);
+  }
+  const state = new Map<string, "visiting" | "done">();
+  const visit = (id: string): boolean => {
+    const seen = state.get(id);
+    if (seen === "visiting") return true;
+    if (seen === "done") return false;
+    state.set(id, "visiting");
+    const cyclic = (children.get(id) ?? []).some(visit);
+    state.set(id, "done");
+    return cyclic;
+  };
+  return sequences.findIndex((sequence) => visit(sequence.id));
+}
+
+export const projectSchema = z
+  .object({
+    id: z.uuid(),
+    name,
+    assets: z.array(assetSchema),
+    sequences: z.array(sequenceSchema),
+    activeSequenceId: z.uuid().nullable(),
+  })
+  .strict()
+  .superRefine((project, ctx) => {
+    const issue = (message: string, path: Path) => ctx.addIssue({ code: "custom", message, path });
+
+    const seen = new Set<string>([project.id]);
+    const claim = (id: string, path: Path) => {
+      if (seen.has(id)) issue("Duplicate id", path);
+      seen.add(id);
+    };
+    project.assets.forEach((asset, i) => claim(asset.id, ["assets", i, "id"]));
+    project.sequences.forEach((sequence, i) => {
+      claim(sequence.id, ["sequences", i, "id"]);
+      sequence.tracks.forEach((track, j) => {
+        claim(track.id, ["sequences", i, "tracks", j, "id"]);
+        track.items.forEach((item, k) =>
+          claim(item.id, ["sequences", i, "tracks", j, "items", k, "id"]),
+        );
+      });
+    });
+
+    const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+    const sequenceIds = new Set(project.sequences.map((sequence) => sequence.id));
+    const edges = new Set<string>();
+    project.sequences.forEach((sequence, i) =>
+      checkSequence(sequence, ["sequences", i], assets, sequenceIds, edges, issue),
+    );
+    const cyclic = findCycle(project.sequences, edges);
+    if (cyclic >= 0) issue("Nested sequences form a cycle", ["sequences", cyclic]);
+
+    if (project.activeSequenceId === null) {
+      if (project.sequences.length > 0) issue("Active sequence is required", ["activeSequenceId"]);
+    } else if (!sequenceIds.has(project.activeSequenceId)) {
+      issue("Active sequence does not exist", ["activeSequenceId"]);
+    }
+  });
+
+export type Asset = z.infer<typeof assetSchema>;
+export type Transform = z.infer<typeof transformSchema>;
+export type ItemSource = z.infer<typeof itemSourceSchema>;
+export type VideoItem = z.infer<typeof videoItemSchema>;
+export type AudioItem = z.infer<typeof audioItemSchema>;
+export type ImageItem = z.infer<typeof imageItemSchema>;
+export type CaptionItem = z.infer<typeof captionItemSchema>;
+export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
+export type GraphicsItem = z.infer<typeof graphicsItemSchema>;
+export type MidiNote = z.infer<typeof midiNoteSchema>;
+export type TempoPoint = z.infer<typeof tempoPointSchema>;
+export type MidiItem = z.infer<typeof midiItemSchema>;
+export type TimelineItem = z.infer<typeof timelineItemSchema>;
+export type Ducking = z.infer<typeof duckingSchema>;
+export type Track = z.infer<typeof trackSchema>;
+export type Sequence = z.infer<typeof sequenceSchema>;
+export type Project = z.infer<typeof projectSchema>;

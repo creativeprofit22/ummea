@@ -1,0 +1,329 @@
+import { describe, expect, test } from "bun:test";
+import { projectSchema, type Project } from "./index";
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number, num = 30, den = 1) => ({
+  value,
+  rateNumerator: num,
+  rateDenominator: den,
+});
+const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
+const transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+
+const VIDEO_ASSET = id(1);
+const SONG_ASSET = id(2);
+const IMAGE_ASSET = id(3);
+const SEQ = id(10);
+const NESTED = id(11);
+const VIDEO_TRACK = id(20);
+const MIX_TRACK = id(21);
+const VOICE_TRACK = id(22);
+
+function validProject(): Project {
+  return {
+    id: id(99),
+    name: "Demo",
+    assets: [
+      { id: VIDEO_ASSET, name: "clip", path: "clip.mp4", media: "video" },
+      { id: SONG_ASSET, name: "song", path: "song.wav", media: "audio" },
+      { id: IMAGE_ASSET, name: "logo", path: "logo.png", media: "image" },
+    ],
+    sequences: [
+      {
+        id: SEQ,
+        name: "Main",
+        rate: { numerator: 30, denominator: 1 },
+        width: 1920,
+        height: 1080,
+        audioSampleRate: 48_000,
+        tracks: [
+          {
+            id: VIDEO_TRACK,
+            kind: "video",
+            items: [
+              {
+                id: id(30),
+                kind: "video",
+                range: range(0, 90),
+                source: { kind: "asset", assetId: VIDEO_ASSET },
+                sourceIn: t(0),
+                transform,
+                gainMilliDecibels: 0,
+              },
+              { id: id(31), kind: "image", range: range(30, 60), assetId: IMAGE_ASSET, transform },
+            ],
+          },
+          {
+            id: MIX_TRACK,
+            kind: "audio",
+            label: "song + tonal hits",
+            gainMilliDecibels: -3_000,
+            ducking: {
+              sidechainTrackIds: [VOICE_TRACK],
+              depthMilliDecibels: -9_000,
+              attackMs: 20,
+              releaseMs: 250,
+            },
+            items: [
+              {
+                id: id(32),
+                kind: "audio",
+                range: range(0, 120),
+                source: { kind: "asset", assetId: SONG_ASSET },
+                sourceIn: t(0),
+                gainMilliDecibels: 0,
+                fades: { inFrames: 10, outFrames: 10 },
+              },
+              {
+                id: id(33),
+                kind: "midi",
+                range: range(15, 75),
+                ticksPerQuarter: 480,
+                lengthTicks: 1_920,
+                tempoMap: [
+                  { tick: 0, microsecondsPerQuarter: 500_000 },
+                  { tick: 960, microsecondsPerQuarter: 400_000 },
+                ],
+                instrumentId: "sine-pluck",
+                notes: [{ startTick: 0, durationTicks: 480, pitch: 60, velocity: 100 }],
+                gainMilliDecibels: -6_000,
+              },
+              {
+                id: id(34),
+                kind: "audio",
+                range: range(20, 40),
+                source: { kind: "asset", assetId: VIDEO_ASSET },
+                sourceIn: t(5),
+                gainMilliDecibels: 2_000,
+              },
+            ],
+          },
+          { id: VOICE_TRACK, kind: "audio", items: [] },
+          {
+            id: id(23),
+            kind: "caption",
+            items: [
+              { id: id(35), kind: "caption", range: range(0, 30), text: "Hi", language: "en" },
+            ],
+          },
+          {
+            id: id(24),
+            kind: "graphics",
+            items: [
+              {
+                id: id(36),
+                kind: "graphics",
+                range: range(0, 60),
+                transform,
+                layers: [
+                  {
+                    kind: "rect",
+                    box: {
+                      xPermille: 0,
+                      yPermille: 800,
+                      widthPermille: 1_000,
+                      heightPermille: 200,
+                    },
+                    color: "#000000aa",
+                  },
+                  {
+                    kind: "text",
+                    box: { xPermille: 50, yPermille: 820, widthPermille: 900, heightPermille: 160 },
+                    text: "Title",
+                    color: "#FFFFFF",
+                    fontSizePermille: 60,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    activeSequenceId: SEQ,
+  };
+}
+
+function nestedSequence(childOf?: string): Project["sequences"][number] {
+  return {
+    id: NESTED,
+    name: "Nested",
+    rate: { numerator: 30, denominator: 1 },
+    width: 1280,
+    height: 720,
+    audioSampleRate: 48_000,
+    tracks: childOf
+      ? [
+          {
+            id: id(40),
+            kind: "video",
+            items: [
+              {
+                id: id(41),
+                kind: "video",
+                range: range(0, 10),
+                source: { kind: "sequence", sequenceId: childOf },
+                sourceIn: t(0),
+                transform,
+                gainMilliDecibels: 0,
+              },
+            ],
+          },
+        ]
+      : [],
+  };
+}
+
+// oxlint-disable-next-line typescript/no-explicit-any -- tests mutate parsed fixtures freely
+type Loose = any;
+const mutate = (fn: (p: Loose) => void): unknown => {
+  const project = structuredClone(validProject()) as Loose;
+  fn(project);
+  return project;
+};
+const issues = (input: unknown) => {
+  const result = projectSchema.safeParse(input);
+  expect(result.success).toBe(false);
+  return result.error!.issues.map((issue) => ({ path: issue.path, message: issue.message }));
+};
+const firstPath = (input: unknown) => issues(input)[0]!.path;
+
+describe("timeline project schema", () => {
+  test("parses a valid project", () => {
+    expect(projectSchema.parse(validProject())).toEqual(validProject());
+  });
+
+  test("accepts an empty project with no active sequence", () => {
+    expect(
+      projectSchema.safeParse({
+        id: id(1),
+        name: "x",
+        assets: [],
+        sequences: [],
+        activeSequenceId: null,
+      }).success,
+    ).toBe(true);
+  });
+
+  test("accepts overlapping audio and MIDI items on one labelled, ducked audio track", () => {
+    const mix = projectSchema.parse(validProject()).sequences[0]!.tracks[1]!;
+    expect(mix.kind).toBe("audio");
+    expect(mix.items.map((item) => item.kind)).toEqual(["audio", "midi", "audio"]);
+  });
+
+  test("rejects unknown fields, including any audio role", () => {
+    expect(firstPath(mutate((p) => (p.extra = 1)))).toEqual([]);
+    for (const field of ["audioRole", "role"]) {
+      expect(firstPath(mutate((p) => (p.sequences[0].tracks[1][field] = "music")))).toEqual([
+        "sequences",
+        0,
+        "tracks",
+        1,
+      ]);
+    }
+  });
+
+  test("rejects empty and reversed ranges", () => {
+    const at = ["sequences", 0, "tracks", 0, "items", 0, "range"];
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[0].items[0].range = range(5, 5)))),
+    ).toEqual(at);
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[0].items[0].range = range(9, 2)))),
+    ).toEqual(at);
+  });
+
+  test("rejects items at a different rate from the sequence", () => {
+    const item = ["sequences", 0, "tracks", 0, "items", 0];
+    expect(
+      firstPath(
+        mutate((p) => (p.sequences[0].tracks[0].items[0].range = { in: t(0, 25), out: t(10, 25) })),
+      ),
+    ).toEqual([...item, "range"]);
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[0].items[0].sourceIn = t(0, 25)))),
+    ).toEqual([...item, "sourceIn"]);
+  });
+
+  test("rejects an item kind its track cannot hold", () => {
+    const project = mutate((p) =>
+      p.sequences[0].tracks[3].items.push(p.sequences[0].tracks[1].items[1]),
+    );
+    expect(issues(project)).toContainEqual({
+      path: ["sequences", 0, "tracks", 3, "items", 1, "kind"],
+      message: "A caption track cannot hold a midi item",
+    });
+  });
+
+  test("rejects unresolved assets and wrong asset media", () => {
+    const source = ["sequences", 0, "tracks", 0, "items", 0, "source", "assetId"];
+    expect(
+      issues(mutate((p) => (p.sequences[0].tracks[0].items[0].source.assetId = id(500)))),
+    ).toEqual([{ path: source, message: "Asset does not exist" }]);
+    expect(
+      issues(mutate((p) => (p.sequences[0].tracks[0].items[0].source.assetId = SONG_ASSET))),
+    ).toEqual([{ path: source, message: "A video item cannot use a audio asset" }]);
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[0].items[1].assetId = VIDEO_ASSET))),
+    ).toEqual(["sequences", 0, "tracks", 0, "items", 1, "assetId"]);
+  });
+
+  test("rejects duplicate ids", () => {
+    expect(issues(mutate((p) => (p.sequences[0].tracks[2].id = MIX_TRACK)))).toContainEqual({
+      path: ["sequences", 0, "tracks", 2, "id"],
+      message: "Duplicate id",
+    });
+  });
+
+  test("rejects ducking that names itself or a non-audio track", () => {
+    const at = ["sequences", 0, "tracks", 1, "ducking", "sidechainTrackIds", 0];
+    for (const target of [MIX_TRACK, VIDEO_TRACK, id(500)]) {
+      expect(
+        firstPath(mutate((p) => (p.sequences[0].tracks[1].ducking.sidechainTrackIds = [target]))),
+      ).toEqual(at);
+    }
+  });
+
+  test("rejects a missing or unknown active sequence", () => {
+    expect(firstPath(mutate((p) => (p.activeSequenceId = null)))).toEqual(["activeSequenceId"]);
+    expect(firstPath(mutate((p) => (p.activeSequenceId = id(500))))).toEqual(["activeSequenceId"]);
+  });
+
+  test("rejects bad fades and MIDI timing", () => {
+    const mix = ["sequences", 0, "tracks", 1, "items"];
+    expect(
+      firstPath(
+        mutate((p) => (p.sequences[0].tracks[1].items[0].fades = { inFrames: 100, outFrames: 30 })),
+      ),
+    ).toEqual([...mix, 0, "fades"]);
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[1].items[1].tempoMap[1].tick = 0))),
+    ).toEqual([...mix, 1, "tempoMap", 1, "tick"]);
+  });
+
+  test("accepts a nested sequence", () => {
+    const project = mutate((p) => {
+      p.sequences.push(nestedSequence());
+      p.sequences[0].tracks[0].items[0].source = { kind: "sequence", sequenceId: NESTED };
+    });
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
+  test("rejects a nesting cycle", () => {
+    const project = mutate((p) => {
+      p.sequences.push(nestedSequence(SEQ));
+      p.sequences[0].tracks[0].items[0].source = { kind: "sequence", sequenceId: NESTED };
+    });
+    expect(issues(project)).toContainEqual({
+      path: ["sequences", 0],
+      message: "Nested sequences form a cycle",
+    });
+  });
+});

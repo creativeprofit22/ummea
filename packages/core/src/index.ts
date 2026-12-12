@@ -27,3 +27,4 @@ export {
   validateFrameRange,
 } from "./time";
 export * from "./time-schema";
+export * from "./timeline";
