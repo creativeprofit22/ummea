@@ -1,3 +1,29 @@
 export const name = "ummea";
-export * from "./time";
+export type {
+  FrameRange,
+  FrameRate,
+  RationalTime,
+  RescaleMode,
+  RoundingMode,
+  TimeErrorCode,
+} from "./time";
+export {
+  TimeError,
+  assertSameRate,
+  compareRationalTimes,
+  createFrameRate,
+  createRationalTime,
+  frameDurationMicroseconds,
+  frameRangeDuration,
+  framesToMicroseconds,
+  framesToSeconds,
+  microsecondsToFrames,
+  microsecondsToSeconds,
+  microsecondsToSourceFrames,
+  rateOf,
+  ratesEqual,
+  rationalTimeToMicroseconds,
+  rescaleRationalTime,
+  validateFrameRange,
+} from "./time";
 export * from "./time-schema";
