@@ -1,13 +1,16 @@
 // Draft renders for the video tools: one file per revision and sequence, shared by concurrent callers.
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { renderSize, type Project, type ReadonlyStylePreset, type Sequence } from "@ummea/core";
+import {
+  renderSize,
+  sequenceEndFrame,
+  type Project,
+  type ReadonlyStylePreset,
+  type Sequence,
+} from "@ummea/core";
 import { FfmpegError, type Log } from "./ffmpeg";
 import type { Snapshot } from "./journal";
 import { render } from "./render";
-
-export const endFrame = (s: Sequence) =>
-  Math.max(0, ...s.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)));
 
 export interface DraftRendererDeps {
   readonly load: () => Snapshot;
@@ -71,7 +74,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     const path = join(dir, `r${revision}-${sequence.id}.mp4`);
     const size = renderSize(sequence.width, sequence.height, "draft");
     if (existsSync(path)) return { path, revision, sequence, size, ms: null };
-    if (endFrame(sequence) === 0)
+    if (sequenceEndFrame(sequence) === 0)
       throw new Error(`Sequence ${sequence.id} is empty. Add items with edit_timeline.`);
     const { entry, joined } = share(path, async (shared) => {
       mkdirSync(dir, { recursive: true });

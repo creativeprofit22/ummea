@@ -14,6 +14,7 @@ import type { OverlayItem } from "./draw";
 import { DEFAULT_STYLE_PRESET, type StylePreset } from "./style-preset";
 import { keyframeExpression, keyframeRuns } from "./keyframes";
 import { framesToMicroseconds, rationalTimeToMicroseconds, type FrameRange } from "./time";
+import { sequenceEndFrame } from "./timeline";
 import type {
   ImageItem,
   Keyframe,
@@ -567,10 +568,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const rate = sequence.rate;
   const rateText = `${rate.numerator}/${rate.denominator}`;
   const us = (frames: number) => framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
-  const durationFrames = Math.max(
-    0,
-    ...sequence.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)),
-  );
+  const durationFrames = sequenceEndFrame(sequence);
   if (durationFrames === 0)
     throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
   const durUs = us(durationFrames);

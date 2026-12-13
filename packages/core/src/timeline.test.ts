@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { projectSchema, type Project } from "./index";
+import { projectSchema, sequenceEndFrame, type Project } from "./index";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number, num = 30, den = 1) => ({
@@ -401,5 +401,28 @@ describe("keyframes", () => {
     expect(issues(late)).toEqual([
       { path: [...media, 1, "keyframes", 0, "frame"], message: "Keyframe must be within the item" },
     ]);
+  });
+});
+
+describe("sequenceEndFrame", () => {
+  test("is 0 for a sequence with no tracks or items", () => {
+    const seq = validProject().sequences[0]!;
+    expect(sequenceEndFrame({ ...seq, tracks: [] })).toBe(0);
+    expect(sequenceEndFrame({ ...seq, tracks: seq.tracks.map((t) => ({ ...t, items: [] })) })).toBe(
+      0,
+    );
+  });
+
+  test("is the latest out point across overlapping tracks", () => {
+    const seq = validProject().sequences[0]!;
+    const [video, mix] = seq.tracks;
+    const tracks = [
+      {
+        ...video!,
+        items: video!.items.map((i, n) => ({ ...i, range: n ? range(30, 140) : range(0, 90) })),
+      },
+      { ...mix!, items: mix!.items.slice(0, 1).map((i) => ({ ...i, range: range(10, 120) })) },
+    ] as typeof seq.tracks;
+    expect(sequenceEndFrame({ ...seq, tracks })).toBe(140);
   });
 });

@@ -12,8 +12,10 @@ import {
   DEFAULT_STYLE_PRESET,
   MOTION_PRESET_NAMES,
   commandSchema,
+  framesToSeconds,
   motionPresetCommands,
   punchInCommands,
+  sequenceEndFrame,
   type Project,
   type ReadonlyStylePreset,
   type Sequence,
@@ -27,7 +29,7 @@ import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "t
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { journaledTool } from "./agent-tools";
 import { grabFrame, type Region, type Runner } from "./analyse";
-import { createDraftRenderer, endFrame } from "./draft-render";
+import { createDraftRenderer } from "./draft-render";
 import { toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import { analyseMedia, type MediaAnalysis, type PartError } from "./media-cache";
@@ -259,7 +261,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           assets: project.assets,
           sequences: project.sequences.map(({ tracks, ...s }) => ({
             ...s,
-            endFrame: endFrame({ ...s, tracks }),
+            endFrame: sequenceEndFrame({ ...s, tracks }),
             tracks: tracks.map(({ items: trackItems, ...t }) => ({
               ...t,
               itemCount: trackItems.length,
@@ -433,7 +435,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   ): Promise<View | ToolReturn> {
     const wanted = source.frames.slice(0, take);
     const d = await draft(source.sequenceId, signal);
-    const end = endFrame(d.sequence);
+    const end = sequenceEndFrame(d.sequence);
     const past = wanted.find((f) => f >= end);
     if (past !== undefined)
       return failed(`Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`);
@@ -632,9 +634,9 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     execute: ({ sequenceId }, { signal }) =>
       guarded(async () => {
         const d = await draft(sequenceId, signal);
-        const frames = endFrame(d.sequence);
+        const frames = sequenceEndFrame(d.sequence);
         const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
-        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${frames} frames (${round2(frames / fps(d.sequence))} s), ${took}.`;
+        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${frames} frames (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.`;
       }),
   });
 

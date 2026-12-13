@@ -453,3 +453,8 @@ export type Ducking = z.infer<typeof duckingSchema>;
 export type Track = z.infer<typeof trackSchema>;
 export type Sequence = z.infer<typeof sequenceSchema>;
 export type Project = z.infer<typeof projectSchema>;
+
+// Where a sequence ends: the latest item out point across all tracks (0 when empty).
+export function sequenceEndFrame(sequence: Sequence): number {
+  return Math.max(0, ...sequence.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)));
+}
