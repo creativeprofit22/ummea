@@ -35,7 +35,7 @@ export interface ToolServer {
   close(): Promise<void>;
 }
 
-export type ToolContentBlock =
+type ToolContentBlock =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly data: string; readonly mimeType: string };
 
@@ -44,7 +44,7 @@ export interface ToolCallResult {
   readonly isError?: true;
 }
 
-export const DEFAULT_TOOL_TIMEOUT_MS = 120_000;
+const DEFAULT_TOOL_TIMEOUT_MS = 120_000;
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
 

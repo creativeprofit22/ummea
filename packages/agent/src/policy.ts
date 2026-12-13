@@ -48,7 +48,7 @@ export interface Policy {
 const deny = (message: string): PermissionDecision => ({ behavior: "deny", message });
 
 // String check only (no symlink resolution); fine while tools take paths the app built.
-export function normalisePath(path: string): string | null {
+function normalisePath(path: string): string | null {
   if (path.includes("\0")) return null;
   const slashed = path.replaceAll("\\", "/");
   // UNC shares and `\\?\` device paths.

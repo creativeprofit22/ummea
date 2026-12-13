@@ -1,12 +1,12 @@
 import type { z } from "zod";
 
 // `read` doesn't change the project or timeline (caches and draft files are fine); `write` does.
-export const TOOL_EFFECTS = ["read", "write"] as const;
+const TOOL_EFFECTS = ["read", "write"] as const;
 export type ToolEffect = (typeof TOOL_EFFECTS)[number];
 
 // `auto` runs at once (undo replaces approval), `budget` draws from the project budget,
 // `ask` needs the user's OK every call.
-export const TOOL_TIERS = ["auto", "budget", "ask"] as const;
+const TOOL_TIERS = ["auto", "budget", "ask"] as const;
 export type ToolTier = (typeof TOOL_TIERS)[number];
 
 export interface ToolContext {

@@ -8,9 +8,7 @@ import { asRecord, errorText, linkAbort } from "./util";
 // These are the parts of the SDK's types this package uses, so it never imports the SDK.
 
 export const TOOL_SERVER_NAME = "ummea";
-export const TOOL_PREFIX = `mcp__${TOOL_SERVER_NAME}__`;
-
-export type { PermissionDecision } from "./policy";
+const TOOL_PREFIX = `mcp__${TOOL_SERVER_NAME}__`;
 
 export interface QueryOptions {
   readonly pathToClaudeCodeExecutable: string;
@@ -84,7 +82,7 @@ export interface RunAgentOptions {
   readonly onTurn?: (turn: TurnReport) => void;
 }
 
-export const DEFAULT_MAX_TURNS = 20;
+const DEFAULT_MAX_TURNS = 20;
 const VERSION = "0.0.0";
 
 export interface TurnTracker {
