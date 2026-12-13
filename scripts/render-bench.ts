@@ -8,13 +8,12 @@ import {
   DEFAULT_STYLE_PRESET,
   motionBlurFrom,
   NO_MOTION_BLUR,
-  parseLoudnorm,
   punchInCommands,
   settingsSchema,
   type Project,
 } from "../packages/core/src/index";
 import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
-import { render } from "../apps/desktop/src/bun/render";
+import { measureLoudness, render } from "../apps/desktop/src/bun/render";
 
 const quality = process.argv.includes("--quality")
   ? process.argv[process.argv.indexOf("--quality") + 1]
@@ -211,16 +210,10 @@ const result = await render(project, id(10), { quality, outPath, toolsDir, log, 
 console.log(`BENCH renderMs=${result.ms}`);
 
 if (process.argv.includes("--loudness")) {
-  let tail = "";
-  await runFfmpeg(
+  const m = await measureLoudness(
     tools.ffmpeg,
     ["-i", outPath, "-af", "loudnorm=print_format=json", "-f", "null", "-"],
-    {
-      label: "loudness check",
-      logLevel: "info",
-      onStderr: (text) => (tail = (tail + text).slice(-65_536)),
-    },
+    { label: "loudness check" },
   );
-  const m = parseLoudnorm(tail);
   console.log(`loudness ${quality} I=${m?.inputI} LUFS TP=${m?.inputTp} dBTP (${result.encoder})`);
 }

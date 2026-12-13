@@ -14,6 +14,7 @@ import {
   parseLoudnorm,
   transformAt,
   type Encoder,
+  type LoudnessMeasured,
   type MediaInfo,
   type MotionBlur,
   type OverlayItem,
@@ -32,6 +33,7 @@ import {
   runFfmpeg,
   toolsFor,
   type Log,
+  type RunOptions,
 } from "./ffmpeg";
 import type { Tools } from "./toolchain";
 
@@ -260,24 +262,35 @@ async function probeAll(
 
 const ms = (started: number) => Math.round(performance.now() - started);
 
+// Runs a loudnorm print_format=json pass and parses its result; null when silent or unparseable.
+export async function measureLoudness(
+  ffmpeg: string,
+  args: string[],
+  options: Omit<RunOptions, "logLevel" | "onStderr">,
+): Promise<LoudnessMeasured | null> {
+  let tail = "";
+  await runFfmpeg(ffmpeg, args, {
+    ...options,
+    logLevel: "info",
+    onStderr: (text) => (tail = (tail + text).slice(-MEASURE_TAIL)),
+  });
+  return parseLoudnorm(tail);
+}
+
 async function measure(plan: RenderPlan, tools: Tools, options: RenderOptions) {
   const args = plan.measureArgs();
   if (!args) return null;
-  let tail = "";
-  await runFfmpeg(tools.ffmpeg, args, {
+  const measured = await measureLoudness(tools.ffmpeg, args, {
     label: "loudness measure",
     log: options.log,
     signal: options.signal,
     belowNormal: true,
-    logLevel: "info",
     stallMs: STALL_MS,
-    onStderr: (text) => (tail = (tail + text).slice(-MEASURE_TAIL)),
   });
-  const measured = parseLoudnorm(tail);
   options.log(
     measured
       ? `loudness measured I=${measured.inputI} LUFS TP=${measured.inputTp} dBTP`
-      : "loudness measure found silence; single-pass loudnorm",
+      : "no loudnorm result; single-pass loudnorm",
   );
   return measured;
 }

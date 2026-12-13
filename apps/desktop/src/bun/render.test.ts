@@ -5,7 +5,6 @@ import { GlobalFonts } from "@napi-rs/canvas";
 import { join, resolve } from "node:path";
 import {
   DEFAULT_STYLE_PRESET,
-  parseLoudnorm,
   projectSchema,
   sampleKeyframes,
   type Keyframe,
@@ -15,7 +14,7 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
-import { graphicsFrames, render } from "./render";
+import { graphicsFrames, measureLoudness, render } from "./render";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -113,14 +112,9 @@ const graphicsTrack: Track = {
 };
 
 async function loudnessOf(path: string): Promise<number> {
-  let tail = "";
   const args = ["-i", path, "-af", "loudnorm=print_format=json", "-f", "null", "-"];
-  await runFfmpeg(tools.ffmpeg, args, {
-    label: "check loudness",
-    logLevel: "info",
-    onStderr: (text) => (tail = (tail + text).slice(-65_536)),
-  });
-  return Number(parseLoudnorm(tail)!.inputI);
+  const measured = await measureLoudness(tools.ffmpeg, args, { label: "check loudness" });
+  return Number(measured!.inputI);
 }
 
 async function pixel(path: string, at: number, x: number, y: number): Promise<number[]> {
