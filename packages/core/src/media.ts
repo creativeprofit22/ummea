@@ -5,6 +5,8 @@ import { createFrameRate, type FrameRate } from "./time";
 export const ENCODERS = ["h264_nvenc", "h264_mf", "libx264"] as const;
 export type Encoder = (typeof ENCODERS)[number];
 export type FfmpegBuild = "8.1.2" | "7.1";
+// The build drafts, analysis and export share; bump only here on an FFmpeg upgrade.
+export const DEFAULT_BUILD: FfmpegBuild = "8.1.2";
 export type EncoderCandidate = { encoder: Encoder; build: FfmpegBuild };
 
 export const encoderSettingSchema = z.enum(["auto", ...ENCODERS]);
@@ -68,15 +70,15 @@ export function encoderArgs(encoder: Encoder): string[] {
   return [...codec.slice(0, at), "-vf", colorFilter(encoderPixFmt(encoder)), ...codec.slice(at)];
 }
 
-const LIBX264: EncoderCandidate = { encoder: "libx264", build: "8.1.2" };
+const LIBX264: EncoderCandidate = { encoder: "libx264", build: DEFAULT_BUILD };
 const NVENC: EncoderCandidate[] = [
-  { encoder: "h264_nvenc", build: "8.1.2" },
+  { encoder: "h264_nvenc", build: DEFAULT_BUILD },
   // 7.1 (NVENC API 12.x) only for drivers older than 8.1.2's API 13.1 needs; see needsOlderNvenc.
   { encoder: "h264_nvenc", build: "7.1" },
 ];
 
 export function encoderLadder(setting: EncoderSetting, platform: string): EncoderCandidate[] {
-  const mf: EncoderCandidate = { encoder: "h264_mf", build: "8.1.2" };
+  const mf: EncoderCandidate = { encoder: "h264_mf", build: DEFAULT_BUILD };
   switch (setting) {
     case "auto":
       return [...NVENC, ...(platform === "win32" ? [mf] : []), LIBX264];

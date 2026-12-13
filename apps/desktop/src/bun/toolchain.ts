@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { FfmpegBuild } from "@ummea/core";
 
 export type Build = {
   id: string;
@@ -44,7 +45,7 @@ export class ToolchainError extends Error {
 // 8.1.2 pins from supa media-toolchain/manifest.v1.json.
 // 7.1 (nv-codec-headers 12.x) kept for NVENC on drivers < 610, which 8.1.2's NVENC API 13.1
 // requires; GTX 10-series cards top out at the 580 driver line.
-export const BUILDS: Record<string, Build> = {
+export const BUILDS: Record<FfmpegBuild, Build> = {
   "8.1.2": {
     id: "ffmpeg-8.1.2-essentials_build",
     url: "https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-essentials_build.zip",
@@ -97,7 +98,7 @@ export async function verifyBuild(bin: string, build: Build): Promise<string | n
   return null;
 }
 
-export async function bootstrap(version: string, toolsDir: string): Promise<Tools> {
+export async function bootstrap(version: FfmpegBuild, toolsDir: string): Promise<Tools> {
   const build = BUILDS[version];
   if (!build)
     throw new ToolchainError(
@@ -147,7 +148,7 @@ export async function bootstrap(version: string, toolsDir: string): Promise<Tool
 }
 
 // UMMEA_FFMPEG_DIR points at a ready folder (Linux CI); otherwise the pinned Windows build.
-export async function resolveTools(version: string, toolsDir: string): Promise<Tools> {
+export async function resolveTools(version: FfmpegBuild, toolsDir: string): Promise<Tools> {
   const dir = process.env.UMMEA_FFMPEG_DIR;
   if (dir) {
     const ext = process.platform === "win32" ? ".exe" : "";

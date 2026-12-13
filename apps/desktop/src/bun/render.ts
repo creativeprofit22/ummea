@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import {
   compileRenderPlan,
+  DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   drawGraphicsFrame,
   motionBlurFrom,
@@ -341,7 +342,7 @@ export async function render(
   try {
     registerFonts(log);
     let encoder: Encoder = "libx264";
-    let tools = await toolsFor("8.1.2", options.toolsDir);
+    let tools = await toolsFor(DEFAULT_BUILD, options.toolsDir);
     if (quality === "export") {
       const choice = await chooseEncoder({
         settings: options.settings ?? settingsSchema.parse({}),

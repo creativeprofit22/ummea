@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import {
+  DEFAULT_BUILD,
   encoderArgs,
   encoderLadder,
   inputPath,
@@ -260,7 +261,9 @@ async function choose({
   const pick = await pickEncoder(ladder, async (candidate, earlier) => {
     const fail = (detail: string) => ({ ...candidate, ok: false, detail });
     if (candidate.build === "7.1") {
-      const newer = earlier.find((r) => r.encoder === candidate.encoder && r.build === "8.1.2");
+      const newer = earlier.find(
+        (r) => r.encoder === candidate.encoder && r.build === DEFAULT_BUILD,
+      );
       if (newer && !needsOlderNvenc(newer.detail)) return fail("skipped: driver is not the cause");
     }
     try {
@@ -308,9 +311,9 @@ export function demoteEncoder(reason: string): Promise<EncoderChoice> {
   const { toolsDir, log } = lastOptions;
   chosen = forgetOnFailure(
     (async () => {
-      const tools = await toolsFor("8.1.2", toolsDir);
-      log(`encoder demoted to libx264@8.1.2: ${reason}`);
-      return { encoder: "libx264" as const, build: "8.1.2" as const, tools, results: [] };
+      const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
+      log(`encoder demoted to libx264@${DEFAULT_BUILD}: ${reason}`);
+      return { encoder: "libx264" as const, build: DEFAULT_BUILD, tools, results: [] };
     })(),
   );
   return chosen;

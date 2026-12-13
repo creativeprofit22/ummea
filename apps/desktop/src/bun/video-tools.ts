@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs"
 import { join } from "node:path";
 import { defineTool, type AgentTool, type ToolImage, type ToolReturn } from "@ummea/agent";
 import {
+  DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   MOTION_PRESET_NAMES,
   commandSchema,
@@ -116,7 +117,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     analyseMedia(path, {
       parts,
       ...(signal ? { signal } : {}),
-      tools: await toolsFor("8.1.2", ctx.toolsDir),
+      tools: await toolsFor(DEFAULT_BUILD, ctx.toolsDir),
       cacheDir: ctx.cacheDir,
       getKey: ctx.getKey,
       ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
@@ -201,7 +202,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     region: Region | undefined,
     signal: AbortSignal,
   ): Promise<ToolImage[]> {
-    const { ffmpeg } = await toolsFor("8.1.2", ctx.toolsDir);
+    const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
     mkdirSync(ctx.cacheDir, { recursive: true });
     const dir = mkdtempSync(join(ctx.cacheDir, "frames-"));
     try {

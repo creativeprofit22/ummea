@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   applyCommands,
+  DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   motionBlurFrom,
   NO_MOTION_BLUR,
@@ -200,7 +201,7 @@ const project = applyCommands(
   punchInCommands(unkeyed.sequences[0]!, id(20), cuts, { rampFrames: 6 }),
 ).project;
 
-const tools = await toolsFor("8.1.2", toolsDir);
+const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
 if (quality === "export")

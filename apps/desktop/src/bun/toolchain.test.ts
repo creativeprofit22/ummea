@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { FfmpegBuild } from "@ummea/core";
 import { BUILDS, ToolchainError, bootstrap, verifyBuild, type Build } from "./toolchain";
 
 const dirs: string[] = [];
@@ -59,5 +60,5 @@ test("a mismatched archive throws and is deleted", async () => {
   expect(error).toBeInstanceOf(ToolchainError);
   expect((error as ToolchainError).code).toBe("hash_mismatch");
   expect(await Bun.file(zip).exists()).toBe(false);
-  expect(bootstrap("6.0", tools)).rejects.toThrow("unknown FFmpeg build 6.0");
+  expect(bootstrap("6.0" as FfmpegBuild, tools)).rejects.toThrow("unknown FFmpeg build 6.0");
 });

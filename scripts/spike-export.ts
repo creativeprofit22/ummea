@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DEFAULT_BUILD, type FfmpegBuild } from "../packages/core/src/index";
 import { bootstrap } from "./bootstrap-ffmpeg";
 
 export const W = 1080;
@@ -73,7 +74,8 @@ export function encoderArgs(encoder: Encoder): string[] {
 }
 
 // NVENC runs on the 7.1 build (nv-codec-headers 12.x): 8.1.2 needs driver 610+ (API 13.1).
-export const buildFor = (encoder: Encoder) => (encoder === "h264_nvenc" ? "7.1" : "8.1.2");
+export const buildFor = (encoder: Encoder): FfmpegBuild =>
+  encoder === "h264_nvenc" ? "7.1" : DEFAULT_BUILD;
 // Downloads the build if missing and checks its pinned SHA-256; once per build per run.
 const ready = new Map<string, Promise<string>>();
 export function ensureFfmpeg(encoder: Encoder): Promise<string> {
