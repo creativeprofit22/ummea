@@ -298,6 +298,25 @@ describe("video tools", () => {
     expect(bad.isError).toBe(true);
   });
 
+  test("a failed FFmpeg pass tells the agent why, in one line", async () => {
+    const run: Runner = async () => {
+      throw new Error("ffmpeg exited 1: Invalid data found\nfull stderr here");
+    };
+    const { call } = setup({ run, getKey: async () => "test-key" });
+    const transcript = await call("read_transcript", { assetId: CLIP });
+    expect(transcript).toEqual({
+      content:
+        "Transcript failed (analysis_failed: ffmpeg exited 1: Invalid data found). Tell the user; other tools still work.",
+      isError: true,
+    });
+    const measured = await call("measure", { source: { kind: "asset", assetId: CLIP } });
+    const out = JSON.parse(measured.content) as Record<string, unknown>;
+    const reason = "analysis_failed: ffmpeg exited 1: Invalid data found";
+    expect([out.loudness, out.silences, out.cuts]).toEqual([reason, reason, reason]);
+    const sheet = await call("view_frames", { source: { kind: "sheet", assetId: CLIP } });
+    expect(sheet.content).toBe(`No contact sheet (${reason}). Try seconds instead.`);
+  });
+
   test("view_frames clamps a region that runs past the frame edge", async () => {
     const { call } = setup();
     await call("edit_timeline", { commands: placeClip(5) });

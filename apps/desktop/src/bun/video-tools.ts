@@ -77,6 +77,12 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const fps = (s: Sequence) => s.rate.numerator / s.rate.denominator;
 const isPartError = (v: unknown): v is PartError =>
   typeof v === "object" && v !== null && "error" in v;
+// The first line of the failure, short, so the agent can tell the user what broke.
+const partReason = (p: PartError | undefined) => {
+  if (!p) return "unknown";
+  const line = p.message?.trim().split("\n")[0]?.slice(0, 200);
+  return line ? `${p.error}: ${line}` : p.error;
+};
 
 const notFound = (what: string, id: string) => `No ${what} ${id}. Check the ids in read_project.`;
 
@@ -309,7 +315,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const transcript = result.transcript;
         if (!transcript || isPartError(transcript))
           return failed(
-            `Transcript failed (${transcript?.error ?? "unknown"}). Tell the user; other tools still work.`,
+            `Transcript failed (${partReason(transcript)}). Tell the user; other tools still work.`,
           );
         const to = args.toS ?? Number.POSITIVE_INFINITY;
         const inRange = transcript.words.filter(
@@ -356,18 +362,18 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const out: Record<string, unknown> = { durationS: result.durationS };
         const { loudness, silences, sceneCuts } = result;
         out.loudness = isPartError(loudness)
-          ? loudness.error
+          ? partReason(loudness)
           : loudness && {
               integratedLufs: loudness.integratedLufs,
               lraLu: loudness.lraLu,
               truePeakDbfs: loudness.truePeakDbfs,
             };
         out.silences = isPartError(silences)
-          ? silences.error
+          ? partReason(silences)
           : (silences ?? []).map((s) => `${at(s.startS)}-${at(s.endS)}`);
         const cuts = sceneCuts && !isPartError(sceneCuts) ? sceneCuts : [];
         out.cuts = isPartError(sceneCuts)
-          ? sceneCuts.error
+          ? partReason(sceneCuts)
           : cuts.map((c) => `${at(c.t)} ${c.kind}`);
         const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
         out.notes = notesFor(style, result, hard, result.durationS);
@@ -410,7 +416,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     const asset = pickAsset(load().project, source.assetId);
     const sheet = (await analyse(asset.path, ["contactSheet"], signal)).contactSheet;
     if (!sheet || isPartError(sheet))
-      return failed(`No contact sheet (${sheet?.error ?? "unknown"}). Try seconds instead.`);
+      return failed(`No contact sheet (${partReason(sheet)}). Try seconds instead.`);
     return {
       images: [await jpegImage(sheet.path)],
       label: `contact sheet, ${SHEET_GRID.cols}x${SHEET_GRID.rows} frames evenly spaced`,
