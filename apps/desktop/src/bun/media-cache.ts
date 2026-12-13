@@ -23,7 +23,7 @@ import {
   type Still,
 } from "./analyse";
 import { probeMedia, runFfmpeg, type Log } from "./ffmpeg";
-import type { Tools } from "./toolchain";
+import { sha256File, type Tools } from "./toolchain";
 import {
   TranscriptError,
   extractFlac,
@@ -76,11 +76,7 @@ export function sourceDigest(path: string): Promise<string> {
   const key = `${path}|${size}|${mtimeMs}`;
   let digest = digests.get(key);
   if (!digest) {
-    digest = (async () => {
-      const hasher = new Bun.CryptoHasher("sha256");
-      for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
-      return hasher.digest("hex");
-    })();
+    digest = sha256File(path);
     digest.catch(() => digests.delete(key));
     digests.set(key, digest);
   }

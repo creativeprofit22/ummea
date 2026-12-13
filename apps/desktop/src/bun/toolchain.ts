@@ -1,6 +1,5 @@
 // Pinned Gyan FFmpeg builds: download, check size + SHA-256, unpack, then pin both executables.
 // No Electrobun imports, so scripts/bootstrap-ffmpeg.ts can share it.
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -66,10 +65,12 @@ export const BUILDS: Record<FfmpegBuild, Build> = {
 
 const TAR = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
-const sha256 = async (path: string) =>
-  createHash("sha256")
-    .update(new Uint8Array(await Bun.file(path).arrayBuffer()))
-    .digest("hex");
+// Streams so the ~110 MB archive and executables never sit in memory whole.
+export async function sha256File(path: string): Promise<string> {
+  const hasher = new Bun.CryptoHasher("sha256");
+  for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
+  return hasher.digest("hex");
+}
 
 const binDir = (build: Build, toolsDir: string) => join(toolsDir, build.id, "bin");
 
@@ -91,7 +92,7 @@ export async function verifyBuild(bin: string, build: Build): Promise<string | n
   const stampPath = join(bin, ".verified");
   if (existsSync(stampPath) && readFileSync(stampPath, "utf8") === stamp) return null;
   for (const [name, pin] of files) {
-    const hash = await sha256(join(bin, name));
+    const hash = await sha256File(join(bin, name));
     if (hash !== pin) return `${name} mismatch: sha256 ${hash}`;
   }
   writeFileSync(stampPath, stamp);
@@ -120,7 +121,7 @@ export async function bootstrap(version: FfmpegBuild, toolsDir: string): Promise
     renameSync(`${zip}.part`, zip);
   }
   const size = Bun.file(zip).size;
-  const hash = await sha256(zip);
+  const hash = await sha256File(zip);
   if (size !== build.byteLength || hash !== build.sha256) {
     rmSync(zip);
     throw new ToolchainError(
