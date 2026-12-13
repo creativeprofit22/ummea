@@ -54,9 +54,11 @@ export function encoderCodecArgs(encoder: Encoder): string[] {
   }
 }
 
+export const DRAFT_ENCODER: Encoder = "libx264";
+
 export const draftCodecArgs = (): string[] => [
   "-c:v",
-  "libx264",
+  DRAFT_ENCODER,
   "-preset",
   "ultrafast",
   "-crf",

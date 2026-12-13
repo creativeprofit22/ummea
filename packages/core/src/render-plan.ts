@@ -3,6 +3,7 @@
 // compile-render-plan.ts, audio-mix.ts and ducking-intent.ts.
 import {
   colorFilter,
+  DRAFT_ENCODER,
   draftCodecArgs,
   encoderCodecArgs,
   encoderPixFmt,
@@ -729,7 +730,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     chains.push(g.chain);
     last = "g";
   }
-  const pix = quality === "draft" ? "yuv420p" : encoderPixFmt(encoder);
+  const pix = encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder);
   chains.push(`[${last}]${colorFilter(pix)}[vout]`);
   const videoFilter = chains.join(";");
 
