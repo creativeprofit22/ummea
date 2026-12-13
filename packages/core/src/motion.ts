@@ -53,7 +53,7 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
   return (t) => (t === 0 || t === 1 ? t : calcBezier(binarySubdivide(t, x1, x2), y1, y2));
 }
 
-export type SpringParams = { w0: number; zeta: number; wd: number; b: number; duration: number };
+type SpringParams = { w0: number; zeta: number; wd: number; b: number; duration: number };
 
 // Damped-spring displacement at `time` seconds (0 → 1, overshooting when underdamped).
 function springSolve({
@@ -129,7 +129,7 @@ export function steps(n: number, fromStart = false): Ease {
   return (t) => round(clampTo(t, 0, 1) * n) * (1 / n);
 }
 
-export type EasingSpec =
+type EasingSpec =
   | { kind: "linear" }
   | { kind: "steps"; n: number; fromStart: boolean }
   | { kind: "cubicBezier"; x1: number; y1: number; x2: number; y2: number }
@@ -184,7 +184,7 @@ export function parseEasing(descriptor: string): Ease | undefined {
 // Spring setup is costly, so each descriptor is parsed once. The schema rejects unknown easings,
 // so one here means validation was skipped: fail loudly rather than render the wrong curve.
 const eases = new Map<string, Ease>();
-export function easeOf(descriptor: string): Ease {
+function easeOf(descriptor: string): Ease {
   let ease = eases.get(descriptor);
   if (!ease) {
     ease = parseEasing(descriptor);

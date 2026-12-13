@@ -1,26 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_STYLE_PRESET,
-  MOTION_PRESETS,
   MOTION_PRESET_NAMES,
   applyCommands,
   compileRenderPlan,
   createFrameRate,
   motionPresetCommands,
-  motionPresetFrames,
-  motionPresetKeyframes,
-  motionPresetPose,
   punchInCommands,
-  parseEasing,
   transformAt,
   type Keyframe,
   type MediaInfo,
-  type MotionPresetName,
-  type PixelBox,
   type Project,
   type Transform,
   type TimelineItem,
 } from "./index";
+import { parseEasing } from "./motion";
+import {
+  MOTION_PRESETS,
+  motionPresetFrames,
+  motionPresetKeyframes,
+  motionPresetPose,
+  type MotionPresetName,
+  type PixelBox,
+} from "./motion-presets";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const identity: Transform = {

@@ -182,7 +182,7 @@ export const MOTION_PRESET_NAMES = Object.keys(MOTION_PRESETS) as [
   MotionPresetName,
   ...MotionPresetName[],
 ];
-export type MotionPresetChoice = MotionPresetName | "none";
+type MotionPresetChoice = MotionPresetName | "none";
 
 const REST: Readonly<Record<PresetProp, number>> = {
   x: 0,
@@ -208,7 +208,7 @@ function sampleTrack(keys: readonly PresetKey[] | undefined, prop: PresetProp, t
   return last[1];
 }
 
-export type MotionPresetPose = Record<PresetProp, number>;
+type MotionPresetPose = Record<PresetProp, number>;
 
 // The preset in diffusion units at `seconds` from its start.
 export function motionPresetPose(name: MotionPresetName, seconds: number): MotionPresetPose {
@@ -228,7 +228,7 @@ export function motionPresetFrames(name: MotionPresetName, rate: FrameRate): num
 }
 
 export type PixelBox = { x: number; y: number; width: number; height: number };
-export type MotionPresetOptions = {
+type MotionPresetOptions = {
   direction: "in" | "out";
   box: PixelBox;
   frame: { width: number; height: number };
@@ -322,7 +322,7 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
   return keys;
 }
 
-export type MotionPresetStyle = {
+type MotionPresetStyle = {
   readonly entrance: MotionPresetChoice;
   readonly exit: MotionPresetChoice;
 };

@@ -58,15 +58,6 @@ export {
   resolveStylePreset,
   stylePresetSchema,
 } from "./style-preset";
-export { parseEasing } from "./motion";
 export { IDENTITY_TRANSFORM, keyframeExpression, sampleKeyframes, transformAt } from "./keyframes";
 export { punchInCommands } from "./punch-in";
-export type { MotionPresetName, PixelBox } from "./motion-presets";
-export {
-  MOTION_PRESETS,
-  MOTION_PRESET_NAMES,
-  motionPresetCommands,
-  motionPresetFrames,
-  motionPresetKeyframes,
-  motionPresetPose,
-} from "./motion-presets";
+export { MOTION_PRESET_NAMES, motionPresetCommands } from "./motion-presets";
