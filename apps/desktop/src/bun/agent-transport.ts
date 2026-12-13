@@ -6,6 +6,7 @@ import {
   promptTokens,
   runAgent,
   type AgentTool,
+  type Policy,
   type QueryFn,
   type QueryParams,
   type RunResult,
@@ -30,6 +31,7 @@ export interface AgentRequest {
   readonly system: string;
   readonly prompt: string;
   readonly tools: readonly AgentTool[];
+  readonly policy?: Policy;
   readonly model?: string;
   readonly maxTurns?: number;
   readonly signal?: AbortSignal;
@@ -54,6 +56,7 @@ export function createAgentTransport(options: AgentTransportOptions) {
         system: request.system,
         prompt: request.prompt,
         tools: request.tools,
+        ...(request.policy ? { policy: request.policy } : {}),
         model: request.model ?? DEFAULT_AGENT_MODEL,
         ...(request.maxTurns !== undefined ? { maxTurns: request.maxTurns } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
