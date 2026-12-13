@@ -41,6 +41,27 @@ describe("parsers on recorded stderr", () => {
     expect(parseSilences(await read("audio-tail-silence.txt"))).toEqual([{ startS: 1, endS: 2 }]);
   });
 
+  test("tail-silence loudness: summary read, short-term all silent", async () => {
+    const loud = parseLoudness(await read("audio-tail-silence.txt"));
+    expect(loud.integratedLufs).toBe(-22.5);
+    expect(loud.truePeakDbfs).toBe(-18.1);
+    // 2 s of audio never fills the 3 s short-term window.
+    expect(loud.shortTerm.map((s) => s.lufs)).toEqual([null, null]);
+  });
+
+  test("all-silent audio reads as null loudness and null peak", async () => {
+    // Recorded from the pinned 8.1.2 build: 2 s anullsrc; summary I -70.0 LUFS, Peak -inf dBFS.
+    const text = await read("audio-silent.txt");
+    expect(parseSilences(text)).toEqual([{ startS: 0, endS: 2 }]);
+    const loud = parseLoudness(text);
+    expect(loud.integratedLufs).toBeNull();
+    expect(loud.truePeakDbfs).toBeNull();
+    expect(loud.shortTerm).toEqual([
+      { t: 1, lufs: null },
+      { t: 2, lufs: null },
+    ]);
+  });
+
   test("a silence left open throws instead of vanishing", () => {
     expect(() => parseSilences("[x] silence_start: 4.5")).toThrow("silence open at 4.5 s");
   });
