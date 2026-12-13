@@ -1,0 +1,8 @@
+#!/bin/sh
+# UI hard rule: staged design files need a confirmed uimaxxxing pre-flight, or a `Design-record: none <reason>` trailer.
+tool="C:/ggcoder-projects/uimaxxxing/tools/preflight/preflight.mjs"
+if [ -f "$tool" ]; then
+  node "$tool" verify --staged --msg "$1" || exit 1
+else
+  echo "commit-msg: uimaxxxing not found at $tool, design pre-flight skipped."
+fi
