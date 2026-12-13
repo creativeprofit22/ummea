@@ -33,4 +33,17 @@ describe("style preset", () => {
     expect(() => resolveStylePreset({ pacing: { shotMinS: 9 } })).toThrow(/shotMinS/);
     expect(() => resolveStylePreset({ caption: { minGapFrames: 1.5 } })).toThrow();
   });
+
+  test("an unknown top-level group is rejected, naming the key", () => {
+    const typo = { captions: { readingSpeedWide: 99 } } as unknown as Parameters<
+      typeof resolveStylePreset
+    >[0];
+    expect(() => resolveStylePreset(typo)).toThrow(/captions/);
+  });
+
+  test("an undefined override keeps the default", () => {
+    expect(
+      resolveStylePreset({ caption: { readingSpeedWide: undefined } }).caption.readingSpeedWide,
+    ).toBe(17);
+  });
 });

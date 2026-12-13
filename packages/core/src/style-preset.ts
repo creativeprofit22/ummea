@@ -103,14 +103,27 @@ export const DEFAULT_STYLE_PRESET: StylePreset = Object.freeze({
   }),
 }) as StylePreset;
 
+// Drops undefined entries so "not set" keeps the base value instead of failing the parse.
+function defined<T extends object>(group: Partial<T> | undefined): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(group ?? {}).filter(([, v]) => v !== undefined),
+  ) as Partial<T>;
+}
+
 export function resolveStylePreset(
   overrides: StylePresetOverrides = {},
   base: StylePreset = DEFAULT_STYLE_PRESET,
 ): StylePreset {
+  const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
+  if (unknown.length > 0) {
+    throw new Error(
+      `unknown style preset group: ${unknown.join(", ")} (expected pacing, caption, mix or motion)`,
+    );
+  }
   return stylePresetSchema.parse({
-    pacing: { ...base.pacing, ...overrides.pacing },
-    caption: { ...base.caption, ...overrides.caption },
-    mix: { ...base.mix, ...overrides.mix },
-    motion: { ...base.motion, ...overrides.motion },
+    pacing: { ...base.pacing, ...defined(overrides.pacing) },
+    caption: { ...base.caption, ...defined(overrides.caption) },
+    mix: { ...base.mix, ...defined(overrides.mix) },
+    motion: { ...base.motion, ...defined(overrides.motion) },
   });
 }
