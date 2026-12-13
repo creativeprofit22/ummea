@@ -4,7 +4,7 @@
 // degrees add to rest, times in seconds; keys without easing are linear; pivot is the box centre.
 // Advice and defaults only: callers may pick any preset or "none".
 import { CommandError, type Command } from "./commands";
-import { parseEasing, type Ease } from "./motion";
+import { easeBetween } from "./motion";
 import { transformAt } from "./keyframes";
 import type { FrameRate } from "./time";
 import type { Keyframe, Sequence, Transform, TransformProperty } from "./timeline";
@@ -186,16 +186,6 @@ const REST: Readonly<Record<PresetProp, number>> = {
   opacity: 1,
 };
 
-const eases = new Map<string, Ease>();
-const easeOf = (d: string): Ease => {
-  let e = eases.get(d);
-  if (!e) {
-    e = parseEasing(d) ?? ((t) => t);
-    eases.set(d, e);
-  }
-  return e;
-};
-
 // diffusion's keyframeTrack: hold outside the keys, left key's easing (linear when unset).
 function sampleTrack(keys: readonly PresetKey[] | undefined, prop: PresetProp, t: number): number {
   if (!keys?.length) return REST[prop];
@@ -207,7 +197,7 @@ function sampleTrack(keys: readonly PresetKey[] | undefined, prop: PresetProp, t
     const [t0, v0, e] = keys[i]!;
     const [t1, v1] = keys[i + 1]!;
     if (t < t0 || t > t1 || t1 <= t0) continue;
-    return v0 + (v1 - v0) * easeOf(e ?? "linear")((t - t0) / (t1 - t0));
+    return easeBetween(v0, v1, (t - t0) / (t1 - t0), e ?? "linear");
   }
   return last[1];
 }

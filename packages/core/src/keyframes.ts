@@ -1,6 +1,6 @@
 // Keyframe sampling for graphics and caption items. Ideas (hold before the first and after the last
 // key, the left key's easing drives each segment) from supa 7de30c35 motion/keyframes.ts; no import.
-import { easingExpression, parseEasing, type Ease } from "./motion";
+import { easeBetween, easingExpression } from "./motion";
 import type { Keyframe, Transform, TransformProperty } from "./timeline";
 
 export const DEFAULT_KEYFRAME_EASING = "easeInOut";
@@ -12,17 +12,6 @@ export const IDENTITY_TRANSFORM: Transform = {
   rotationMilliDegrees: 0,
   opacityPermille: 1000,
 };
-
-// Spring setup is costly, so each descriptor is parsed once.
-const eases = new Map<string, Ease>();
-function easeFor(descriptor: string): Ease {
-  let ease = eases.get(descriptor);
-  if (!ease) {
-    ease = parseEasing(descriptor) ?? ((t) => t);
-    eases.set(descriptor, ease);
-  }
-  return ease;
-}
 
 // Value of one property at an item-relative frame; undefined when the property has no keys.
 export function sampleKeyframes(
@@ -36,8 +25,7 @@ export function sampleKeyframes(
     if (key.frame > offset) {
       if (!left) return key.value;
       const k = (offset - left.frame) / (key.frame - left.frame);
-      const eased = easeFor(left.easing ?? DEFAULT_KEYFRAME_EASING)(k);
-      return left.value + (key.value - left.value) * eased;
+      return easeBetween(left.value, key.value, k, left.easing ?? DEFAULT_KEYFRAME_EASING);
     }
     left = key;
   }
@@ -128,8 +116,7 @@ export function keyframeRuns(
       const right = own[track.at + 1];
       if (!right) return left.value;
       const k = (n - left.frame) / (right.frame - left.frame);
-      const eased = easeFor(left.easing ?? DEFAULT_KEYFRAME_EASING)(k);
-      return left.value + (right.value - left.value) * eased;
+      return easeBetween(left.value, right.value, k, left.easing ?? DEFAULT_KEYFRAME_EASING);
     });
     const prev = runs.at(-1);
     if (prev && prev.values.every((v, i) => v === values[i])) prev.end = n;

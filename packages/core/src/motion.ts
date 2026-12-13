@@ -176,6 +176,21 @@ export function parseEasing(descriptor: string): Ease | undefined {
   }
 }
 
+// Spring setup is costly, so each descriptor is parsed once; unknown descriptors ease linearly.
+const eases = new Map<string, Ease>();
+export function easeOf(descriptor: string): Ease {
+  let ease = eases.get(descriptor);
+  if (!ease) {
+    ease = parseEasing(descriptor) ?? ((t) => t);
+    eases.set(descriptor, ease);
+  }
+  return ease;
+}
+
+// One eased segment: v0 at k = 0, v1 at k = 1.
+export const easeBetween = (v0: number, v1: number, k: number, descriptor: string): number =>
+  v0 + (v1 - v0) * easeOf(descriptor)(k);
+
 // 12 significant digits (far below the 1e-7 solver tolerance); negatives wrapped to embed anywhere.
 export const exprNumber = (v: number): string => {
   const r = Number(v.toPrecision(12));
