@@ -1,6 +1,6 @@
 # Agent layer: research decision (AGENT-R1)
 
-Researched 2026-12-12 with /research2 in decision mode. Research only: nothing here was built, run or benchmarked. Every speed claim marked "unverified" needs a `/bench` run in a later phase.
+Researched 2026-12-12 with /research2 in decision mode. Written as research before anything was built; the Route change below and the Tools "Built" table record what later phases built. Every speed claim marked "unverified" needs a `/bench` run in a later phase.
 
 Local sources: supa-video-produzah at `7de30c35` (cited as `7de30c35:<path>`, on `origin/main`), gg-framework-fork at `e4d8e2ca`, supah-crm at `e5b35f2`, and this repo. Corpus sources are pinned GitHub permalinks.
 
@@ -11,8 +11,8 @@ Scope: port vs depend, licence, which engine modules to keep, how a Claude-only 
 Owner decision, 2026-12-12: ummea reaches Claude through the owner's Claude plan, using the gg-framework-fork method. ummea runs its own pinned Claude Code (the binary that ships with `@anthropic-ai/claude-agent-sdk` 0.3.329, Claude Code 2.1.329) with its own login folder (`<app data>/claude-code/config`), driven through the Agent SDK's `query()`. Claude Code runs the agent loop, compaction and prompt caching.
 
 - Built: `packages/agent` holds the tool contract (from supa `tools/agent-tool.ts`, effects `read`/`write`), an in-process MCP tool server, the run driver and a cost estimate at API prices. The SDK `query` is injected, so the package never imports the SDK (dependency-ban test). `apps/desktop/src/bun/claude-code.ts` offers sign-in, status and sign-out; `agent-transport.ts` passes the real `query`. Provenance: `packages/agent/NOTICE.md`.
-- Superseded below: the "Decision" paragraph's `ModelTransport`, the module table's loop, compaction, Messages wire, session, children and approval-gate rows, the cache-breakpoint notes, the "Where it lands" lines for `apps/desktop/src/bun/agent/` with a Messages transport, Claude keys in the keychain via `Bun.secrets`, and the Bun transport request checks, and "Testing with a fake model" (now a fake Claude Code that talks to our tool server, `packages/agent/src/testing`).
-- Still stands: tools and their consolidation, `inspect_media`, media understanding, permission tiers (AGENT-2) and the prompt notes.
+- Superseded below: the "Decision" paragraph's `ModelTransport`, the module table's loop, compaction, Messages wire, session, children and approval-gate rows, the cache-breakpoint notes, the "Where it lands" lines for `apps/desktop/src/bun/agent/` with a Messages transport, Claude keys in the keychain via `Bun.secrets`, and the Bun transport request checks, and "Testing with a fake model" (now a fake Claude Code that talks to our tool server, `packages/agent/src/testing`). Also superseded and never built: the module table's `questions/` (ask-user), `tools/deferred-tools.ts` with `load_tools`, and `structured/` rows; the seam section's `ModelTransport` (the engine takes an injected `QueryFn`, `packages/agent/src/run.ts`); and the Prompt section (the built prompt is `packages/agent/src/prompt.ts`, with what was dropped in `packages/agent/NOTICE.md`).
+- Still stands: tools and their consolidation, `inspect_media`, media understanding, and permission tiers (AGENT-2, as reworded below to match `packages/agent/src/policy.ts`).
 - Risk: Anthropic's Agent SDK terms say third-party products may not offer claude.ai login without approval. Fine for the owner's own use; check before any release (compliance-guard), and keep an API-key route in mind.
 
 ## Decision
@@ -66,8 +66,8 @@ Supa's engine is 9,463 lines of shipped source (tests excluded) in 41 files.
 **Permission tiers (replace the gate).** Each tool declares its tier; arguments can raise it:
 
 - `auto`: local and undoable. It runs at once, and its edits land in the journal (`apps/desktop/src/bun/journal.ts` already records `actor: "agent"` and `runId`).
-- `budget`: a paid job. It runs if the run's budget covers the estimate, and refuses with a clear error when it doesn't.
-- `ask`: publishing, controlling other apps, scripts outside the sandbox, rights changes, or going over budget. It uses `ask_user`, and denies if the user says no or the request is aborted.
+- `budget`: a paid job. It runs without asking if the project's budget (set per project, never per run) covers the estimate. Over budget, it asks through the policy's injected ask; a missing or invalid estimate is denied.
+- `ask`: publishing, controlling other apps, scripts outside the sandbox, rights changes. It asks through the policy's injected ask (the app supplies it; there is no `ask_user` tool), and denies if the user says no or the request is aborted.
 
 No tool demands a "reason" field: drop supa's `presetReason` (`7de30c35:apps/desktop/src/agent/editorAgentPrompt.ts:49`).
 
@@ -120,7 +120,7 @@ Keep `ModelTransport` (`send(body, signal, context, onDelta)`, `7de30c35:package
 
 ## Tools
 
-**Built in AGENT-3 (8, eager; `apps/desktop/src/bun/video-tools.ts`):**
+**Built (10, eager; `apps/desktop/src/bun/video-tools.ts`):**
 
 | Tool              | Tier   | What it does                                                                                                    |
 | ----------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
@@ -130,6 +130,8 @@ Keep `ModelTransport` (`send(body, signal, context, onDelta)`, `7de30c35:package
 | `measure`         | auto   | Loudness, silences and scene cuts of the draft or an asset, with advice notes against the style preset.         |
 | `view_frames`     | auto   | Draft frames, asset seconds or a contact sheet, with an optional zoom region; 6 images per call, 20 per run.    |
 | `edit_timeline`   | auto   | A list of `@ummea/core` commands applied through the journal as one undo step.                                  |
+| `punch_in`        | auto   | Zooms every other segment between jump cuts on a track, journaled as one undo step.                             |
+| `motion_preset`   | auto   | Keys a named entrance and/or exit on an item, sized to its box, journaled as one undo step.                     |
 | `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                  |
 | `render_draft`    | auto   | Draft MP4 of a sequence at the current revision, reused until the next edit.                                    |
 
