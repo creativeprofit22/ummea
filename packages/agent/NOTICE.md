@@ -15,7 +15,9 @@ These files are adapted from supa-video-produzah (the owner's own code) at commi
 | `src/prompt.ts`              | `apps/desktop/src/agent/editorAgentPrompt.ts` (cut to ummea's tools, see below)   |
 
 Changes: tool effects are `read`/`write` (supa had `read`/`propose`/`job`); the approval gate,
-child-agent, job and deferred-loading fields are dropped; results are text, optionally with images; tool names are
+child-agent, job and deferred-loading fields are dropped; tools add a permission tier, a journaled
+flag, a cost estimate and a path list, and `assertValidTools` checks that each has a tier, budget tools
+have a cost and auto writes are journaled; results are text, optionally with images; tool names are
 checked against the shape Claude Code's MCP client accepts. The cost table is the same, rewritten
 in TypeScript; cache writes without a lifetime split are billed at the 1-hour rate instead of the
 5-minute rate, so the estimate never under-counts. The prompt keeps supa's role, work order, look
