@@ -10,7 +10,7 @@ prompt at most 6,000.
 
 | Part                                 | Characters |
 | ------------------------------------ | ---------- |
-| System prompt (`VIDEO_AGENT_PROMPT`) | 2,827      |
+| System prompt (`VIDEO_AGENT_PROMPT`) | 3,110      |
 | Tool list, all 10 tools              | 16,900     |
 | Total                                | 19,727     |
 
