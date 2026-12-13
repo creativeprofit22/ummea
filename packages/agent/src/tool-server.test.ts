@@ -160,6 +160,36 @@ describe("tool server", () => {
     expect(isError(await waiting)).toBe(true);
   });
 
+  it("never runs a tool once the run is already aborted", async () => {
+    let ran = false;
+    const edit = defineTool({
+      name: "edit",
+      description: "Records that it ran.",
+      parameters: z.object({}),
+      effect: "write",
+      tier: "auto",
+      journaled: true,
+      execute: async () => {
+        ran = true;
+        return "done";
+      },
+    });
+    const controller = new AbortController();
+    controller.abort();
+    const { request, calls } = connectClient({
+      signal: controller.signal,
+      tools: [edit],
+      timeoutMs: 1000,
+    });
+    const reply = await request("tools/call", { name: "edit", arguments: {} });
+    expect([isError(reply), resultText(reply), ran]).toEqual([
+      true,
+      'Tool "edit" was cancelled.',
+      false,
+    ]);
+    expect(calls).toHaveLength(1);
+  });
+
   it("rejects unknown methods with a JSON-RPC error", async () => {
     const { request } = connectClient();
     expect((await request("resources/list")).error).toEqual({

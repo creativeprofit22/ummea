@@ -2,7 +2,7 @@ import { addUsage, costMicroUsd, usageFromApi, ZERO_USAGE, type TokenUsage } fro
 import { createPolicy, type PermissionDecision, type Policy } from "./policy";
 import type { AgentTool } from "./tool";
 import { createToolServer, type ToolCallEvent, type ToolServer } from "./tool-server";
-import { asRecord, errorText } from "./util";
+import { asRecord, errorText, linkAbort } from "./util";
 
 // Drives one agent run through Claude Code via the Agent SDK's `query`, which the app injects.
 // These are the parts of the SDK's types this package uses, so it never imports the SDK.
@@ -90,9 +90,7 @@ const VERSION = "0.0.0";
 export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
   const started = performance.now();
   const controller = new AbortController();
-  const stop = () => controller.abort();
-  options.signal?.addEventListener("abort", stop, { once: true });
-  if (options.signal?.aborted) controller.abort();
+  const unlink = linkAbort(options.signal, controller);
 
   const reports: TurnReport[] = [];
   let open: { id: string | undefined; model: string; usage: TokenUsage } | undefined;
@@ -204,7 +202,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     if (controller.signal.aborted) return cancelled();
     return finish("error", "", errorText(error));
   } finally {
-    options.signal?.removeEventListener("abort", stop);
+    unlink();
     await server?.close().catch(() => undefined);
   }
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { checkToolOutput, WITHHELD_OUTPUT_TEXT } from "./output-check";
 import { assertValidTools, type AgentTool, type ToolImage } from "./tool";
-import { asRecord, errorText, formatIssues } from "./util";
+import { asRecord, errorText, formatIssues, linkAbort } from "./util";
 
 // Serves AgentTools as an in-process MCP server: the Agent SDK calls `connect` with its own
 // transport and relays Claude Code's JSON-RPC messages through it.
@@ -123,34 +123,33 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
     }
     const controller = new AbortController();
     running.set(id, controller);
-    const stop = () => controller.abort();
-    options.signal?.addEventListener("abort", stop, { once: true });
-    if (options.signal?.aborted) controller.abort();
+    const unlink = linkAbort(options.signal, controller);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const started = performance.now();
     let result: ToolCallResult;
     try {
-      const stopped = new Promise<ToolCallResult>((resolve) => {
-        timer = setTimeout(() => {
-          resolve(text(`Tool "${name}" timed out after ${timeoutMs / 1000} s.`, true));
-          controller.abort();
-        }, timeoutMs);
-        controller.signal.addEventListener(
-          "abort",
-          () => resolve(text(`Tool "${name}" was cancelled.`, true)),
-          { once: true },
-        );
-      });
-      const ran = tool
-        .execute(parsed.data, { signal: controller.signal, toolCallId: String(id) })
-        .then((returned) => toResult(tool, returned));
-      result = await Promise.race([ran, stopped]);
+      const cancelled = text(`Tool "${name}" was cancelled.`, true);
+      // An abort that fired before the listener below is never re-dispatched to it.
+      if (controller.signal.aborted) result = cancelled;
+      else {
+        const stopped = new Promise<ToolCallResult>((resolve) => {
+          timer = setTimeout(() => {
+            resolve(text(`Tool "${name}" timed out after ${timeoutMs / 1000} s.`, true));
+            controller.abort();
+          }, timeoutMs);
+          controller.signal.addEventListener("abort", () => resolve(cancelled), { once: true });
+        });
+        const ran = tool
+          .execute(parsed.data, { signal: controller.signal, toolCallId: String(id) })
+          .then((returned) => toResult(tool, returned));
+        result = await Promise.race([ran, stopped]);
+      }
     } catch (error) {
       result = text(errorText(error), true);
     } finally {
       clearTimeout(timer);
       running.delete(id);
-      options.signal?.removeEventListener("abort", stop);
+      unlink();
     }
     options.onCall?.({
       name,
