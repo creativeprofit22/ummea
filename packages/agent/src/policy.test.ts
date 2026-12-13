@@ -160,6 +160,41 @@ describe("createPolicy", () => {
     expect(asked).toHaveLength(0);
   });
 
+  it("names a thrown cost-estimate error in the denial", async () => {
+    const probed = defineTool({
+      name: "transcribe",
+      description: "Transcribe.",
+      parameters: z.object({}),
+      effect: "read",
+      tier: "budget",
+      costMicroUsd: async () => {
+        throw new Error("ffprobe exited 1");
+      },
+      execute: ok,
+    });
+    const policy = createPolicy({
+      tools: [probed],
+      projectId: "p",
+      roots,
+      budget: memoryBudget(1),
+    });
+    const failed = await policy.decide("transcribe", {}, signal);
+    expect(failed.behavior === "deny" && failed.message).toContain("ffprobe exited 1");
+  });
+
+  it("reports a broken ask channel instead of a refusal", async () => {
+    const policy = createPolicy({
+      tools,
+      roots,
+      ask: async () => {
+        throw new Error("webview gone");
+      },
+    });
+    const decision = await policy.decide("publish", { target: "youtube" }, signal);
+    expect(decision.behavior === "deny" && decision.message).toContain("webview gone");
+    expect(decision.behavior === "deny" && decision.message).not.toContain("said no");
+  });
+
   it("treats a missing budget as zero", async () => {
     const { asked, ask } = recordingAsk(false);
     const policy = createPolicy({ tools, projectId: "p", roots, ask });

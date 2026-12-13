@@ -45,6 +45,8 @@ export interface Policy {
 }
 
 const deny = (message: string): PermissionDecision => ({ behavior: "deny", message });
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 // String check only (no symlink resolution); fine while tools take paths the app built.
 export function normalisePath(path: string): string | null {
@@ -87,7 +89,14 @@ export function createPolicy(options: PolicyOptions): Policy {
       return deny(
         `${request.tool} needs the user's OK, which can't be given here. Skip it and tell the user.`,
       );
-    const approved = await options.ask(request, signal).catch(() => false);
+    let approved: boolean;
+    try {
+      approved = await options.ask(request, signal);
+    } catch (error) {
+      return deny(
+        `Couldn't ask the user about ${request.tool}: ${errorMessage(error)}. Tell the user.`,
+      );
+    }
     return approved ? true : deny(`The user said no to ${request.tool}. Don't retry it as is.`);
   };
 
@@ -125,10 +134,14 @@ export function createPolicy(options: PolicyOptions): Policy {
         return answer === true ? allow : answer;
       }
 
-      // A cost estimate that throws (for example a failed probe) counts as no estimate.
-      const cost = await (async () => (await tool.costMicroUsd?.(args)) ?? Number.NaN)().catch(
-        () => Number.NaN,
-      );
+      let cost: number;
+      try {
+        cost = (await tool.costMicroUsd?.(args)) ?? Number.NaN;
+      } catch (error) {
+        return deny(
+          `${tool.name} has no valid cost estimate (${errorMessage(error)}), so it can't run. Tell the user.`,
+        );
+      }
       if (!Number.isFinite(cost) || cost < 0)
         return deny(`${tool.name} has no valid cost estimate, so it can't run. Tell the user.`);
       const state = account?.budget.get(account.projectId);
