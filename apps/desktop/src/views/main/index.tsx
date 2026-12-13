@@ -1,16 +1,13 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Electroview } from "electrobun/view";
-import type { GpuStatus, ShellRPC } from "../../shared/rpc-schema";
-import type { ClaudeSignInResult } from "../../shared/rpc-schema";
+import type { ClaudeSignInResult, ShellRPC } from "../../shared/rpc-schema";
 import { ClaudeAccount } from "./claude-account";
-import { gpuLabel, shellViewRPCConfig } from "./handlers";
+import { shellViewRPCConfig } from "./handlers";
 
-let setGpu: (status: GpuStatus) => void = () => {};
 let signInDone: (result: ClaudeSignInResult) => void = () => {};
 const rpc = Electroview.defineRPC<ShellRPC>(
   shellViewRPCConfig({
-    onGpuStatus: (status) => setGpu(status),
     onClaudeSignInDone: (result) => signInDone(result),
   }),
 );
@@ -25,21 +22,8 @@ const describe = (error: MediaError | null) =>
 function App() {
   const [src, setSrc] = useState<string | null>(null);
   const [video, setVideo] = useState("loading");
-  const [gpu, setGpuState] = useState<GpuStatus | null>(null);
 
   useEffect(() => {
-    setGpu = setGpuState;
-    // Pull the current status: pushes sent before mount were dropped.
-    rpc.request
-      .gpuStatus()
-      .then(setGpuState)
-      .catch((error: unknown) =>
-        setGpuState({
-          state: "failed",
-          adapter: null,
-          error: `gpuStatus failed: ${String(error)}`,
-        }),
-      );
     rpc.request
       .sampleVideo()
       .then((v) => setSrc(v.url))
@@ -77,7 +61,6 @@ function App() {
         />
       )}
       <p>video: {video}</p>
-      <p>webgpu: {gpuLabel(gpu)}</p>
     </main>
   );
 }

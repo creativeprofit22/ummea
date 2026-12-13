@@ -2,8 +2,8 @@ import { expect, mock, test } from "bun:test";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
 import { COMMAND_TIMEOUT_MS } from "../bun/claude-code";
 import { claudeAccount, readyMarker, readyTime, shellBunRPCConfig } from "../bun/rpc";
-import { afterSignIn, gpuLabel, planLabel, shellViewRPCConfig } from "../views/main/handlers";
-import type { GpuStatus, ShellRPC, ViewReady } from "./rpc-schema";
+import { afterSignIn, planLabel, shellViewRPCConfig } from "../views/main/handlers";
+import type { ShellRPC, ViewReady } from "./rpc-schema";
 
 type Handler = (message: unknown) => void;
 
@@ -19,17 +19,14 @@ function linkedTransports(): [RPCTransport, RPCTransport] {
   return [side(0), side(1)];
 }
 
-const current: GpuStatus = { state: "failed", adapter: null, error: "no adapter" };
 const video = { path: "C:/app/views/main/sample.mp4", url: "views://main/sample.mp4" };
 
 function setup() {
   const ready = mock((_ready: ViewReady) => {});
-  const gpu = mock((_status: GpuStatus) => {});
   const bun = defineElectrobunRPC<ShellRPC, "bun">(
     "bun",
     shellBunRPCConfig({
       sampleVideo: () => video,
-      gpuStatus: () => current,
       onReady: ready,
       account: claudeAccount({
         claude: () => Promise.reject(new Error("unused")),
@@ -41,12 +38,12 @@ function setup() {
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">(
     "webview",
-    shellViewRPCConfig({ onGpuStatus: gpu, onClaudeSignInDone: () => {} }),
+    shellViewRPCConfig({ onClaudeSignInDone: () => {} }),
   );
   const [a, b] = linkedTransports();
   bun.setTransport(a);
   view.setTransport(b);
-  return { bun, view, ready, gpu };
+  return { view, ready };
 }
 
 test("window asks the main process for the sample video", async () => {
@@ -67,14 +64,6 @@ test("viewReady reaches the main process; malformed ones are dropped", async () 
   });
 });
 
-test("main process sends GPU status to the window", async () => {
-  const { bun, gpu } = setup();
-  const status = { state: "ok" as const, adapter: "NVIDIA GeForce GTX 1080", error: null };
-  bun.send.gpuStatus(status);
-  await Bun.sleep(0);
-  expect(gpu).toHaveBeenCalledWith(status);
-});
-
 test("startup bench fails loudly when the video failed", () => {
   expect(readyTime(readyMarker({ ms: 1, videoOk: true }, 1234))).toBe(1234);
   const failed = readyMarker(
@@ -82,18 +71,6 @@ test("startup bench fails loudly when the video failed", () => {
     1234,
   );
   expect(() => readyTime(failed)).toThrow("failed: MEDIA_ERR_SRC_NOT_SUPPORTED (4): x");
-});
-
-test("GPU still starting is not shown as a failure", () => {
-  expect(gpuLabel({ state: "starting", adapter: null, error: null })).toBe("starting");
-  expect(gpuLabel({ state: "failed", adapter: null, error: "no adapter" })).toBe(
-    "failed: no adapter",
-  );
-});
-
-test("window pulls the current GPU status it may have missed before mounting", async () => {
-  const { view } = setup();
-  expect(await view.request.gpuStatus()).toEqual(current);
 });
 
 test("plan label names the Claude plan", () => {
@@ -118,6 +95,6 @@ test("a finished sign-in only changes a sign-in still on screen", () => {
 });
 
 test("the window waits longer than Claude Code's own command limit", () => {
-  const config = shellViewRPCConfig({ onGpuStatus: () => {}, onClaudeSignInDone: () => {} });
+  const config = shellViewRPCConfig({ onClaudeSignInDone: () => {} });
   expect(config.maxRequestTime ?? 1000).toBeGreaterThan(COMMAND_TIMEOUT_MS);
 });

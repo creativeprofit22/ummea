@@ -19,7 +19,6 @@ export default {
     },
     mac: { bundleCEF: false },
     linux: { bundleCEF: false },
-    // bundleWGPU ships Dawn so GpuWindow can get a WebGPU device.
-    win: { bundleCEF: false, bundleWGPU: true },
+    win: { bundleCEF: false },
   },
 } satisfies ElectrobunConfig;

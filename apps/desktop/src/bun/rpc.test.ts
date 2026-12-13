@@ -66,7 +66,6 @@ function setup(
     "bun",
     shellBunRPCConfig({
       sampleVideo: () => ({ path: "", url: "" }),
-      gpuStatus: () => ({ state: "starting", adapter: null, error: null }),
       onReady: () => {},
       account,
     }),

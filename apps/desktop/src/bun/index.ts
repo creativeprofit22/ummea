@@ -1,9 +1,8 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BrowserView, BrowserWindow, PATHS, Utils } from "electrobun/main";
-import type { GpuStatus, ShellRPC } from "../shared/rpc-schema";
+import type { ShellRPC } from "../shared/rpc-schema";
 import { createClaudeCode, type ClaudeCode } from "./claude-code";
-import { startGpu } from "./gpu";
 import { chooseEncoder, loadSettings } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
@@ -22,7 +21,6 @@ const journalStart = performance.now();
 const journal = openJournal(join(Utils.paths.userData, "ummea.db"));
 log(`journal ready in ${Math.round(performance.now() - journalStart)} ms`);
 process.on("exit", () => journal.close());
-let lastGpu: GpuStatus = { state: "starting", adapter: null, error: null };
 
 // Created on first use; a missing pinned binary logs a line and is retried next time.
 // UMMEA_CLAUDE_DIR: a separate login folder, for trying sign-in without touching the real one.
@@ -41,7 +39,6 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
       path: join(PATHS.VIEWS_FOLDER, "main", "sample.mp4"),
       url: "views://main/sample.mp4",
     }),
-    gpuStatus: () => lastGpu,
     account: claudeAccount({
       claude,
       // UMMEA_NO_BROWSER: test runs show the link without opening a browser tab.
@@ -67,14 +64,6 @@ new BrowserWindow({
   rpc,
 });
 log(`window opened in ${sinceStart()} ms`);
-
-void startGpu({
-  log,
-  report: (status) => {
-    lastGpu = status;
-    rpc.send.gpuStatus(status);
-  },
-});
 
 // Encoder probe runs off the startup path; the pinned FFmpeg is fetched here on first launch.
 const settings = loadSettings(join(Utils.paths.userData, "settings.json"), log);

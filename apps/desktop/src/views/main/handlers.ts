@@ -1,16 +1,5 @@
 import type { ElectrobunRPCConfig } from "electrobun/rpc";
-import type {
-  ClaudeSignInResult,
-  ClaudeStatus,
-  GpuStatus,
-  ShellRPC,
-} from "../../shared/rpc-schema";
-
-export function gpuLabel(gpu: GpuStatus | null): string {
-  if (gpu === null || gpu.state === "starting") return "starting";
-  if (gpu.state === "ok") return `ok, adapter ${gpu.adapter}`;
-  return `failed: ${gpu.error ?? "unknown"}`;
-}
+import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
 
 export function planLabel(status: ClaudeStatus): string {
   const plan = status.subscriptionType;
@@ -38,7 +27,6 @@ export function afterSignIn(state: AccountState, result: ClaudeSignInResult): Ac
 }
 
 export function shellViewRPCConfig(deps: {
-  onGpuStatus: (status: GpuStatus) => void;
   onClaudeSignInDone: (result: ClaudeSignInResult) => void;
 }): ElectrobunRPCConfig<ShellRPC, "webview"> {
   return {
@@ -47,7 +35,6 @@ export function shellViewRPCConfig(deps: {
     handlers: {
       requests: {},
       messages: {
-        gpuStatus: (status) => deps.onGpuStatus(status),
         claudeSignInDone: (result) => deps.onClaudeSignInDone(result),
       },
     },

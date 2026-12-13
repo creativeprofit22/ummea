@@ -2,7 +2,6 @@ import type { ElectrobunRPCConfig } from "electrobun/rpc";
 import type {
   ClaudeSignInResult,
   ClaudeStatus,
-  GpuStatus,
   SampleVideo,
   ShellRPC,
   ViewReady,
@@ -114,7 +113,6 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
 
 export type ShellDeps = {
   sampleVideo: () => SampleVideo;
-  gpuStatus: () => GpuStatus;
   onReady: (ready: ViewReady) => void;
   account: ClaudeAccount;
 };
@@ -124,7 +122,6 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
     handlers: {
       requests: {
         sampleVideo: () => deps.sampleVideo(),
-        gpuStatus: () => deps.gpuStatus(),
         claudeStatus: () => deps.account.status(),
         claudeSignInStart: () => deps.account.signInStart(),
         claudeSignInCode: async (params) => {
