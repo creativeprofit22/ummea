@@ -1,0 +1,410 @@
+// Named entrance/exit motions. Numbers ported from diffusion-studio-2 @9186df4
+// lib/motion-presets.data.ts, which fitted them from third-party reference videos: numbers only,
+// no assets. Units: x/y = box offset in box widths/heights, scale/opacity multiply rest, rotation
+// degrees add to rest, times in seconds; keys without easing are linear; pivot is the box centre.
+// Advice and defaults only: callers may pick any preset or "none".
+import { CommandError, type Command } from "./commands";
+import { parseEasing, type Ease } from "./motion";
+import type { FrameRate } from "./time";
+import type { Keyframe, Sequence, Transform, TransformProperty } from "./timeline";
+
+type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity";
+// [time s, value, easing into the next key]
+type PresetKey = readonly [number, number, string?];
+type MotionPresetData = {
+  readonly source: string;
+  readonly duration: number;
+  readonly tracks: Readonly<Partial<Record<PresetProp, readonly PresetKey[]>>>;
+};
+
+export const MOTION_PRESETS = {
+  slam: {
+    source: "supah-coder-launch 12-e1",
+    duration: 0.2708,
+    tracks: {
+      x: [
+        [0, -0.169, "cubicBezier(0.2509,1.2201,0.5346,0.9369)"],
+        [0.1815, 0],
+      ],
+      y: [
+        [0, -0.0392, "cubicBezier(0.2468,0.7757,0.4822,0.7053)"],
+        [0.087, 0],
+      ],
+      scale: [
+        [0, 1.3309, "cubicBezier(0.1969,0.9238,0.1095,0.92)"],
+        [0.2708, 1],
+      ],
+      rotation: [
+        [0, 1.1132, "cubicBezier(0.0003,0.2871,0.6907,1.3395)"],
+        [0.2667, 0],
+      ],
+      opacity: [[0, 1]],
+    },
+  },
+  pop: {
+    source: "headshot whats-card",
+    duration: 0.2,
+    tracks: {
+      x: [
+        [0, 0.5633, "cubicBezier(0.0268,0.6758,0.4616,0.9309)"],
+        [0.2, 0],
+      ],
+      y: [
+        [0, -0.5156],
+        [0.0333, -0.2072, "cubicBezier(0.4064,0.0375,0.5612,1.0188)"],
+        [0.1, -0.0844, "cubicBezier(0.1826,0.1329,0.2521,0.8739)"],
+        [0.2, 0],
+      ],
+      scale: [
+        [0, 0.5462, "strong"],
+        [0.0333, 1],
+      ],
+      rotation: [
+        [0, -1.2227],
+        [0.0333, -2.6206, "cubicBezier(0.4104,0.5422,0.7337,0.8439)"],
+        [0.2, 0],
+      ],
+      opacity: [[0, 1]],
+    },
+  },
+  tiltIn: {
+    source: "headshot a-tag",
+    duration: 0.2333,
+    tracks: {
+      x: [
+        [0, 0.544],
+        [0.0333, 0.544, "cubicBezier(0.6315,0.9154,0.6494,0.9109)"],
+        [0.2333, 0],
+      ],
+      y: [
+        [0, -1.1006],
+        [0.0333, -1.1006, "cubicBezier(0.1511,0.3976,0.5793,1.012)"],
+        [0.2333, 0],
+      ],
+      scale: [
+        [0, 0.9817],
+        [0.1133, 0.9817, "cubicBezier(0.3815,0.6122,0.7123,0.9252)"],
+        [0.2333, 1],
+      ],
+      rotation: [
+        [0, -23.1718],
+        [0.0333, -23.1718],
+        [0.0667, -9.2673],
+        [0.1, -8.7356, "cubicBezier(0.2408,0.6357,0.6413,0.8911)"],
+        [0.2333, 0],
+      ],
+      opacity: [
+        [0, 0.0572],
+        [0.0333, 1],
+        [0.0667, 1],
+        [0.1007, 1],
+      ],
+    },
+  },
+  cursorDrag: {
+    source: "headshot cursor",
+    duration: 0.4667,
+    tracks: {
+      x: [
+        [0, -2.4779],
+        [0.2666, -2.4779, "cubicBezier(1,1.3679,0.4523,0.6958)"],
+        [0.4464, 0],
+      ],
+      y: [
+        [0, 2.1089],
+        [0.2657, 2.1089, "cubicBezier(0.8552,1.1939,0.3926,0.6441)"],
+        [0.4667, 0],
+      ],
+      scale: [
+        [0, 1.2646],
+        [0.2377, 1.2646, "cubicBezier(0.7402,0.2697,0.1668,-0.4097)"],
+        [0.4333, 0.8158, "cubicBezier(0,0,0.4217,0.4964)"],
+        [0.4667, 1],
+      ],
+      rotation: [
+        [0, 2.0634],
+        [0.3667, 2.0634],
+        [0.4, 0],
+      ],
+      opacity: [
+        [0, 0.0014, "cubicBezier(0.3352,0.4361,0.4795,0.6179)"],
+        [0.2211, 1],
+        [0.4, 1, "cubicBezier(0,0.4169,0.4061,0.7517)"],
+        [0.4667, 1],
+      ],
+    },
+  },
+  rockSlide: {
+    source: "headshot rock-card",
+    duration: 0.2,
+    tracks: {
+      x: [
+        [0, 0.1264],
+        [0.0334, 0.0696, "cubicBezier(0.2309,0.4352,0.5572,0.991)"],
+        [0.2, 0],
+      ],
+      y: [
+        [0, 0.3148],
+        [0.0334, 0.13, "cubicBezier(0.5636,0.9728,0.3205,0.4983)"],
+        [0.1667, 0],
+      ],
+      scale: [
+        [0, 1.3698, "easeIn"],
+        [0.0667, 1.1952, "cubicBezier(0,0.2373,0.5506,0.8743)"],
+        [0.1667, 1.0307],
+        [0.2, 1],
+      ],
+      rotation: [
+        [0, -3.2642],
+        [0.0334, -0.2085],
+        [0.0667, 2.3113, "snappy"],
+        [0.1334, 0.8043, "snappy"],
+        [0.2, 0],
+      ],
+      opacity: [
+        [0, 0.7426],
+        [0.0334, 1],
+        [0.1005, 1],
+      ],
+    },
+  },
+} as const satisfies Record<string, MotionPresetData>;
+
+export type MotionPresetName = keyof typeof MOTION_PRESETS;
+export const MOTION_PRESET_NAMES = Object.keys(MOTION_PRESETS) as [
+  MotionPresetName,
+  ...MotionPresetName[],
+];
+export type MotionPresetChoice = MotionPresetName | "none";
+
+const REST: Readonly<Record<PresetProp, number>> = {
+  x: 0,
+  y: 0,
+  scale: 1,
+  rotation: 0,
+  opacity: 1,
+};
+
+const eases = new Map<string, Ease>();
+const easeOf = (d: string): Ease => {
+  let e = eases.get(d);
+  if (!e) {
+    e = parseEasing(d) ?? ((t) => t);
+    eases.set(d, e);
+  }
+  return e;
+};
+
+// diffusion's keyframeTrack: hold outside the keys, left key's easing (linear when unset).
+function sampleTrack(keys: readonly PresetKey[] | undefined, prop: PresetProp, t: number): number {
+  if (!keys?.length) return REST[prop];
+  const first = keys[0]!;
+  const last = keys.at(-1)!;
+  if (keys.length === 1 || t <= first[0]) return first[1];
+  if (t >= last[0]) return last[1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [t0, v0, e] = keys[i]!;
+    const [t1, v1] = keys[i + 1]!;
+    if (t < t0 || t > t1 || t1 <= t0) continue;
+    return v0 + (v1 - v0) * easeOf(e ?? "linear")((t - t0) / (t1 - t0));
+  }
+  return last[1];
+}
+
+export type MotionPresetPose = Record<PresetProp, number>;
+
+// The preset in diffusion units at `seconds` from its start.
+export function motionPresetPose(name: MotionPresetName, seconds: number): MotionPresetPose {
+  const tracks: MotionPresetData["tracks"] = MOTION_PRESETS[name].tracks;
+  return {
+    x: sampleTrack(tracks.x, "x", seconds),
+    y: sampleTrack(tracks.y, "y", seconds),
+    scale: sampleTrack(tracks.scale, "scale", seconds),
+    rotation: sampleTrack(tracks.rotation, "rotation", seconds),
+    opacity: sampleTrack(tracks.opacity, "opacity", seconds),
+  };
+}
+
+// Frames from the first key to the rest pose (the last key lands on this frame).
+export function motionPresetFrames(name: MotionPresetName, rate: FrameRate): number {
+  return Math.ceil((MOTION_PRESETS[name].duration * rate.numerator) / rate.denominator - 1e-9);
+}
+
+export type PixelBox = { x: number; y: number; width: number; height: number };
+export type MotionPresetOptions = {
+  direction: "in" | "out";
+  box: PixelBox;
+  frame: { width: number; height: number };
+  rate: FrameRate;
+  length: number;
+  rest: Transform;
+};
+
+const PROPERTIES: readonly TransformProperty[] = [
+  "positionXPermille",
+  "positionYPermille",
+  "scaleXPermille",
+  "scaleYPermille",
+  "rotationMilliDegrees",
+  "opacityPermille",
+];
+
+// One preset pose as an ummea transform: the box keeps its own centre as pivot although ummea
+// transforms pivot on the frame centre. Scale and rotation are rounded first and the position
+// is solved from the rounded values, so rounding leaves at most half a permille of drift.
+function toTransform(pose: MotionPresetPose, o: MotionPresetOptions): Transform {
+  const { rest, box } = o;
+  const { width: W, height: H } = o.frame;
+  const rad = (milli: number) => (milli / 180_000) * Math.PI;
+  const turn = (milli: number, x: number, y: number): [number, number] => {
+    const [c, s] = [Math.cos(rad(milli)), Math.sin(rad(milli))];
+    return [c * x - s * y, s * x + c * y];
+  };
+  const scaleX = Math.max(1, Math.round(rest.scaleXPermille * pose.scale));
+  const scaleY = Math.max(1, Math.round(rest.scaleYPermille * pose.scale));
+  const rotation = Math.round(rest.rotationMilliDegrees + pose.rotation * 1000);
+  const opacity = Math.min(1000, Math.max(0, Math.round(rest.opacityPermille * pose.opacity)));
+  const cx = box.x + box.width / 2 - W / 2;
+  const cy = box.y + box.height / 2 - H / 2;
+  const s0x = rest.scaleXPermille / 1000;
+  const s0y = rest.scaleYPermille / 1000;
+  const [rx, ry] = turn(rest.rotationMilliDegrees, s0x * cx, s0y * cy);
+  const [nx, ny] = turn(rotation, (scaleX / 1000) * cx, (scaleY / 1000) * cy);
+  const px = (W * rest.positionXPermille) / 1000 + rx + pose.x * box.width * s0x - nx;
+  const py = (H * rest.positionYPermille) / 1000 + ry + pose.y * box.height * s0y - ny;
+  return {
+    positionXPermille: Math.round((px / W) * 1000),
+    positionYPermille: Math.round((py / H) * 1000),
+    scaleXPermille: scaleX,
+    scaleYPermille: scaleY,
+    rotationMilliDegrees: rotation,
+    opacityPermille: opacity,
+  };
+}
+
+// Drops keys on a straight line between their neighbours (exact integer test), so linear
+// interpolation still hits every sampled value on its frame.
+function prune(keys: Keyframe[]): Keyframe[] {
+  const out: Keyframe[] = [];
+  for (const key of keys) {
+    while (out.length >= 2) {
+      const a = out.at(-2)!;
+      const b = out.at(-1)!;
+      if (
+        (b.value - a.value) * (key.frame - a.frame) !==
+        (key.value - a.value) * (b.frame - a.frame)
+      )
+        break;
+      out.pop();
+    }
+    out.push(key);
+  }
+  return out;
+}
+
+// Keyframes (item-relative frames, linear between frames) for one entrance or exit. The entrance
+// runs from frame 0 and lands exactly on rest; the exit is the entrance backwards, leaving rest
+// and ending on the item's last frame. Properties that never leave rest get no keys.
+export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOptions): Keyframe[] {
+  const span = motionPresetFrames(name, o.rate);
+  if (span > o.length - 1) {
+    throw new CommandError(
+      "invalid_command",
+      `The ${name} ${o.direction === "in" ? "entrance" : "exit"} needs ${span + 1} frames; the item has ${o.length}. Lengthen the item or pick a shorter preset.`,
+    );
+  }
+  const start = o.direction === "in" ? 0 : o.length - 1 - span;
+  const samples: { frame: number; t: Transform }[] = [];
+  for (let i = 0; i <= span; i++) {
+    const back = o.direction === "in" ? i : span - i;
+    const seconds = (back * o.rate.denominator) / o.rate.numerator;
+    samples.push({ frame: start + i, t: toTransform(motionPresetPose(name, seconds), o) });
+  }
+  const keys: Keyframe[] = [];
+  for (const property of PROPERTIES) {
+    if (samples.every((s) => s.t[property] === o.rest[property])) continue;
+    const own = samples.map((s): Keyframe => ({
+      property,
+      frame: s.frame,
+      value: s.t[property],
+      easing: "linear",
+    }));
+    keys.push(...prune(own));
+  }
+  return keys;
+}
+
+export type MotionPresetStyle = {
+  readonly entrance: MotionPresetChoice;
+  readonly exit: MotionPresetChoice;
+};
+
+// One setProperty command giving the item an entrance and/or exit. Unset choices come from the
+// style preset; "none" skips one. Keys on other properties stay.
+export function motionPresetCommands(
+  sequence: Sequence,
+  itemId: string,
+  choice: { entrance?: MotionPresetChoice | undefined; exit?: MotionPresetChoice | undefined },
+  style: MotionPresetStyle,
+): Command[] {
+  const item = sequence.tracks.flatMap((t) => t.items).find((i) => i.id === itemId);
+  if (!item) throw new CommandError("unknown_item", `Item ${itemId} does not exist`);
+  if (item.kind === "caption") {
+    throw new CommandError(
+      "invalid_command",
+      "Caption items take no motion preset yet; use a graphics item for an animated title.",
+    );
+  }
+  if (item.kind !== "video" && item.kind !== "image" && item.kind !== "graphics") {
+    throw new CommandError("invalid_command", `A ${item.kind} item has no picture to animate`);
+  }
+  const W = sequence.width;
+  const H = sequence.height;
+  let box: PixelBox = { x: 0, y: 0, width: W, height: H };
+  if (item.kind === "graphics" && item.layers.length > 0) {
+    const l = Math.min(...item.layers.map((g) => g.box.xPermille));
+    const t = Math.min(...item.layers.map((g) => g.box.yPermille));
+    const r = Math.max(...item.layers.map((g) => g.box.xPermille + g.box.widthPermille));
+    const b = Math.max(...item.layers.map((g) => g.box.yPermille + g.box.heightPermille));
+    box = {
+      x: (l * W) / 1000,
+      y: (t * H) / 1000,
+      width: ((r - l) * W) / 1000,
+      height: ((b - t) * H) / 1000,
+    };
+  }
+  const entrance = choice.entrance ?? style.entrance;
+  const exit = choice.exit ?? style.exit;
+  const length = item.range.out.value - item.range.in.value;
+  const base = {
+    box,
+    frame: { width: W, height: H },
+    rate: sequence.rate,
+    length,
+    rest: item.transform,
+  };
+  const inFrames = entrance === "none" ? -1 : motionPresetFrames(entrance, sequence.rate);
+  const outFrames = exit === "none" ? -1 : motionPresetFrames(exit, sequence.rate);
+  if (inFrames >= 0 && outFrames >= 0 && inFrames + outFrames > length - 1) {
+    throw new CommandError(
+      "invalid_command",
+      `The ${entrance} entrance and ${exit} exit need ${inFrames + outFrames + 1} frames; the item has ${length}. Lengthen the item or set entrance or exit to "none".`,
+    );
+  }
+  const made = [
+    ...(entrance === "none" ? [] : motionPresetKeyframes(entrance, { ...base, direction: "in" })),
+    ...(exit === "none" ? [] : motionPresetKeyframes(exit, { ...base, direction: "out" })),
+  ].filter((k) => item.kind === "graphics" || k.property !== "opacityPermille");
+  const touched = new Set(made.map((k) => k.property));
+  const keys: Keyframe[] = (item.keyframes ?? []).filter((k) => !touched.has(k.property));
+  for (const property of touched) {
+    for (const key of made) {
+      if (key.property !== property) continue;
+      const prev = keys.at(-1);
+      // The entrance's last key and the exit's first can share a frame; both are the rest value.
+      if (prev?.property === property && prev.frame === key.frame) continue;
+      keys.push(key);
+    }
+  }
+  return [{ type: "setProperty", target: "item", id: item.id, key: "keyframes", value: keys }];
+}

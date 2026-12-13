@@ -1,0 +1,377 @@
+import { describe, expect, test } from "bun:test";
+import {
+  DEFAULT_STYLE_PRESET,
+  MOTION_PRESETS,
+  MOTION_PRESET_NAMES,
+  applyCommands,
+  compileRenderPlan,
+  createFrameRate,
+  motionPresetCommands,
+  motionPresetFrames,
+  motionPresetKeyframes,
+  motionPresetPose,
+  parseEasing,
+  transformAt,
+  type Keyframe,
+  type MediaInfo,
+  type MotionPresetName,
+  type PixelBox,
+  type Project,
+  type Transform,
+  type TimelineItem,
+} from "./index";
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const identity: Transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+const moved: Transform = {
+  positionXPermille: 40,
+  positionYPermille: -25,
+  scaleXPermille: 1_200,
+  scaleYPermille: 1_100,
+  rotationMilliDegrees: 4_000,
+  opacityPermille: 900,
+};
+
+// diffusion-studio-2 keyframeTrack semantics, written out independently: hold outside the keys,
+// left key's easing into the next, linear when unset.
+type Prop = "x" | "y" | "scale" | "rotation" | "opacity";
+const REST = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
+function diffusion(name: MotionPresetName, t: number): Record<Prop, number> {
+  const tracks = MOTION_PRESETS[name].tracks as Partial<
+    Record<Prop, readonly (readonly [number, number, string?])[]>
+  >;
+  const at = (prop: Prop): number => {
+    const keys = tracks[prop];
+    if (!keys) return REST[prop];
+    if (t <= keys[0]![0]) return keys[0]![1];
+    for (let i = 0; i < keys.length - 1; i++) {
+      const [t0, v0, e] = keys[i]!;
+      const [t1, v1] = keys[i + 1]!;
+      if (t >= t0 && t <= t1 && t1 > t0)
+        return v0 + (v1 - v0) * parseEasing(e ?? "linear")!((t - t0) / (t1 - t0));
+    }
+    return keys.at(-1)![1];
+  };
+  return {
+    x: at("x"),
+    y: at("y"),
+    scale: at("scale"),
+    rotation: at("rotation"),
+    opacity: at("opacity"),
+  };
+}
+
+const rad = (deg: number) => (deg / 180) * Math.PI;
+const turn = (deg: number, x: number, y: number) => [
+  Math.cos(rad(deg)) * x - Math.sin(rad(deg)) * y,
+  Math.sin(rad(deg)) * x + Math.cos(rad(deg)) * y,
+];
+// Where ummea draws the box centre under transform `t` (frame-centre pivot, as in draw.ts).
+function centreOnScreen(t: Transform, box: PixelBox, W: number, H: number): number[] {
+  const cx = box.x + box.width / 2 - W / 2;
+  const cy = box.y + box.height / 2 - H / 2;
+  const [x, y] = turn(
+    t.rotationMilliDegrees / 1000,
+    (t.scaleXPermille / 1000) * cx,
+    (t.scaleYPermille / 1000) * cy,
+  );
+  return [
+    W / 2 + (W * t.positionXPermille) / 1000 + x!,
+    H / 2 + (H * t.positionYPermille) / 1000 + y!,
+  ];
+}
+
+const FRAMES = [
+  { W: 1080, H: 1920, box: { x: 120, y: 1300, width: 600, height: 220 } },
+  { W: 1920, H: 1080, box: { x: 1300, y: 140, width: 500, height: 300 } },
+];
+const RATES = [30, 60];
+const LENGTH = 90;
+
+describe("motion presets against the diffusion curves", () => {
+  for (const name of MOTION_PRESET_NAMES)
+    for (const { W, H, box } of FRAMES)
+      for (const fps of RATES)
+        for (const direction of ["in", "out"] as const)
+          for (const rest of [identity, moved])
+            test(`${name} ${direction} ${W}x${H} ${fps} fps${rest === moved ? " moved rest" : ""}`, () => {
+              const rate = createFrameRate(fps, 1);
+              const keys = motionPresetKeyframes(name, {
+                direction,
+                box,
+                frame: { width: W, height: H },
+                rate,
+                length: LENGTH,
+                rest,
+              });
+              const item = { range: { in: { value: 0 } }, transform: rest, keyframes: keys };
+              const span = motionPresetFrames(name, rate);
+              const first = direction === "in" ? 0 : LENGTH - 1 - span;
+              const timeAt = (f: number) => (direction === "in" ? f : LENGTH - 1 - f) / fps;
+              const restCentre = centreOnScreen(rest, box, W, H);
+              const check = (f: number) => {
+                const want = diffusion(name, timeAt(f));
+                const got = transformAt(item, f);
+                const [x, y] = centreOnScreen(got, box, W, H);
+                const s0x = rest.scaleXPermille / 1000;
+                const s0y = rest.scaleYPermille / 1000;
+                expect(Math.abs(x! - (restCentre[0]! + want.x * box.width * s0x))).toBeLessThan(1);
+                expect(Math.abs(y! - (restCentre[1]! + want.y * box.height * s0y))).toBeLessThan(1);
+                const rot = rest.rotationMilliDegrees / 1000 + want.rotation;
+                expect(Math.abs(got.rotationMilliDegrees / 1000 - rot)).toBeLessThan(0.002);
+                expect(Math.abs(got.scaleXPermille / 1000 - s0x * want.scale)).toBeLessThan(0.002);
+                expect(Math.abs(got.scaleYPermille / 1000 - s0y * want.scale)).toBeLessThan(0.002);
+                const op = Math.min(1, (rest.opacityPermille / 1000) * want.opacity);
+                expect(Math.abs(got.opacityPermille / 1000 - op)).toBeLessThan(0.002);
+              };
+              // Start, settle, and each property's peak (largest deviation from rest).
+              const frames = Array.from({ length: span + 1 }, (_, i) => first + i);
+              const peaks = (["x", "y", "scale", "rotation", "opacity"] as const).map((p) =>
+                frames.reduce((best, f) =>
+                  Math.abs(diffusion(name, timeAt(f))[p] - REST[p]) >
+                  Math.abs(diffusion(name, timeAt(best))[p] - REST[p])
+                    ? f
+                    : best,
+                ),
+              );
+              const start = direction === "in" ? first : LENGTH - 1;
+              const settle = direction === "in" ? span : first;
+              for (const f of new Set([start, settle, ...peaks])) check(f);
+              // Settles exactly on rest, and holds rest outside the motion.
+              expect(transformAt(item, settle)).toEqual(rest);
+              expect(transformAt(item, direction === "in" ? LENGTH - 1 : 0)).toEqual(rest);
+              for (const k of keys) {
+                expect(k.easing).toBe("linear");
+                expect(k.frame).toBeGreaterThanOrEqual(0);
+                expect(k.frame).toBeLessThanOrEqual(LENGTH - 1);
+              }
+            });
+});
+
+describe("motion preset values", () => {
+  const at = (
+    name: MotionPresetName,
+    box: PixelBox = { x: 490, y: 910, width: 100, height: 100 },
+  ) =>
+    motionPresetKeyframes(name, {
+      direction: "in",
+      box,
+      frame: { width: 1080, height: 1920 },
+      rate: createFrameRate(30, 1),
+      length: 60,
+      rest: identity,
+    });
+  const first = (keys: Keyframe[], property: Keyframe["property"]) =>
+    keys.find((k) => k.property === property && k.frame === 0)?.value;
+
+  test("the first frame is the literal preset data", () => {
+    expect(first(at("slam"), "scaleXPermille")).toBe(1331);
+    expect(first(at("slam"), "rotationMilliDegrees")).toBe(1113);
+    expect(first(at("pop"), "scaleYPermille")).toBe(546);
+    expect(first(at("tiltIn"), "opacityPermille")).toBe(57);
+    expect(first(at("cursorDrag"), "rotationMilliDegrees")).toBe(2063);
+    expect(first(at("rockSlide"), "scaleXPermille")).toBe(1370);
+    expect(motionPresetPose("slam", 0).scale).toBe(1.3309);
+  });
+
+  test("properties that never leave rest get no keys", () => {
+    expect(at("slam").some((k) => k.property === "opacityPermille")).toBe(false);
+    expect(at("pop").some((k) => k.property === "opacityPermille")).toBe(false);
+  });
+
+  test("offsets double when the box doubles", () => {
+    const small = first(
+      at("slam", { x: 440, y: 910, width: 200, height: 100 }),
+      "positionXPermille",
+    )!;
+    const big = first(
+      at("slam", { x: 340, y: 910, width: 400, height: 100 }),
+      "positionXPermille",
+    )!;
+    expect(small).toBe(Math.round((-0.169 * 200 * 1000) / 1080));
+    expect(Math.abs(big - 2 * small)).toBeLessThanOrEqual(1);
+  });
+
+  test("a preset longer than the item is a clear error", () => {
+    expect(() =>
+      motionPresetKeyframes("cursorDrag", {
+        direction: "in",
+        box: { x: 0, y: 0, width: 10, height: 10 },
+        frame: { width: 1080, height: 1920 },
+        rate: createFrameRate(30, 1),
+        length: 10,
+        rest: identity,
+      }),
+    ).toThrow("needs 16 frames; the item has 10");
+  });
+});
+
+const time = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const SEQ = id(10);
+const CLIP = id(1);
+function project(
+  items: TimelineItem[],
+  kind: "video" | "graphics" | "caption" = "graphics",
+): Project {
+  return {
+    id: id(99),
+    name: "P",
+    assets: [{ id: CLIP, name: "clip", path: "C:/m/clip.mp4", media: "video" }],
+    sequences: [
+      {
+        id: SEQ,
+        name: "S",
+        rate: { numerator: 30, denominator: 1 },
+        width: 1920,
+        height: 1080,
+        audioSampleRate: 48_000,
+        tracks: [{ id: id(20), kind, items }],
+      },
+    ],
+    activeSequenceId: SEQ,
+  };
+}
+const graphic = (length: number, keyframes?: Keyframe[]): TimelineItem => ({
+  id: id(40),
+  kind: "graphics",
+  range: { in: time(0), out: time(length) },
+  transform: identity,
+  layers: [
+    {
+      kind: "rect",
+      box: { xPermille: 600, yPermille: 100, widthPermille: 300, heightPermille: 150 },
+      color: "#ff0000",
+    },
+    {
+      kind: "text",
+      box: { xPermille: 620, yPermille: 200, widthPermille: 200, heightPermille: 100 },
+      text: "Hi",
+      color: "#ffffff",
+      fontSizePermille: 50,
+    },
+  ],
+  ...(keyframes ? { keyframes } : {}),
+});
+const clip = (length: number): TimelineItem => ({
+  id: id(30),
+  kind: "video",
+  range: { in: time(0), out: time(length) },
+  source: { kind: "asset", assetId: CLIP },
+  sourceIn: time(0),
+  transform: identity,
+  gainMilliDecibels: 0,
+});
+const style = DEFAULT_STYLE_PRESET.motion;
+const keysOf = (p: Project, n = 0) =>
+  (p.sequences[0]!.tracks[0]!.items[n] as { keyframes?: Keyframe[] }).keyframes ?? [];
+
+describe("motionPresetCommands", () => {
+  test("defaults come from the style preset and the result is a valid timeline", () => {
+    const p = project([graphic(60)]);
+    const commands = motionPresetCommands(p.sequences[0]!, id(40), {}, style);
+    expect(commands).toHaveLength(1);
+    const next = applyCommands(p, commands).project;
+    const keys = keysOf(next);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(Math.max(...keys.map((k) => k.frame))).toBe(
+      motionPresetFrames("pop", createFrameRate(30, 1)),
+    );
+  });
+
+  test("entrance and exit can share the rest frame", () => {
+    const p = project([graphic(13)]);
+    const commands = motionPresetCommands(p.sequences[0]!, id(40), { exit: "pop" }, style);
+    const keys = keysOf(applyCommands(p, commands).project);
+    expect(Math.max(...keys.map((k) => k.frame))).toBe(12);
+  });
+
+  test("replaces only the properties the presets touch", () => {
+    const opacity: Keyframe[] = [
+      { property: "opacityPermille", frame: 0, value: 0 },
+      { property: "opacityPermille", frame: 10, value: 1000 },
+    ];
+    const position: Keyframe = { property: "positionXPermille", frame: 30, value: 500 };
+    const p = project([graphic(60, [...opacity, position])]);
+    const commands = motionPresetCommands(p.sequences[0]!, id(40), { entrance: "slam" }, style);
+    const keys = keysOf(applyCommands(p, commands).project);
+    expect(keys.filter((k) => k.property === "opacityPermille")).toEqual(opacity);
+    expect(keys).not.toContainEqual(position);
+    expect(keys.some((k) => k.property === "scaleXPermille")).toBe(true);
+  });
+
+  test('"none" skips both, keeping existing keys', () => {
+    const key: Keyframe = { property: "scaleXPermille", frame: 5, value: 1200 };
+    const p = project([graphic(60, [key])]);
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(40),
+      { entrance: "none", exit: "none" },
+      style,
+    );
+    expect(keysOf(applyCommands(p, commands).project)).toEqual([key]);
+  });
+
+  test("too short an item names the frames needed and the fix", () => {
+    const p = project([graphic(12)]);
+    expect(() =>
+      motionPresetCommands(p.sequences[0]!, id(40), { entrance: "pop", exit: "pop" }, style),
+    ).toThrow(
+      'need 13 frames; the item has 12. Lengthen the item or set entrance or exit to "none"',
+    );
+  });
+
+  test("caption items are refused with the alternative", () => {
+    const caption: TimelineItem = {
+      id: id(50),
+      kind: "caption",
+      range: { in: time(0), out: time(60) },
+      text: "Hello",
+    };
+    const p = project([caption], "caption");
+    expect(() => motionPresetCommands(p.sequences[0]!, id(50), {}, style)).toThrow(
+      "use a graphics item",
+    );
+  });
+
+  test("a video item gets no opacity keys and still renders", () => {
+    const p = project([clip(90)], "video");
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(30),
+      { entrance: "tiltIn", exit: "rockSlide" },
+      style,
+    );
+    const next = applyCommands(p, commands).project;
+    const keys = keysOf(next);
+    expect(keys.some((k) => k.property === "opacityPermille")).toBe(false);
+    expect(keys.some((k) => k.property === "rotationMilliDegrees")).toBe(true);
+    const media: MediaInfo = {
+      durationUs: 10_000_000,
+      video: {
+        width: 1920,
+        height: 1080,
+        rate: { numerator: 30, denominator: 1 },
+        codec: "h264",
+        pixFmt: "yuv420p",
+      },
+      audio: [],
+    };
+    const plan = compileRenderPlan({
+      project: next,
+      sequenceId: SEQ,
+      media: new Map([[CLIP, media]]),
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+    });
+    expect(plan.videoFilter).toContain("perspective");
+    expect(plan.videoFilter.length).toBeLessThan(60_000);
+  });
+});

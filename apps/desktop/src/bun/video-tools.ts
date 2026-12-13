@@ -9,7 +9,9 @@ import { join } from "node:path";
 import { defineTool, type AgentTool, type ToolImage, type ToolReturn } from "@ummea/agent";
 import {
   DEFAULT_STYLE_PRESET,
+  MOTION_PRESET_NAMES,
   commandSchema,
+  motionPresetCommands,
   punchInCommands,
   renderSize,
   type Project,
@@ -593,6 +595,28 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     },
   });
 
+  const motionChoice = z.enum(["none", ...MOTION_PRESET_NAMES]).optional();
+  const motionPreset = journaledTool(target, {
+    name: "motion_preset",
+    description:
+      'Key a named entrance and/or exit on a video, image or graphics item, sized to its box, as one undo step. Unset uses the style preset; "none" skips one.',
+    parameters: z.object({
+      sequenceId: uuid,
+      itemId: uuid,
+      entrance: motionChoice,
+      exit: motionChoice,
+    }),
+    toCommands: ({ sequenceId, itemId, entrance, exit }, project) => {
+      const sequence = project.sequences.find((s) => s.id === sequenceId);
+      if (!sequence) throw new Error(`No sequence ${sequenceId}. Check the ids in read_project.`);
+      if (!sequence.tracks.some((t) => t.items.some((i) => i.id === itemId)))
+        throw new Error(
+          `No item ${itemId} in sequence ${sequenceId}. Check the ids in read_project.`,
+        );
+      return motionPresetCommands(sequence, itemId, { entrance, exit }, style.motion);
+    },
+  });
+
   const undo = defineTool({
     name: "undo",
     description:
@@ -650,6 +674,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     viewFrames,
     editTimeline,
     punchIn,
+    motionPreset,
     undo,
     renderDraft,
   ];

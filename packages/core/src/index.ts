@@ -36,3 +36,4 @@ export * from "./style-preset";
 export * from "./motion";
 export * from "./keyframes";
 export * from "./punch-in";
+export * from "./motion-presets";

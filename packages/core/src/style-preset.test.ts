@@ -74,4 +74,14 @@ describe("style preset", () => {
     expect(() => resolveStylePreset({ motion: { blurSamples: 0 } })).toThrow();
     expect(() => resolveStylePreset({ motion: { blurSamples: 2.5 } })).toThrow();
   });
+
+  test("entrance and exit default to pop and none, and any preset can be picked", () => {
+    expect(resolveStylePreset().motion).toMatchObject({ entrance: "pop", exit: "none" });
+    const p = resolveStylePreset({ motion: { entrance: "slam", exit: "rockSlide" } });
+    expect(p.motion).toMatchObject({ entrance: "slam", exit: "rockSlide" });
+    expect(resolveStylePreset({ motion: { entrance: "none" } }).motion.entrance).toBe("none");
+    expect(() =>
+      resolveStylePreset({ motion: { entrance: "wobble" as unknown as "pop" } }),
+    ).toThrow();
+  });
 });

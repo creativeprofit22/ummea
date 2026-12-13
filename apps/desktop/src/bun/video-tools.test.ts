@@ -259,6 +259,7 @@ describe("video tools", () => {
       view_frames: "auto",
       edit_timeline: "auto",
       punch_in: "auto",
+      motion_preset: "auto",
       undo: "auto",
       render_draft: "auto",
     });
@@ -449,6 +450,30 @@ describe("video tools", () => {
     journal.close();
   });
 
+  test("motion_preset keys an entrance as one undo step, and errors name the fix", async () => {
+    const { call, journal } = setup();
+    await call("edit_timeline", { commands: placeClip(30) });
+    const done = await call("motion_preset", { sequenceId: SEQ, itemId: id(30), entrance: "slam" });
+    expect(done.content).toStartWith("Done.");
+    const item = () => journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items[0]!;
+    const keys = (item() as { keyframes?: { property: string }[] }).keyframes ?? [];
+    expect(keys.some((k) => k.property === "scaleXPermille")).toBe(true);
+    expect(keys.some((k) => k.property === "opacityPermille")).toBe(false);
+    const short = await call("motion_preset", {
+      sequenceId: SEQ,
+      itemId: id(30),
+      entrance: "cursorDrag",
+      exit: "cursorDrag",
+    });
+    expect(short).toMatchObject({ isError: true });
+    expect(short.content).toContain('set entrance or exit to "none"');
+    const missing = await call("motion_preset", { sequenceId: SEQ, itemId: id(77) });
+    expect(missing.content).toContain("Check the ids in read_project");
+    expect((await call("undo", { steps: 1 })).content).toStartWith("Undid 1 step.");
+    expect((item() as { keyframes?: unknown[] }).keyframes ?? []).toEqual([]);
+    journal.close();
+  });
+
   test("read_transcript prices itself from the probed length, and nothing once cached", async () => {
     const { tools } = setup();
     const transcript = tools.find((tool) => tool.name === "read_transcript")!;
@@ -459,8 +484,8 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(9);
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(16_500);
+    expect(listed.map((tool) => tool.name)).toHaveLength(10);
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(17_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });
