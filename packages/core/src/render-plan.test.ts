@@ -12,6 +12,7 @@ import {
   type Track,
   type TimelineItem,
 } from "./index";
+import { punchInCommands } from "./punch-in";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
@@ -413,33 +414,78 @@ describe("keyed video and image items", () => {
     expect(plain).not.toContain("perspective");
   });
 
-  test("keys add pad, gbrap and a per-frame perspective, overlaid at -2", () => {
+  // Expressions hold escaped \; so split only on bare ones.
+  const chainsOf = (f: string) => f.split(/(?<!\\);/);
+
+  test("a ramp then a hold: per-frame perspective on the ramp, a plain resize on the hold", () => {
     const keys = [
       { property: "scaleXPermille" as const, frame: 0, value: 1_000, easing: "linear" },
       { property: "scaleXPermille" as const, frame: 30, value: 2_000 },
     ];
-    const f = plan([videoTrack(keyed(keys))]).videoFilter;
-    const chain = f.split(";").find((c) => c.startsWith("[0:v:0]"))!;
-    expect(chain).toContain(
-      "pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,pad=544:964:2:2:color=black@0,format=gbrap,perspective=",
+    const p = plan([videoTrack(keyed(keys))]);
+    expect(p.inputs).toHaveLength(2);
+    expect(p.inputs[1]).toEqual(p.inputs[0]);
+    const chains = chainsOf(p.videoFilter);
+    expect(chains[1]).toBe(
+      "[0:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,30\\,89)',scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,scale=w='max(1\\,round(iw*1080/540))':h='max(1\\,round(ih*960/960))':flags=lanczos,format=rgba,pad=1080:960:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+0.000000/TB[v0]",
     );
-    expect(chain).toContain(
-      "x0='272-(0+(if(lt((in-1)\\,0)\\,1000\\,if(lt((in-1)\\,30)\\,1000+1000*(((in-1)-0)/30)\\,2000)))*0.272)'",
+    expect(chains[2]).toBe(
+      "[base][v0]overlay=x=-270:y=0:format=auto:eof_action=pass:enable='between(t\\,0.983334\\,2.983334)'[c0b0]",
     );
-    expect(chain).toContain("y0='482-(482)'");
-    expect(chain).toMatch(
-      /:sense=destination:eval=frame:interpolation=linear,setpts=PTS\+0\.000000\/TB\[v0\]$/,
+    expect(chains[3]).toContain(
+      "[1:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,0\\,29)',scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,pad=544:964:2:2:color=black@0,format=gbrap,perspective=",
     );
-    expect(f).toContain("[base][v0]overlay=x=-2:y=-2:format=auto");
+    expect(chains[3]).toContain(
+      "x0='st(10\\,in-1)\\;272-(0+(if(lt(ld(10)\\,0)\\,1000\\,if(lt(ld(10)\\,30)\\,1000+1000*((ld(10)-0)/30)\\,2000)))*0.272)'",
+    );
+    expect(chains[3]).toMatch(
+      /:sense=destination:eval=frame:interpolation=linear,setpts=PTS\+0\.000000\/TB\[v0k1\]$/,
+    );
+    expect(chains[4]).toBe(
+      "[c0b0][v0k1]overlay=x=-2:y=-2:format=auto:eof_action=pass:enable='between(t\\,-0.016666\\,0.983334)'[c0]",
+    );
     expect(plan([videoTrack(keyed(keys))], "export").videoFilter).toContain("interpolation=cubic");
   });
 
-  test("rotation keys rotate the corners through one register", () => {
+  test("an all-moving item keeps one chain: rotation through one register, no select", () => {
     const f = plan([
       videoTrack(keyed([{ property: "rotationMilliDegrees", frame: 0, value: 10_000 }])),
     ]).videoFilter;
+    expect(f).toContain("fps=30/1,pad=544:964:2:2:color=black@0,format=gbrap,perspective=");
     expect(f).toContain("x0='st(9\\,(10000)*");
     expect(f).toContain("cos(ld(9))");
+    expect(f).not.toContain("select=");
+    expect(f).toContain("[base][v0]overlay=x=-2:y=-2:format=auto");
+  });
+
+  test("punch-in pays eval=frame only on its ramp; no-zoom frames draw like an unkeyed item", () => {
+    const item = clip(30, 0, 90);
+    const sequence = project([videoTrack(item)]).sequences[0]!;
+    const [command] = punchInCommands(sequence, id(20), [30, 60], { rampFrames: 6 });
+    const keys = (command as { value: Keyframe[] }).value;
+    const p = plan([videoTrack({ ...item, keyframes: keys } as TimelineItem)], "export");
+    const chains = chainsOf(p.videoFilter);
+    expect(p.inputs).toHaveLength(3);
+    expect(chains[1]).toBe(
+      "[0:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,0\\,30)+between(n\\,60\\,89)',scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+0.000000/TB[v0]",
+    );
+    expect(chains[3]).toContain("select='between(n\\,36\\,59)'");
+    expect(chains[3]).toContain("pad=1188:2112:");
+    expect(chains[4]).toContain("overlay=x=-54:y=-96:");
+    expect(chains[5]).toContain("select='between(n\\,31\\,35)'");
+    expect(chains[5]).toContain("x0='st(10\\,in-1+31)\\;");
+    expect(p.videoFilter.split("eval=frame").length - 1).toBe(1);
+    expect(chains[5]).toContain(":eval=frame:interpolation=cubic,");
+  });
+
+  test("an unkeyed item's chain is unchanged next to a keyed item, and plans repeat exactly", () => {
+    const zoomed = { ...keyed(zoom([0, 20])), id: id(31) } as TimelineItem;
+    const tracks = [videoTrack(clip(30, 0, 90)), { ...videoTrack(zoomed), id: id(21) }];
+    const plain = chainsOf(plan([videoTrack(clip(30, 0, 90))]).videoFilter);
+    const both = plan(tracks).videoFilter;
+    expect(chainsOf(both).slice(0, 3)).toEqual(plain.slice(0, 3));
+    expect(plan(tracks, "export").videoFilter).toBe(plan(tracks, "export").videoFilter);
+    expect(both).toBe(plan(tracks).videoFilter);
   });
 
   test("a 3-segment bezier zoom stays under 6 KB of video filter", () => {

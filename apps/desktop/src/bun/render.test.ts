@@ -316,6 +316,51 @@ describe("render", () => {
     rmSync(out);
   }, 30_000);
 
+  test("held and moving windows meet without a seam", async () => {
+    const scale = (frame: number, value: number, easing: string): Keyframe[] =>
+      (["scaleXPermille", "scaleYPermille"] as const).map((property) => ({
+        property,
+        frame,
+        value,
+        easing,
+      }));
+    // Identity hold to 10, eased ramp to 16, steps(1) hold to 30, identity after.
+    const keyframes: Keyframe[] = [
+      ...scale(10, 1_000, "easeOut"),
+      ...scale(16, 1_500, "steps(1)"),
+      ...scale(30, 1_000, "steps(1)"),
+    ];
+    const track: Track = {
+      id: id(20),
+      kind: "video",
+      items: [
+        {
+          id: id(30),
+          kind: "video",
+          range: range(0, 34),
+          source: { kind: "asset", assetId: id(3) },
+          sourceIn: t(0),
+          transform,
+          gainMilliDecibels: 0,
+          keyframes,
+        },
+      ],
+    };
+    const p = project([track]);
+    p.assets.push({ id: id(3), name: "box", path: boxClip, media: "video" });
+    const out = join(dir, "seam.mp4");
+    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+    const frames = [9, 10, 13, 15, 16, 29, 30];
+    const edges = await Promise.all(frames.map((frame) => boxEdges(out, frame)));
+    for (const [i, frame] of frames.entries()) {
+      const s = sampleKeyframes(keyframes, "scaleXPermille", frame)! / 1000;
+      const want = { left: 80 - 20 * s, right: 80 + 20 * s, top: 45 - 10 * s, bottom: 45 + 10 * s };
+      for (const edge of ["left", "right", "top", "bottom"] as const)
+        expect(Math.abs(edges[i]![edge] - want[edge])).toBeLessThanOrEqual(1);
+    }
+    rmSync(out);
+  }, 30_000);
+
   test("a second render waits for the first", async () => {
     const order: string[] = [];
     const tag = (name: string) => (line: string) => order.push(`${name}: ${line}`);

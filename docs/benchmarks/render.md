@@ -95,6 +95,40 @@ Stopped after 10 of 10 runs.
 1 run re-done because the machine was busy.
 ```
 
+## RENDER-2 rerun (keyed video pays only while it moves)
+
+Same punch-in fixture as MOTION-3. A keyed item is now split by what each frame needs, each part reading its own copy of the input and keeping only its frames: no-zoom frames draw like unkeyed video, held zooms are a plain resize placed on even pixels (within 1 px), and only the 10 moving ramp frames run `perspective` with per-frame corners.
+
+- Rejected: one chain with gated `perspective` instances (held cubic resampling still ran on every held frame), and one input `split` into branches (FFmpeg queued the frames in every gap; peak memory grew with gap length).
+- Cubic vs linear: held frames no longer resample, so the setting only touches the ramp frames. Linear was not faster in a local run, and moving frame 303 differs by 50.4 dB PSNR, so export keeps cubic. Held frame 450 from the resize path vs the old `perspective` path: 47.6 dB PSNR; stills look the same.
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export is 70–83% higher on renderMs than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 25 s | 🔴 **70–83% higher** |
+| timeline-60s-1080x1920 | 25 s | 🔴 **76% higher** (draft 14 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 14 s | 25 s |
+| CPU time | 81 s | 121 s |
+| Peak memory | 573 MB | 1,677 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```
+
 ## Loudness
 
 Target -16 LUFS, true peak -1.5 dBTP. Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):

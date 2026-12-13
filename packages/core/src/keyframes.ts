@@ -101,3 +101,39 @@ export function keyframeExpression(
     .reduceRight((rest, e, i) => (rest ? `if(eq(ld(5),${i}),${e},${rest})` : e), "");
   return hold(`(${select};ld(6)+ld(7)*${dispatch})`);
 }
+
+export type KeyframeRun = { start: number; end: number; values: number[] };
+
+// Consecutive item-relative frames 0..length-1 whose sampled values (one per property, in order) are
+// identical, merged into runs. Same sampling as sampleKeyframes, one pointer per property.
+export function keyframeRuns(
+  keys: readonly Keyframe[],
+  properties: readonly TransformProperty[],
+  base: Transform,
+  length: number,
+): KeyframeRun[] {
+  const tracks = properties.map((property) => ({
+    own: keys.filter((key) => key.property === property),
+    at: -1,
+    base: base[property],
+  }));
+  const runs: KeyframeRun[] = [];
+  for (let n = 0; n < length; n++) {
+    const values = tracks.map((track) => {
+      const { own } = track;
+      if (own.length === 0) return track.base;
+      while (track.at + 1 < own.length && own[track.at + 1]!.frame <= n) track.at++;
+      if (track.at < 0) return own[0]!.value;
+      const left = own[track.at]!;
+      const right = own[track.at + 1];
+      if (!right) return left.value;
+      const k = (n - left.frame) / (right.frame - left.frame);
+      const eased = easeFor(left.easing ?? DEFAULT_KEYFRAME_EASING)(k);
+      return left.value + (right.value - left.value) * eased;
+    });
+    const prev = runs.at(-1);
+    if (prev && prev.values.every((v, i) => v === values[i])) prev.end = n;
+    else runs.push({ start: n, end: n, values });
+  }
+  return runs;
+}
