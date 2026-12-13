@@ -63,7 +63,7 @@ Supa's engine is 9,463 lines of shipped source (tests excluded) in 41 files.
 | `tools/approval-gate.ts`, `tools/argument-digest.ts`                                                                       | Drop as written           | It denies every non-read tool without a handler and binds one approval per call (`agent-engine.md:113-133`). That is the proposal-then-approve flow AGENTS.md forbids. Replace it with a ~30-line tier check (below).                                                                                                                                                                                 |
 | Desktop specialists (`run_specialists`), writer helpers (`run_helpers`, `run_review`)                                      | Drop                      | No measured gain (see above); they also add prompt sections.                                                                                                                                                                                                                                                                                                                                          |
 
-**Permission tiers (replace the gate).** Each tool declares its tier; arguments can raise it:
+**Permission tiers (replace the gate).** Each tool declares its tier:
 
 - `auto`: local and undoable. It runs at once, and its edits land in the journal (`apps/desktop/src/bun/journal.ts` already records `actor: "agent"` and `runId`).
 - `budget`: a paid job. It runs without asking if the project's budget (set per project, never per run) covers the estimate. Over budget, it asks through the policy's injected ask; a missing or invalid estimate is denied.
