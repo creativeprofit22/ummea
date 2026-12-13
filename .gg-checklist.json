@@ -2,18 +2,18 @@
   "version": 1,
   "items": {
     "agent-setup": {
-      "checkedAt": "2026-12-13T17:13:57.114Z",
-      "commit": "a1dd0b2",
-      "uncommittedChanges": false,
+      "checkedAt": "2026-12-13T20:14:58.493Z",
+      "commit": "b49202d",
+      "uncommittedChanges": true,
       "result": "pass",
-      "summary": "AGENTS.md exists; its generated block and command notes match the code today; project commands and skills cover recurring polish/bench work.",
+      "summary": "AGENTS.md exists, its commands and gotchas match the code, and the project has the uimaxxxing commands and bench configs its recurring work needs.",
       "findings": [],
       "evidence": [
-        "Read package.json, apps/desktop/package.json, .githooks/pre-commit, pre-push, .gitignore, .gg/hooks.json",
-        "Confirmed toolchain.ts UMMEA_FFMPEG_DIR, secrets.ts keychain, journal.ts, startup.ts build requirement, bootstrap-ffmpeg.ts",
-        "Confirmed .gg/commands/polish.md, .gg/style-pack.md, .gg/bench/*.json exist; AGENTS.md 19164 bytes (<20 KB rule)",
-        "Scope: AGENTS.md generated block and hand-written commands/paths it names",
-        "Not checked: uimaxxxing external files under C:/ggcoder-projects, contents of .gg/skills"
+        "Read package.json, apps/desktop/package.json, .githooks/*, ci.yml, electrobun.config.ts, toolchain.ts, index.ts, secrets.ts, set-assemblyai-key.ts",
+        "Checked paths named in AGENTS.md exist: .gg/hooks.json, .gg/bench/*.json, .gg/commands/*, .gg/style-pack.md, docs/benchmarks/dev-loop.md",
+        "bunx oxfmt --check AGENTS.md: pass; generated block 1389 bytes",
+        "Scope: root AGENTS.md and the repo's scripts, hooks, CI and desktop bun sources",
+        "Not checked: uimaxxxing toolchain files outside this repo; the parent E:/Projects/AGENTS.md"
       ]
     }
   }
