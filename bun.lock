@@ -16,6 +16,7 @@
       "name": "@ummea/desktop",
       "version": "0.0.0",
       "dependencies": {
+        "@ummea/core": "workspace:*",
         "electrobun": "2.0.8",
         "react": "19.3.1",
         "react-dom": "19.3.1",

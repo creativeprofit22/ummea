@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { BrowserView, BrowserWindow, PATHS, Utils } from "electrobun/main";
 import type { GpuStatus, ShellRPC } from "../shared/rpc-schema";
 import { startGpu } from "./gpu";
+import { openJournal } from "./journal";
 import { readyMarker, shellBunRPCConfig } from "./rpc";
 
 const logs = join(Utils.paths.userData, "logs");
@@ -15,6 +16,10 @@ const sinceStart = () => Math.round(performance.now());
 const readyFile = process.env.UMMEA_READY_FILE;
 
 log(`start pid=${process.pid}`);
+const journalStart = performance.now();
+const journal = openJournal(join(Utils.paths.userData, "ummea.db"));
+log(`journal ready in ${Math.round(performance.now() - journalStart)} ms`);
+process.on("exit", () => journal.close());
 let lastGpu: GpuStatus = { state: "starting", adapter: null, error: null };
 
 const rpc = BrowserView.defineRPC<ShellRPC>(

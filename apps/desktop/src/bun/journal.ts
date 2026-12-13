@@ -1,0 +1,312 @@
+import { Database } from "bun:sqlite";
+import {
+  applyCommands,
+  commandSchema,
+  projectSchema,
+  type Command,
+  type Project,
+} from "@ummea/core";
+
+export type Actor = "user" | "agent";
+
+export interface HistoryEntry {
+  seq: number;
+  actor: Actor;
+  runId: string | null;
+  label: string;
+  undone: boolean;
+  at: string;
+}
+
+export interface Snapshot {
+  project: Project;
+  revision: number;
+}
+
+export class StaleRevisionError extends Error {
+  readonly expected: number;
+  readonly actual: number;
+
+  constructor(expected: number, actual: number) {
+    super(`Project changed: expected revision ${expected}, found ${actual}. Reload and retry.`);
+    this.name = "StaleRevisionError";
+    this.expected = expected;
+    this.actual = actual;
+  }
+}
+
+export class JournalError extends Error {
+  readonly code:
+    | "unknown_project"
+    | "nothing_to_undo"
+    | "nothing_to_redo"
+    | "unknown_run"
+    | "empty";
+
+  constructor(code: JournalError["code"], message: string) {
+    super(message);
+    this.name = "JournalError";
+    this.code = code;
+  }
+}
+
+// Forward-only. Never edit an applied migration; add a new one instead.
+const migrations: readonly { version: number; sql: string }[] = [
+  {
+    version: 1,
+    sql: `
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  state TEXT NOT NULL CHECK (json_valid(state)),
+  revision INTEGER NOT NULL CHECK (revision >= 0)
+) STRICT;
+
+CREATE TABLE entries (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  actor TEXT NOT NULL CHECK (actor IN ('user', 'agent')),
+  run_id TEXT,
+  label TEXT NOT NULL,
+  forward TEXT NOT NULL CHECK (json_valid(forward)),
+  inverse TEXT NOT NULL CHECK (json_valid(inverse)),
+  undone INTEGER NOT NULL DEFAULT 0 CHECK (undone IN (0, 1)),
+  at TEXT NOT NULL
+) STRICT;
+CREATE INDEX entries_project ON entries(project_id, seq);
+CREATE INDEX entries_run ON entries(project_id, run_id);
+`,
+  },
+];
+
+function migrate(db: Database): number[] {
+  const latest = migrations.at(-1)?.version ?? 0;
+  const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+  if (current > latest) {
+    throw new Error(
+      `Journal schema is version ${current}, but this app only knows up to ${latest}. Update the app.`,
+    );
+  }
+  const applied: number[] = [];
+  for (const migration of migrations) {
+    if (migration.version <= current) continue;
+    db.transaction(() => {
+      db.run(migration.sql);
+      db.run(`PRAGMA user_version = ${migration.version}`);
+    })();
+    applied.push(migration.version);
+  }
+  return applied;
+}
+
+interface EntryRow {
+  seq: number;
+  forward: string;
+  inverse: string;
+}
+
+export interface Journal {
+  /** Migration versions applied by this open; empty when the file was already current. */
+  readonly applied: number[];
+  createProject(project: Project): Snapshot;
+  load(projectId: string): Snapshot;
+  apply(
+    projectId: string,
+    edit: {
+      baseRevision: number;
+      commands: Command[];
+      actor: Actor;
+      runId?: string;
+      label: string;
+    },
+  ): Snapshot & { seq: number };
+  undo(projectId: string, baseRevision: number): Snapshot;
+  redo(projectId: string, baseRevision: number): Snapshot;
+  restoreBeforeRun(projectId: string, runId: string, baseRevision: number): Snapshot;
+  history(projectId: string): HistoryEntry[];
+  close(): void;
+}
+
+export function openJournal(path: string): Journal {
+  const db = new Database(path, { create: true, strict: true });
+  let applied: number[];
+  try {
+    db.run("PRAGMA journal_mode = WAL");
+    // Edits are small and rare next to rendering, so durability wins.
+    db.run("PRAGMA synchronous = FULL");
+    db.run("PRAGMA busy_timeout = 5000");
+    db.run("PRAGMA foreign_keys = ON");
+    applied = migrate(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+
+  const readState = db.query<{ state: string; revision: number }, [string]>(
+    "SELECT state, revision FROM projects WHERE id = ?",
+  );
+  const writeState = db.query<unknown, [string, number, string]>(
+    "UPDATE projects SET state = ?, revision = ? WHERE id = ?",
+  );
+  const markUndone = db.query<unknown, [number, number]>(
+    "UPDATE entries SET undone = ? WHERE seq = ?",
+  );
+
+  const current = (projectId: string): Snapshot => {
+    const row = readState.get(projectId);
+    if (!row) throw new JournalError("unknown_project", `Project ${projectId} does not exist`);
+    return { project: projectSchema.parse(JSON.parse(row.state)), revision: row.revision };
+  };
+
+  const checked = (projectId: string, baseRevision: number): Snapshot => {
+    const snapshot = current(projectId);
+    if (snapshot.revision !== baseRevision) {
+      throw new StaleRevisionError(baseRevision, snapshot.revision);
+    }
+    return snapshot;
+  };
+
+  const save = (projectId: string, project: Project, revision: number): Snapshot => {
+    writeState.run(JSON.stringify(project), revision, projectId);
+    return { project, revision };
+  };
+
+  const commands = (json: string): Command[] => {
+    const list: unknown = JSON.parse(json);
+    if (!Array.isArray(list)) throw new Error("Journal entry is not a command list");
+    return list.map((command) => commandSchema.parse(command));
+  };
+
+  // Undoes active entries newest first, down to and including `fromSeq`.
+  const undoFrom = (projectId: string, project: Project, fromSeq: number): Project => {
+    const rows = db
+      .query<EntryRow, [string, number]>(
+        "SELECT seq, forward, inverse FROM entries WHERE project_id = ? AND undone = 0 AND seq >= ? ORDER BY seq DESC",
+      )
+      .all(projectId, fromSeq);
+    for (const row of rows) {
+      project = applyCommands(project, commands(row.inverse)).project;
+      markUndone.run(1, row.seq);
+    }
+    return project;
+  };
+
+  const newestActiveSeq = (projectId: string): number | null =>
+    db
+      .query<{ seq: number }, [string]>(
+        "SELECT seq FROM entries WHERE project_id = ? AND undone = 0 ORDER BY seq DESC LIMIT 1",
+      )
+      .get(projectId)?.seq ?? null;
+
+  return {
+    applied,
+
+    createProject: (project) =>
+      db
+        .transaction(() => {
+          const valid = projectSchema.parse(project);
+          db.query("INSERT INTO projects (id, state, revision) VALUES (?, ?, 0)").run(
+            valid.id,
+            JSON.stringify(valid),
+          );
+          return { project: valid, revision: 0 };
+        })
+        .immediate(),
+
+    load: (projectId) => current(projectId),
+
+    apply: (projectId, edit) =>
+      db
+        .transaction(() => {
+          if (edit.commands.length === 0) throw new JournalError("empty", "No commands to apply");
+          const base = checked(projectId, edit.baseRevision);
+          const result = applyCommands(base.project, edit.commands);
+          // A new edit drops the redo branch, as in every editor.
+          db.query("DELETE FROM entries WHERE project_id = ? AND undone = 1").run(projectId);
+          const row = db
+            .query<{ seq: number }, [string, Actor, string | null, string, string, string, string]>(
+              `INSERT INTO entries (project_id, actor, run_id, label, forward, inverse, at)
+             VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
+            )
+            .get(
+              projectId,
+              edit.actor,
+              edit.runId ?? null,
+              edit.label,
+              JSON.stringify(edit.commands),
+              JSON.stringify(result.inverse),
+              new Date().toISOString(),
+            )!;
+          return { ...save(projectId, result.project, base.revision + 1), seq: row.seq };
+        })
+        .immediate(),
+
+    undo: (projectId, baseRevision) =>
+      db
+        .transaction(() => {
+          const base = checked(projectId, baseRevision);
+          const seq = newestActiveSeq(projectId);
+          if (seq === null) throw new JournalError("nothing_to_undo", "Nothing to undo");
+          return save(projectId, undoFrom(projectId, base.project, seq), base.revision + 1);
+        })
+        .immediate(),
+
+    redo: (projectId, baseRevision) =>
+      db
+        .transaction(() => {
+          const base = checked(projectId, baseRevision);
+          const row = db
+            .query<EntryRow, [string]>(
+              "SELECT seq, forward, inverse FROM entries WHERE project_id = ? AND undone = 1 ORDER BY seq ASC LIMIT 1",
+            )
+            .get(projectId);
+          if (!row) throw new JournalError("nothing_to_redo", "Nothing to redo");
+          const project = applyCommands(base.project, commands(row.forward)).project;
+          markUndone.run(0, row.seq);
+          return save(projectId, project, base.revision + 1);
+        })
+        .immediate(),
+
+    restoreBeforeRun: (projectId, runId, baseRevision) =>
+      db
+        .transaction(() => {
+          const base = checked(projectId, baseRevision);
+          const first = db
+            .query<{ seq: number | null }, [string, string]>(
+              "SELECT MIN(seq) AS seq FROM entries WHERE project_id = ? AND run_id = ? AND undone = 0",
+            )
+            .get(projectId, runId)?.seq;
+          if (first == null) {
+            throw new JournalError("unknown_run", `Run ${runId} has no edits to undo`);
+          }
+          return save(projectId, undoFrom(projectId, base.project, first), base.revision + 1);
+        })
+        .immediate(),
+
+    history: (projectId) =>
+      db
+        .query<
+          {
+            seq: number;
+            actor: Actor;
+            run_id: string | null;
+            label: string;
+            undone: number;
+            at: string;
+          },
+          [string]
+        >(
+          "SELECT seq, actor, run_id, label, undone, at FROM entries WHERE project_id = ? ORDER BY seq",
+        )
+        .all(projectId)
+        .map((row) => ({
+          seq: row.seq,
+          actor: row.actor,
+          runId: row.run_id,
+          label: row.label,
+          undone: row.undone === 1,
+          at: row.at,
+        })),
+
+    close: () => db.close(),
+  };
+}
