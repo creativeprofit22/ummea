@@ -4,6 +4,7 @@ import os, { tmpdir } from "node:os";
 import { GlobalFonts } from "@napi-rs/canvas";
 import { join, resolve } from "node:path";
 import {
+  DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   projectSchema,
   sampleKeyframes,
@@ -167,7 +168,7 @@ async function boxEdges(path: string, frame: number) {
 }
 
 beforeAll(async () => {
-  tools = await resolveTools("8.1.2", toolsDir);
+  tools = await resolveTools(DEFAULT_BUILD, toolsDir);
   dir = mkdtempSync(join(tmpdir(), "ummea-render-"));
   tone = join(dir, "tone.wav");
   clip = join(dir, "clip.mp4");
@@ -490,7 +491,7 @@ describe("render", () => {
     const spies = [
       spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
         encoder: "h264_nvenc",
-        build: "8.1.2",
+        build: DEFAULT_BUILD,
         tools,
         results: [],
       }),
@@ -518,7 +519,7 @@ describe("render", () => {
     const spies = [
       spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
         encoder: "h264_nvenc",
-        build: "8.1.2",
+        build: DEFAULT_BUILD,
         tools,
         results: [],
       }),
