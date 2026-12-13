@@ -55,6 +55,13 @@ if (args === "--version") {
       console.log("Login successful.");
       process.exit(0);
     }
+    // Real Claude Code re-prompts, still running, when the pasted code is malformed.
+    if (!line.includes("#")) {
+      console.error(
+        "That doesn't look like the full code. Copy all of it, including the # in the middle.",
+      );
+      continue;
+    }
     console.error("OAuth error: Invalid code");
     process.exit(1);
   }

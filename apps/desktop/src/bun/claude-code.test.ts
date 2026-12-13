@@ -93,8 +93,11 @@ describe("claude code sign-in", () => {
     expect(await claude.status()).toEqual({ loggedIn: false, subscriptionType: null });
     const signIn = claude.signIn();
     expect(await signIn.url).toBe("https://claude.com/cai/oauth/authorize?code=true&state=s1");
-    expect(() => signIn.submitCode("two words")).toThrow("doesn't look right");
-    signIn.submitCode("  good-code \n");
+    expect(await failure(signIn.submitCode("two words"))).toContain("doesn't look right");
+    expect(await failure(signIn.submitCode("half-code"))).toBe(
+      "That doesn't look like the full code. Copy all of it, including the # in the middle.",
+    );
+    await signIn.submitCode("  good-code \n");
     const status = await signIn.done;
     expect(status).toEqual({ loggedIn: true, subscriptionType: "max" });
     expect(JSON.stringify(status)).not.toContain("fake-token");
@@ -106,7 +109,7 @@ describe("claude code sign-in", () => {
     const claude = await fake();
     const wrong = claude.signIn();
     await wrong.url;
-    wrong.submitCode("bad-code");
+    expect(await failure(wrong.submitCode("bad#code"))).toBe("OAuth error: Invalid code");
     expect(await failure(wrong.done)).toBe(
       "Claude sign-in failed (exit 1): OAuth error: Invalid code",
     );

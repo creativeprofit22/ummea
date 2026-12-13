@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 
 export const CLAUDE_AGENT_SDK_VERSION = "0.3.329";
 const SDK = "@anthropic-ai/claude-agent-sdk";
-const COMMAND_TIMEOUT_MS = 30_000;
+export const COMMAND_TIMEOUT_MS = 30_000;
 const MAX_CODE_LENGTH = 2048;
 
 // Credentials and endpoints that would override ummea's own sign-in, plus Node flags.
@@ -27,8 +27,9 @@ export interface ClaudeCodeStatus {
 export interface SignIn {
   // The page the user opens to sign in.
   readonly url: Promise<string>;
-  // The code the page shows when its redirect can't reach this PC.
-  submitCode(code: string): void;
+  // The code the page shows when its redirect can't reach this PC. Resolves once sign-in
+  // ends; rejects with Claude Code's reply when it asks for the code again.
+  submitCode(code: string): Promise<void>;
   cancel(): void;
   readonly done: Promise<ClaudeCodeStatus>;
 }
@@ -163,6 +164,11 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
     let cancelled = false;
     let stdout = "";
     let stderr = "";
+    let codeReply = null as {
+      from: number;
+      resolve: () => void;
+      reject: (error: Error) => void;
+    } | null;
     let foundUrl: (url: string) => void = () => {};
     let noUrl: (error: Error) => void = () => {};
     const url = new Promise<string>((resolve, reject) => {
@@ -176,12 +182,20 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
         const text = decoder.decode(chunk, { stream: true });
         if (isError) stderr += text;
         else stdout += text;
+        // Claude Code re-prompts on stderr and keeps waiting when a code is wrong.
+        if (isError && codeReply && stderr.slice(codeReply.from).includes("\n")) {
+          const reply = lastLine(stderr.slice(codeReply.from));
+          codeReply.reject(new Error(reply || "Claude Code didn't accept that code."));
+          codeReply = null;
+        }
         const match = Bun.stripANSI(stdout + stderr).match(/https:\/\/\S+/);
         if (match) foundUrl(match[0]);
       }
     };
     const done = (async () => {
       await Promise.all([watch(child.stdout, false), watch(child.stderr, true), child.exited]);
+      codeReply?.resolve();
+      codeReply = null;
       noUrl(new Error("Claude Code ended before giving a sign-in link."));
       if (cancelled) throw new Error("Sign-in cancelled.");
       if (child.exitCode !== 0) {
@@ -199,10 +213,18 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       submitCode(code) {
         const trimmed = code.trim();
         if (!trimmed || trimmed.length > MAX_CODE_LENGTH || /[\s\p{Cc}]/u.test(trimmed)) {
-          throw new Error("That sign-in code doesn't look right.");
+          return Promise.reject(
+            new Error("That sign-in code doesn't look right. Copy the whole code from the page."),
+          );
         }
+        if (codeReply) return Promise.reject(new Error("Still checking the last code."));
+        if (child.exitCode !== null) return Promise.reject(new Error("Sign-in already ended."));
+        const reply = new Promise<void>((resolve, reject) => {
+          codeReply = { from: stderr.length, resolve, reject };
+        });
         child.stdin.write(`${trimmed}\n`);
         void child.stdin.flush();
+        return reply;
       },
       cancel() {
         cancelled = true;
