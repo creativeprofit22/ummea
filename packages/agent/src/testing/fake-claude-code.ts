@@ -20,6 +20,7 @@ export type FakeTurn =
   | { readonly hang: true };
 
 export interface FakeToolResult {
+  // The full name the turn called, e.g. `mcp__ummea__app_info`, on every path.
   readonly name: string;
   readonly isError: boolean;
   readonly text: string;
@@ -50,10 +51,16 @@ function rpcClient() {
       if (typeof reply.id === "number") pending.get(reply.id)?.(reply);
     },
   };
+  // Resolves with the reply's `result`; a JSON-RPC error rejects, as Claude Code would surface it.
   const request = (method: string, params?: unknown) =>
-    new Promise<Record<string, unknown>>((resolve) => {
+    new Promise<Record<string, unknown>>((resolve, reject) => {
       const id = ++next;
-      pending.set(id, resolve);
+      pending.set(id, (reply) => {
+        pending.delete(id);
+        if (reply.error === undefined) return resolve(asRecord(reply.result));
+        const error = asRecord(reply.error);
+        reject(new Error(`${method} failed (${String(error.code)}): ${String(error.message)}`));
+      });
       transport.onmessage?.({ jsonrpc: "2.0", id, method, params });
     });
   const notify = (method: string) => transport.onmessage?.({ jsonrpc: "2.0", method });
@@ -75,7 +82,7 @@ export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCod
       await config.instance.connect(client.transport);
       await client.request("initialize", { protocolVersion: "2025-11-25", capabilities: {} });
       client.notify("notifications/initialized");
-      const list = asRecord((await client.request("tools/list")).result);
+      const list = await client.request("tools/list");
       for (const tool of Array.isArray(list.tools) ? list.tools : []) {
         const entry = asRecord(tool);
         run.tools.push({
@@ -187,9 +194,10 @@ async function callTool(
   const [, server = "", tool = ""] = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name) ?? [];
   const client = servers.get(server);
   if (!client) return { name, isError: true, text: `No such tool: ${name}`, images: [] };
-  const reply = asRecord(
-    (await client.request("tools/call", { name: tool, arguments: decision.updatedInput })).result,
-  );
+  const reply = await client.request("tools/call", {
+    name: tool,
+    arguments: decision.updatedInput,
+  });
   const content = Array.isArray(reply.content) ? reply.content : [];
   const blocks = content.map(asRecord);
   const text = blocks
@@ -199,5 +207,5 @@ async function callTool(
   const images = blocks
     .filter((block) => block.type === "image")
     .map((block) => ({ mimeType: String(block.mimeType), data: String(block.data) }));
-  return { name: tool, isError: reply.isError === true, text, images };
+  return { name, isError: reply.isError === true, text, images };
 }

@@ -3,10 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { costMicroUsd, usageFromApi } from "./cost";
 import { z } from "zod";
 
-import { runAgent, type RunAgentOptions, type TurnReport } from "./run";
+import { runAgent, type QueryFn, type RunAgentOptions, type TurnReport } from "./run";
 import { appInfoTool, createFakeClaudeCode, type FakeTurn } from "./testing";
 import { defineTool } from "./tool";
-import type { ToolCallEvent } from "./tool-server";
+import type { ToolCallEvent, ToolServer } from "./tool-server";
 
 const appInfo = appInfoTool;
 
@@ -57,7 +57,7 @@ describe("runAgent with a fake Claude Code", () => {
     expect(run.tools.map((tool) => tool.name)).toEqual(["mcp__ummea__app_info"]);
     expect(run.toolResults).toEqual([
       {
-        name: "app_info",
+        name: "mcp__ummea__app_info",
         isError: false,
         text: '{"name":"ummea","version":"0.0.0"}',
         images: [],
@@ -106,6 +106,43 @@ describe("runAgent with a fake Claude Code", () => {
     expect((await result).ok).toBe(true);
     expect(fake.runs[0]!.denied).toEqual(["Bash", "mcp__other__app_info"]);
     expect(fake.runs[0]!.toolResults.every((tool) => tool.isError)).toBe(true);
+  });
+
+  it("fails the run when the tool server answers a call with a JSON-RPC error", async () => {
+    const fake = createFakeClaudeCode([
+      { tool: { name: "mcp__ummea__app_info" } },
+      { text: "Done." },
+    ]);
+    // Wraps the real server so only `tools/call` comes back as a protocol error.
+    const breakToolsCall = (real: ToolServer): ToolServer => ({
+      async connect(transport) {
+        await real.connect(transport);
+        const inner = transport.onmessage;
+        transport.onmessage = (message) => {
+          const { id, method } = message as { id?: number; method?: string };
+          if (method !== "tools/call") return inner?.(message);
+          void transport.send({ jsonrpc: "2.0", id, error: { code: -32603, message: "boom" } });
+        };
+      },
+      close: () => real.close(),
+    });
+    const query: QueryFn = ({ prompt, options }) =>
+      fake.query({
+        prompt,
+        options: {
+          ...options,
+          mcpServers: Object.fromEntries(
+            Object.entries(options.mcpServers).map(([name, config]) => [
+              name,
+              { ...config, instance: breakToolsCall(config.instance) },
+            ]),
+          ),
+        },
+      });
+    const { result } = start([], { query });
+    const done = await result;
+    expect(done).toMatchObject({ ok: false, stop: "error" });
+    expect(done.error).toContain("boom");
   });
 
   it("denies an ask-tier tool by default, since no one can be asked", async () => {
