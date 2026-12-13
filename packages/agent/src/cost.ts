@@ -84,9 +84,13 @@ function bestRow(rows: typeof PRICES, model: string): ModelPrice | undefined {
   return best?.[1];
 }
 
+// All prompt tokens, cached or not.
+export const promptTokens = (usage: TokenUsage): number =>
+  usage.input + usage.cacheRead + usage.cacheWrite5m + usage.cacheWrite1h;
+
 // Cost of one request's usage in micro-USD, rounded up.
 export function costMicroUsd(model: string, usage: TokenUsage): number {
-  const prompt = usage.input + usage.cacheRead + usage.cacheWrite5m + usage.cacheWrite1h;
+  const prompt = promptTokens(usage);
   const row =
     (prompt > LONG_PROMPT_TOKENS ? bestRow(LONG_PROMPT_PRICES, model) : undefined) ??
     bestRow(PRICES, model) ??
@@ -136,10 +140,6 @@ export function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
     cacheWrite1h: a.cacheWrite1h + b.cacheWrite1h,
   };
 }
-
-// All prompt tokens, cached or not.
-export const promptTokens = (usage: TokenUsage): number =>
-  usage.input + usage.cacheRead + usage.cacheWrite5m + usage.cacheWrite1h;
 
 // Micro-USD as dollars with four decimals, rounded up (`~0.0123 USD` in logs).
 export function formatUsd(microUsd: number): string {
