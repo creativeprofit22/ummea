@@ -277,7 +277,7 @@ build the probe or fall back with the user's approval.
 
 ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@ummea/agent` packages).
 
-- FFmpeg: on Windows, tests and the app fetch a pinned, hash-checked build into git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`); elsewhere set `UMMEA_FFMPEG_DIR` to a folder with ffmpeg and ffprobe. Never rely on a system FFmpeg on Windows.
+- FFmpeg: on Windows, tests and scripts fetch a pinned, hash-checked build into git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`); the app fetches it into its userData `tools` folder (override with `UMMEA_TOOLS_DIR`); elsewhere set `UMMEA_FFMPEG_DIR` to a folder with ffmpeg and ffprobe. Never rely on a system FFmpeg on Windows.
 - The desktop typecheck needs `electrobun prepare` first; use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
 - Timeline changes go through `@ummea/core` commands applied by the journal (`apps/desktop/src/bun/journal.ts`); mutating project state directly skips undo and history.
 - The AssemblyAI key lives in the OS keychain (`bun scripts/set-assemblyai-key.ts < key.txt`), not in `.env`.
