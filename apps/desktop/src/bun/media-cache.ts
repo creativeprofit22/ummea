@@ -1,5 +1,6 @@
-// Per-source analysis cache for inspect_media: each part runs once per source digest and is stored
-// under <cacheDir>/<digest>/. Parts fail independently; a failed part returns { error } and isn't cached.
+// Per-source analysis cache for the video tools in video-tools.ts: each part runs once per source
+// digest and is stored under <cacheDir>/<digest>/. Parts fail independently; a failed part returns
+// { error } and isn't cached.
 import {
   existsSync,
   mkdirSync,

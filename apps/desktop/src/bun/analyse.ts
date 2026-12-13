@@ -1,4 +1,4 @@
-// FFmpeg media analysis for inspect_media (docs/research/agent.md "Media understanding"):
+// FFmpeg media analysis for the video tools in video-tools.ts (docs/research/agent.md "Media understanding"):
 // silences + loudness in one audio pass, scene cuts in one low-size video pass, and frames.
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -19,8 +19,8 @@ export type Loudness = {
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" };
 export type Still = { path: string; t: number };
 
+// Changing either: bump CACHE_FILES.video in media-cache.ts.
 const HARD_CUT_SCORE = 10;
-// Changing this: bump CACHE_FILES.video in media-cache.ts.
 const SOFT_CUT_SCORE = 6;
 const SILENT_LUFS = -70;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -30,7 +30,7 @@ const num = (text: string | undefined) => {
   return text !== undefined && Number.isFinite(n) ? n : null;
 };
 
-// silencedetect closes a silence still open at end of stream itself (7.1 and 8.1.2 both do).
+// silencedetect closes a silence still open at end of stream itself (seen on 8.1.2).
 export function parseSilences(stderr: string): Silence[] {
   const out: Silence[] = [];
   let start: number | null = null;
