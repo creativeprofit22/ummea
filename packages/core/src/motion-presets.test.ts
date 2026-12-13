@@ -378,8 +378,6 @@ describe("motionPresetCommands", () => {
         width: 1920,
         height: 1080,
         rate: { numerator: 30, denominator: 1 },
-        codec: "h264",
-        pixFmt: "yuv420p",
       },
       audio: [],
     };

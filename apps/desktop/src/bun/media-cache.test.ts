@@ -22,10 +22,8 @@ const info: MediaInfo = {
     width: 320,
     height: 180,
     rate: { numerator: 25, denominator: 1 },
-    codec: "h264",
-    pixFmt: "yuv420p",
   },
-  audio: [{ codec: "aac", sampleRate: 48000, channels: 1, layout: "mono" }],
+  audio: [{ index: 0 }],
 };
 
 let dir: string;

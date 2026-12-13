@@ -69,7 +69,7 @@ beforeAll(async () => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("ffprobe media probe", () => {
-  test("returns duration, rate, size, codecs and audio layout", async () => {
+  test("returns duration, rate, size and audio streams", async () => {
     const info = await probeMedia(tools.ffprobe, fixture, { log });
     expect(info.durationUs).toBeGreaterThan(900_000);
     expect(info.durationUs).toBeLessThan(1_200_000);
@@ -77,12 +77,8 @@ describe("ffprobe media probe", () => {
       width: 160,
       height: 90,
       rate: { numerator: 30000, denominator: 1001 },
-      codec: "h264",
-      pixFmt: "yuv420p",
     });
-    expect(info.audio).toEqual([
-      { codec: "aac", sampleRate: 48000, channels: 2, layout: "stereo" },
-    ]);
+    expect(info.audio).toEqual([{ index: 0 }]);
     expect(lines.some((l) => /^ffprobe probe done in \d+ ms$/.test(l))).toBe(true);
   });
 

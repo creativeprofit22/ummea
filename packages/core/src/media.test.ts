@@ -111,19 +111,13 @@ describe("parseProbe", () => {
     r_frame_rate: "30000/1001",
   };
 
-  test("reads duration, reduced rate, size, codecs and audio layout", () => {
+  test("reads duration, reduced rate, size and audio streams", () => {
     const info = parseProbe({
       format: { duration: "1.001000" },
       streams: [
         stream,
-        {
-          codec_type: "audio",
-          codec_name: "aac",
-          sample_rate: "48000",
-          channels: 2,
-          channel_layout: "stereo",
-        },
-        { codec_type: "audio", codec_name: "pcm_s16le", sample_rate: "44100", channels: 1 },
+        { codec_type: "audio", codec_name: "aac" },
+        { codec_type: "audio", codec_name: "pcm_s16le" },
       ],
     });
     expect(info).toEqual({
@@ -132,13 +126,8 @@ describe("parseProbe", () => {
         width: 160,
         height: 90,
         rate: { numerator: 30000, denominator: 1001 },
-        codec: "h264",
-        pixFmt: "yuv420p",
       },
-      audio: [
-        { codec: "aac", sampleRate: 48000, channels: 2, layout: "stereo" },
-        { codec: "pcm_s16le", sampleRate: 44100, channels: 1, layout: null },
-      ],
+      audio: [{ index: 0 }, { index: 1 }],
     });
   });
 
@@ -157,7 +146,7 @@ describe("parseProbe", () => {
       ],
     });
     expect(info.durationUs).toBeNull();
-    expect(info.video?.codec).toBe("h264");
+    expect(info.video?.width).toBe(160);
     expect(info.video?.rate).toEqual({ numerator: 30000, denominator: 1001 });
     expect(info.audio).toEqual([]);
     expect(parseProbe({ streams: [] }).video).toBeNull();

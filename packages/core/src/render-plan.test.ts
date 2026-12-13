@@ -36,15 +36,13 @@ const video: MediaInfo = {
     width: 1920,
     height: 1080,
     rate: { numerator: 30, denominator: 1 },
-    codec: "h264",
-    pixFmt: "yuv420p",
   },
   audio: [],
 };
 const audio: MediaInfo = {
   durationUs: 10_000_000,
   video: null,
-  audio: [{ codec: "pcm_s16le", sampleRate: 48_000, channels: 2, layout: "stereo" }],
+  audio: [{ index: 0 }],
 };
 const media = new Map<string, MediaInfo>([
   [CLIP, video],

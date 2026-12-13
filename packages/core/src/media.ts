@@ -159,12 +159,11 @@ export type MediaInfo = {
     width: number;
     height: number;
     rate: FrameRate;
-    codec: string;
-    pixFmt: string | null;
     // Display rotation in degrees (90, 180 or 270); absent when the picture is stored upright.
     rotation?: number;
   } | null;
-  audio: { codec: string; sampleRate: number; channels: number; layout: string | null }[];
+  // index counts audio streams only, as in FFmpeg's `0:a:<index>`.
+  audio: { index: number }[];
 };
 
 const probeSchema = z.object({
@@ -172,15 +171,10 @@ const probeSchema = z.object({
   streams: z.array(
     z.object({
       codec_type: z.string().optional(),
-      codec_name: z.string().optional(),
       width: z.number().optional(),
       height: z.number().optional(),
-      pix_fmt: z.string().optional(),
       avg_frame_rate: z.string().optional(),
       r_frame_rate: z.string().optional(),
-      sample_rate: z.string().optional(),
-      channels: z.number().optional(),
-      channel_layout: z.string().optional(),
       disposition: z.object({ attached_pic: z.number().optional() }).optional(),
       tags: z.object({ rotate: z.string().optional() }).optional(),
       side_data_list: z.array(z.object({ rotation: z.number().optional() })).optional(),
@@ -206,13 +200,7 @@ export function parseProbe(json: unknown): MediaInfo {
   if (v) {
     const r = rate(v.avg_frame_rate) ?? rate(v.r_frame_rate);
     if (!v.width || !v.height || !r) throw new Error("video stream without size or frame rate");
-    video = {
-      width: v.width,
-      height: v.height,
-      rate: r,
-      codec: v.codec_name ?? "unknown",
-      pixFmt: v.pix_fmt ?? null,
-    };
+    video = { width: v.width, height: v.height, rate: r };
     const raw =
       v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? num(v.tags?.rotate);
     const rotation =
@@ -221,12 +209,7 @@ export function parseProbe(json: unknown): MediaInfo {
   }
   const audio = probe.streams
     .filter((s) => s.codec_type === "audio")
-    .map((s) => ({
-      codec: s.codec_name ?? "unknown",
-      sampleRate: Number(s.sample_rate ?? 0),
-      channels: s.channels ?? 0,
-      layout: s.channel_layout ?? null,
-    }));
+    .map((_, index) => ({ index }));
   return { durationUs: seconds === null ? null : Math.round(seconds * 1e6), video, audio };
 }
 
