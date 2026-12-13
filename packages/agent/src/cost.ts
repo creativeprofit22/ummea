@@ -84,10 +84,6 @@ function bestRow(rows: typeof PRICES, model: string): ModelPrice | undefined {
   return best?.[1];
 }
 
-export function isKnownModel(model: string): boolean {
-  return bestRow(PRICES, model) !== undefined;
-}
-
 // Cost of one request's usage in micro-USD, rounded up.
 export function costMicroUsd(model: string, usage: TokenUsage): number {
   const prompt = usage.input + usage.cacheRead + usage.cacheWrite5m + usage.cacheWrite1h;

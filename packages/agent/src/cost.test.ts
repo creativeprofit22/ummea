@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { addUsage, costMicroUsd, formatUsd, isKnownModel, usageFromApi, ZERO_USAGE } from "./cost";
+import { addUsage, costMicroUsd, formatUsd, usageFromApi, ZERO_USAGE } from "./cost";
 
 const usage = (input: number, output: number, extra: Partial<typeof ZERO_USAGE> = {}) => ({
   ...ZERO_USAGE,
@@ -19,10 +19,8 @@ describe("costMicroUsd", () => {
   });
 
   it("matches a snapshot suffix but not a longer id", () => {
-    expect(isKnownModel("claude-opus-4-5-20251101")).toBe(true);
     expect(costMicroUsd("claude-opus-4-5-20251101", usage(1000, 0))).toBe(5000);
     expect(costMicroUsd("claude-opus-4", usage(1000, 0))).toBe(15_000);
-    expect(isKnownModel("claude-opus-4-5-beta")).toBe(false);
   });
 
   it("prices an unknown model at the most expensive row", () => {

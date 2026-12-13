@@ -16,7 +16,7 @@ import type { ClaudeCode } from "./claude-code";
 export const DEFAULT_AGENT_MODEL = "claude-sonnet-5-5";
 
 // Loaded on the first run, so app start and tests skip its ~150 ms import.
-export async function* sdkQuery(params: QueryParams): AsyncGenerator<unknown, void> {
+async function* sdkQuery(params: QueryParams): AsyncGenerator<unknown, void> {
   const { query } = await import("@anthropic-ai/claude-agent-sdk");
   const { mcpServers, ...rest } = params.options;
   const options: Options = {

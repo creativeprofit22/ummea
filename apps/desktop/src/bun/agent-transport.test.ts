@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { appInfoTool, createFakeClaudeCode } from "@ummea/agent/testing";
-import { createAgentTransport, DEFAULT_AGENT_MODEL, sdkQuery } from "./agent-transport";
+import { createAgentTransport, DEFAULT_AGENT_MODEL } from "./agent-transport";
 
 const appInfo = appInfoTool;
 
@@ -50,8 +50,4 @@ test("logs a failed run with its reason", async () => {
   });
   expect((await transport.run({ system: "", prompt: "", tools: [appInfo] })).ok).toBe(false);
   expect(lines.at(-1)).toMatch(/^agent run error in \d+ ms, ~0\.0000 USD: Not logged in/);
-});
-
-test("the real SDK query is the default", () => {
-  expect(typeof sdkQuery).toBe("function");
 });

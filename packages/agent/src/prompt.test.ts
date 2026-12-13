@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { VIDEO_AGENT_PROMPT, VIDEO_AGENT_PROMPT_CHARS } from "./prompt";
+import { VIDEO_AGENT_PROMPT } from "./prompt";
 
 const section = (name: string) => {
   const start = VIDEO_AGENT_PROMPT.indexOf(`## ${name}\n`);
@@ -52,7 +52,6 @@ describe("video agent prompt", () => {
 
   it("is frozen and stays small", () => {
     expect(VIDEO_AGENT_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}|\$\{/);
-    expect(VIDEO_AGENT_PROMPT_CHARS).toBe(VIDEO_AGENT_PROMPT.length);
-    expect(VIDEO_AGENT_PROMPT_CHARS).toBeLessThanOrEqual(6_000);
+    expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

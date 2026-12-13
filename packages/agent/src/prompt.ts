@@ -59,5 +59,3 @@ export const VIDEO_AGENT_PROMPT: string = [
   ASKING,
   FINISHING,
 ].join("\n\n");
-
-export const VIDEO_AGENT_PROMPT_CHARS: number = VIDEO_AGENT_PROMPT.length;
