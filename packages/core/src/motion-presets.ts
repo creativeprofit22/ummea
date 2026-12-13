@@ -7,7 +7,13 @@ import { CommandError, type Command } from "./commands";
 import { easeBetween } from "./motion";
 import { transformAt } from "./keyframes";
 import type { FrameRate } from "./time";
-import type { Keyframe, Sequence, Transform, TransformProperty } from "./timeline";
+import {
+  TRANSFORM_PROPERTIES,
+  type Keyframe,
+  type Sequence,
+  type Transform,
+  type TransformProperty,
+} from "./timeline";
 
 type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity";
 // [time s, value, easing into the next key]
@@ -231,15 +237,6 @@ export type MotionPresetOptions = {
   rest: Transform;
 };
 
-const PROPERTIES: readonly TransformProperty[] = [
-  "positionXPermille",
-  "positionYPermille",
-  "scaleXPermille",
-  "scaleYPermille",
-  "rotationMilliDegrees",
-  "opacityPermille",
-];
-
 // One preset pose as an ummea transform: the box keeps its own centre as pivot although ummea
 // transforms pivot on the frame centre. Scale and rotation are rounded first and the position
 // is solved from the rounded values, so rounding leaves at most half a permille of drift.
@@ -312,7 +309,7 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
     samples.push({ frame: start + i, t: toTransform(motionPresetPose(name, seconds), o) });
   }
   const keys: Keyframe[] = [];
-  for (const property of PROPERTIES) {
+  for (const property of TRANSFORM_PROPERTIES) {
     if (samples.every((s) => s.t[property] === o.rest[property])) continue;
     const own = samples.map((s): Keyframe => ({
       property,
@@ -382,7 +379,7 @@ export function motionPresetCommands(
   const restAt = (offset: number): Transform => {
     const t = transformAt(item, item.range.in.value + offset);
     const out = { ...t };
-    for (const p of PROPERTIES) out[p] = Math.round(t[p]);
+    for (const p of TRANSFORM_PROPERTIES) out[p] = Math.round(t[p]);
     return out;
   };
   const keep = (k: Keyframe) => item.kind === "graphics" || k.property !== "opacityPermille";
@@ -407,7 +404,7 @@ export function motionPresetCommands(
   const easingAt = (property: TransformProperty, offset: number) =>
     existing.filter((k) => k.property === property && k.frame <= offset).at(-1)?.easing;
   const keys: Keyframe[] = [];
-  for (const property of PROPERTIES) {
+  for (const property of TRANSFORM_PROPERTIES) {
     const own: Keyframe[] = [];
     for (const k of enter) {
       if (k.property !== property) continue;

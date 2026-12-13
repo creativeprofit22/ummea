@@ -63,7 +63,7 @@ export function punchInCommands(
       keys.push(...own);
     }
     const kept = (item.keyframes ?? []).filter(
-      (k) => k.property !== "scaleXPermille" && k.property !== "scaleYPermille",
+      (k) => !(SCALES as readonly string[]).includes(k.property),
     );
     commands.push({
       type: "setProperty",

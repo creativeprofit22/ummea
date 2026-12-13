@@ -1,7 +1,12 @@
 // Keyframe sampling for graphics and caption items. Ideas (hold before the first and after the last
 // key, the left key's easing drives each segment) from supa 7de30c35 motion/keyframes.ts; no import.
 import { easeBetween, easingExpression } from "./motion";
-import type { Keyframe, Transform, TransformProperty } from "./timeline";
+import {
+  TRANSFORM_PROPERTIES,
+  type Keyframe,
+  type Transform,
+  type TransformProperty,
+} from "./timeline";
 
 export const DEFAULT_KEYFRAME_EASING = "easeInOut";
 export const IDENTITY_TRANSFORM: Transform = {
@@ -45,7 +50,7 @@ export function transformAt(item: Keyed, frame: number): Transform {
   if (!item.keyframes?.length) return base;
   const offset = frame - item.range.in.value;
   const out = { ...base };
-  for (const property of Object.keys(base) as TransformProperty[]) {
+  for (const property of TRANSFORM_PROPERTIES) {
     const value = sampleKeyframes(item.keyframes, property, offset);
     if (value !== undefined) out[property] = value;
   }
