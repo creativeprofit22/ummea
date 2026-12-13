@@ -99,22 +99,42 @@ test("sign in opens the page, takes the pasted code and reports the plan", async
   expect(await view.request.claudeSignOut()).toEqual({ loggedIn: false, subscriptionType: null });
 });
 
-test("only one sign-in at a time; cancel frees the slot", async () => {
-  const { view, nextDone } = setup();
+test("a new sign-in replaces one the window lost; cancel frees the slot", async () => {
+  const { view, opened, results, nextDone } = setup();
+  await view.request.claudeSignInStart();
+  // The window reloaded or its cancel was lost: starting again replaces the stuck sign-in.
   const done = nextDone();
   await view.request.claudeSignInStart();
-  expect(await failure(view.request.claudeSignInStart())).toBe(
-    "A Claude sign-in is already in progress.",
-  );
+  expect(opened).toHaveLength(2);
+  expect(results).toEqual([]);
   expect(await failure(view.request.claudeSignOut())).toBe(
     "Cancel the Claude sign-in in progress first.",
   );
   await view.request.claudeSignInCancel();
   expect(await done).toEqual({ error: "Sign-in cancelled." });
+  expect(results).toHaveLength(1);
   const again = nextDone();
   await view.request.claudeSignInStart();
   await view.request.claudeSignInCancel();
   await again;
+});
+
+test("a cancel while Claude Code is still loading stops the sign-in", async () => {
+  const { view, opened, results, nextDone } = setup(() => {
+    const userDataDir = mkdtempSync(join(tmpdir(), "ummea-rpc-"));
+    roots.push(userDataDir);
+    return Bun.sleep(50).then(() => createClaudeCode({ userDataDir, command: fakeCli }));
+  });
+  const start = failure(view.request.claudeSignInStart());
+  await view.request.claudeSignInCancel();
+  expect(await start).toBe("Sign-in cancelled.");
+  expect(opened).toEqual([]);
+  expect(results).toEqual([]);
+  const done = nextDone();
+  const { url } = await view.request.claudeSignInStart();
+  expect(opened).toEqual([url]);
+  await view.request.claudeSignInCancel();
+  expect(await done).toEqual({ error: "Sign-in cancelled." });
 });
 
 test("a wrong code ends the sign-in with Claude Code's error", async () => {

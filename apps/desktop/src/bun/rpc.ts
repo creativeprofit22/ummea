@@ -32,21 +32,42 @@ const pick = (status: ClaudeStatus): ClaudeStatus => ({
 
 // One sign-in at a time; only status fields and claude-code.ts error messages leave here.
 export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
-  let busy = false;
+  let starting = false;
+  let cancelRequested = false;
   let active: SignIn | null = null;
+  // Settles once the last Claude Code login process has exited.
+  let settled: Promise<void> = Promise.resolve();
 
   return {
     status: async () => pick(await (await deps.claude()).status()),
     async signInStart() {
-      if (busy) throw new Error("A Claude sign-in is already in progress.");
-      busy = true;
+      if (starting) throw new Error("A Claude sign-in is already in progress.");
+      if (active) {
+        // The window lost this sign-in (reload or a dropped cancel); replace it, silently.
+        const old = active;
+        active = null;
+        old.cancel();
+        deps.log("claude sign-in replaced");
+      }
+      starting = true;
+      cancelRequested = false;
       const started = performance.now();
       let signIn: SignIn;
       try {
+        await settled;
         signIn = (await deps.claude()).signIn();
-      } catch (error) {
-        busy = false;
-        throw error;
+      } finally {
+        starting = false;
+      }
+      const exited = signIn.done.then(
+        () => undefined,
+        () => undefined,
+      );
+      settled = exited;
+      if (cancelRequested) {
+        signIn.cancel();
+        deps.log("claude sign-in cancelled while starting");
+        throw new Error("Sign-in cancelled.");
       }
       active = signIn;
       deps.log("claude sign-in started");
@@ -54,19 +75,16 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
         (status) => {
           const ms = Math.round(performance.now() - started);
           deps.log(`claude sign-in done in ${ms} ms (signed in ${status.loggedIn})`);
-          deps.signInDone(pick(status));
+          if (active === signIn) deps.signInDone(pick(status));
         },
         (error: Error) => {
           deps.log(`claude sign-in failed: ${error.message}`);
-          deps.signInDone({ error: error.message });
+          if (active === signIn) deps.signInDone({ error: error.message });
         },
       );
-      void signIn.done
-        .catch(() => undefined)
-        .finally(() => {
-          if (active === signIn) active = null;
-          busy = false;
-        });
+      void exited.then(() => {
+        if (active === signIn) active = null;
+      });
       const url = await signIn.url;
       if (!url.startsWith("https://")) {
         signIn.cancel();
@@ -81,10 +99,11 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
       await active.submitCode(code);
     },
     signInCancel() {
+      if (starting) cancelRequested = true;
       active?.cancel();
     },
     async signOut() {
-      if (busy) throw new Error("Cancel the Claude sign-in in progress first.");
+      if (starting || active) throw new Error("Cancel the Claude sign-in in progress first.");
       const claude = await deps.claude();
       await claude.signOut();
       deps.log("claude signed out");
