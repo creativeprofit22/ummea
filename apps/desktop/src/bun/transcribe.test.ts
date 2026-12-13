@@ -23,7 +23,9 @@ const timing: Partial<Timing> = {
 };
 
 type Call = { method: string; path: string; auth: string | null; body: string | null };
-type Step = { status: number; file: string; headers?: Record<string, string> } | "network";
+type Step =
+  | { status: number; file?: string; body?: string; headers?: Record<string, string> }
+  | "network";
 
 // Plays scripted responses in order; DELETE is always answered and recorded apart.
 function fakeApi(steps: Step[], onCall?: (call: Call) => void) {
@@ -47,7 +49,8 @@ function fakeApi(steps: Step[], onCall?: (call: Call) => void) {
     const step = queue.shift();
     if (!step) throw new Error(`unexpected ${method} ${call.path}`);
     if (step === "network") throw new TypeError("fetch failed");
-    return new Response(await fixture(step.file), { status: step.status, headers: step.headers });
+    const text = step.body ?? (await fixture(step.file!));
+    return new Response(text, { status: step.status, headers: step.headers });
   }) as typeof globalThis.fetch;
   return { fetch, calls, remaining: () => queue.length };
 }
@@ -188,6 +191,89 @@ describe("transcribe", () => {
     }).catch((e) => e);
     expect(codeOf(error)).toBe("assemblyai_unavailable");
     expect(deletes(api.calls)).toHaveLength(1);
+  });
+
+  const raw = (body: string): Step => ({ status: 200, body });
+  test.each([
+    {
+      name: "403",
+      steps: [{ status: 403, file: "unauthorized" }],
+      code: "assemblyai_key_rejected",
+      requests: 1,
+      deleted: 0,
+    },
+    {
+      name: "400",
+      steps: [{ status: 400, file: "error" }],
+      code: "assemblyai_failed",
+      requests: 1,
+      deleted: 0,
+    },
+    {
+      name: "non-JSON 2xx",
+      steps: [raw("not json")],
+      code: "assemblyai_failed",
+      requests: 1,
+      deleted: 0,
+    },
+    {
+      name: "oversized body",
+      steps: [raw("x".repeat(1024 * 1024 + 1))],
+      code: "assemblyai_failed",
+      requests: 1,
+      deleted: 0,
+    },
+    {
+      name: "missing upload_url",
+      steps: [raw("{}")],
+      code: "assemblyai_failed",
+      requests: 1,
+      deleted: 0,
+    },
+    {
+      name: "unsafe transcript id",
+      steps: [ok("upload"), raw('{"id":"../x"}')],
+      code: "assemblyai_failed",
+      requests: 2,
+      deleted: 0,
+    },
+    {
+      name: "unknown poll status",
+      steps: [ok("upload"), ok("submitted"), raw('{"status":"weird"}')],
+      code: "assemblyai_failed",
+      requests: 3,
+      deleted: 1,
+    },
+  ] as { name: string; steps: Step[]; code: string; requests: number; deleted: number }[])(
+    "$name gives $code",
+    async ({ steps, code, requests, deleted }) => {
+      const { error, calls, remaining } = await run(steps);
+      expect(codeOf(error)).toBe(code);
+      expect(remaining()).toBe(0);
+      expect(calls.filter((c) => c.method !== "DELETE")).toHaveLength(requests);
+      expect(deletes(calls)).toHaveLength(deleted);
+      expect(calls.some((c) => c.path.includes(".."))).toBe(false);
+    },
+  );
+
+  test("non-numeric Retry-After falls back to backoff and retries", async () => {
+    const limited: Step = { status: 429, file: "rate-limited", headers: { "retry-after": "soon" } };
+    const { result, calls } = await run([limited, ...happy]);
+    expect(result?.words).toHaveLength(5);
+    expect(calls.filter((c) => c.path === "/v2/upload")).toHaveLength(2);
+  });
+
+  test("non-ASCII key is rejected before any request", async () => {
+    const api = fakeApi([]);
+    const error = await transcribe({
+      audio,
+      durationMs: 1_000,
+      key: "cl\u00e9-secr\u00e8te",
+      fetch: api.fetch,
+      timing,
+    }).catch((e) => e);
+    expect(codeOf(error)).toBe("assemblyai_key_rejected");
+    expect(api.calls).toHaveLength(0);
   });
 
   test("empty key fails before any request", async () => {
