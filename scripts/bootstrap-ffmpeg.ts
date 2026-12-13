@@ -6,7 +6,7 @@ import { DEFAULT_BUILD, type FfmpegBuild } from "../packages/core/src/index";
 
 export const TOOLS = resolve(import.meta.dir, "../.gg/tools");
 
-export async function bootstrap(version: FfmpegBuild): Promise<string> {
+async function bootstrap(version: FfmpegBuild): Promise<string> {
   return (await bootstrapTools(version, TOOLS)).ffmpeg;
 }
 
