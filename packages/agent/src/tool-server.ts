@@ -82,7 +82,12 @@ function inputSchema(tool: AgentTool): Record<string, unknown> {
 function toResult(tool: AgentTool, returned: unknown): ToolCallResult {
   if (tool.outputSchema) {
     const checked = checkToolOutput(tool.outputSchema, returned);
-    return checked.ok ? text(checked.value) : text(WITHHELD_OUTPUT_TEXT, true);
+    if (checked.ok) return text(checked.value);
+    // Issues hold field paths and codes only, never values, so they are safe to log.
+    console.error(
+      `tool server: ${tool.name} output failed its schema: ${checked.error.issues.join("; ")}`,
+    );
+    return text(WITHHELD_OUTPUT_TEXT, true);
   }
   if (typeof returned === "string") return text(returned);
   const shaped = asRecord(returned);

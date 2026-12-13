@@ -239,6 +239,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     return finish("error", "", errorText(error));
   } finally {
     unlink();
-    await server?.close().catch(() => undefined);
+    await server?.close().catch((error: unknown) => {
+      console.error(`agent run: closing tool server failed: ${errorText(error)}`);
+    });
   }
 }

@@ -222,6 +222,22 @@ describe("tool server", () => {
       logged.mockRestore();
     }
   });
+
+  it("logs a tool output that failed its schema", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { request } = connectClient();
+      await request("tools/call", { name: "typed", arguments: { good: false } });
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]?.[0]).toStartWith(
+        "tool server: typed output failed its schema: ",
+      );
+      expect(logged.mock.calls[0]?.[0]).toContain("id");
+      expect(logged.mock.calls[0]?.[0]).not.toContain("7");
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });
 
 describe("tool server images", () => {
