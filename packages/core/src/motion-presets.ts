@@ -12,6 +12,7 @@ import {
   TRANSFORM_PROPERTIES,
   type Keyframe,
   type Sequence,
+  type TimelineItem,
   type Transform,
   type TransformProperty,
 } from "./timeline";
@@ -323,6 +324,66 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
   return keys;
 }
 
+// The box the preset moves: the graphics layers' bounds, the caption band, or the whole frame.
+function pictureBox(item: TimelineItem, W: number, H: number): PixelBox {
+  if (item.kind === "caption") return captionBox(W, H);
+  if (item.kind !== "graphics" || item.layers.length === 0)
+    return { x: 0, y: 0, width: W, height: H };
+  const l = Math.min(...item.layers.map((g) => g.box.xPermille));
+  const t = Math.min(...item.layers.map((g) => g.box.yPermille));
+  const r = Math.max(...item.layers.map((g) => g.box.xPermille + g.box.widthPermille));
+  const b = Math.max(...item.layers.map((g) => g.box.yPermille + g.box.heightPermille));
+  return {
+    x: (l * W) / 1000,
+    y: (t * H) / 1000,
+    width: ((r - l) * W) / 1000,
+    height: ((b - t) * H) / 1000,
+  };
+}
+
+// Per property: entrance keys, then existing keys outside the touched windows, then exit keys.
+function mergeKeys(
+  existing: readonly Keyframe[],
+  enter: readonly Keyframe[],
+  leave: readonly Keyframe[],
+  inFrames: number,
+  exitStart: number,
+): Keyframe[] {
+  const enterTouched = new Set(enter.map((k) => k.property));
+  const leaveTouched = new Set(leave.map((k) => k.property));
+  // The left key's easing drives a segment, so the preset's landing key carries on the existing
+  // segment's easing (a punch-in hold stays a hold).
+  const easingAt = (property: TransformProperty, offset: number) =>
+    existing.filter((k) => k.property === property && k.frame <= offset).at(-1)?.easing;
+  const keys: Keyframe[] = [];
+  for (const property of TRANSFORM_PROPERTIES) {
+    const own: Keyframe[] = [];
+    for (const k of enter) {
+      if (k.property !== property) continue;
+      if (k.frame !== inFrames) {
+        own.push(k);
+        continue;
+      }
+      const easing = easingAt(property, inFrames);
+      own.push(easing === undefined ? k : { ...k, easing });
+    }
+    for (const k of existing) {
+      if (k.property !== property) continue;
+      if (enterTouched.has(property) && k.frame <= inFrames) continue;
+      if (leaveTouched.has(property) && k.frame >= exitStart) continue;
+      own.push(k);
+    }
+    for (const k of leave) {
+      if (k.property !== property) continue;
+      // The entrance's last key and the exit's first can share a frame; both are the rest value.
+      if (own.at(-1)?.frame === k.frame) continue;
+      own.push(k);
+    }
+    keys.push(...own);
+  }
+  return keys;
+}
+
 type MotionPresetStyle = {
   readonly entrance: MotionPresetChoice;
   readonly exit: MotionPresetChoice;
@@ -349,20 +410,7 @@ export function motionPresetCommands(
   }
   const W = sequence.width;
   const H = sequence.height;
-  let box: PixelBox =
-    item.kind === "caption" ? captionBox(W, H) : { x: 0, y: 0, width: W, height: H };
-  if (item.kind === "graphics" && item.layers.length > 0) {
-    const l = Math.min(...item.layers.map((g) => g.box.xPermille));
-    const t = Math.min(...item.layers.map((g) => g.box.yPermille));
-    const r = Math.max(...item.layers.map((g) => g.box.xPermille + g.box.widthPermille));
-    const b = Math.max(...item.layers.map((g) => g.box.yPermille + g.box.heightPermille));
-    box = {
-      x: (l * W) / 1000,
-      y: (t * H) / 1000,
-      width: ((r - l) * W) / 1000,
-      height: ((b - t) * H) / 1000,
-    };
-  }
+  const box = pictureBox(item, W, H);
   const entrance = choice.entrance ?? style.entrance;
   const exit = choice.exit ?? style.exit;
   const length = item.range.out.value - item.range.in.value;
@@ -400,35 +448,6 @@ export function motionPresetCommands(
       : motionPresetKeyframes(exit, { ...base, rest: restAt(exitStart), direction: "out" }).filter(
           keep,
         );
-  const enterTouched = new Set(enter.map((k) => k.property));
-  const leaveTouched = new Set(leave.map((k) => k.property));
-  // The left key's easing drives a segment, so the preset's landing key carries on the existing
-  // segment's easing (a punch-in hold stays a hold).
-  const easingAt = (property: TransformProperty, offset: number) =>
-    existing.filter((k) => k.property === property && k.frame <= offset).at(-1)?.easing;
-  const keys: Keyframe[] = [];
-  for (const property of TRANSFORM_PROPERTIES) {
-    const own: Keyframe[] = [];
-    for (const k of enter) {
-      if (k.property !== property) continue;
-      if (k.frame === inFrames) {
-        const easing = easingAt(property, inFrames);
-        own.push(easing === undefined ? k : { ...k, easing });
-      } else own.push(k);
-    }
-    for (const k of existing) {
-      if (k.property !== property) continue;
-      if (enterTouched.has(property) && k.frame <= inFrames) continue;
-      if (leaveTouched.has(property) && k.frame >= exitStart) continue;
-      own.push(k);
-    }
-    for (const k of leave) {
-      if (k.property !== property) continue;
-      // The entrance's last key and the exit's first can share a frame; both are the rest value.
-      if (own.at(-1)?.frame === k.frame) continue;
-      own.push(k);
-    }
-    keys.push(...own);
-  }
+  const keys = mergeKeys(existing, enter, leave, inFrames, exitStart);
   return [{ type: "setProperty", target: "item", id: item.id, key: "keyframes", value: keys }];
 }
