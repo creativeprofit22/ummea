@@ -382,6 +382,7 @@ export function motionPresetCommands(
     for (const p of TRANSFORM_PROPERTIES) out[p] = Math.round(t[p]);
     return out;
   };
+  // render-plan only renders static opacity on video/image items, so keyed fades would be lost there.
   const keep = (k: Keyframe) => item.kind === "graphics" || k.property !== "opacityPermille";
   const enter =
     entrance === "none"

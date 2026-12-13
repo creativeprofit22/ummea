@@ -569,7 +569,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const motionPreset = journaledTool(target, {
     name: "motion_preset",
     description:
-      'Key a named entrance and/or exit on a video, image or graphics item, sized to its box, as one undo step. Unset uses the style preset; "none" skips one.',
+      'Key a named entrance and/or exit on a video, image or graphics item, sized to its box, as one undo step. Video and image items keep full opacity (fades apply to graphics only). Unset uses the style preset; "none" skips one.',
     parameters: z.object({
       sequenceId: uuid,
       itemId: uuid,
