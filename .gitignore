@@ -35,3 +35,4 @@ desktop.ini
 # Electrobun devkit and build output
 .hutch/
 artifacts/
+.cottontail-tmp/
