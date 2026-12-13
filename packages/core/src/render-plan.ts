@@ -26,6 +26,9 @@ import type {
   VideoItem,
 } from "./timeline";
 
+// Part of the draft cache key: bump whenever a change here alters rendered output.
+export const RENDER_RECIPE_VERSION = 1;
+
 export type RenderQuality = "draft" | "export";
 export type LoudnessTarget = Pick<StylePreset["mix"], "integratedLufs" | "truePeakDbtp">;
 export type LoudnessMeasured = {

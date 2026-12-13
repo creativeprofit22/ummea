@@ -1,7 +1,10 @@
 // Draft renders for the video tools: one file per revision and sequence, shared by concurrent callers.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
+  DEFAULT_BUILD,
+  RENDER_RECIPE_VERSION,
   renderSize,
   sequenceEndFrame,
   type Project,
@@ -20,6 +23,13 @@ export interface DraftRendererDeps {
   readonly toolsDir: string;
   readonly log: Log;
   readonly style: ReadonlyStylePreset;
+}
+
+// Drafts persist across launches, so the name carries everything besides the timeline that render() reads.
+export function draftName(revision: number, sequenceId: string, style: ReadonlyStylePreset) {
+  const key = JSON.stringify([RENDER_RECIPE_VERSION, DEFAULT_BUILD, style.mix]);
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
+  return `r${revision}-${sequenceId}-${hash}`;
 }
 
 type Drafting = { promise: Promise<number>; controller: AbortController; waiters: number };
@@ -66,12 +76,13 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     });
   }
 
-  // Renders once per revision and sequence; later calls reuse the file.
+  // Renders once per revision, sequence and render inputs; later calls reuse the file.
   async function draft(sequenceId: string | undefined, signal: AbortSignal) {
     const { project, revision } = deps.load();
     const sequence = deps.pickSequence(project, sequenceId);
     const dir = join(deps.appDataDir, "drafts", deps.projectId);
-    const path = join(dir, `r${revision}-${sequence.id}.mp4`);
+    const name = draftName(revision, sequence.id, deps.style);
+    const path = join(dir, `${name}.mp4`);
     const size = renderSize(sequence.width, sequence.height, "draft");
     if (existsSync(path)) return { path, revision, sequence, size, ms: null };
     if (sequenceEndFrame(sequence) === 0)
@@ -79,7 +90,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     const { entry, joined } = share(path, async (shared) => {
       mkdirSync(dir, { recursive: true });
       // Unique per render so another app instance drafting the same revision never shares it.
-      const part = join(dir, `r${revision}-${sequence.id}.${crypto.randomUUID()}.part.mp4`);
+      const part = join(dir, `${name}.${crypto.randomUUID()}.part.mp4`);
       const result = await render(project, sequence.id, {
         quality: "draft",
         outPath: part,
