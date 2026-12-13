@@ -6,19 +6,12 @@ import {
   easingExpression,
   easingSpec,
   exprNumber,
-  mix,
-  outCubic,
   parseEasing,
   type Preset,
-  sampleAt,
-  sampleAtFrame,
-  seg,
   spring,
   springParams,
   steps,
-  track,
 } from "./motion";
-import { createFrameRate, createRationalTime } from "./time";
 
 type Fixture = { name: string; descriptor: string; points: [number, number][] };
 const fixtures = (await Bun.file(new URL("./motion.fixtures.json", import.meta.url)).json()) as {
@@ -106,55 +99,6 @@ describe("easings", () => {
   test("parseEasing: whitespace stripped, unknown strings give undefined", () => {
     expect(resolve("cubicBezier(0.42, 0, 1, 1)")(0.5)).toBe(resolve("easeIn")(0.5));
     expect(parseEasing("outBack")).toBeUndefined();
-  });
-});
-
-describe("helpers", () => {
-  test("track holds outside the range and eases per segment", () => {
-    const f = track([
-      [0, 0, outCubic],
-      [1, 10],
-      [2, 30],
-    ]);
-    expect(f(-1)).toBe(0);
-    expect(f(0.5)).toBe(10 * outCubic(0.5));
-    expect(f(1.5)).toBe(20);
-    expect(f(9)).toBe(30);
-    expect(track([])(0)).toBeNaN();
-  });
-
-  test("seg clamps progress and mix interpolates", () => {
-    expect(seg(-1, 0, 2)).toBe(0);
-    expect(seg(1, 0, 2)).toBe(0.5);
-    expect(seg(5, 0, 2)).toBe(1);
-    expect(mix(10, 20, 0.25)).toBe(12.5);
-  });
-});
-
-describe("rational-time sampling", () => {
-  const seconds = (t: number): number => t;
-
-  test("60 fps frame 30 is t = 0.5", () => {
-    const rate = createFrameRate(60, 1);
-    expect(sampleAtFrame(seconds, 30, rate)).toBe(0.5);
-    expect(sampleAt(seconds, createRationalTime(30, rate))).toBe(0.5);
-  });
-
-  test("NTSC 30000/1001 frames land on n*1001/30000 with no drift", () => {
-    const rate = createFrameRate(30000, 1001);
-    for (const n of [0, 1, 29, 30, 1799, 107892]) {
-      expect(sampleAt(seconds, createRationalTime(n, rate))).toBe((n * 1001) / 30000);
-    }
-  });
-
-  test("sub-frame samples work for motion blur", () => {
-    expect(sampleAtFrame(seconds, 30.5, createFrameRate(30, 1))).toBe(30.5 / 30);
-  });
-
-  test("sampling an ease over frames equals the ease at frame / fps", () => {
-    const e = resolve("snappy");
-    const rate = createFrameRate(24, 1);
-    for (let f = 0; f <= 24; f++) expect(sampleAtFrame(e, f, rate)).toBe(e(f / 24));
   });
 });
 

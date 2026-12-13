@@ -1,6 +1,5 @@
 // Easing maths ported from diffusion-studio-2 @9186df4 lib/motion.ts (cubicBezier, spring, steps
 // match animejs 4.5.0; checked against motion.fixtures.json). Pure: every export is a function of time.
-import { framesToSeconds, rateOf, type FrameRate, type RationalTime } from "./time";
 
 export type Ease = (x: number) => number;
 
@@ -222,76 +221,4 @@ export function easingExpression(descriptor: string, k: string): string | undefi
       return `(st(0,${k});if(ld(0)*(1-ld(0)),1-${x},ld(0)))`;
     }
   }
-}
-
-export const linear: Ease = (x) => x;
-export const outExpo: Ease = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
-export const inExpo: Ease = (x) => (x <= 0 ? 0 : Math.pow(2, 10 * x - 10));
-export const inOutExpo: Ease = (x) =>
-  x <= 0
-    ? 0
-    : x >= 1
-      ? 1
-      : x < 0.5
-        ? Math.pow(2, 20 * x - 10) / 2
-        : (2 - Math.pow(2, -20 * x + 10)) / 2;
-export const outCubic: Ease = (x) => 1 - Math.pow(1 - x, 3);
-export const inOutCubic: Ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
-export const inCubic: Ease = (x) => x * x * x;
-export const outBack: Ease = (x) => {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-};
-export const outElastic: Ease = (x) =>
-  x <= 0
-    ? 0
-    : x >= 1
-      ? 1
-      : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
-export const inOutSine: Ease = (k) => -(Math.cos(Math.PI * k) - 1) / 2;
-// Critically damped: fast arrival, no overshoot.
-export const settle: Ease = (k) => 1 - (1 + 6 * k) * Math.exp(-6 * k);
-
-// [time, value, ease-into-next]
-export type Key = readonly [number, number, Ease?];
-
-// Piecewise track: holds first/last value outside the range; default ease is inOutCubic.
-export function track(keys: readonly Key[]): (t: number) => number {
-  return (t) => {
-    const first = keys[0];
-    const last = keys[keys.length - 1];
-    if (first === undefined || last === undefined) return Number.NaN;
-    if (t <= first[0]) return first[1];
-    for (let i = 0; i < keys.length - 1; i++) {
-      const a = keys[i];
-      const b = keys[i + 1];
-      if (a === undefined || b === undefined) break;
-      const [t0, v0, e] = a;
-      const [t1, v1] = b;
-      if (t <= t1) {
-        const k = t1 === t0 ? 1 : (t - t0) / (t1 - t0);
-        return v0 + (v1 - v0) * (e ?? inOutCubic)(k);
-      }
-    }
-    return last[1];
-  };
-}
-
-export const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
-export const clamp = (x: number, lo = 0, hi = 1): number => Math.min(hi, Math.max(lo, x));
-export const seg = (t: number, a: number, b: number): number => clamp01((t - a) / (b - a));
-export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
-
-// Seconds come from one division (frame * den / num), so no fixed grid and no accumulated drift.
-export function sampleAtFrame(
-  fn: (seconds: number) => number,
-  frame: number,
-  rate: FrameRate,
-): number {
-  return fn(framesToSeconds(frame, rate));
-}
-
-export function sampleAt(fn: (seconds: number) => number, time: RationalTime): number {
-  return sampleAtFrame(fn, time.value, rateOf(time));
 }
