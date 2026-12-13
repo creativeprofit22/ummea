@@ -45,7 +45,7 @@ export interface ToolCallResult {
 
 export const DEFAULT_TOOL_TIMEOUT_MS = 120_000;
 const METHOD_NOT_FOUND = -32601;
-const INVALID_PARAMS = -32602;
+const INTERNAL_ERROR = -32603;
 
 type RpcId = string | number;
 type Message = { readonly id?: unknown; readonly method?: unknown; readonly params?: unknown };
@@ -215,7 +215,10 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
         error:
           typeof known.code === "number"
             ? { code: known.code, message: String(known.message) }
-            : { code: INVALID_PARAMS, message: error instanceof Error ? error.message : "Error" },
+            : {
+                code: INTERNAL_ERROR,
+                message: error instanceof Error ? error.message : String(error),
+              },
       };
     }
     await transport?.send(reply);
@@ -225,7 +228,11 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
     async connect(next) {
       transport = next;
       next.onmessage = (message) => {
-        void handle(message);
+        handle(message).catch((error: unknown) => {
+          const method = String(asRecord(message).method);
+          const reason = error instanceof Error ? error.message : String(error);
+          console.error(`tool server: reply to ${method} failed: ${reason}`);
+        });
       };
       await next.start?.();
     },

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { z } from "zod";
 
 import { defineTool } from "./tool";
@@ -166,6 +166,31 @@ describe("tool server", () => {
       code: -32601,
       message: "Method not found: resources/list",
     });
+  });
+
+  it("reports a non-Error throw as an internal error with its value", async () => {
+    const { request } = connectClient({
+      onCall: () => {
+        throw "ledger locked";
+      },
+    });
+    const reply = await request("tools/call", { name: "add", arguments: { a: 1, b: 2 } });
+    expect(reply.error).toEqual({ code: -32603, message: "ledger locked" });
+  });
+
+  it("logs a reply the transport could not send", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const transport: JsonRpcTransport = {
+        send: () => Promise.reject(new Error("transport closed")),
+      };
+      await createToolServer({ name: "ummea", version: "0.0.0", tools: [add] }).connect(transport);
+      transport.onmessage?.({ jsonrpc: "2.0", id: 1, method: "ping" });
+      await Bun.sleep(0);
+      expect(logged).toHaveBeenCalledWith("tool server: reply to ping failed: transport closed");
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 
