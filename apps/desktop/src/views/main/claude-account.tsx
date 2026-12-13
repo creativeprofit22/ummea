@@ -1,14 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { ClaudeSignInResult, ClaudeStatus } from "../../shared/rpc-schema";
+import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
 import { afterSignIn, planLabel, type AccountState } from "./handlers";
 
+type Requests = ShellRPC["bun"]["requests"];
+type Used =
+  | "claudeStatus"
+  | "claudeSignInStart"
+  | "claudeSignInCode"
+  | "claudeSignInCancel"
+  | "claudeSignOut";
+// Derived from the schema so caller and bridge can't drift; arrow properties keep params strict.
 type Rpc = {
   request: {
-    claudeStatus(): Promise<ClaudeStatus>;
-    claudeSignInStart(): Promise<{ url: string }>;
-    claudeSignInCode(params: { code: string }): Promise<unknown>;
-    claudeSignInCancel(): Promise<unknown>;
-    claudeSignOut(): Promise<ClaudeStatus>;
+    [K in Used]: Requests[K]["params"] extends undefined
+      ? () => Promise<Requests[K]["response"]>
+      : (params: Requests[K]["params"]) => Promise<Requests[K]["response"]>;
   };
 };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
