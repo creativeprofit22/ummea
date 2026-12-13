@@ -30,6 +30,7 @@ if (args === "--version") {
 } else if (args === "auth status --json") {
   if (process.env.FAKE_STATUS === "garbage") {
     console.log("not json");
+    console.error("Config file is corrupt.");
     process.exit(1);
   }
   const { loggedIn } = state();
@@ -45,11 +46,13 @@ if (args === "--version") {
   process.exit(loggedIn ? 0 : 1);
 } else if (args === "auth login --claudeai") {
   console.log("Opening browser to sign in…");
-  // FAKE_LOGIN=no-link: stall before the link; FAKE_LOGIN=hang: never answer a code.
+  // FAKE_LOGIN=no-link: stall before the link; FAKE_LOGIN=hang: never answer a code;
+  // FAKE_LOGIN=die: exit soon after the link, without reading a code.
   if (process.env.FAKE_LOGIN === "no-link") await new Promise(() => {});
   console.log(
     "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&state=s1",
   );
+  if (process.env.FAKE_LOGIN === "die") setTimeout(() => process.exit(1), 100);
   process.stdout.write("Paste code here if prompted > ");
   for await (const line of console) {
     if (process.env.FAKE_LOGIN === "hang") continue;

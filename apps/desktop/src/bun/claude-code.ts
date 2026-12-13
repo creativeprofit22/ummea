@@ -103,6 +103,11 @@ function lastLine(text: string): string {
   return (lines.at(-1) ?? "").slice(0, 200);
 }
 
+function exitError(action: string, code: number | null, stderr: string, stdout: string): Error {
+  const detail = lastLine(stderr) || lastLine(stdout);
+  return new Error(`Claude ${action} failed (exit ${code})${detail ? `: ${detail}` : "."}`);
+}
+
 export function parseStatus(stdout: string): ClaudeCodeStatus {
   let parsed: unknown;
   try {
@@ -149,11 +154,12 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
 
   async function status(): Promise<ClaudeCodeStatus> {
     // Exits 1 when signed out but still prints the JSON.
-    const { code, stdout } = await run(["auth", "status", "--json"]);
+    const { code, stdout, stderr } = await run(["auth", "status", "--json"]);
     try {
       return parseStatus(stdout);
     } catch (error) {
-      throw new Error(`${(error as Error).message} (exit ${code})`);
+      const detail = lastLine(stderr);
+      throw new Error(`${(error as Error).message} (exit ${code})${detail ? `: ${detail}` : ""}`);
     }
   }
 
@@ -207,12 +213,7 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       codeReply = null;
       noUrl(new Error("Claude Code ended before giving a sign-in link."));
       if (cancelled) throw new Error("Sign-in cancelled.");
-      if (child.exitCode !== 0) {
-        const detail = lastLine(stderr) || lastLine(stdout);
-        throw new Error(
-          `Claude sign-in failed (exit ${child.exitCode})${detail ? `: ${detail}` : "."}`,
-        );
-      }
+      if (child.exitCode !== 0) throw exitError("sign-in", child.exitCode, stderr, stdout);
       return status();
     })();
     done.catch(() => undefined);
@@ -228,6 +229,7 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
         }
         if (codeReply) return Promise.reject(new Error("Still checking the last code."));
         if (child.exitCode !== null) return Promise.reject(new Error("Sign-in already ended."));
+        let sendFailed: (error: Error) => void = () => {};
         const reply = new Promise<void>((resolve, reject) => {
           const entry = { from: stderr.length, resolve, reject };
           codeReply = entry;
@@ -239,9 +241,19 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
           }, waitMs);
           entry.resolve = () => (clearTimeout(timer), resolve());
           entry.reject = (error) => (clearTimeout(timer), reject(error));
+          sendFailed = (error) => {
+            if (codeReply !== entry) return;
+            codeReply = null;
+            entry.reject(error);
+          };
         });
-        child.stdin.write(`${trimmed}\n`);
-        void child.stdin.flush();
+        // A sign-in process that already died fails the write, not just the flush.
+        (async () => {
+          await child.stdin.write(`${trimmed}\n`);
+          await child.stdin.flush();
+        })().catch((error: Error) =>
+          sendFailed(new Error(`Couldn't send the code to Claude Code: ${error.message}`)),
+        );
         return reply;
       },
       cancel() {
@@ -253,10 +265,7 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
 
   async function signOut(): Promise<void> {
     const { code, stdout, stderr } = await run(["auth", "logout"]);
-    if (code !== 0) {
-      const detail = lastLine(stderr || stdout);
-      throw new Error(`Claude sign-out failed (exit ${code})${detail ? `: ${detail}` : "."}`);
-    }
+    if (code !== 0) throw exitError("sign-out", code, stderr, stdout);
   }
 
   return { executable: command[0] ?? "", configDir, cwd, env, status, signIn, signOut };

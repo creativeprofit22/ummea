@@ -128,3 +128,24 @@ test("the pinned Claude Code binary resolves at the SDK's exact version", async 
   const binary = await resolveClaudeCodeBinary();
   expect(binary).toMatch(/claude-agent-sdk-[a-z0-9]+-[a-z0-9]+[\\/]claude(\.exe)?$/);
 });
+
+describe("claude code failure detail", () => {
+  test("unreadable status keeps Claude Code's own error line", async () => {
+    const garbage = await fake({ baseEnv: { ...strayEnv, FAKE_STATUS: "garbage" } });
+    expect(await failure(garbage.status())).toBe(
+      "Claude Code sign-in status was not readable. (exit 1): Config file is corrupt.",
+    );
+  });
+
+  test("a code sent to a sign-in that already died rejects instead of hanging", async () => {
+    const claude = await fake({ baseEnv: { ...strayEnv, FAKE_LOGIN: "die" } });
+    const signIn = claude.signIn();
+    await signIn.url;
+    // Block the event loop so the exit isn't noticed before the code is written.
+    Bun.sleepSync(500);
+    expect(await failure(signIn.submitCode("good-code"))).toStartWith(
+      "Couldn't send the code to Claude Code:",
+    );
+    expect(await failure(signIn.done)).toStartWith("Claude sign-in failed (exit 1)");
+  });
+});
