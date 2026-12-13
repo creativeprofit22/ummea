@@ -33,3 +33,4 @@ export * from "./media";
 export * from "./draw";
 export * from "./render-plan";
 export * from "./style-preset";
+export * from "./motion";
