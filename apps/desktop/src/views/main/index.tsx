@@ -2,11 +2,17 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Electroview } from "electrobun/view";
 import type { GpuStatus, ShellRPC } from "../../shared/rpc-schema";
+import type { ClaudeSignInResult } from "../../shared/rpc-schema";
+import { ClaudeAccount } from "./claude-account";
 import { gpuLabel, shellViewRPCConfig } from "./handlers";
 
 let setGpu: (status: GpuStatus) => void = () => {};
+let signInDone: (result: ClaudeSignInResult) => void = () => {};
 const rpc = Electroview.defineRPC<ShellRPC>(
-  shellViewRPCConfig({ onGpuStatus: (status) => setGpu(status) }),
+  shellViewRPCConfig({
+    onGpuStatus: (status) => setGpu(status),
+    onClaudeSignInDone: (result) => signInDone(result),
+  }),
 );
 new Electroview({ rpc });
 
@@ -46,6 +52,12 @@ function App() {
   return (
     <main>
       <h1>ummea shell spike</h1>
+      <ClaudeAccount
+        rpc={rpc}
+        onSignInDone={(handler) => {
+          signInDone = handler;
+        }}
+      />
       {src && (
         <video
           src={src}

@@ -1,10 +1,103 @@
 import type { ElectrobunRPCConfig } from "electrobun/rpc";
-import type { GpuStatus, SampleVideo, ShellRPC, ViewReady } from "../shared/rpc-schema";
+import type {
+  ClaudeSignInResult,
+  ClaudeStatus,
+  GpuStatus,
+  SampleVideo,
+  ShellRPC,
+  ViewReady,
+} from "../shared/rpc-schema";
+import type { ClaudeCode, SignIn } from "./claude-code";
+
+export type ClaudeAccountDeps = {
+  // Lazy: the pinned binary is only resolved when the account is first used.
+  claude: () => Promise<ClaudeCode>;
+  openUrl: (url: string) => boolean;
+  signInDone: (result: ClaudeSignInResult) => void;
+  log: (line: string) => void;
+};
+
+export type ClaudeAccount = {
+  status(): Promise<ClaudeStatus>;
+  signInStart(): Promise<{ url: string }>;
+  signInCode(code: string): Promise<void>;
+  signInCancel(): void;
+  signOut(): Promise<ClaudeStatus>;
+};
+
+const pick = (status: ClaudeStatus): ClaudeStatus => ({
+  loggedIn: status.loggedIn,
+  subscriptionType: status.subscriptionType,
+});
+
+// One sign-in at a time; only status fields and claude-code.ts error messages leave here.
+export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
+  let busy = false;
+  let active: SignIn | null = null;
+
+  return {
+    status: async () => pick(await (await deps.claude()).status()),
+    async signInStart() {
+      if (busy) throw new Error("A Claude sign-in is already in progress.");
+      busy = true;
+      const started = performance.now();
+      let signIn: SignIn;
+      try {
+        signIn = (await deps.claude()).signIn();
+      } catch (error) {
+        busy = false;
+        throw error;
+      }
+      active = signIn;
+      deps.log("claude sign-in started");
+      signIn.done.then(
+        (status) => {
+          const ms = Math.round(performance.now() - started);
+          deps.log(`claude sign-in done in ${ms} ms (signed in ${status.loggedIn})`);
+          deps.signInDone(pick(status));
+        },
+        (error: Error) => {
+          deps.log(`claude sign-in failed: ${error.message}`);
+          deps.signInDone({ error: error.message });
+        },
+      );
+      void signIn.done
+        .catch(() => undefined)
+        .finally(() => {
+          if (active === signIn) active = null;
+          busy = false;
+        });
+      const url = await signIn.url;
+      if (!url.startsWith("https://")) {
+        signIn.cancel();
+        throw new Error("Claude Code gave a sign-in link that isn't https.");
+      }
+      if (!deps.openUrl(url)) deps.log("claude sign-in: default browser did not open");
+      return { url };
+    },
+    async signInCode(code) {
+      if (!active) throw new Error("No Claude sign-in is in progress.");
+      if (typeof code !== "string") throw new Error("That sign-in code doesn't look right.");
+      await active.submitCode(code);
+    },
+    signInCancel() {
+      active?.cancel();
+    },
+    async signOut() {
+      if (busy) throw new Error("Cancel the Claude sign-in in progress first.");
+      const claude = await deps.claude();
+      await claude.signOut();
+      deps.log("claude signed out");
+      return pick(await claude.status());
+    },
+  };
+}
 
 export type ShellDeps = {
   sampleVideo: () => SampleVideo;
   gpuStatus: () => GpuStatus;
   onReady: (ready: ViewReady) => void;
+  account: ClaudeAccount;
 };
 
 export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC, "bun"> {
@@ -13,6 +106,17 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
       requests: {
         sampleVideo: () => deps.sampleVideo(),
         gpuStatus: () => deps.gpuStatus(),
+        claudeStatus: () => deps.account.status(),
+        claudeSignInStart: () => deps.account.signInStart(),
+        claudeSignInCode: async (params) => {
+          await deps.account.signInCode(params?.code);
+          return undefined;
+        },
+        claudeSignInCancel: () => {
+          deps.account.signInCancel();
+          return undefined;
+        },
+        claudeSignOut: () => deps.account.signOut(),
       },
       messages: {
         viewReady: (ready) => {

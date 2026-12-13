@@ -12,11 +12,22 @@ export type GpuStatus = {
   error: string | null;
 };
 
+/** ummea's own Claude Code sign-in; never carries the token. */
+export type ClaudeStatus = { loggedIn: boolean; subscriptionType: string | null };
+
+/** error: the message claude-code.ts built when sign-in failed or was cancelled. */
+export type ClaudeSignInResult = ClaudeStatus | { error: string };
+
 export type ShellRPC = {
   bun: RPCSchema<{
     requests: {
       sampleVideo: { params: undefined; response: SampleVideo };
       gpuStatus: { params: undefined; response: GpuStatus };
+      claudeStatus: { params: undefined; response: ClaudeStatus };
+      claudeSignInStart: { params: undefined; response: { url: string } };
+      claudeSignInCode: { params: { code: string }; response: undefined };
+      claudeSignInCancel: { params: undefined; response: undefined };
+      claudeSignOut: { params: undefined; response: ClaudeStatus };
     };
     messages: {
       viewReady: ViewReady;
@@ -26,6 +37,7 @@ export type ShellRPC = {
     requests: Record<never, never>;
     messages: {
       gpuStatus: GpuStatus;
+      claudeSignInDone: ClaudeSignInResult;
     };
   }>;
 };

@@ -1,0 +1,146 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
+import type { ClaudeSignInResult, ShellRPC } from "../shared/rpc-schema";
+import { createClaudeCode } from "./claude-code";
+import { claudeAccount, shellBunRPCConfig } from "./rpc";
+
+type Handler = (message: unknown) => void;
+
+function linkedTransports(): [RPCTransport, RPCTransport] {
+  const handlers: [Handler | undefined, Handler | undefined] = [undefined, undefined];
+  const side = (self: 0 | 1): RPCTransport => ({
+    send: (data) => queueMicrotask(() => handlers[self === 0 ? 1 : 0]?.(structuredClone(data))),
+    registerHandler: (handler) => {
+      handlers[self] = handler;
+    },
+  });
+  return [side(0), side(1)];
+}
+
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+const fakeCli = [process.execPath, join(import.meta.dir, "fake-claude-cli.ts")];
+
+// `expect(p).rejects` stalls on a promise that already has a catch handler.
+const failure = (promise: Promise<unknown>) =>
+  promise.then(
+    () => "resolved",
+    (error: Error) => error.message,
+  );
+
+function setup(
+  claude = () => {
+    const userDataDir = mkdtempSync(join(tmpdir(), "ummea-rpc-"));
+    roots.push(userDataDir);
+    return createClaudeCode({ userDataDir, command: fakeCli });
+  },
+) {
+  const opened: string[] = [];
+  const logs: string[] = [];
+  const results: ClaudeSignInResult[] = [];
+  let resolveDone: (result: ClaudeSignInResult) => void = () => {};
+  const nextDone = () =>
+    new Promise<ClaudeSignInResult>((resolve) => {
+      resolveDone = resolve;
+    });
+  const once = claude();
+  const account = claudeAccount({
+    claude: () => once,
+    openUrl: (url) => {
+      opened.push(url);
+      return true;
+    },
+    signInDone: (result) => {
+      results.push(result);
+      resolveDone(result);
+    },
+    log: (line) => logs.push(line),
+  });
+  const bun = defineElectrobunRPC<ShellRPC, "bun">(
+    "bun",
+    shellBunRPCConfig({
+      sampleVideo: () => ({ path: "", url: "" }),
+      gpuStatus: () => ({ state: "starting", adapter: null, error: null }),
+      onReady: () => {},
+      account,
+    }),
+  );
+  const view = defineElectrobunRPC<ShellRPC, "webview">("webview", {
+    handlers: { requests: {}, messages: {} },
+  });
+  const [a, b] = linkedTransports();
+  bun.setTransport(a);
+  view.setTransport(b);
+  return { view, opened, logs, results, nextDone };
+}
+
+test("status starts signed out", async () => {
+  const { view } = setup();
+  expect(await view.request.claudeStatus()).toEqual({ loggedIn: false, subscriptionType: null });
+});
+
+test("sign in opens the page, takes the pasted code and reports the plan", async () => {
+  const { view, opened, logs, nextDone } = setup();
+  const done = nextDone();
+  const { url } = await view.request.claudeSignInStart();
+  expect(url).toStartWith("https://claude.com/cai/oauth/authorize");
+  expect(opened).toEqual([url]);
+  await view.request.claudeSignInCode({ code: "good-code" });
+  expect(await done).toEqual({ loggedIn: true, subscriptionType: "max" });
+  expect(await view.request.claudeStatus()).toEqual({ loggedIn: true, subscriptionType: "max" });
+  expect(logs.join("\n")).not.toContain("fake-token");
+
+  expect(await view.request.claudeSignOut()).toEqual({ loggedIn: false, subscriptionType: null });
+});
+
+test("only one sign-in at a time; cancel frees the slot", async () => {
+  const { view, nextDone } = setup();
+  const done = nextDone();
+  await view.request.claudeSignInStart();
+  expect(await failure(view.request.claudeSignInStart())).toBe(
+    "A Claude sign-in is already in progress.",
+  );
+  expect(await failure(view.request.claudeSignOut())).toBe(
+    "Cancel the Claude sign-in in progress first.",
+  );
+  await view.request.claudeSignInCancel();
+  expect(await done).toEqual({ error: "Sign-in cancelled." });
+  const again = nextDone();
+  await view.request.claudeSignInStart();
+  await view.request.claudeSignInCancel();
+  await again;
+});
+
+test("a wrong code ends the sign-in with Claude Code's error", async () => {
+  const { view, nextDone } = setup();
+  const done = nextDone();
+  await view.request.claudeSignInStart();
+  expect(await failure(view.request.claudeSignInCode({ code: "two words" }))).toBe(
+    "That sign-in code doesn't look right. Copy the whole code from the page.",
+  );
+  // Claude Code asks again instead of quitting; the reply reaches the window.
+  expect(await failure(view.request.claudeSignInCode({ code: "half-code" }))).toBe(
+    "That doesn't look like the full code. Copy all of it, including the # in the middle.",
+  );
+  expect(await failure(view.request.claudeSignInCode({ code: "bad#code" }))).toBe(
+    "OAuth error: Invalid code",
+  );
+  expect(await done).toEqual({
+    error: "Claude sign-in failed (exit 1): OAuth error: Invalid code",
+  });
+});
+
+test("code without a sign-in, and a missing binary, fail loudly", async () => {
+  const { view } = setup(() => Promise.reject(new Error("Claude Code binary is missing: x")));
+  expect(await failure(view.request.claudeSignInCode({ code: "good-code" }))).toBe(
+    "No Claude sign-in is in progress.",
+  );
+  expect(await failure(view.request.claudeStatus())).toBe("Claude Code binary is missing: x");
+  expect(await failure(view.request.claudeSignInStart())).toBe("Claude Code binary is missing: x");
+});

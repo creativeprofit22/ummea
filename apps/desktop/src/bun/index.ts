@@ -2,10 +2,11 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BrowserView, BrowserWindow, PATHS, Utils } from "electrobun/main";
 import type { GpuStatus, ShellRPC } from "../shared/rpc-schema";
+import { createClaudeCode, type ClaudeCode } from "./claude-code";
 import { startGpu } from "./gpu";
 import { chooseEncoder, loadSettings } from "./ffmpeg";
 import { openJournal } from "./journal";
-import { readyMarker, shellBunRPCConfig } from "./rpc";
+import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
 
 const logs = join(Utils.paths.userData, "logs");
 mkdirSync(logs, { recursive: true });
@@ -23,6 +24,17 @@ log(`journal ready in ${Math.round(performance.now() - journalStart)} ms`);
 process.on("exit", () => journal.close());
 let lastGpu: GpuStatus = { state: "starting", adapter: null, error: null };
 
+// Created on first use; a missing pinned binary logs a line and is retried next time.
+// UMMEA_CLAUDE_DIR: a separate login folder, for trying sign-in without touching the real one.
+const claudeDir = process.env.UMMEA_CLAUDE_DIR ?? Utils.paths.userData;
+let claudeCode: Promise<ClaudeCode> | null = null;
+const claude = () =>
+  (claudeCode ??= createClaudeCode({ userDataDir: claudeDir }).catch((error: Error) => {
+    claudeCode = null;
+    log(`claude code unavailable: ${error.message}`);
+    throw error;
+  }));
+
 const rpc = BrowserView.defineRPC<ShellRPC>(
   shellBunRPCConfig({
     sampleVideo: () => ({
@@ -30,6 +42,13 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
       url: "views://main/sample.mp4",
     }),
     gpuStatus: () => lastGpu,
+    account: claudeAccount({
+      claude,
+      // UMMEA_NO_BROWSER: test runs show the link without opening a browser tab.
+      openUrl: (url) => (process.env.UMMEA_NO_BROWSER ? false : Utils.openExternal(url)),
+      signInDone: (result) => rpc.send.claudeSignInDone(result),
+      log,
+    }),
     onReady: (ready) => {
       log(`window ready in ${sinceStart()} ms (view ${Math.round(ready.ms)} ms)`);
       log(ready.videoOk ? "video ok" : `video failed: ${ready.error ?? "unknown"}`);
