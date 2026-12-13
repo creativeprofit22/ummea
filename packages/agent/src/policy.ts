@@ -22,7 +22,8 @@ export interface BudgetStore {
 export interface AskRequest {
   readonly tool: string;
   readonly input: Record<string, unknown>;
-  readonly reason: string;
+  // Why the user is asked; the app's ask screen does the wording.
+  readonly kind: "ask" | "over_budget";
 }
 
 // Called per call; a yes covers only this exact input, once.
@@ -124,10 +125,7 @@ export function createPolicy(options: PolicyOptions): Policy {
       if (tool.tier === "auto") return allow;
 
       if (tool.tier === "ask") {
-        const answer = await askUser(
-          { tool: tool.name, input: args, reason: `${tool.name} needs your OK.` },
-          signal,
-        );
+        const answer = await askUser({ tool: tool.name, input: args, kind: "ask" }, signal);
         return answer === true ? allow : answer;
       }
 
@@ -145,10 +143,7 @@ export function createPolicy(options: PolicyOptions): Policy {
       const limit = state?.limitMicroUsd ?? 0;
       const spent = state?.spentMicroUsd ?? 0;
       if (spent + cost > limit) {
-        const answer = await askUser(
-          { tool: tool.name, input: args, reason: `${tool.name} goes over the project budget.` },
-          signal,
-        );
+        const answer = await askUser({ tool: tool.name, input: args, kind: "over_budget" }, signal);
         if (answer !== true) return answer;
       }
       if (account && cost > 0) account.budget.charge(account.projectId, cost);

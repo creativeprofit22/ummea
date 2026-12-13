@@ -122,7 +122,7 @@ describe("createPolicy", () => {
       ask: no.ask,
     }).decide("generate", { seconds: 2 }, signal);
     expect(declined.behavior).toBe("deny");
-    expect(no.asked[0]?.reason).toContain("over the project budget");
+    expect(no.asked[0]?.kind).toBe("over_budget");
     expect(budget.spent()).toBe(0);
 
     const yes = recordingAsk(true);
