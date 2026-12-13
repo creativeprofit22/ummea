@@ -558,24 +558,25 @@ function compileAudio(
   return { inputs: audioInputs, filter: parts.join(";") };
 }
 
-// Tracks are stacked in array order: tracks[0] is the bottom layer.
-export function compileRenderPlan(options: CompileOptions): RenderPlan {
-  const { project, media, quality, encoder, outPath } = options;
-  const loudness = options.loudness ?? DEFAULT_STYLE_PRESET.mix;
-  const sequence = project.sequences.find((s) => s.id === options.sequenceId);
-  if (!sequence)
-    throw new RenderPlanError("unknown_sequence", `sequence ${options.sequenceId} not found`);
-  const rate = sequence.rate;
-  const rateText = `${rate.numerator}/${rate.denominator}`;
-  const us = (frames: number) => framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
-  const durationFrames = sequenceEndFrame(sequence);
-  if (durationFrames === 0)
-    throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
-  const durUs = us(durationFrames);
-  const dur = seconds(durUs);
-  const { width: W, height: H } = renderSize(sequence.width, sequence.height, quality);
-  const assets = new Map(project.assets.map((a) => [a.id, a]));
+type ItemContext = Omit<VideoContext, "input" | "last"> & { dur: string };
 
+type CollectedItems = {
+  inputs: string[][];
+  chains: string[];
+  last: string;
+  overlays: OverlayItem[];
+  audioSources: { trackId: string; source: AudioSource }[];
+};
+
+// Walks the tracks in order: tracks[0] is the bottom layer.
+function collectItems(
+  sequence: Sequence,
+  project: Project,
+  media: ReadonlyMap<string, MediaInfo>,
+  ctx: ItemContext,
+): CollectedItems {
+  const { W, H, rateText, quality, us, dur } = ctx;
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
   const assetFor = (assetId: string, need: "video" | "audio", itemId: string) => {
     const asset = assets.get(assetId);
     const info = media.get(assetId);
@@ -594,7 +595,6 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
       `item ${itemId} uses a nested sequence, which render does not support yet`,
     );
 
-  // ---- video ----
   const inputs: string[][] = [];
   const chains: string[] = [`color=c=black:s=${W}x${H}:r=${rateText}:d=${dur}[base]`];
   let last = "base";
@@ -638,9 +638,11 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
         continue;
       }
       // video or image
-      if (item.kind === "video" && item.source.kind !== "asset") throw nested(item.id);
-      const assetId =
-        item.kind === "video" ? (item.source as { assetId: string }).assetId : item.assetId;
+      let assetId: string;
+      if (item.kind === "video") {
+        if (item.source.kind !== "asset") throw nested(item.id);
+        assetId = item.source.assetId;
+      } else assetId = item.assetId;
       const { path, info } = assetFor(assetId, "video", item.id);
       const sourceInUs =
         item.kind === "video"
@@ -664,11 +666,20 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
       last = built.last;
     }
   }
+  return { inputs, chains, last, overlays, audioSources };
+}
 
-  let graphics: GraphicsInput | null = null;
-  if (overlays.length > 0) {
-    const index = inputs.length;
-    inputs.push([
+// The rawvideo stdin input the graphics are drawn into, overlaid on `last` as one layer.
+function graphicsInput(
+  overlays: OverlayItem[],
+  index: number,
+  W: number,
+  H: number,
+  rateText: string,
+  last: string,
+): { input: string[]; graphics: GraphicsInput; chain: string } {
+  return {
+    input: [
       "-f",
       "rawvideo",
       "-pix_fmt",
@@ -679,13 +690,40 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
       rateText,
       "-i",
       "pipe:0",
-    ]);
-    graphics = {
+    ],
+    graphics: {
       inputIndex: index,
       endFrame: Math.max(...overlays.map((o) => o.range.out.value)),
       items: overlays,
-    };
-    chains.push(`[${last}][${index}:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]`);
+    },
+    chain: `[${last}][${index}:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]`,
+  };
+}
+
+export function compileRenderPlan(options: CompileOptions): RenderPlan {
+  const { project, media, quality, encoder, outPath } = options;
+  const loudness = options.loudness ?? DEFAULT_STYLE_PRESET.mix;
+  const sequence = project.sequences.find((s) => s.id === options.sequenceId);
+  if (!sequence)
+    throw new RenderPlanError("unknown_sequence", `sequence ${options.sequenceId} not found`);
+  const rate = sequence.rate;
+  const rateText = `${rate.numerator}/${rate.denominator}`;
+  const us = (frames: number) => framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
+  const durationFrames = sequenceEndFrame(sequence);
+  if (durationFrames === 0)
+    throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
+  const dur = seconds(us(durationFrames));
+  const { width: W, height: H } = renderSize(sequence.width, sequence.height, quality);
+
+  const collected = collectItems(sequence, project, media, { W, H, rateText, quality, us, dur });
+  const { inputs, chains, overlays, audioSources } = collected;
+  let last = collected.last;
+  let graphics: GraphicsInput | null = null;
+  if (overlays.length > 0) {
+    const g = graphicsInput(overlays, inputs.length, W, H, rateText, last);
+    inputs.push(g.input);
+    graphics = g.graphics;
+    chains.push(g.chain);
     last = "g";
   }
   const pix = quality === "draft" ? "yuv420p" : encoderPixFmt(encoder);
