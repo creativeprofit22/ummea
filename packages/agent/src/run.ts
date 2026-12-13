@@ -95,7 +95,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
   if (options.signal?.aborted) controller.abort();
 
   const reports: TurnReport[] = [];
-  let open: { id: string; model: string; usage: TokenUsage } | undefined;
+  let open: { id: string | undefined; model: string; usage: TokenUsage } | undefined;
   // One Claude message id is one turn; its blocks arrive as separate messages, latest usage wins.
   const closeTurn = () => {
     if (!open) return;
@@ -123,9 +123,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     };
   };
 
+  const cancelled = () => finish("aborted", "", "Run cancelled.");
+
   let server: ToolServer | undefined;
   try {
-    if (controller.signal.aborted) return finish("aborted", "", "Run cancelled.");
+    if (controller.signal.aborted) return cancelled();
     server = createToolServer({
       name: TOOL_SERVER_NAME,
       version: VERSION,
@@ -173,9 +175,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
         }
       } else if (message.type === "assistant") {
         const body = asRecord(message.message);
-        const id = typeof body.id === "string" ? body.id : `turn-${reports.length + 1}`;
+        const id = typeof body.id === "string" ? body.id : undefined;
         const model = typeof body.model === "string" ? body.model : options.model;
-        if (open?.id !== id) {
+        // A message without an id can't be matched to the open turn, so it is a turn of its own.
+        if (id === undefined || open?.id !== id) {
           closeTurn();
           open = { id, model, usage: usageFromApi(body.usage) };
         } else {
@@ -188,13 +191,17 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
           return finish("max_turns", text, "The agent ran out of turns.");
         }
         const errors = Array.isArray(message.errors) ? message.errors.map(String) : [];
-        return finish("error", text, errors.join("; ") || text || String(message.subtype));
+        const fallback =
+          typeof message.subtype === "string"
+            ? message.subtype
+            : "Claude Code ended with an unknown result.";
+        return finish("error", text, errors.join("; ") || text || fallback);
       }
     }
-    if (controller.signal.aborted) return finish("aborted", "", "Run cancelled.");
+    if (controller.signal.aborted) return cancelled();
     return finish("error", "", "Claude Code ended without a result.");
   } catch (error) {
-    if (controller.signal.aborted) return finish("aborted", "", "Run cancelled.");
+    if (controller.signal.aborted) return cancelled();
     return finish("error", "", errorText(error));
   } finally {
     options.signal?.removeEventListener("abort", stop);

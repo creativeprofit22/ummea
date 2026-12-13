@@ -205,6 +205,36 @@ describe("runAgent with a fake Claude Code", () => {
     const duplicate = await runAgent({ ...baseOptions(), tools: [appInfo, appInfo] });
     expect(duplicate).toMatchObject({ stop: "error", error: 'Duplicate tool name "app_info".' });
   });
+
+  it("counts each assistant message without an id as its own turn", async () => {
+    const turns: TurnReport[] = [];
+    const done = await runAgent({
+      ...baseOptions(),
+      onTurn: (turn) => turns.push(turn),
+      query: async function* () {
+        yield { type: "assistant", message: { usage: firstUsage } };
+        yield { type: "assistant", message: { usage: secondUsage } };
+        yield { type: "result", subtype: "success", result: "ok" };
+      },
+    });
+    expect(done).toMatchObject({ ok: true, turns: 2 });
+    expect(turns.map((turn) => turn.turn)).toEqual([1, 2]);
+    expect(done.usage).toMatchObject({ input: 3640, output: 136, cacheRead: 1200 });
+  });
+
+  it("names an unknown result instead of reporting undefined", async () => {
+    const done = await runAgent({
+      ...baseOptions(),
+      query: async function* () {
+        yield { type: "result" };
+      },
+    });
+    expect(done).toMatchObject({
+      ok: false,
+      stop: "error",
+      error: "Claude Code ended with an unknown result.",
+    });
+  });
 });
 
 function baseOptions(): RunAgentOptions {
