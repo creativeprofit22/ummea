@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-// `read` looks at project or media state and changes nothing; `write` changes something.
+// `read` doesn't change the project or timeline (caches and draft files are fine); `write` does.
 export const TOOL_EFFECTS = ["read", "write"] as const;
 export type ToolEffect = (typeof TOOL_EFFECTS)[number];
 

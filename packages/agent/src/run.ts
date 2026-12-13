@@ -74,7 +74,7 @@ export interface RunAgentOptions {
   readonly system: string;
   readonly prompt: string;
   readonly tools: readonly AgentTool[];
-  // Decides each tool call; without one, auto tools run and budget/ask tools are denied.
+  // Decides each tool call; without one, auto tools without paths run; path tools and paid budget/ask tools are denied.
   readonly policy?: Policy;
   readonly model: string;
   readonly maxTurns?: number;
