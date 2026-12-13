@@ -122,6 +122,36 @@ describe("passes with a recorded runner", () => {
     }
   });
 
+  test("scene stills past 999 frames keep FFmpeg's widened names in frame order", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "ummea-stills-"));
+    try {
+      const n = 1001;
+      const run: Runner = async (_exe, args, options) => {
+        // Like FFmpeg: pad to the pattern's width, widening once the number outgrows it.
+        const pattern = args.at(-1)!;
+        const width = Number(pattern.match(/%0(\d+)d/)![1]);
+        const lines: string[] = [];
+        for (let i = 1; i <= n; i++) {
+          await Bun.write(pattern.replace(/%0\d+d/, String(i).padStart(width, "0")), "x");
+          lines.push(
+            `[Parsed_showinfo_1 @ 0] n:${i - 1} pts:${i} pts_time:${(i - 1) / 2} fmt:yuv420p`,
+          );
+        }
+        options.onStderr?.(lines.join("\n") + "\n");
+      };
+      const stills = await sceneStills("ffmpeg", "C:/media/v.mp4", outDir, { run, durationS: 500 });
+      expect(stills).toHaveLength(12);
+      for (const s of stills) {
+        const frame = Number(s.path.match(/still-(\d+)\.jpg$/)![1]);
+        expect(s.t).toBe((frame - 1) / 2);
+      }
+      expect(stills.map((s) => s.t)).toEqual(stills.map((s) => s.t).sort((a, b) => a - b));
+      expect(readdirSync(outDir)).toHaveLength(12);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
   test("video pass scales to 320 px before scdet", async () => {
     const calls: string[][] = [];
     const out = await analyseVideo("ffmpeg", "C:/media/v.mp4", {

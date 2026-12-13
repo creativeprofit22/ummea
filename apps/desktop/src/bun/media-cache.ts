@@ -175,7 +175,7 @@ export const CACHE_FILES = {
   audio: "audio-v1.json",
   video: "video-v1.json",
   contactSheet: "contact-sheet-v1.jpg",
-  stills: "stills-v1.json",
+  stills: "stills-v2.json",
 } as const;
 
 function probeSummary(info: MediaInfo) {

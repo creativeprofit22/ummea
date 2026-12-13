@@ -263,7 +263,7 @@ export async function sceneStills(
   const select = `select='gt(scene\\,${SCENE_THRESHOLD})+isnan(prev_selected_t)+gte(t-prev_selected_t\\,${floor})'`;
   const filter = `${select},showinfo,scale=768:768:force_original_aspect_ratio=decrease`;
   let stderr = "";
-  const pattern = join(outDir, "still-%03d.jpg");
+  const pattern = join(outDir, "still-%06d.jpg");
   await run(
     ffmpeg,
     [...videoInput(source, filter), "-fps_mode", "vfr", "-q:v", "4", "-y", pattern],
@@ -271,8 +271,9 @@ export async function sceneStills(
   );
   const times = parseShowinfoTimes(stderr);
   const files = readdirSync(outDir)
-    .filter((f) => /^still-\d{3}\.jpg$/.test(f))
-    .sort();
+    .filter((f) => /^still-\d+\.jpg$/.test(f))
+    // FFmpeg widens the number past the pattern's width, so sort by value, not name.
+    .sort((a, b) => Number(a.slice(6, -4)) - Number(b.slice(6, -4)));
   if (files.length !== times.length)
     throw new Error(`scene stills: ${files.length} files but ${times.length} showinfo times`);
   const keep = new Set(pickStills(times, max, Math.max(durationS / (max * 4), 0.25)));

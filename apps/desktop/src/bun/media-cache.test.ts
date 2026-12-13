@@ -258,7 +258,7 @@ test("each part is cached under its versioned file name", async () => {
     "audio-v1.json",
     "video-v1.json",
     "contact-sheet-v1.jpg",
-    "stills-v1.json",
+    "stills-v2.json",
   ])
     expect(existsSync(join(cache, file))).toBe(true);
   for (const file of ["transcript.json", "audio.json", "video.json", "stills.json"])
