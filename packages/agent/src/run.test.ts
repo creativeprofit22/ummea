@@ -3,7 +3,14 @@ import { describe, expect, it } from "bun:test";
 import { costMicroUsd, usageFromApi } from "./cost";
 import { z } from "zod";
 
-import { runAgent, type QueryFn, type RunAgentOptions, type TurnReport } from "./run";
+import {
+  createTurnTracker,
+  runAgent,
+  stopFromResult,
+  type QueryFn,
+  type RunAgentOptions,
+  type TurnReport,
+} from "./run";
 import { appInfoTool, createFakeClaudeCode, type FakeTurn } from "./testing";
 import { defineTool } from "./tool";
 import type { ToolCallEvent, ToolServer } from "./tool-server";
@@ -249,3 +256,73 @@ function baseOptions(): RunAgentOptions {
     model: "claude-sonnet-4-5",
   };
 }
+
+describe("stopFromResult", () => {
+  it("maps success to done with the result text", () => {
+    expect(stopFromResult({ type: "result", subtype: "success", result: "Hi" })).toEqual({
+      stop: "done",
+      text: "Hi",
+    });
+  });
+
+  it("maps a success flagged as an error to error, using the text", () => {
+    expect(
+      stopFromResult({ type: "result", subtype: "success", is_error: true, result: "Bad key" }),
+    ).toEqual({ stop: "error", text: "Bad key", error: "Bad key" });
+  });
+
+  it("maps error_max_turns to max_turns", () => {
+    expect(stopFromResult({ type: "result", subtype: "error_max_turns" })).toEqual({
+      stop: "max_turns",
+      text: "",
+      error: "The agent ran out of turns.",
+    });
+  });
+
+  it("prefers listed errors, then the subtype, then a generic message", () => {
+    expect(
+      stopFromResult({ type: "result", subtype: "error_during_execution", errors: ["a", "b"] }),
+    ).toEqual({ stop: "error", text: "", error: "a; b" });
+    expect(stopFromResult({ type: "result", subtype: "error_during_execution" }).error).toBe(
+      "error_during_execution",
+    );
+    expect(stopFromResult({ type: "result" }).error).toBe(
+      "Claude Code ended with an unknown result.",
+    );
+  });
+});
+
+describe("createTurnTracker", () => {
+  it("counts each id-less message as its own turn", () => {
+    const seen: TurnReport[] = [];
+    const tracker = createTurnTracker((turn) => seen.push(turn));
+    tracker.see({ usage: firstUsage }, "claude-sonnet-4-5");
+    tracker.see({ usage: secondUsage }, "claude-sonnet-4-5");
+    tracker.close();
+    expect(tracker.reports.map((turn) => turn.turn)).toEqual([1, 2]);
+    expect(seen).toEqual([...tracker.reports]);
+  });
+
+  it("keeps one turn per id with the latest usage, and uses the fallback model", () => {
+    const tracker = createTurnTracker();
+    tracker.see({ id: "msg_1", usage: firstUsage }, "claude-sonnet-4-5");
+    tracker.see({ id: "msg_1", usage: secondUsage }, "claude-sonnet-4-5");
+    tracker.see({ id: "msg_2", model: "claude-opus-4-1", usage: firstUsage }, "claude-sonnet-4-5");
+    tracker.close();
+    tracker.close();
+    expect(tracker.reports).toEqual([
+      {
+        turn: 1,
+        model: "claude-sonnet-4-5",
+        usage: usageFromApi(secondUsage),
+        costMicroUsd: costMicroUsd("claude-sonnet-4-5", usageFromApi(secondUsage)),
+      },
+      {
+        turn: 2,
+        model: "claude-opus-4-1",
+        usage: usageFromApi(firstUsage),
+        costMicroUsd: costMicroUsd("claude-opus-4-1", usageFromApi(firstUsage)),
+      },
+    ]);
+  });
+});

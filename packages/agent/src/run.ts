@@ -87,15 +87,18 @@ export interface RunAgentOptions {
 export const DEFAULT_MAX_TURNS = 20;
 const VERSION = "0.0.0";
 
-export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
-  const started = performance.now();
-  const controller = new AbortController();
-  const unlink = linkAbort(options.signal, controller);
+export interface TurnTracker {
+  // Feeds one assistant message body; `fallbackModel` is used when it names none.
+  see(body: Record<string, unknown>, fallbackModel: string): void;
+  close(): void;
+  readonly reports: readonly TurnReport[];
+}
 
+// One Claude message id is one turn; its blocks arrive as separate messages, latest usage wins.
+export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTracker {
   const reports: TurnReport[] = [];
   let open: { id: string | undefined; model: string; usage: TokenUsage } | undefined;
-  // One Claude message id is one turn; its blocks arrive as separate messages, latest usage wins.
-  const closeTurn = () => {
+  const close = () => {
     if (!open) return;
     const report: TurnReport = {
       turn: reports.length + 1,
@@ -105,10 +108,86 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     };
     open = undefined;
     reports.push(report);
-    options.onTurn?.(report);
+    onTurn?.(report);
   };
+  return {
+    reports,
+    close,
+    see(body, fallbackModel) {
+      const id = typeof body.id === "string" ? body.id : undefined;
+      const model = typeof body.model === "string" ? body.model : fallbackModel;
+      // A message without an id can't be matched to the open turn, so it is a turn of its own.
+      if (id === undefined || open?.id !== id) {
+        close();
+        open = { id, model, usage: usageFromApi(body.usage) };
+      } else {
+        open.usage = usageFromApi(body.usage);
+      }
+    },
+  };
+}
+
+export function buildQueryOptions(
+  options: RunAgentOptions,
+  server: ToolServer,
+  policy: Policy,
+  controller: AbortController,
+): QueryOptions {
+  return {
+    pathToClaudeCodeExecutable: options.executable,
+    env: options.env,
+    cwd: options.cwd,
+    systemPrompt: options.system,
+    model: options.model,
+    maxTurns: options.maxTurns ?? DEFAULT_MAX_TURNS,
+    abortController: controller,
+    tools: [],
+    settingSources: [],
+    strictMcpConfig: true,
+    persistSession: false,
+    includePartialMessages: true,
+    mcpServers: {
+      [TOOL_SERVER_NAME]: { type: "sdk", name: TOOL_SERVER_NAME, instance: server },
+    },
+    canUseTool: async (toolName, input, { signal }) =>
+      toolName.startsWith(TOOL_PREFIX)
+        ? policy.decide(toolName.slice(TOOL_PREFIX.length), input, signal)
+        : {
+            behavior: "deny",
+            message: `Tool "${toolName}" is not available here. Use one of your listed tools.`,
+          },
+  };
+}
+
+export interface ResultStop {
+  readonly stop: RunStop;
+  readonly text: string;
+  readonly error?: string;
+}
+
+export function stopFromResult(message: Record<string, unknown>): ResultStop {
+  const text = typeof message.result === "string" ? message.result : "";
+  if (message.subtype === "success" && message.is_error !== true) return { stop: "done", text };
+  if (message.subtype === "error_max_turns") {
+    return { stop: "max_turns", text, error: "The agent ran out of turns." };
+  }
+  const errors = Array.isArray(message.errors) ? message.errors.map(String) : [];
+  const fallback =
+    typeof message.subtype === "string"
+      ? message.subtype
+      : "Claude Code ended with an unknown result.";
+  return { stop: "error", text, error: errors.join("; ") || text || fallback };
+}
+
+export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
+  const started = performance.now();
+  const controller = new AbortController();
+  const unlink = linkAbort(options.signal, controller);
+
+  const turns = createTurnTracker(options.onTurn);
+  const reports = turns.reports;
   const finish = (stopReason: RunStop, text: string, error?: string): RunResult => {
-    closeTurn();
+    turns.close();
     return {
       ok: stopReason === "done",
       stop: stopReason,
@@ -136,30 +215,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     const policy = options.policy ?? createPolicy({ tools: options.tools, roots: [] });
     const messages = options.query({
       prompt: options.prompt,
-      options: {
-        pathToClaudeCodeExecutable: options.executable,
-        env: options.env,
-        cwd: options.cwd,
-        systemPrompt: options.system,
-        model: options.model,
-        maxTurns: options.maxTurns ?? DEFAULT_MAX_TURNS,
-        abortController: controller,
-        tools: [],
-        settingSources: [],
-        strictMcpConfig: true,
-        persistSession: false,
-        includePartialMessages: true,
-        mcpServers: {
-          [TOOL_SERVER_NAME]: { type: "sdk", name: TOOL_SERVER_NAME, instance: server },
-        },
-        canUseTool: async (toolName, input, { signal }) =>
-          toolName.startsWith(TOOL_PREFIX)
-            ? policy.decide(toolName.slice(TOOL_PREFIX.length), input, signal)
-            : {
-                behavior: "deny",
-                message: `Tool "${toolName}" is not available here. Use one of your listed tools.`,
-              },
-      },
+      options: buildQueryOptions(options, server, policy, controller),
     });
 
     for await (const raw of messages) {
@@ -172,28 +228,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
           if (typeof delta.text === "string") options.onText?.(delta.text);
         }
       } else if (message.type === "assistant") {
-        const body = asRecord(message.message);
-        const id = typeof body.id === "string" ? body.id : undefined;
-        const model = typeof body.model === "string" ? body.model : options.model;
-        // A message without an id can't be matched to the open turn, so it is a turn of its own.
-        if (id === undefined || open?.id !== id) {
-          closeTurn();
-          open = { id, model, usage: usageFromApi(body.usage) };
-        } else {
-          open.usage = usageFromApi(body.usage);
-        }
+        turns.see(asRecord(message.message), options.model);
       } else if (message.type === "result") {
-        const text = typeof message.result === "string" ? message.result : "";
-        if (message.subtype === "success" && message.is_error !== true) return finish("done", text);
-        if (message.subtype === "error_max_turns") {
-          return finish("max_turns", text, "The agent ran out of turns.");
-        }
-        const errors = Array.isArray(message.errors) ? message.errors.map(String) : [];
-        const fallback =
-          typeof message.subtype === "string"
-            ? message.subtype
-            : "Claude Code ended with an unknown result.";
-        return finish("error", text, errors.join("; ") || text || fallback);
+        const { stop, text, error } = stopFromResult(message);
+        return finish(stop, text, error);
       }
     }
     if (controller.signal.aborted) return cancelled();
