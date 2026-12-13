@@ -141,6 +141,16 @@ export async function analyseAudio(
   return { silences: parseSilences(text), loudness: parseLoudness(text) };
 }
 
+const videoInput = (source: string, filter: string) => [
+  "-i",
+  inputPath(source),
+  "-map",
+  "0:V:0",
+  "-an",
+  "-vf",
+  filter,
+];
+
 export async function analyseVideo(
   ffmpeg: string,
   source: string,
@@ -149,17 +159,13 @@ export async function analyseVideo(
   const { run = runFfmpeg, signal, log } = options;
   const sink = stderrSink();
   const filter = `scale=320:-2,scdet=threshold=${SOFT_CUT_SCORE}`;
-  await run(
-    ffmpeg,
-    ["-i", inputPath(source), "-map", "0:v:0", "-an", "-vf", filter, "-f", "null", "-"],
-    {
-      label: "analyse video",
-      logLevel: "info",
-      onStderr: sink.onStderr,
-      signal,
-      log,
-    },
-  );
+  await run(ffmpeg, [...videoInput(source, filter), "-f", "null", "-"], {
+    label: "analyse video",
+    logLevel: "info",
+    onStderr: sink.onStderr,
+    signal,
+    log,
+  });
   return { sceneCuts: parseSceneCuts(sink.text()) };
 }
 
@@ -178,25 +184,11 @@ export async function contactSheet(
   const rate = ((cols * rows) / Math.max(durationS, 0.04)).toFixed(6);
   const cell = `${Math.floor(1568 / cols)}:${Math.floor(1568 / rows)}`;
   const filter = `fps=${rate},scale=${cell}:force_original_aspect_ratio=decrease,tile=${cols}x${rows}`;
-  await run(
-    ffmpeg,
-    [
-      "-i",
-      inputPath(source),
-      "-map",
-      "0:v:0",
-      "-an",
-      "-vf",
-      filter,
-      "-frames:v",
-      "1",
-      "-q:v",
-      "4",
-      "-y",
-      out,
-    ],
-    { label: "contact sheet", signal, log },
-  );
+  await run(ffmpeg, [...videoInput(source, filter), "-frames:v", "1", "-q:v", "4", "-y", out], {
+    label: "contact sheet",
+    signal,
+    log,
+  });
 }
 
 export type Region = { x: number; y: number; width: number; height: number };
@@ -224,13 +216,7 @@ export async function grabFrame(
     [
       "-ss",
       Math.max(0, tS).toFixed(3),
-      "-i",
-      inputPath(source),
-      "-map",
-      "0:v:0",
-      "-an",
-      "-vf",
-      filter,
+      ...videoInput(source, filter),
       "-frames:v",
       "1",
       "-q:v",
@@ -280,21 +266,7 @@ export async function sceneStills(
   const pattern = join(outDir, "still-%03d.jpg");
   await run(
     ffmpeg,
-    [
-      "-i",
-      inputPath(source),
-      "-map",
-      "0:v:0",
-      "-an",
-      "-vf",
-      filter,
-      "-fps_mode",
-      "vfr",
-      "-q:v",
-      "4",
-      "-y",
-      pattern,
-    ],
+    [...videoInput(source, filter), "-fps_mode", "vfr", "-q:v", "4", "-y", pattern],
     { label: "scene stills", logLevel: "info", onStderr: (t) => (stderr += t), signal, log },
   );
   const times = parseShowinfoTimes(stderr);
