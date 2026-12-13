@@ -66,7 +66,7 @@
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.
 - Every speed number comes from `/bench` (`bench run .gg/bench/<name>.json`; else `bun E:/Projects/benchmaxxxing/bin/bench.ts`). Quote its output as printed; never compute or round numbers yourself.
-- Dev-loop configs live in `.gg/bench/` (`test`, `typecheck`, `edit-loop`); baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
+- Dev-loop configs live in `.gg/bench/` (`test`, `typecheck`, `edit-loop`, `install`, `check`); baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
 - Roadmap phases that touch a hot path (render, export, analysis, agent requests, dev loop) put a `/bench` run in doneWhen; results go in `docs/benchmarks/`.
 
 ## No ceremony
@@ -87,6 +87,7 @@
 - CI lives in `.github/workflows/ci.yml`.
 - Never wait for GitHub CI: local `bun run check` is the gate. Push and move on; the owner fixes red CI later if needed.
 - Never commit with `--no-verify`.
+- The pre-push hook typechecks and tests the workspaces a push touches (`scripts/changed.ts`; all if it fails).
 
 ## Roadmap
 
@@ -282,6 +283,6 @@ ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@umm
 - Timeline changes go through `@ummea/core` commands applied by the journal (`apps/desktop/src/bun/journal.ts`); mutating project state directly skips undo and history.
 - The AssemblyAI key lives in the OS keychain (`bun scripts/set-assemblyai-key.ts < key.txt`), not in `.env`.
 - The startup bench (`apps/desktop/scripts/startup.ts`) needs `bunx electrobun build --env=dev` in `apps/desktop` first.
-- The pre-commit hook rejects staged files that also have unstaged changes; stage or stash them first.
+- The pre-commit hook rejects staged files it formats or lints that also have unstaged changes; stage or stash them first.
 
 <!-- gg:init:end -->
