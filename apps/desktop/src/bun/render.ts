@@ -41,7 +41,7 @@ const STALL_MS = 60_000;
 const CACHE_BYTES = 256 * 1024 * 1024;
 const MEASURE_TAIL = 65_536;
 
-export type RenderOptions = {
+type RenderOptions = {
   quality: RenderQuality;
   outPath: string;
   toolsDir: string;
@@ -54,7 +54,7 @@ export type RenderOptions = {
   motionBlur?: MotionBlur;
 };
 
-export type RenderResult = {
+type RenderResult = {
   ms: number;
   width: number;
   height: number;
@@ -93,7 +93,7 @@ function release(): void {
 }
 
 // Shipped with the app (assets/fonts, OFL), so text renders the same on every machine.
-export const FONT_FAMILY = "Liberation Sans";
+const FONT_FAMILY = "Liberation Sans";
 const FONT_FILE = "LiberationSans-Regular.ttf";
 // Bundled build copies it next to the main script; dev and tests read it from assets.
 const FONT_PATHS = [

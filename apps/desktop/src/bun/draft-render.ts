@@ -15,7 +15,7 @@ import { FfmpegError, type Log } from "./ffmpeg";
 import type { Snapshot } from "./journal";
 import { render } from "./render";
 
-export interface DraftRendererDeps {
+interface DraftRendererDeps {
   readonly load: () => Snapshot;
   readonly pickSequence: (project: Project, sequenceId: string | undefined) => Sequence;
   readonly appDataDir: string;

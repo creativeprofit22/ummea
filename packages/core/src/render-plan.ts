@@ -30,7 +30,7 @@ import type {
 export const RENDER_RECIPE_VERSION = 1;
 
 export type RenderQuality = "draft" | "export";
-export type LoudnessTarget = Pick<StylePreset["mix"], "integratedLufs" | "truePeakDbtp">;
+type LoudnessTarget = Pick<StylePreset["mix"], "integratedLufs" | "truePeakDbtp">;
 export type LoudnessMeasured = {
   inputI: string;
   inputTp: string;
@@ -44,13 +44,13 @@ const DRAFT_SHORT_SIDE = 540;
 const AUDIO_BITRATE = "192k";
 const OUTPUT_SAMPLE_RATE = 48_000;
 // libx264 output depends on its thread count, so it stays fixed for the same bytes on every machine.
-export const ENCODER_THREADS = 6;
+const ENCODER_THREADS = 6;
 // Speech level the ducking depth is computed against, and the fixed ratio (supa ducking-intent.ts).
 const REFERENCE_SPEECH_DBFS = -18;
 const DUCK_RATIO = 8;
 const THRESHOLD_MIN = 0.000976563;
 
-export type RenderPlanErrorCode =
+type RenderPlanErrorCode =
   | "nested_sequence_unsupported"
   | "midi_needs_stem"
   | "missing_media"
@@ -67,13 +67,13 @@ export class RenderPlanError extends Error {
   }
 }
 
-export type GraphicsInput = {
+type GraphicsInput = {
   inputIndex: number;
   endFrame: number;
   items: OverlayItem[];
 };
 
-export type ArgsOptions = { measured?: LoudnessMeasured | null; threads?: number };
+type ArgsOptions = { measured?: LoudnessMeasured | null; threads?: number };
 
 export type RenderPlan = {
   width: number;
@@ -86,7 +86,7 @@ export type RenderPlan = {
   measureArgs(): string[] | null;
 };
 
-export type CompileOptions = {
+type CompileOptions = {
   project: Project;
   sequenceId: string;
   media: ReadonlyMap<string, MediaInfo>;
@@ -111,7 +111,7 @@ export function renderSize(
 }
 
 // Whole microseconds as seconds with six decimals.
-export function seconds(us: number): string {
+function seconds(us: number): string {
   const sign = us < 0 ? "-" : "";
   const abs = Math.abs(us);
   return `${sign}${Math.floor(abs / 1e6)}.${String(abs % 1e6).padStart(6, "0")}`;
