@@ -367,7 +367,7 @@ export async function render(
     try {
       result = await encodeOnce(plan, measured, tools, options);
     } catch (error) {
-      if (!(error instanceof FfmpegError) || error.code !== "failed" || encoder === "libx264")
+      if (!(error instanceof FfmpegError) || error.failure !== "exit" || encoder === "libx264")
         throw error;
       rmSync(options.outPath, { force: true });
       const fallback = await demoteEncoder(`${encoder} render failed: ${error.message}`);

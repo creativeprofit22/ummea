@@ -42,6 +42,8 @@ export class FfmpegError extends Error {
     readonly code: "failed" | "cancelled",
     message: string,
     readonly stderr = "",
+    // Only "exit" says anything about the encoder; stalls and input errors are not its fault.
+    readonly failure?: "exit" | "stalled" | "input",
   ) {
     super(message);
     this.name = "FfmpegError";
@@ -178,7 +180,7 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   signal?.removeEventListener("abort", kill);
   if (stalled) {
     log?.(`${tag} stalled: no progress for ${stallMs} ms, stopped after ${ms(started)} ms`);
-    throw new FfmpegError("failed", `${tag} failed: stalled`, stderr);
+    throw new FfmpegError("failed", `${tag} failed: stalled`, stderr, "stalled");
   }
   if (signal?.aborted) {
     log?.(`${tag} cancelled after ${ms(started)} ms`);
@@ -186,12 +188,12 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   }
   if (inputError) {
     log?.(`${tag} failed in ${ms(started)} ms: input failed: ${inputError.message}`);
-    throw new FfmpegError("failed", `${tag} input failed: ${inputError.message}`, stderr);
+    throw new FfmpegError("failed", `${tag} input failed: ${inputError.message}`, stderr, "input");
   }
   if (code !== 0) {
     const reason = failureReason(stderr);
     log?.(`${tag} failed in ${ms(started)} ms exit ${code}: ${reason}`);
-    throw new FfmpegError("failed", `${tag} failed (exit ${code}): ${reason}`, stderr);
+    throw new FfmpegError("failed", `${tag} failed (exit ${code}): ${reason}`, stderr, "exit");
   }
   log?.(`${tag} done in ${ms(started)} ms`);
   return stdout;

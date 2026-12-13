@@ -498,6 +498,35 @@ describe("render", () => {
       for (const spy of [...spies, demote]) spy.mockRestore();
     }
   });
+
+  test("a graphics input failure does not demote the GPU encoder", async () => {
+    const spies = [
+      spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
+        encoder: "h264_nvenc",
+        build: "8.1.2",
+        tools,
+        results: [],
+      }),
+      spyOn(ffmpeg, "runFfmpeg").mockImplementation(async (_exe, _args, options) => {
+        if (options.label === "render export")
+          throw new FfmpegError("failed", "render export input failed: draw broke", "", "input");
+      }),
+    ];
+    const demote = spyOn(ffmpeg, "demoteEncoder");
+    try {
+      const out = join(dir, "input-fail.mp4");
+      const error = await render(project([toneTrack]), SEQ, {
+        quality: "export",
+        outPath: out,
+        toolsDir,
+        log,
+      }).catch((e: unknown) => e);
+      expect((error as FfmpegError).message).toBe("render export input failed: draw broke");
+      expect(demote).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of [...spies, demote]) spy.mockRestore();
+    }
+  });
 });
 
 test("a 10-frame fade then a 20-frame hold draws 11 times, not 30", async () => {
