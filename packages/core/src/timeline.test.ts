@@ -366,6 +366,7 @@ describe("keyframes", () => {
       { path: [...at, 0, "value"], message: "Keyframe value is out of range for opacityPermille" },
     ]);
     expect(firstPath(withKeys([key(0, 0, { easing: "wobbly" })]))).toEqual([...at, 0, "easing"]);
+    expect(firstPath(withKeys([key(0, 0, { easing: "steps(0)" })]))).toEqual([...at, 0, "easing"]);
   });
   const media = ["sequences", 0, "tracks", 0, "items"];
   test("accepts scale, position and rotation keys on video and image items", () => {

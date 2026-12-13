@@ -108,6 +108,14 @@ describe("easing as an FFmpeg expression", () => {
     expect(easingSpec("gentle")).toEqual({ kind: "spring", bounce: 0.5, durationMs: 628 });
     expect(easingSpec("steps(3,true)")).toEqual({ kind: "steps", n: 3, fromStart: true });
     expect(easingSpec("outBack")).toBeUndefined();
+    for (const bad of [
+      "steps(0)",
+      "spring(1-2,3)",
+      "cubicBezier(0.4.2,0,1,1)",
+      "cubicBezier(.,0,1,1)",
+    ]) {
+      expect(easingSpec(bad)).toBeUndefined();
+    }
     const p = springParams(0.5, 628);
     expect(p.zeta).toBeLessThan(1);
     expect(p.duration).toBeGreaterThan(0);

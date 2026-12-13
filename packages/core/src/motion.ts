@@ -135,6 +135,9 @@ export type EasingSpec =
   | { kind: "cubicBezier"; x1: number; y1: number; x2: number; y2: number }
   | { kind: "spring"; bounce: number; durationMs: number };
 
+// One finite decimal: "1-2", "0.4.2" and "." never match, so no NaN reaches a curve.
+const NUM = String.raw`-?(?:\d+(?:\.\d+)?|\.\d+)`;
+
 // Whitespace stripped, presets expanded, then animejs descriptor regexes; unknown → undefined.
 export function easingSpec(descriptor: string): EasingSpec | undefined {
   const raw = descriptor.replace(/\s+/g, "");
@@ -142,10 +145,12 @@ export function easingSpec(descriptor: string): EasingSpec | undefined {
   if (d === "") return { kind: "linear" };
 
   const st = d.match(/^steps\((\d+)(?:,(true|false))?\)$/);
-  if (st?.[1] !== undefined)
-    return { kind: "steps", n: Number.parseInt(st[1], 10), fromStart: st[2] === "true" };
+  if (st?.[1] !== undefined) {
+    const n = Number.parseInt(st[1], 10);
+    return n >= 1 ? { kind: "steps", n, fromStart: st[2] === "true" } : undefined;
+  }
 
-  const bz = d.match(/^cubicBezier\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)$/);
+  const bz = d.match(new RegExp(`^cubicBezier\\((${NUM}),(${NUM}),(${NUM}),(${NUM})\\)$`));
   if (bz) {
     const [x1, y1, x2, y2] = bz.slice(1, 5).map(Number);
     if (x1 !== undefined && y1 !== undefined && x2 !== undefined && y2 !== undefined) {
@@ -153,7 +158,7 @@ export function easingSpec(descriptor: string): EasingSpec | undefined {
     }
   }
 
-  const sp = d.match(/^spring\(([\d.-]+),([\d.-]+)\)$/);
+  const sp = d.match(new RegExp(`^spring\\((${NUM}),(${NUM})\\)$`));
   if (sp?.[1] !== undefined && sp[2] !== undefined)
     return { kind: "spring", bounce: Number(sp[1]), durationMs: Number(sp[2]) };
 
@@ -176,12 +181,14 @@ export function parseEasing(descriptor: string): Ease | undefined {
   }
 }
 
-// Spring setup is costly, so each descriptor is parsed once; unknown descriptors ease linearly.
+// Spring setup is costly, so each descriptor is parsed once. The schema rejects unknown easings,
+// so one here means validation was skipped: fail loudly rather than render the wrong curve.
 const eases = new Map<string, Ease>();
 export function easeOf(descriptor: string): Ease {
   let ease = eases.get(descriptor);
   if (!ease) {
-    ease = parseEasing(descriptor) ?? ((t) => t);
+    ease = parseEasing(descriptor);
+    if (!ease) throw new Error(`Unknown easing "${descriptor}"`);
     eases.set(descriptor, ease);
   }
   return ease;

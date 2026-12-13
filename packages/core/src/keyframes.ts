@@ -58,7 +58,7 @@ export function transformAt(item: Keyed, frame: number): Transform {
 }
 
 // The same sampling as an FFmpeg expression of `n` (the item-relative frame): hold, eased segments,
-// hold. Unknown easings fall back to linear, as in sampleKeyframes. With several segments, the
+// hold. Unknown easings throw, as in sampleKeyframes. With several segments, the
 // segment stores start (6), change (7), progress (8) and easing index (5), so each easing's maths
 // appears once; registers 0-8 are used, 9 is left free.
 export function keyframeExpression(
@@ -73,7 +73,11 @@ export function keyframeExpression(
   if (!first || !last) return String(base);
   if (own.length === 1) return String(first.value);
   const easing = (key: Keyframe) => key.easing ?? DEFAULT_KEYFRAME_EASING;
-  const ease = (descriptor: string, k: string) => easingExpression(descriptor, k) ?? `(${k})`;
+  const ease = (descriptor: string, k: string) => {
+    const expr = easingExpression(descriptor, k);
+    if (expr === undefined) throw new Error(`Unknown easing "${descriptor}"`);
+    return expr;
+  };
   const k = (i: number) => `(${n}-${own[i]!.frame})/${own[i + 1]!.frame - own[i]!.frame}`;
   const signed = (v: number) => (v < 0 ? `(${v})` : String(v));
   const hold = (inner: string) =>
