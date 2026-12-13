@@ -174,22 +174,23 @@ function retryAfterMs(response: Response): number | null {
   return value && /^\d+$/.test(value) ? Number(value) * 1000 : null;
 }
 
-export async function transcribe(options: TranscribeOptions): Promise<Transcript> {
-  const timing = { ...DEFAULT_TIMING, ...options.timing };
-  const doFetch = options.fetch ?? globalThis.fetch;
-  const { signal, log } = options;
-  const started = performance.now();
-  const deadlineAt = started + timing.deadlineMs;
+type ClientOptions = {
+  base: string;
+  authorization: string;
+  timing: Timing;
+  signal?: AbortSignal;
+  fetch: typeof globalThis.fetch;
+  deadlineAt: number;
+};
 
-  if (signal?.aborted) throw new TranscriptError("cancelled");
-  if (options.audio.byteLength === 0 || options.audio.byteLength > MAX_UPLOAD_BYTES)
-    throw new TranscriptError("assemblyai_failed");
-  const { key } = options;
-  if (!key) throw new TranscriptError("assemblyai_key_missing");
-  // A key fetch() can't put in a header would make it throw with the value; reject it first.
-  if (!/^[\x21-\x7e]+$/.test(key)) throw new TranscriptError("assemblyai_key_rejected");
-  const authorization = key;
-
+function createClient({
+  base,
+  authorization,
+  timing,
+  signal,
+  fetch: doFetch,
+  deadlineAt,
+}: ClientOptions) {
   const stopReason = () =>
     signal?.aborted
       ? new TranscriptError("cancelled")
@@ -232,7 +233,7 @@ export async function transcribe(options: TranscribeOptions): Promise<Transcript
       if (body) headers["content-type"] = body.type;
       let wait: number | null = null;
       try {
-        const response = await doFetch(`${ASSEMBLYAI_BASE_URL}${path}`, {
+        const response = await doFetch(`${base}${path}`, {
           method,
           headers,
           body: body?.data,
@@ -266,6 +267,49 @@ export async function transcribe(options: TranscribeOptions): Promise<Transcript
     }
     throw new TranscriptError("assemblyai_unavailable");
   }
+
+  // Best effort, even after cancel: deleting the transcript also deletes the upload.
+  async function remove(id: string): Promise<string> {
+    try {
+      const response = await doFetch(`${base}/v2/transcript/${id}`, {
+        method: "DELETE",
+        headers: { authorization },
+        redirect: "manual",
+        signal: AbortSignal.timeout(timing.deleteTimeoutMs),
+      });
+      const deleted = String(response.status);
+      await response.body?.cancel().catch(() => {});
+      return deleted;
+    } catch {
+      return "unsent";
+    }
+  }
+
+  return { send, pause, remove };
+}
+
+export async function transcribe(options: TranscribeOptions): Promise<Transcript> {
+  const timing = { ...DEFAULT_TIMING, ...options.timing };
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const { signal, log } = options;
+  const started = performance.now();
+  const deadlineAt = started + timing.deadlineMs;
+
+  if (signal?.aborted) throw new TranscriptError("cancelled");
+  if (options.audio.byteLength === 0 || options.audio.byteLength > MAX_UPLOAD_BYTES)
+    throw new TranscriptError("assemblyai_failed");
+  const { key } = options;
+  if (!key) throw new TranscriptError("assemblyai_key_missing");
+  // A key fetch() can't put in a header would make it throw with the value; reject it first.
+  if (!/^[\x21-\x7e]+$/.test(key)) throw new TranscriptError("assemblyai_key_rejected");
+  const { send, pause, remove } = createClient({
+    base: ASSEMBLYAI_BASE_URL,
+    authorization: key,
+    timing,
+    signal,
+    fetch: doFetch,
+    deadlineAt,
+  });
 
   const upload = (await send("POST", "/v2/upload", MAX_SMALL_BODY_BYTES, {
     data: options.audio,
@@ -308,20 +352,7 @@ export async function transcribe(options: TranscribeOptions): Promise<Transcript
     outcome = error instanceof TranscriptError ? error.code : "assemblyai_failed";
     throw error;
   } finally {
-    // Best effort, even after cancel: deleting the transcript also deletes the upload.
-    let deleted = "unsent";
-    try {
-      const response = await doFetch(`${ASSEMBLYAI_BASE_URL}/v2/transcript/${id}`, {
-        method: "DELETE",
-        headers: { authorization },
-        redirect: "manual",
-        signal: AbortSignal.timeout(timing.deleteTimeoutMs),
-      });
-      deleted = String(response.status);
-      await response.body?.cancel().catch(() => {});
-    } catch {
-      // logged as unsent
-    }
+    const deleted = await remove(id);
     log?.(
       `assemblyai transcript ${id}: outcome ${outcome}, delete status ${deleted}, done in ${elapsed(started)} ms (upload ${uploadedMs} ms)`,
     );
