@@ -47,14 +47,15 @@ export function parseSilences(stderr: string): Silence[] {
   return out;
 }
 
-const FRAME_LINE = /\[Parsed_ebur128[^\]]*\] t: ([\d.]+).*?\sS:\s*(-?[\d.]+)/;
+const EBUR_FRAME_T = /\[Parsed_ebur128[^\]]*\] t: ([\d.]+)/;
+const FRAME_LINE = new RegExp(EBUR_FRAME_T.source + String.raw`.*?\sS:\s*(-?[\d.]+)`);
+// keepLine and parseLoudness must agree, or kept frames get dropped.
+const nearWholeSecond = (t: number) => Math.abs(t - Math.round(t)) < 0.05;
 
 // The 100 ms frame log is large; keep only the frame lines nearest each whole second.
 export function keepLine(line: string): boolean {
-  const m = line.match(/\[Parsed_ebur128[^\]]*\] t: ([\d.]+)/);
-  if (!m) return true;
-  const t = Number(m[1]);
-  return Math.abs(t - Math.round(t)) < 0.05;
+  const m = line.match(EBUR_FRAME_T);
+  return !m || nearWholeSecond(Number(m[1]));
 }
 
 export function parseLoudness(stderr: string): Loudness {
@@ -66,7 +67,7 @@ export function parseLoudness(stderr: string): Loudness {
     if (!m) continue;
     const t = Number(m[1]);
     const second = Math.round(t);
-    if (second < 1 || Math.abs(t - second) >= 0.05 || seen.has(second)) continue;
+    if (second < 1 || !nearWholeSecond(t) || seen.has(second)) continue;
     seen.add(second);
     const s = Number(m[2]);
     shortTerm.push({ t: second, lufs: s <= SILENT_LUFS ? null : s });
@@ -85,7 +86,7 @@ export function parseLoudness(stderr: string): Loudness {
   if (integrated === null)
     throw new Error("ebur128 integrated loudness missing from FFmpeg output");
   return {
-    integratedLufs: integrated !== null && integrated <= SILENT_LUFS ? null : integrated,
+    integratedLufs: integrated <= SILENT_LUFS ? null : integrated,
     lraLu: field(/^\s+LRA:\s+(-?[\d.]+) LU/),
     truePeakDbfs: field(/^\s+Peak:\s+(-?[\d.inf]+) dBFS/),
     shortTerm,
