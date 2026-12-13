@@ -137,6 +137,18 @@ test("no key: transcript fails loudly, other parts still return, failure isn't c
   expect(asked).toBe(2);
 });
 
+test("unreadable key: transcript reports the read failure, not a missing key", async () => {
+  const getKey = async () =>
+    Promise.reject(new Error('secret "assemblyai_api_key" could not be read'));
+  const out = await analyseMedia(source, options({ getKey, parts: ["transcript"] }));
+  expect(out.transcript).toEqual({
+    error: "analysis_failed",
+    message: 'secret "assemblyai_api_key" could not be read',
+  });
+  expect(fetches).toBe(0);
+  expect(runs).not.toContain("extract flac");
+});
+
 test("missing streams are named per part", async () => {
   const silent = { ...info, audio: [] };
   const out = await analyseMedia(source, options({ probe: async () => silent }));

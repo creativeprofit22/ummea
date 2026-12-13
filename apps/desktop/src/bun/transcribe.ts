@@ -76,7 +76,7 @@ export type Transcript = {
 export type TranscribeOptions = {
   audio: Uint8Array<ArrayBuffer>;
   durationMs: number;
-  getKey: () => Promise<string | null>;
+  key: string;
   fetch?: typeof globalThis.fetch;
   timing?: Partial<Timing>;
   signal?: AbortSignal;
@@ -186,12 +186,7 @@ export async function transcribe(options: TranscribeOptions): Promise<Transcript
   if (signal?.aborted) throw new TranscriptError("cancelled");
   if (options.audio.byteLength === 0 || options.audio.byteLength > MAX_UPLOAD_BYTES)
     throw new TranscriptError("assemblyai_failed");
-  let key: string | null;
-  try {
-    key = await options.getKey();
-  } catch {
-    key = null;
-  }
+  const { key } = options;
   if (!key) throw new TranscriptError("assemblyai_key_missing");
   // A key fetch() can't put in a header would make it throw with the value; reject it first.
   if (!/^[\x21-\x7e]+$/.test(key)) throw new TranscriptError("assemblyai_key_rejected");

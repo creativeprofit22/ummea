@@ -233,14 +233,14 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
           join(dir, CACHE_FILES.transcript),
           `${digest}|transcript`,
           async (signal, log) => {
-            // Missing key fails before the FLAC extraction is paid for.
-            const key = await options.getKey().catch(() => null);
+            // Missing or unreadable key fails before the FLAC extraction is paid for.
+            const key = await options.getKey();
             if (!key) throw new TranscriptError("assemblyai_key_missing");
             const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
             return transcribe({
               audio,
               durationMs: Math.max(1, Math.round(knownS() * 1000)),
-              getKey: async () => key,
+              key,
               fetch: options.fetch,
               timing: options.timing,
               signal,

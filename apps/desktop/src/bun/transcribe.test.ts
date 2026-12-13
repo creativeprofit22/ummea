@@ -74,7 +74,7 @@ async function run(
     result = await transcribe({
       audio,
       durationMs: 3_000,
-      getKey: async () => KEY,
+      key: KEY,
       fetch: api.fetch,
       timing,
       signal: extra.signal,
@@ -182,7 +182,7 @@ describe("transcribe", () => {
     const error = await transcribe({
       audio,
       durationMs: 3_000,
-      getKey: async () => KEY,
+      key: KEY,
       fetch: api.fetch,
       timing: { ...timing, pollMs: 5, deadlineMs: 40 },
     }).catch((e) => e);
@@ -190,24 +190,17 @@ describe("transcribe", () => {
     expect(deletes(api.calls)).toHaveLength(1);
   });
 
-  test("missing or unreadable key fails before any request", async () => {
-    for (const getKey of [
-      async () => null,
-      async () => "",
-      async () => Promise.reject(new Error(KEY)),
-    ]) {
-      const api = fakeApi([]);
-      const error = await transcribe({
-        audio,
-        durationMs: 1_000,
-        getKey,
-        fetch: api.fetch,
-        timing,
-      }).catch((e) => e);
-      expect(codeOf(error)).toBe("assemblyai_key_missing");
-      expect(String(error)).not.toContain(KEY);
-      expect(api.calls).toHaveLength(0);
-    }
+  test("empty key fails before any request", async () => {
+    const api = fakeApi([]);
+    const error = await transcribe({
+      audio,
+      durationMs: 1_000,
+      key: "",
+      fetch: api.fetch,
+      timing,
+    }).catch((e) => e);
+    expect(codeOf(error)).toBe("assemblyai_key_missing");
+    expect(api.calls).toHaveLength(0);
   });
 });
 
