@@ -6,7 +6,7 @@ import { inputPath } from "@ummea/core";
 import { runFfmpeg, type Log, type RunOptions } from "./ffmpeg";
 
 export type Runner = (exe: string, args: string[], options: RunOptions) => Promise<void>;
-export type PassOptions = { run?: Runner; signal?: AbortSignal; log?: Log };
+type PassOptions = { run?: Runner; signal?: AbortSignal; log?: Log };
 
 export type Silence = { startS: number; endS: number };
 export type Loudness = {
@@ -19,7 +19,7 @@ export type Loudness = {
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" };
 export type Still = { path: string; t: number };
 
-export const HARD_CUT_SCORE = 10;
+const HARD_CUT_SCORE = 10;
 // Changing this: bump CACHE_FILES.video in media-cache.ts.
 const SOFT_CUT_SCORE = 6;
 const SILENT_LUFS = -70;
@@ -171,16 +171,10 @@ export async function contactSheet(
   ffmpeg: string,
   source: string,
   out: string,
-  options: PassOptions & { durationS: number; cols?: number; rows?: number },
+  options: PassOptions & { durationS: number },
 ): Promise<void> {
-  const {
-    run = runFfmpeg,
-    signal,
-    log,
-    durationS,
-    cols = SHEET_GRID.cols,
-    rows = SHEET_GRID.rows,
-  } = options;
+  const { run = runFfmpeg, signal, log, durationS } = options;
+  const { cols, rows } = SHEET_GRID;
   const rate = ((cols * rows) / Math.max(durationS, 0.04)).toFixed(6);
   const cell = `${Math.floor(1568 / cols)}:${Math.floor(1568 / rows)}`;
   const filter = `fps=${rate},scale=${cell}:force_original_aspect_ratio=decrease,tile=${cols}x${rows}`;
@@ -268,17 +262,19 @@ export function pickStills(times: number[], max: number, minGapS: number): numbe
   return Array.from({ length: max }, (_, k) => spaced[Math.floor((k * spaced.length) / max)]!);
 }
 
+// Changing this or the max default: bump CACHE_FILES.stills in media-cache.ts.
+const SCENE_THRESHOLD = 0.3;
+
 // Scene-aware stills at 768 px: every scene change plus a density floor, near-duplicates dropped.
 export async function sceneStills(
   ffmpeg: string,
   source: string,
   outDir: string,
-  options: PassOptions & { durationS: number; max?: number; threshold?: number },
+  options: PassOptions & { durationS: number; max?: number },
 ): Promise<Still[]> {
-  // Changing these defaults: bump CACHE_FILES.stills in media-cache.ts.
-  const { run = runFfmpeg, signal, log, durationS, max = 12, threshold = 0.3 } = options;
+  const { run = runFfmpeg, signal, log, durationS, max = 12 } = options;
   const floor = Math.max(durationS / max, 0.5).toFixed(3);
-  const select = `select='gt(scene\\,${threshold})+isnan(prev_selected_t)+gte(t-prev_selected_t\\,${floor})'`;
+  const select = `select='gt(scene\\,${SCENE_THRESHOLD})+isnan(prev_selected_t)+gte(t-prev_selected_t\\,${floor})'`;
   const filter = `${select},showinfo,scale=768:768:force_original_aspect_ratio=decrease`;
   let stderr = "";
   const pattern = join(outDir, "still-%03d.jpg");

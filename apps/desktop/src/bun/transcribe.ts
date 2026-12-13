@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { inputPath } from "@ummea/core";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
-export const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
+const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
 // assemblyai-stt-3-7 handles its 32 languages; universal-2 covers the rest (owner decision 2026-12-12).
 // Changing the models or transcript parsing: bump CACHE_FILES.transcript in media-cache.ts.
 export const SPEECH_MODELS = ["assemblyai-stt-3-7", "universal-2"] as const;
 // $0.21 model + $0.02 speaker labels per hour of audio (docs/research/agent.md, checked 2026-12-12).
 export const ASSEMBLYAI_MICRO_USD_PER_HOUR = 230_000;
-export const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 const MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024;
 const MAX_SMALL_BODY_BYTES = 1024 * 1024;
 const MAX_ATTEMPTS = 4;
@@ -49,7 +49,7 @@ export type Timing = {
   deleteTimeoutMs: number;
 };
 
-export const DEFAULT_TIMING: Timing = {
+const DEFAULT_TIMING: Timing = {
   pollMs: 3_000,
   backoffBaseMs: 1_000,
   backoffCapMs: 30_000,
@@ -73,7 +73,7 @@ export type Transcript = {
   words: Word[];
 };
 
-export type TranscribeOptions = {
+type TranscribeOptions = {
   audio: Uint8Array<ArrayBuffer>;
   durationMs: number;
   key: string;
@@ -81,7 +81,6 @@ export type TranscribeOptions = {
   timing?: Partial<Timing>;
   signal?: AbortSignal;
   log?: Log;
-  baseUrl?: string;
 };
 
 const elapsed = (started: number) => Math.round(performance.now() - started);
@@ -178,7 +177,6 @@ function retryAfterMs(response: Response): number | null {
 export async function transcribe(options: TranscribeOptions): Promise<Transcript> {
   const timing = { ...DEFAULT_TIMING, ...options.timing };
   const doFetch = options.fetch ?? globalThis.fetch;
-  const base = options.baseUrl ?? ASSEMBLYAI_BASE_URL;
   const { signal, log } = options;
   const started = performance.now();
   const deadlineAt = started + timing.deadlineMs;
@@ -234,7 +232,7 @@ export async function transcribe(options: TranscribeOptions): Promise<Transcript
       if (body) headers["content-type"] = body.type;
       let wait: number | null = null;
       try {
-        const response = await doFetch(`${base}${path}`, {
+        const response = await doFetch(`${ASSEMBLYAI_BASE_URL}${path}`, {
           method,
           headers,
           body: body?.data,
@@ -313,7 +311,7 @@ export async function transcribe(options: TranscribeOptions): Promise<Transcript
     // Best effort, even after cancel: deleting the transcript also deletes the upload.
     let deleted = "unsent";
     try {
-      const response = await doFetch(`${base}/v2/transcript/${id}`, {
+      const response = await doFetch(`${ASSEMBLYAI_BASE_URL}/v2/transcript/${id}`, {
         method: "DELETE",
         headers: { authorization },
         redirect: "manual",

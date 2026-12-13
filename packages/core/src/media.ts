@@ -9,8 +9,8 @@ export type FfmpegBuild = "8.1.2" | "7.1";
 export const DEFAULT_BUILD: FfmpegBuild = "8.1.2";
 export type EncoderCandidate = { encoder: Encoder; build: FfmpegBuild };
 
-export const encoderSettingSchema = z.enum(["auto", ...ENCODERS]);
-export type EncoderSetting = z.infer<typeof encoderSettingSchema>;
+const encoderSettingSchema = z.enum(["auto", ...ENCODERS]);
+type EncoderSetting = z.infer<typeof encoderSettingSchema>;
 export const settingsSchema = z.object({ encoder: encoderSettingSchema.default("auto") });
 export type Settings = z.infer<typeof settingsSchema>;
 
