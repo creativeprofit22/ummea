@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { checkToolOutput, WITHHELD_OUTPUT_TEXT } from "./output-check";
-import { assertValidTools, type AgentTool } from "./tool";
+import { assertValidTools, type AgentTool, type ToolImage } from "./tool";
 
 // Serves AgentTools as an in-process MCP server: the Agent SDK calls `connect` with its own
 // transport and relays Claude Code's JSON-RPC messages through it.
@@ -34,8 +34,12 @@ export interface ToolServer {
   close(): Promise<void>;
 }
 
+export type ToolContentBlock =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly data: string; readonly mimeType: string };
+
 export interface ToolCallResult {
-  readonly content: readonly { readonly type: "text"; readonly text: string }[];
+  readonly content: readonly ToolContentBlock[];
   readonly isError?: true;
 }
 
@@ -54,9 +58,27 @@ const text = (body: string, isError = false): ToolCallResult =>
     ? { content: [{ type: "text", text: body }], isError: true }
     : { content: [{ type: "text", text: body }] };
 
+// zod sends a regex next to each format (about 150 characters per uuid); the format alone says
+// enough to the model, and the server still checks every call with zod.
+function dropFormatPatterns(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(dropFormatPatterns);
+  if (typeof node !== "object" || node === null) return node;
+  const record = node as Record<string, unknown>;
+  const skip = typeof record.format === "string" ? "pattern" : null;
+  return Object.fromEntries(
+    Object.entries(record)
+      .filter(([key]) => key !== skip)
+      .map(([key, value]) => [key, dropFormatPatterns(value)]),
+  );
+}
+
+// Repeated parts (such as the timeline item union) are sent once under $defs and referenced.
 function inputSchema(tool: AgentTool): Record<string, unknown> {
-  const { $schema: _drop, ...schema } = z.toJSONSchema(tool.parameters, { io: "input" });
-  return schema;
+  const { $schema: _drop, ...schema } = z.toJSONSchema(tool.parameters, {
+    io: "input",
+    reused: "ref",
+  });
+  return dropFormatPatterns(schema) as Record<string, unknown>;
 }
 
 function toResult(tool: AgentTool, returned: unknown): ToolCallResult {
@@ -66,7 +88,22 @@ function toResult(tool: AgentTool, returned: unknown): ToolCallResult {
   }
   if (typeof returned === "string") return text(returned);
   const shaped = asRecord(returned);
-  if (typeof shaped.content === "string") return text(shaped.content, shaped.isError === true);
+  if (typeof shaped.content === "string") {
+    const result = text(shaped.content, shaped.isError === true);
+    const images = Array.isArray(shaped.images) ? (shaped.images as ToolImage[]) : [];
+    if (images.length === 0) return result;
+    return {
+      ...result,
+      content: [
+        ...result.content,
+        ...images.map((image) => ({
+          type: "image" as const,
+          data: image.data,
+          mimeType: image.mimeType,
+        })),
+      ],
+    };
+  }
   return text(`Tool "${tool.name}" returned no text.`, true);
 }
 

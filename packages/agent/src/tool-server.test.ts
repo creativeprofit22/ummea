@@ -96,6 +96,26 @@ describe("tool server", () => {
     expect(list.tools[0]?.inputSchema).not.toHaveProperty("$schema");
   });
 
+  it("sends repeated parts once and formats without their regex", async () => {
+    const id = z.uuid();
+    const pair = defineTool({
+      name: "pair",
+      description: "Two ids.",
+      parameters: z.object({ a: id, b: id }),
+      effect: "read",
+      tier: "auto",
+      execute: async () => "ok",
+    });
+    const { request } = connectClient({ tools: [pair] });
+    const list = (await request("tools/list")).result as { tools: { inputSchema: unknown }[] };
+    const schema = JSON.stringify(list.tools[0]?.inputSchema);
+    expect(schema).toContain('"$ref"');
+    expect(schema).toContain('"format":"uuid"');
+    expect(schema).not.toContain("pattern");
+    const ok = await request("tools/call", { name: "pair", arguments: { a: "x", b: "y" } });
+    expect(isError(ok)).toBe(true);
+  });
+
   it("calls a tool with checked arguments", async () => {
     const { request, calls } = connectClient();
     const reply = await request("tools/call", { name: "add", arguments: { a: 2, b: 3 } });
@@ -145,6 +165,31 @@ describe("tool server", () => {
     expect((await request("resources/list")).error).toEqual({
       code: -32601,
       message: "Method not found: resources/list",
+    });
+  });
+});
+
+describe("tool server images", () => {
+  const picture = defineTool({
+    name: "picture",
+    description: "Returns a picture.",
+    parameters: z.object({}),
+    effect: "read",
+    tier: "auto",
+    execute: async () => ({
+      content: "1 frame",
+      images: [{ data: "AAEC", mimeType: "image/jpeg" as const }],
+    }),
+  });
+
+  it("sends images as MCP image blocks after the text", async () => {
+    const { request } = connectClient({ tools: [picture] });
+    const reply = await request("tools/call", { name: "picture", arguments: {} });
+    expect(reply.result).toEqual({
+      content: [
+        { type: "text", text: "1 frame" },
+        { type: "image", data: "AAEC", mimeType: "image/jpeg" },
+      ],
     });
   });
 });

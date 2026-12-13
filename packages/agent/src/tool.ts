@@ -14,8 +14,21 @@ export interface ToolContext {
   readonly toolCallId: string;
 }
 
-// Plain text, or text with `isError` for a handled failure the model should see as an error.
-export type ToolReturn = string | { readonly content: string; readonly isError?: boolean };
+export interface ToolImage {
+  // Base64, no data: prefix.
+  readonly data: string;
+  readonly mimeType: "image/jpeg" | "image/png";
+}
+
+// Plain text, or text with `isError` for a handled failure the model should see as an error,
+// optionally followed by images.
+export type ToolReturn =
+  | string
+  | {
+      readonly content: string;
+      readonly isError?: boolean;
+      readonly images?: readonly ToolImage[];
+    };
 
 export interface AgentTool {
   readonly name: string;
@@ -25,8 +38,8 @@ export interface AgentTool {
   readonly tier: ToolTier;
   // Set by tools whose writes go through the edit journal, so they can be undone.
   readonly journaled?: true;
-  // Estimated cost in micro-USD; required for `budget` tools.
-  readonly costMicroUsd?: (args: unknown) => number;
+  // Estimated cost in micro-USD; required for `budget` tools. May probe media, so it may be async.
+  readonly costMicroUsd?: (args: unknown) => number | Promise<number>;
   // Every file path the call touches; the policy keeps them inside the allowed folders.
   readonly paths?: (args: unknown) => readonly string[];
   // When set, the return value is parsed with it and sent as JSON; a failing value is withheld.
@@ -41,7 +54,7 @@ interface ToolSpecBase<P extends z.ZodType> {
   readonly effect: ToolEffect;
   readonly tier: ToolTier;
   readonly journaled?: true;
-  readonly costMicroUsd?: (args: z.output<P>) => number;
+  readonly costMicroUsd?: (args: z.output<P>) => number | Promise<number>;
   readonly paths?: (args: z.output<P>) => readonly string[];
 }
 

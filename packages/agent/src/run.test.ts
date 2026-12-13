@@ -56,7 +56,12 @@ describe("runAgent with a fake Claude Code", () => {
     const run = fake.runs[0]!;
     expect(run.tools.map((tool) => tool.name)).toEqual(["mcp__ummea__app_info"]);
     expect(run.toolResults).toEqual([
-      { name: "app_info", isError: false, text: '{"name":"ummea","version":"0.0.0"}' },
+      {
+        name: "app_info",
+        isError: false,
+        text: '{"name":"ummea","version":"0.0.0"}',
+        images: [],
+      },
     ]);
     expect(text.join("")).toBe("Checking.This is ummea 0.0.0.");
     expect(tools).toEqual([{ name: "app_info", ms: expect.any(Number), isError: false }]);

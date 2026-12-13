@@ -137,6 +137,29 @@ describe("createPolicy", () => {
     expect(budget.spent()).toBe(200_000);
   });
 
+  it("awaits an async cost estimate and denies one that fails", async () => {
+    const probed = defineTool({
+      name: "transcribe",
+      description: "Transcribe.",
+      parameters: z.object({ fail: z.boolean() }),
+      effect: "read",
+      tier: "budget",
+      costMicroUsd: async ({ fail }) => {
+        if (fail) throw new Error("probe failed");
+        return 40_000;
+      },
+      execute: ok,
+    });
+    const budget = memoryBudget(100_000);
+    const { asked, ask } = recordingAsk(false);
+    const policy = createPolicy({ tools: [probed], projectId: "p", roots, budget, ask });
+    expect((await policy.decide("transcribe", { fail: false }, signal)).behavior).toBe("allow");
+    expect(budget.spent()).toBe(40_000);
+    const failed = await policy.decide("transcribe", { fail: true }, signal);
+    expect(failed.behavior === "deny" && failed.message).toContain("no valid cost estimate");
+    expect(asked).toHaveLength(0);
+  });
+
   it("treats a missing budget as zero", async () => {
     const { asked, ask } = recordingAsk(false);
     const policy = createPolicy({ tools, projectId: "p", roots, ask });

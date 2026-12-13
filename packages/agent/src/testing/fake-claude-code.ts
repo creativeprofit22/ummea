@@ -22,6 +22,8 @@ export interface FakeToolResult {
   readonly name: string;
   readonly isError: boolean;
   readonly text: string;
+  // Image blocks in the result, in order.
+  readonly images: { readonly mimeType: string; readonly data: string }[];
 }
 
 export interface FakeRun {
@@ -182,15 +184,22 @@ async function callTool(
   const decision = await options.canUseTool(name, input, { signal });
   if (decision.behavior === "deny") {
     run.denied.push(name);
-    return { name, isError: true, text: decision.message };
+    return { name, isError: true, text: decision.message, images: [] };
   }
   const [, server = "", tool = ""] = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name) ?? [];
   const client = servers.get(server);
-  if (!client) return { name, isError: true, text: `No such tool: ${name}` };
+  if (!client) return { name, isError: true, text: `No such tool: ${name}`, images: [] };
   const reply = asRecord(
     (await client.request("tools/call", { name: tool, arguments: decision.updatedInput })).result,
   );
   const content = Array.isArray(reply.content) ? reply.content : [];
-  const text = content.map((block) => String(asRecord(block).text ?? "")).join("");
-  return { name: tool, isError: reply.isError === true, text };
+  const blocks = content.map(asRecord);
+  const text = blocks
+    .filter((block) => block.type === "text")
+    .map((block) => String(block.text ?? ""))
+    .join("");
+  const images = blocks
+    .filter((block) => block.type === "image")
+    .map((block) => ({ mimeType: String(block.mimeType), data: String(block.data) }));
+  return { name: tool, isError: reply.isError === true, text, images };
 }

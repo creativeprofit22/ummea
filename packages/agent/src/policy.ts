@@ -125,7 +125,10 @@ export function createPolicy(options: PolicyOptions): Policy {
         return answer === true ? allow : answer;
       }
 
-      const cost = tool.costMicroUsd?.(args) ?? Number.NaN;
+      // A cost estimate that throws (for example a failed probe) counts as no estimate.
+      const cost = await (async () => (await tool.costMicroUsd?.(args)) ?? Number.NaN)().catch(
+        () => Number.NaN,
+      );
       if (!Number.isFinite(cost) || cost < 0)
         return deny(`${tool.name} has no valid cost estimate, so it can't run. Tell the user.`);
       const state = account?.budget.get(account.projectId);

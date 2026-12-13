@@ -32,6 +32,12 @@ Defaults, not rules. The user's choice wins.
 - Use a match cut only where a shape or eye position truly carries across (round meter to round clock), following Murch's eye-trace and Every Frame a Painting (one web search, paraphrased).
 - Camera direction: Roger Deakins' "move the camera only when the story changes" and Gustavo Mercado's framing grammar (unverified: from memory).
 
+## Finding footage
+
+- For a still or clip the project lacks, look in the user's own library first, then stock, then generation.
+- Generate first when that clearly fits better, such as a shot no stock source would have.
+- Don't settle for a placeholder or skip the moment because one place had nothing; try the next.
+
 ## Approved shots
 
 - Say what can change at assembly (crop, reframe, retime, a cut to black) versus what needs a re-render, and show the user before touching an approved shot.
