@@ -68,7 +68,10 @@ export const stylePresetSchema = z
 export type StylePreset = z.infer<typeof stylePresetSchema>;
 export type StylePresetOverrides = { [K in keyof StylePreset]?: Partial<StylePreset[K]> };
 
-export const DEFAULT_STYLE_PRESET: StylePreset = Object.freeze({
+export type ReadonlyStylePreset = { readonly [K in keyof StylePreset]: Readonly<StylePreset[K]> };
+
+// Frozen at runtime; change values through resolveStylePreset instead.
+export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
   pacing: Object.freeze({
     shotMinS: 1,
     shotDefaultS: 3,
@@ -101,7 +104,7 @@ export const DEFAULT_STYLE_PRESET: StylePreset = Object.freeze({
     pushInPercent: 5,
     holdOnTwos: false,
   }),
-}) as StylePreset;
+});
 
 // Drops undefined entries so "not set" keeps the base value instead of failing the parse.
 function defined<T extends object>(group: Partial<T> | undefined): Partial<T> {
@@ -112,7 +115,7 @@ function defined<T extends object>(group: Partial<T> | undefined): Partial<T> {
 
 export function resolveStylePreset(
   overrides: StylePresetOverrides = {},
-  base: StylePreset = DEFAULT_STYLE_PRESET,
+  base: ReadonlyStylePreset = DEFAULT_STYLE_PRESET,
 ): StylePreset {
   const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
   if (unknown.length > 0) {

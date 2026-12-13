@@ -2,6 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET, resolveStylePreset, stylePresetSchema } from "./index";
 
 describe("style preset", () => {
+  test("the default is frozen in type and at runtime", () => {
+    expect(() => {
+      // @ts-expect-error DEFAULT_STYLE_PRESET is readonly
+      DEFAULT_STYLE_PRESET.pacing.shotMinS = 2;
+    }).toThrow();
+  });
+
   test("the default parses", () => {
     expect(stylePresetSchema.parse(DEFAULT_STYLE_PRESET)).toEqual(DEFAULT_STYLE_PRESET);
     expect(resolveStylePreset()).toEqual(DEFAULT_STYLE_PRESET);
