@@ -4,6 +4,7 @@ import os, { tmpdir } from "node:os";
 import { GlobalFonts } from "@napi-rs/canvas";
 import { join, resolve } from "node:path";
 import {
+  compileRenderPlan,
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   projectSchema,
@@ -445,6 +446,36 @@ describe("render", () => {
     expect(Math.abs(edges.right - edges.left - 20 * s)).toBeLessThanOrEqual(1);
     expect(Math.abs(edges.bottom - edges.top - 40 * s)).toBeLessThanOrEqual(1);
     rmSync(out);
+  }, 30_000);
+
+  // Same-run comparison only: CI's FFmpeg differs from the pinned build, so no stored hash.
+  test("filter thread count does not change the output bytes", async () => {
+    const p = project([clipTrack(10), graphicsTrack]);
+    const info = await probeMedia(tools.ffprobe, clip);
+    const media = new Map([[CLIP, info]]);
+    const hashes = await Promise.all(
+      [1, 4].map(async (threads) => {
+        const outPath = join(dir, `threads${threads}.mp4`);
+        const plan = compileRenderPlan({
+          project: p,
+          sequenceId: SEQ,
+          media,
+          quality: "draft",
+          encoder: "libx264",
+          outPath,
+        });
+        const g = plan.graphics!;
+        const source = graphicsFrames(g.items, g.endFrame, plan.width, plan.height);
+        await runFfmpeg(tools.ffmpeg, plan.args({ threads }), {
+          label: `threads ${threads}`,
+          input: source.frames,
+        });
+        const hash = new Bun.CryptoHasher("sha256").update(await Bun.file(outPath).arrayBuffer());
+        rmSync(outPath);
+        return hash.digest("hex");
+      }),
+    );
+    expect(hashes[0]).toBe(hashes[1]!);
   }, 30_000);
 
   test("a second render waits for the first", async () => {
