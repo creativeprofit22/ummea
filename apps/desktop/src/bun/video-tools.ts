@@ -429,6 +429,24 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     height: z.number().positive(),
   });
 
+  // Integer region inside a WxH frame, at least 2 px a side (grabFrame's minimum); null if it starts outside.
+  function clampRegion(r: Region, width: number, height: number): Region | null {
+    if (r.x >= width || r.y >= height) return null;
+    const side = (at: number, size: number, max: number) => {
+      const w = Math.max(Math.min(2, max), Math.floor(Math.min(size, max - Math.floor(at))));
+      return { at: Math.min(Math.floor(at), max - w), size: w };
+    };
+    const h = side(r.x, r.width, width);
+    const v = side(r.y, r.height, height);
+    return { x: h.at, y: v.at, width: h.size, height: v.size };
+  }
+  const outside = (width: number, height: number) =>
+    failed(
+      `region starts outside the frame (${width}x${height}). Pick x < ${width} and y < ${height}.`,
+    );
+  const differs = (a: Region, b: Region) =>
+    a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
+
   const viewFrames = defineTool({
     name: "view_frames",
     description: `See images: the draft at timeline frames, an asset at seconds, or an asset contact sheet. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${MAX_IMAGES_PER_RUN} per run.`,
@@ -467,6 +485,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         try {
           let images: ToolImage[];
           let label: string;
+          let clamped = false;
           if (source.kind === "sheet") {
             const asset = pickAsset(load().project, source.assetId);
             const sheet = (await analyse(asset.path, ["contactSheet"], signal)).contactSheet;
@@ -490,22 +509,42 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
               return failed(
                 `Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`,
               );
-            const scale = d.size.width / d.sequence.width;
-            const scaled = region && {
-              x: region.x * scale,
-              y: region.y * scale,
-              width: region.width * scale,
-              height: region.height * scale,
-            };
+            const { width: sw, height: sh } = d.sequence;
+            const fit = region && clampRegion(region, sw, sh);
+            if (fit === null) return outside(sw, sh);
+            clamped = !!fit && differs(fit, region!);
+            const scale = d.size.width / sw;
+            const scaled =
+              fit &&
+              clampRegion(
+                {
+                  x: fit.x * scale,
+                  y: fit.y * scale,
+                  width: fit.width * scale,
+                  height: fit.height * scale,
+                },
+                d.size.width,
+                d.size.height,
+              );
             const rate = fps(d.sequence);
             // Floor to the millisecond so the seek never lands past the frame's start.
             const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
-            images = await grabAll(d.path, times, scaled, signal);
+            images = await grabAll(d.path, times, scaled ?? undefined, signal);
             label = `draft r${d.revision} frames ${wanted.join(", ")}`;
           } else {
             const asset = pickAsset(load().project, source.assetId);
             const wanted = source.seconds.slice(0, take);
-            images = await grabAll(asset.path, wanted, region, signal);
+            let fit = region;
+            if (region) {
+              const size = (await analyse(asset.path, [], signal)).size;
+              if (size) {
+                const c = clampRegion(region, size.width, size.height);
+                if (c === null) return outside(size.width, size.height);
+                clamped = differs(c, region);
+                fit = c;
+              }
+            }
+            images = await grabAll(asset.path, wanted, fit, signal);
             label = `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`;
           }
           imagesSent -= take - images.length;
@@ -515,7 +554,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
             (source.kind === "draft" ? source.frames : source.seconds).length > images.length;
           const budget = `${imageLimit - imagesSent} images left this run`;
           return {
-            content: `${label}${region ? ", zoomed" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
+            content: `${label}${region ? ", zoomed" : ""}${clamped ? " (region clamped to the frame)" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
             images,
           };
         } finally {

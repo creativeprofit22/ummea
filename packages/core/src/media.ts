@@ -159,6 +159,8 @@ export type MediaInfo = {
     rate: FrameRate;
     codec: string;
     pixFmt: string | null;
+    // Display rotation in degrees (90, 180 or 270); absent when the picture is stored upright.
+    rotation?: number;
   } | null;
   audio: { codec: string; sampleRate: number; channels: number; layout: string | null }[];
 };
@@ -178,6 +180,8 @@ const probeSchema = z.object({
       channels: z.number().optional(),
       channel_layout: z.string().optional(),
       disposition: z.object({ attached_pic: z.number().optional() }).optional(),
+      tags: z.object({ rotate: z.string().optional() }).optional(),
+      side_data_list: z.array(z.object({ rotation: z.number().optional() })).optional(),
     }),
   ),
 });
@@ -207,6 +211,11 @@ export function parseProbe(json: unknown): MediaInfo {
       codec: v.codec_name ?? "unknown",
       pixFmt: v.pix_fmt ?? null,
     };
+    const raw =
+      v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? num(v.tags?.rotate);
+    const rotation =
+      raw === null || raw === undefined ? 0 : (((Math.round(raw / 90) * 90) % 360) + 360) % 360;
+    if (rotation) video.rotation = rotation;
   }
   const audio = probe.streams
     .filter((s) => s.codec_type === "audio")

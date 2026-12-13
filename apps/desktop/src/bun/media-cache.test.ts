@@ -226,3 +226,9 @@ test("the shared run is cancelled once every waiting caller aborts", async () =>
   const again = await analyseMedia(source, options({ parts: ["transcript"] }));
   expect(again.transcript).toMatchObject({ languageCode: "en" });
 });
+
+test("size is the upright frame, so a quarter-turned clip swaps width and height", async () => {
+  const turned: MediaInfo = { ...info, video: { ...info.video!, rotation: 90 } };
+  const out = await analyseMedia(source, options({ parts: [], probe: async () => turned }));
+  expect(out.size).toEqual({ width: 180, height: 320 });
+});

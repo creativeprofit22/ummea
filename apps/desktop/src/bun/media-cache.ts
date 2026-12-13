@@ -37,6 +37,7 @@ export type PartError = { error: string; message?: string };
 export type MediaAnalysis = {
   digest: string;
   durationS: number | null;
+  size: { width: number; height: number } | null;
   transcript?: Transcript | PartError;
   silences?: Silence[] | PartError;
   loudness?: Loudness | PartError;
@@ -176,7 +177,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
 
   const caller = { signal, log };
   const info = await cached(
-    join(dir, "probe.json"),
+    join(dir, "probe-v2.json"),
     `${digest}|probe`,
     (signal, log) =>
       options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
@@ -194,7 +195,13 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     if (durationS === null) throw new Error("duration_unknown");
     return durationS;
   };
-  const result: MediaAnalysis = { digest, durationS };
+  // Frames reach filters upright (FFmpeg autorotates), so a quarter turn swaps the sides.
+  const turned = info.video?.rotation === 90 || info.video?.rotation === 270;
+  const size = info.video && {
+    width: turned ? info.video.height : info.video.width,
+    height: turned ? info.video.width : info.video.height,
+  };
+  const result: MediaAnalysis = { digest, durationS, size };
   const outcomes: string[] = [];
 
   const part = async <T>(name: string, needs: boolean, missing: string, work: () => Promise<T>) => {

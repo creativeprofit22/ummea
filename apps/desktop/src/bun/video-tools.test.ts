@@ -296,6 +296,29 @@ describe("video tools", () => {
     expect(bad.isError).toBe(true);
   });
 
+  test("view_frames clamps a region that runs past the frame edge", async () => {
+    const { call } = setup();
+    await call("edit_timeline", { commands: placeClip() });
+    const region = { x: 100, y: 50, width: 200, height: 200 };
+    const zoomed = await call("view_frames", { source: { kind: "draft", frames: [0] }, region });
+    expect(zoomed.isError).toBeUndefined();
+    expect(zoomed.images).toHaveLength(1);
+    expect(zoomed.content).toContain("region clamped to the frame");
+    const asset = await call("view_frames", {
+      source: { kind: "asset", assetId: CLIP, seconds: [0] },
+      region,
+    });
+    expect(asset.images).toHaveLength(1);
+    const outside = await call("view_frames", {
+      source: { kind: "asset", assetId: CLIP, seconds: [0] },
+      region: { x: 160, y: 0, width: 10, height: 10 },
+    });
+    expect(outside).toEqual({
+      content: "region starts outside the frame (160x90). Pick x < 160 and y < 90.",
+      isError: true,
+    });
+  }, 30_000);
+
   test("view_frames keeps to the image budget", async () => {
     const calls: string[][] = [];
     const run: Runner = async (_exe, args) => {

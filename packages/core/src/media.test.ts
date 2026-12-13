@@ -162,6 +162,14 @@ describe("parseProbe", () => {
     expect(info.audio).toEqual([]);
     expect(parseProbe({ streams: [] }).video).toBeNull();
   });
+
+  test("reads display rotation from side data or the legacy rotate tag", () => {
+    const side = parseProbe({ streams: [{ ...stream, side_data_list: [{ rotation: -90 }] }] });
+    expect(side.video?.rotation).toBe(270);
+    const tag = parseProbe({ streams: [{ ...stream, tags: { rotate: "180" } }] });
+    expect(tag.video?.rotation).toBe(180);
+    expect(parseProbe({ streams: [stream] }).video?.rotation).toBeUndefined();
+  });
 });
 
 describe("inputPath", () => {
