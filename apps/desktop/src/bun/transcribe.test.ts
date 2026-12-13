@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { SPEECH_MODELS, TranscriptError, mapWords, transcribe, type Timing } from "./transcribe";
+import {
+  ASSEMBLYAI_MICRO_USD_PER_HOUR,
+  SPEECH_MODELS,
+  TranscriptError,
+  mapWords,
+  transcribe,
+  type Timing,
+} from "./transcribe";
 
 const KEY = "fake-key-3f9c1a7e5b";
 const ID = "5551722-f677-48a6-9287-39c0aafd9ac1";
@@ -225,4 +232,8 @@ describe("mapWords", () => {
     expect(mapWords({ text: "", words: [] }, 1_000).words).toEqual([]);
     expect(() => mapWords({ text: "hello", words: [] }, 1_000)).toThrow(TranscriptError);
   });
+});
+
+test("AssemblyAI price is $0.23 an hour", () => {
+  expect(ASSEMBLYAI_MICRO_USD_PER_HOUR / 1e6).toBe(0.23);
 });

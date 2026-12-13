@@ -190,6 +190,49 @@ export async function contactSheet(
   );
 }
 
+export type Region = { x: number; y: number; width: number; height: number };
+
+// One JPEG at tS seconds, optionally cropped to a region in the file's own pixels, then fitted in a
+// maxEdge box (a small region is enlarged, which is the point of zooming in).
+export async function grabFrame(
+  ffmpeg: string,
+  source: string,
+  tS: number,
+  out: string,
+  options: PassOptions & { region?: Region; maxEdge: number },
+): Promise<void> {
+  const { run = runFfmpeg, signal, log, region, maxEdge } = options;
+  const r = region && {
+    x: Math.round(region.x),
+    y: Math.round(region.y),
+    w: Math.max(2, Math.round(region.width)),
+    h: Math.max(2, Math.round(region.height)),
+  };
+  const crop = r ? `crop=${r.w}:${r.h}:${r.x}:${r.y},` : "";
+  const filter = `${crop}scale=${maxEdge}:${maxEdge}:force_original_aspect_ratio=decrease`;
+  await run(
+    ffmpeg,
+    [
+      "-ss",
+      Math.max(0, tS).toFixed(3),
+      "-i",
+      inputPath(source),
+      "-map",
+      "0:v:0",
+      "-an",
+      "-vf",
+      filter,
+      "-frames:v",
+      "1",
+      "-q:v",
+      "4",
+      "-y",
+      out,
+    ],
+    { label: "grab frame", signal, log },
+  );
+}
+
 export function parseShowinfoTimes(stderr: string): number[] {
   const out: number[] = [];
   for (const line of lines(stderr)) {
