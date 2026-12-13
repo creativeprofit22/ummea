@@ -118,6 +118,9 @@ function stderrSink() {
   };
 }
 
+// Shared with transcribe.ts so silences, loudness and the transcript read the same stream.
+export const audioInput = (source: string) => ["-i", inputPath(source), "-map", "0:a:0", "-vn"];
+
 export async function analyseAudio(
   ffmpeg: string,
   source: string,
@@ -127,17 +130,13 @@ export async function analyseAudio(
   const sink = stderrSink();
   // Changing this or its parsers: bump CACHE_FILES.audio in media-cache.ts.
   const filter = "silencedetect=noise=-35dB:d=0.4,ebur128=peak=true:framelog=info";
-  await run(
-    ffmpeg,
-    ["-i", inputPath(source), "-map", "0:a:0", "-vn", "-af", filter, "-f", "null", "-"],
-    {
-      label: "analyse audio",
-      logLevel: "info",
-      onStderr: sink.onStderr,
-      signal,
-      log,
-    },
-  );
+  await run(ffmpeg, [...audioInput(source), "-af", filter, "-f", "null", "-"], {
+    label: "analyse audio",
+    logLevel: "info",
+    onStderr: sink.onStderr,
+    signal,
+    log,
+  });
   const text = sink.text();
   return { silences: parseSilences(text), loudness: parseLoudness(text) };
 }

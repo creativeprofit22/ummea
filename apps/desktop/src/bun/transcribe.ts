@@ -3,7 +3,7 @@
 // The key goes only into the authorization header; logs carry id, outcome, delete status and timings.
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { inputPath } from "@ummea/core";
+import { audioInput } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
@@ -95,7 +95,7 @@ export async function extractFlac(
   const dir = mkdtempSync(join(tmpDir, "assemblyai-audio-"));
   try {
     const out = join(dir, "input.flac");
-    const args = ["-i", inputPath(source), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000"];
+    const args = [...audioInput(source), "-ac", "1", "-ar", "16000"];
     try {
       await run(ffmpeg, [...args, "-c:a", "flac", "-f", "flac", "-y", out], {
         signal,
