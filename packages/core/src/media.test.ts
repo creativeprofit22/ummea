@@ -1,0 +1,174 @@
+import { describe, expect, test } from "bun:test";
+import {
+  ENCODERS,
+  encoderArgs,
+  encoderLadder,
+  inputPath,
+  needsOlderNvenc,
+  parseProbe,
+  parseProgress,
+  pickEncoder,
+  settingsSchema,
+  type EncoderCandidate,
+} from "./media";
+
+const label = (ladder: EncoderCandidate[]) => ladder.map((c) => `${c.encoder}@${c.build}`);
+
+describe("encoderArgs", () => {
+  test("every encoder tags bt709 and converts with the bt709 matrix", () => {
+    for (const encoder of ENCODERS) {
+      const args = encoderArgs(encoder).join(" ");
+      expect(args).toContain(
+        "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv",
+      );
+      expect(args).toContain("out_color_matrix=bt709");
+      expect(args).toContain(`-c:v ${encoder}`);
+    }
+    expect(encoderArgs("h264_mf").join(" ")).toContain("format=nv12");
+    expect(encoderArgs("libx264").join(" ")).toContain("-tune animation");
+  });
+});
+
+describe("encoder choice", () => {
+  test("ladder per setting and platform", () => {
+    expect(label(encoderLadder("auto", "win32"))).toEqual([
+      "h264_nvenc@8.1.2",
+      "h264_nvenc@7.1",
+      "h264_mf@8.1.2",
+      "libx264@8.1.2",
+    ]);
+    expect(label(encoderLadder("auto", "linux"))).toEqual([
+      "h264_nvenc@8.1.2",
+      "h264_nvenc@7.1",
+      "libx264@8.1.2",
+    ]);
+    expect(label(encoderLadder("h264_mf", "win32"))).toEqual(["h264_mf@8.1.2", "libx264@8.1.2"]);
+    expect(label(encoderLadder("libx264", "win32"))).toEqual(["libx264@8.1.2"]);
+  });
+
+  test("settings default to auto and reject unknown encoders", () => {
+    expect(settingsSchema.parse({})).toEqual({ encoder: "auto" });
+    expect(settingsSchema.parse({ encoder: "h264_mf" }).encoder).toBe("h264_mf");
+    expect(settingsSchema.safeParse({ encoder: "hevc_amf" }).success).toBe(false);
+  });
+
+  test("pickEncoder stops at the first working encoder, in order", async () => {
+    const seen: string[] = [];
+    const pick = await pickEncoder(encoderLadder("auto", "win32"), async (c, earlier) => {
+      seen.push(`${c.encoder}@${c.build}:${earlier.length}`);
+      return { ...c, ok: c.encoder === "h264_mf", detail: "" };
+    });
+    expect(seen).toEqual(["h264_nvenc@8.1.2:0", "h264_nvenc@7.1:1", "h264_mf@8.1.2:2"]);
+    expect(pick.chosen).toEqual({ encoder: "h264_mf", build: "8.1.2" });
+  });
+
+  test("pickEncoder falls back to libx264 when everything fails", async () => {
+    const pick = await pickEncoder(encoderLadder("h264_mf", "win32"), async (c) => ({
+      ...c,
+      ok: false,
+      detail: "nope",
+    }));
+    expect(pick.chosen).toEqual({ encoder: "libx264", build: "8.1.2" });
+    expect(pick.results).toHaveLength(2);
+  });
+
+  test("only the driver-too-old NVENC failure asks for the 7.1 build", () => {
+    expect(
+      needsOlderNvenc(
+        "Driver does not support the required nvenc API version. Required: 13.1 Found: 12.1",
+      ),
+    ).toBe(true);
+    expect(needsOlderNvenc("The minimum required Nvidia driver for nvenc is 610.00 or newer")).toBe(
+      true,
+    );
+    expect(needsOlderNvenc("Cannot load nvcuda.dll")).toBe(false);
+  });
+});
+
+describe("parseProgress", () => {
+  test("parses complete blocks and keeps the partial rest", () => {
+    const text =
+      "frame=12\nfps=0.00\nout_time_us=400000\nspeed=1.5x\nprogress=continue\n" +
+      "frame=30\r\nout_time_us=N/A\r\nspeed=N/A\r\nprogress=end\r\nframe=3";
+    const { events, rest } = parseProgress(text);
+    expect(events).toEqual([
+      { frame: 12, outTimeUs: 400000, speed: 1.5, done: false },
+      { frame: 30, outTimeUs: null, speed: null, done: true },
+    ]);
+    expect(rest).toBe("frame=3");
+    expect(parseProgress("frame=1\n")).toEqual({ events: [], rest: "frame=1\n" });
+  });
+});
+
+describe("parseProbe", () => {
+  const stream = {
+    codec_type: "video",
+    codec_name: "h264",
+    width: 160,
+    height: 90,
+    pix_fmt: "yuv420p",
+    avg_frame_rate: "60000/2002",
+    r_frame_rate: "30000/1001",
+  };
+
+  test("reads duration, reduced rate, size, codecs and audio layout", () => {
+    const info = parseProbe({
+      format: { duration: "1.001000" },
+      streams: [
+        stream,
+        {
+          codec_type: "audio",
+          codec_name: "aac",
+          sample_rate: "48000",
+          channels: 2,
+          channel_layout: "stereo",
+        },
+        { codec_type: "audio", codec_name: "pcm_s16le", sample_rate: "44100", channels: 1 },
+      ],
+    });
+    expect(info).toEqual({
+      durationUs: 1_001_000,
+      video: {
+        width: 160,
+        height: 90,
+        rate: { numerator: 30000, denominator: 1001 },
+        codec: "h264",
+        pixFmt: "yuv420p",
+      },
+      audio: [
+        { codec: "aac", sampleRate: 48000, channels: 2, layout: "stereo" },
+        { codec: "pcm_s16le", sampleRate: 44100, channels: 1, layout: null },
+      ],
+    });
+  });
+
+  test("no audio, cover art skipped, r_frame_rate fallback", () => {
+    const info = parseProbe({
+      format: {},
+      streams: [
+        {
+          codec_type: "video",
+          codec_name: "mjpeg",
+          width: 600,
+          height: 600,
+          disposition: { attached_pic: 1 },
+        },
+        { ...stream, avg_frame_rate: "0/0" },
+      ],
+    });
+    expect(info.durationUs).toBeNull();
+    expect(info.video?.codec).toBe("h264");
+    expect(info.video?.rate).toEqual({ numerator: 30000, denominator: 1001 });
+    expect(info.audio).toEqual([]);
+    expect(parseProbe({ streams: [] }).video).toBeNull();
+  });
+});
+
+describe("inputPath", () => {
+  test("accepts absolute paths only", () => {
+    for (const ok of ["C:\\media\\-y.mp4", "d:/clip.mov", "\\\\server\\share\\a.mp4", "/tmp/a.mp4"])
+      expect(inputPath(ok)).toBe(ok);
+    for (const bad of ["-y", "clip.mp4", "pipe:0", "C:relative.mp4", "/tmp/a\0.mp4"])
+      expect(() => inputPath(bad)).toThrow("must be absolute");
+  });
+});

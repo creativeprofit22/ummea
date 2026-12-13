@@ -1,0 +1,222 @@
+// Pure FFmpeg helpers: encoder arguments and choice, -progress and ffprobe parsing, input paths.
+import { z } from "zod";
+import { createFrameRate, type FrameRate } from "./time";
+
+export const ENCODERS = ["h264_nvenc", "h264_mf", "libx264"] as const;
+export type Encoder = (typeof ENCODERS)[number];
+export type FfmpegBuild = "8.1.2" | "7.1";
+export type EncoderCandidate = { encoder: Encoder; build: FfmpegBuild };
+
+export const encoderSettingSchema = z.enum(["auto", ...ENCODERS]);
+export type EncoderSetting = z.infer<typeof encoderSettingSchema>;
+export const settingsSchema = z.object({ encoder: encoderSettingSchema.default("auto") });
+export type Settings = z.infer<typeof settingsSchema>;
+
+const COLOR = [
+  "-colorspace",
+  "bt709",
+  "-color_primaries",
+  "bt709",
+  "-color_trc",
+  "bt709",
+  "-color_range",
+  "tv",
+];
+
+// Explicit bt709 matrix: swscale defaults to bt601 for rgb->yuv, which would shift colours.
+// setparams too: untagged rawvideo frame props otherwise override the -color_* output flags.
+const vf = (pix: string) => [
+  "-vf",
+  `scale=out_color_matrix=bt709:out_range=tv,format=${pix},setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709`,
+];
+
+export function encoderArgs(encoder: Encoder): string[] {
+  switch (encoder) {
+    case "libx264":
+      return [
+        "-c:v",
+        "libx264",
+        "-crf",
+        "18",
+        "-preset",
+        "slow",
+        "-tune",
+        "animation",
+        ...vf("yuv420p"),
+        ...COLOR,
+      ];
+    case "h264_mf":
+      return [
+        "-c:v",
+        "h264_mf",
+        "-hw_encoding",
+        "1",
+        "-profile:v",
+        "100",
+        "-b:v",
+        "12007k",
+        ...vf("nv12"),
+        ...COLOR,
+      ];
+    case "h264_nvenc":
+      return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", ...vf("yuv420p"), ...COLOR];
+  }
+}
+
+const LIBX264: EncoderCandidate = { encoder: "libx264", build: "8.1.2" };
+const NVENC: EncoderCandidate[] = [
+  { encoder: "h264_nvenc", build: "8.1.2" },
+  // 7.1 (NVENC API 12.x) only for drivers older than 8.1.2's API 13.1 needs; see needsOlderNvenc.
+  { encoder: "h264_nvenc", build: "7.1" },
+];
+
+export function encoderLadder(setting: EncoderSetting, platform: string): EncoderCandidate[] {
+  const mf: EncoderCandidate = { encoder: "h264_mf", build: "8.1.2" };
+  switch (setting) {
+    case "auto":
+      return [...NVENC, ...(platform === "win32" ? [mf] : []), LIBX264];
+    case "h264_nvenc":
+      return [...NVENC, LIBX264];
+    case "h264_mf":
+      return [mf, LIBX264];
+    case "libx264":
+      return [LIBX264];
+  }
+}
+
+// FFmpeg 8.1.2's NVENC refuses drivers below its API version; only then is 7.1 worth fetching.
+export const needsOlderNvenc = (detail: string) =>
+  /required nvenc api version|minimum required nvidia driver/i.test(detail);
+
+export type ProbeResult = EncoderCandidate & { ok: boolean; detail: string };
+
+// Walks the ladder downwards only; the first encoder that works wins, else libx264.
+export async function pickEncoder(
+  ladder: EncoderCandidate[],
+  probe: (candidate: EncoderCandidate, earlier: ProbeResult[]) => Promise<ProbeResult>,
+): Promise<{ chosen: EncoderCandidate; results: ProbeResult[] }> {
+  const results: ProbeResult[] = [];
+  for (const candidate of ladder) {
+    const result = await probe(candidate, results);
+    results.push(result);
+    if (result.ok) return { chosen: candidate, results };
+  }
+  return { chosen: LIBX264, results };
+}
+
+export type Progress = {
+  frame: number | null;
+  outTimeUs: number | null;
+  speed: number | null;
+  done: boolean;
+};
+
+const num = (value: string | undefined) => {
+  const n = value === undefined ? NaN : Number.parseFloat(value);
+  return Number.isFinite(n) ? n : null;
+};
+
+// Consumes complete `-progress` blocks (key=value lines ending in progress=continue|end).
+export function parseProgress(text: string): { events: Progress[]; rest: string } {
+  const events: Progress[] = [];
+  let fields: Record<string, string> = {};
+  let consumed = 0;
+  const lineEnd = /\r?\n/g;
+  let start = 0;
+  for (let m = lineEnd.exec(text); m; m = lineEnd.exec(text)) {
+    const line = text.slice(start, m.index);
+    start = m.index + m[0].length;
+    const eq = line.indexOf("=");
+    if (eq < 0) continue;
+    const key = line.slice(0, eq).trim();
+    const value = line.slice(eq + 1).trim();
+    if (key !== "progress") {
+      fields[key] = value;
+      continue;
+    }
+    events.push({
+      frame: num(fields.frame),
+      outTimeUs: num(fields.out_time_us),
+      speed: num(fields.speed),
+      done: value === "end",
+    });
+    fields = {};
+    consumed = start;
+  }
+  return { events, rest: text.slice(consumed) };
+}
+
+export type MediaInfo = {
+  durationUs: number | null;
+  video: {
+    width: number;
+    height: number;
+    rate: FrameRate;
+    codec: string;
+    pixFmt: string | null;
+  } | null;
+  audio: { codec: string; sampleRate: number; channels: number; layout: string | null }[];
+};
+
+const probeSchema = z.object({
+  format: z.object({ duration: z.string().optional() }).optional(),
+  streams: z.array(
+    z.object({
+      codec_type: z.string().optional(),
+      codec_name: z.string().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+      pix_fmt: z.string().optional(),
+      avg_frame_rate: z.string().optional(),
+      r_frame_rate: z.string().optional(),
+      sample_rate: z.string().optional(),
+      channels: z.number().optional(),
+      channel_layout: z.string().optional(),
+      disposition: z.object({ attached_pic: z.number().optional() }).optional(),
+    }),
+  ),
+});
+
+const rate = (text: string | undefined): FrameRate | null => {
+  const [n, d] = (text ?? "").split("/").map(Number);
+  return Number.isInteger(n) && Number.isInteger(d) && n! > 0 && d! > 0
+    ? createFrameRate(n!, d!)
+    : null;
+};
+
+// ffprobe -print_format json -show_format -show_streams output → what the timeline needs.
+export function parseProbe(json: unknown): MediaInfo {
+  const probe = probeSchema.parse(json);
+  const seconds = num(probe.format?.duration);
+  const v = probe.streams.find(
+    (s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1,
+  );
+  let video: MediaInfo["video"] = null;
+  if (v) {
+    const r = rate(v.avg_frame_rate) ?? rate(v.r_frame_rate);
+    if (!v.width || !v.height || !r) throw new Error("video stream without size or frame rate");
+    video = {
+      width: v.width,
+      height: v.height,
+      rate: r,
+      codec: v.codec_name ?? "unknown",
+      pixFmt: v.pix_fmt ?? null,
+    };
+  }
+  const audio = probe.streams
+    .filter((s) => s.codec_type === "audio")
+    .map((s) => ({
+      codec: s.codec_name ?? "unknown",
+      sampleRate: Number(s.sample_rate ?? 0),
+      channels: s.channels ?? 0,
+      layout: s.channel_layout ?? null,
+    }));
+  return { durationUs: seconds === null ? null : Math.round(seconds * 1e6), video, audio };
+}
+
+// Only absolute paths reach FFmpeg as inputs, so a file named `-y` can never become an option.
+export function inputPath(path: string): string {
+  const absolute = /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\]/.test(path) || path.startsWith("/");
+  if (!absolute || path.includes("\0")) throw new Error(`media path must be absolute: ${path}`);
+  return path;
+}

@@ -29,3 +29,4 @@ export {
 export * from "./time-schema";
 export * from "./timeline";
 export * from "./commands";
+export * from "./media";
