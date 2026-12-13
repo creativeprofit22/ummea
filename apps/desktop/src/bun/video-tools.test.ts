@@ -18,7 +18,7 @@ import type { Runner } from "./analyse";
 import { runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { resolveTools } from "./toolchain";
-import { createVideoTools, type VideoToolsContext } from "./video-tools";
+import { clampRegion, createVideoTools, notesFor, type VideoToolsContext } from "./video-tools";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -487,5 +487,63 @@ describe("video tools", () => {
     expect(listed.map((tool) => tool.name)).toHaveLength(10);
     expect(JSON.stringify(listed).length).toBeLessThanOrEqual(17_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
+  });
+});
+
+describe("clampRegion", () => {
+  test("keeps a region inside the frame and floors it to whole pixels", () => {
+    expect(clampRegion({ x: 10.7, y: 5.2, width: 40.9, height: 20.5 }, 100, 50)).toEqual({
+      x: 10,
+      y: 5,
+      width: 40,
+      height: 20,
+    });
+  });
+
+  test("trims overflow, keeps at least 2 px a side, and rejects a start outside", () => {
+    expect(clampRegion({ x: 90, y: 40, width: 50, height: 50 }, 100, 50)).toEqual({
+      x: 90,
+      y: 40,
+      width: 10,
+      height: 10,
+    });
+    expect(clampRegion({ x: 99.5, y: 0, width: 1, height: 1 }, 100, 50)).toEqual({
+      x: 98,
+      y: 0,
+      width: 2,
+      height: 2,
+    });
+    expect(clampRegion({ x: 100, y: 0, width: 5, height: 5 }, 100, 50)).toBeNull();
+  });
+});
+
+describe("notesFor", () => {
+  const style = DEFAULT_STYLE_PRESET;
+  const base = { digest: "d", durationS: null, size: null };
+
+  test("flags loudness off target and peaks over the preset", () => {
+    const lufs = style.mix.integratedLufs - 3;
+    const peak = style.mix.truePeakDbtp + 0.5;
+    const notes = notesFor(
+      style,
+      { ...base, loudness: { integratedLufs: lufs, lraLu: 5, truePeakDbfs: peak, shortTerm: [] } },
+      [],
+      null,
+    );
+    expect(notes).toEqual([
+      `Loudness ${lufs} LUFS; the preset target is ${style.mix.integratedLufs} LUFS.`,
+      `Peak ${peak} dBFS is over the preset ${style.mix.truePeakDbtp} dBTP.`,
+    ]);
+  });
+
+  test("reports mean shot length and long or short shots against the pacing preset", () => {
+    const { shotMinS, shotMaxS } = style.pacing;
+    const cuts = [shotMinS / 2, shotMinS / 2 + shotMaxS + 1];
+    const duration = cuts[1]! + shotMinS;
+    const notes = notesFor(style, base, cuts, duration);
+    expect(notes[0]).toStartWith("Mean shot ");
+    expect(notes).toContain(`1 shots run past ${shotMaxS} s; fine if the hold is the point.`);
+    expect(notes).toContain(`1 shots are under ${shotMinS} s; fine for a burst.`);
+    expect(notesFor(style, base, [], 10)).toEqual([]);
   });
 });

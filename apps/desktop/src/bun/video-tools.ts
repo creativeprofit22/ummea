@@ -4,7 +4,7 @@
 //
 // Descriptions, results and errors follow uimaxxxing methodology/11-microcopy.md "Agent-facing
 // text" (A1-A6): exact terms, limits once, errors name the fix, advice as notes.
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { defineTool, type AgentTool, type ToolImage, type ToolReturn } from "@ummea/agent";
 import {
@@ -14,7 +14,6 @@ import {
   commandSchema,
   motionPresetCommands,
   punchInCommands,
-  renderSize,
   type Project,
   type ReadonlyStylePreset,
   type Sequence,
@@ -28,10 +27,10 @@ import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "t
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { journaledTool } from "./agent-tools";
 import { grabFrame, type Region, type Runner } from "./analyse";
-import { FfmpegError, toolsFor, type Log } from "./ffmpeg";
+import { createDraftRenderer, endFrame } from "./draft-render";
+import { toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import { analyseMedia, type MediaAnalysis, type PartError } from "./media-cache";
-import { render } from "./render";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 
 export const MAX_IMAGES_PER_CALL = 6;
@@ -75,8 +74,6 @@ const jpegImage = async (path: string): Promise<ToolImage> => ({
 });
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const fps = (s: Sequence) => s.rate.numerator / s.rate.denominator;
-const endFrame = (s: Sequence) =>
-  Math.max(0, ...s.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)));
 const isPartError = (v: unknown): v is PartError =>
   typeof v === "object" && v !== null && "error" in v;
 
@@ -98,6 +95,56 @@ function pickAsset(project: Project, assetId: string) {
   if (!existsSync(asset.path))
     throw new Error(`Media for asset ${assetId} is missing at ${asset.path}. Tell the user.`);
   return asset;
+}
+
+// Integer region inside a WxH frame, at least 2 px a side (grabFrame's minimum); null if it starts outside.
+export function clampRegion(r: Region, width: number, height: number): Region | null {
+  if (r.x >= width || r.y >= height) return null;
+  const side = (at: number, size: number, max: number) => {
+    const w = Math.max(Math.min(2, max), Math.floor(Math.min(size, max - Math.floor(at))));
+    return { at: Math.min(Math.floor(at), max - w), size: w };
+  };
+  const h = side(r.x, r.width, width);
+  const v = side(r.y, r.height, height);
+  return { x: h.at, y: v.at, width: h.size, height: v.size };
+}
+
+const differs = (a: Region, b: Region) =>
+  a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
+
+export function notesFor(
+  style: ReadonlyStylePreset,
+  result: MediaAnalysis,
+  cutsS: number[],
+  durationS: number | null,
+): string[] {
+  const notes: string[] = [];
+  const target = style.mix.integratedLufs;
+  const loudness = result.loudness;
+  if (loudness && !isPartError(loudness)) {
+    const lufs = loudness.integratedLufs;
+    if (lufs !== null && Math.abs(lufs - target) > 1)
+      notes.push(`Loudness ${lufs} LUFS; the preset target is ${target} LUFS.`);
+    const peak = loudness.truePeakDbfs;
+    if (peak !== null && peak > style.mix.truePeakDbtp)
+      notes.push(`Peak ${peak} dBFS is over the preset ${style.mix.truePeakDbtp} dBTP.`);
+  }
+  if (durationS !== null && cutsS.length > 0) {
+    const bounds = [0, ...cutsS, durationS];
+    const shots = bounds.slice(1).map((end, i) => end - bounds[i]!);
+    const long = shots.filter((s) => s > style.pacing.shotMaxS).length;
+    const short = shots.filter((s) => s < style.pacing.shotMinS).length;
+    const mean = round2(durationS / shots.length);
+    notes.push(
+      `Mean shot ${mean} s (preset ${style.pacing.shotMinS}-${style.pacing.shotMaxS} s, default ${style.pacing.shotDefaultS} s).`,
+    );
+    if (long)
+      notes.push(
+        `${long} shots run past ${style.pacing.shotMaxS} s; fine if the hold is the point.`,
+      );
+    if (short) notes.push(`${short} shots are under ${style.pacing.shotMinS} s; fine for a burst.`);
+  }
+  return notes;
 }
 
 // Broken input becomes an error result the model can fix; anything else is a real failure.
@@ -130,76 +177,15 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       log: ctx.log,
     });
 
-  // Concurrent callers for one draft share a render; it is cancelled only once all of them abort.
-  type Drafting = { promise: Promise<number>; controller: AbortController; waiters: number };
-  const drafting = new Map<string, Drafting>();
-
-  function share(path: string, start: (signal: AbortSignal) => Promise<number>) {
-    let entry = drafting.get(path);
-    const joined = entry !== undefined;
-    if (!entry) {
-      const controller = new AbortController();
-      const created: Drafting = { promise: start(controller.signal), controller, waiters: 0 };
-      const drop = () => drafting.get(path) === created && drafting.delete(path);
-      created.promise.then(drop, drop);
-      drafting.set(path, created);
-      entry = created;
-    }
-    return { entry, joined };
-  }
-
-  function wait(path: string, entry: Drafting, signal: AbortSignal): Promise<number> {
-    entry.waiters++;
-    return new Promise<number>((resolve, reject) => {
-      const leave = () => {
-        signal.removeEventListener("abort", onAbort);
-        entry.waiters--;
-      };
-      const onAbort = () => {
-        leave();
-        if (entry.waiters === 0) {
-          if (drafting.get(path) === entry) drafting.delete(path);
-          entry.controller.abort();
-        }
-        reject(new FfmpegError("cancelled", "draft render cancelled"));
-      };
-      if (signal.aborted) return onAbort();
-      signal.addEventListener("abort", onAbort, { once: true });
-      entry.promise.then(
-        (ms) => (leave(), resolve(ms)),
-        (error) => (leave(), reject(error)),
-      );
-    });
-  }
-
-  // Renders once per revision and sequence; later calls reuse the file.
-  async function draft(sequenceId: string | undefined, signal: AbortSignal) {
-    const { project, revision } = load();
-    const sequence = pickSequence(project, sequenceId);
-    const dir = join(ctx.appDataDir, "drafts", ctx.projectId);
-    const path = join(dir, `r${revision}-${sequence.id}.mp4`);
-    const size = renderSize(sequence.width, sequence.height, "draft");
-    if (existsSync(path)) return { path, revision, sequence, size, ms: null };
-    if (endFrame(sequence) === 0)
-      throw new Error(`Sequence ${sequence.id} is empty. Add items with edit_timeline.`);
-    const { entry, joined } = share(path, async (shared) => {
-      mkdirSync(dir, { recursive: true });
-      // Unique per render so another app instance drafting the same revision never shares it.
-      const part = join(dir, `r${revision}-${sequence.id}.${crypto.randomUUID()}.part.mp4`);
-      const result = await render(project, sequence.id, {
-        quality: "draft",
-        outPath: part,
-        toolsDir: ctx.toolsDir,
-        log: ctx.log,
-        style,
-        signal: shared,
-      });
-      renameSync(part, path);
-      return result.ms;
-    });
-    const ms = await wait(path, entry, signal);
-    return { path, revision, sequence, size, ms: joined ? null : ms };
-  }
+  const draft = createDraftRenderer({
+    load,
+    pickSequence,
+    appDataDir: ctx.appDataDir,
+    projectId: ctx.projectId,
+    toolsDir: ctx.toolsDir,
+    log: ctx.log,
+    style,
+  });
 
   async function grabAll(
     source: string,
@@ -354,37 +340,6 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const assetSource = z.object({ kind: z.literal("asset"), assetId: uuid });
   const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
 
-  function notesFor(result: MediaAnalysis, cutsS: number[], durationS: number | null): string[] {
-    const notes: string[] = [];
-    const target = style.mix.integratedLufs;
-    const loudness = result.loudness;
-    if (loudness && !isPartError(loudness)) {
-      const lufs = loudness.integratedLufs;
-      if (lufs !== null && Math.abs(lufs - target) > 1)
-        notes.push(`Loudness ${lufs} LUFS; the preset target is ${target} LUFS.`);
-      const peak = loudness.truePeakDbfs;
-      if (peak !== null && peak > style.mix.truePeakDbtp)
-        notes.push(`Peak ${peak} dBFS is over the preset ${style.mix.truePeakDbtp} dBTP.`);
-    }
-    if (durationS !== null && cutsS.length > 0) {
-      const bounds = [0, ...cutsS, durationS];
-      const shots = bounds.slice(1).map((end, i) => end - bounds[i]!);
-      const long = shots.filter((s) => s > style.pacing.shotMaxS).length;
-      const short = shots.filter((s) => s < style.pacing.shotMinS).length;
-      const mean = round2(durationS / shots.length);
-      notes.push(
-        `Mean shot ${mean} s (preset ${style.pacing.shotMinS}-${style.pacing.shotMaxS} s, default ${style.pacing.shotDefaultS} s).`,
-      );
-      if (long)
-        notes.push(
-          `${long} shots run past ${style.pacing.shotMaxS} s; fine if the hold is the point.`,
-        );
-      if (short)
-        notes.push(`${short} shots are under ${style.pacing.shotMinS} s; fine for a burst.`);
-    }
-    return notes;
-  }
-
   const measure = defineTool({
     name: "measure",
     description:
@@ -422,7 +377,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           ? sceneCuts.error
           : cuts.map((c) => `${at(c.t)} ${c.kind}`);
         const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
-        out.notes = notesFor(result, hard, result.durationS);
+        out.notes = notesFor(style, result, hard, result.durationS);
         return JSON.stringify(out);
       }),
   });
@@ -434,23 +389,10 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     height: z.number().positive(),
   });
 
-  // Integer region inside a WxH frame, at least 2 px a side (grabFrame's minimum); null if it starts outside.
-  function clampRegion(r: Region, width: number, height: number): Region | null {
-    if (r.x >= width || r.y >= height) return null;
-    const side = (at: number, size: number, max: number) => {
-      const w = Math.max(Math.min(2, max), Math.floor(Math.min(size, max - Math.floor(at))));
-      return { at: Math.min(Math.floor(at), max - w), size: w };
-    };
-    const h = side(r.x, r.width, width);
-    const v = side(r.y, r.height, height);
-    return { x: h.at, y: v.at, width: h.size, height: v.size };
-  }
   const outside = (width: number, height: number) =>
     failed(
       `region starts outside the frame (${width}x${height}). Pick x < ${width} and y < ${height}.`,
     );
-  const differs = (a: Region, b: Region) =>
-    a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
 
   const frameSourceSchema = z.discriminatedUnion("kind", [
     draftSource.extend({
