@@ -1,0 +1,35 @@
+# Sound and music
+
+Defaults, not rules. The user's choice wins.
+
+## One sonic thread
+
+- Carry one sound through the piece (a tick, a keyboard), let it go silent at the turn and bring it back changed (Mark Woollen; unverified: from memory).
+- Silence is a cut too: dropping the music at the turn, or using the track's own silence before the final hit, gives the payoff room.
+
+## Music plan
+
+- Split the music into sections that follow groups of story beats, and let the arc set the music:
+  - Valence sets mode: positive leans lydian or major, negative leans dorian or minor.
+  - Arousal sets tempo, density and dynamics.
+  - Tension sets dissonance, how often chords change, and whether cadences resolve or stay open.
+- These mappings are supa's own design, not from a reference.
+- Edit the track so its lifts land on story hits (a re-entry on the drop, a breakdown on the turn).
+
+## Sound effects
+
+- Prefer the user's own library, then stock, then generation.
+- Place the transient on the event, not the file start: a sub drop at the opening, whooshes on cuts and flying graphics, a hit on a landing, an impact on an arc peak.
+- **Default** effects sit 14 dB under the dialogue level when calm and 6 dB under when excited (range 0–20 dB). Preset: `mix.sfxHeadroomCalmDb`, `sfxHeadroomExcitedDb`.
+- **Override when** a hit is the moment (the drop, the final hit) or sound design carries a section with no voice.
+
+## Mix
+
+- **Default** -16 LUFS integrated (range -14 to -23 LUFS; DS2's modplanet ran -15.6). Preset: `mix.integratedLufs`.
+- **Override when** the platform or broadcaster sets its own target.
+- **Default** true peak -1 dBTP (range -2 to -1 dBTP). Preset: `mix.truePeakDbtp`. Exports peaking over 0 dB was a real defect in DS2, so a limiter pass on export is worth keeping.
+- **Default** music ducks 12 dB under the voice (range 3–20 dB; 14 dB or more under sung lyrics). Preset: `mix.duckUnderVoDb`. The 12 is ummea's starting point inside supa's range.
+- **Override when** the music is the lead (a music video, a montage with no voice) or the voice should fight the music on purpose.
+- Mute a stock clip's own audio under dialogue unless it's the scene's sound.
+
+Sources: diffusion-studio-2 @ 9186df4 `supah-teaser/v4-vertical/RESEARCH-craft.md`, `SCRIPT.md`, `modplanet/TEMPLATE.md` (-15.6 LUFS, -1 dBTP); supa-video-produzah @ 7de30c35 `docs/features/music-plan.md`, `sound-effects.md`, `craft-checks.md`.
