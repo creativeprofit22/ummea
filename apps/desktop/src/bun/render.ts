@@ -364,14 +364,10 @@ export async function render(
     }
     const media = await probeAll(project, sequenceId, tools.ffprobe, options);
     // Measured outside the fallback: a failed audio pass says nothing about the video encoder.
-    const measured = await measure(
-      planFor(project, sequenceId, media, encoder, options),
-      tools,
-      options,
-    );
+    const plan = planFor(project, sequenceId, media, encoder, options);
+    const measured = await measure(plan, tools, options);
     let result;
     try {
-      const plan = planFor(project, sequenceId, media, encoder, options);
       result = await encodeOnce(plan, measured, tools, options);
     } catch (error) {
       if (!(error instanceof FfmpegError) || error.code !== "failed" || encoder === "libx264")
@@ -379,8 +375,8 @@ export async function render(
       rmSync(options.outPath, { force: true });
       const fallback = await demoteEncoder(`${encoder} render failed: ${error.message}`);
       encoder = fallback.encoder;
-      const plan = planFor(project, sequenceId, media, encoder, options);
-      result = await encodeOnce(plan, measured, fallback.tools, options);
+      const fallbackPlan = planFor(project, sequenceId, media, encoder, options);
+      result = await encodeOnce(fallbackPlan, measured, fallback.tools, options);
     }
     const out = {
       ms: ms(started),
