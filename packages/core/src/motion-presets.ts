@@ -5,6 +5,7 @@
 // Advice and defaults only: callers may pick any preset or "none".
 import { CommandError, type Command } from "./commands";
 import { parseEasing, type Ease } from "./motion";
+import { transformAt } from "./keyframes";
 import type { FrameRate } from "./time";
 import type { Keyframe, Sequence, Transform, TransformProperty } from "./timeline";
 
@@ -340,7 +341,8 @@ export type MotionPresetStyle = {
 };
 
 // One setProperty command giving the item an entrance and/or exit. Unset choices come from the
-// style preset; "none" skips one. Keys on other properties stay.
+// style preset; "none" skips one. Existing keys outside the entrance/exit windows stay, and each
+// preset settles onto the existing animation at its window edge.
 export function motionPresetCommands(
   sequence: Sequence,
   itemId: string,
@@ -376,35 +378,67 @@ export function motionPresetCommands(
   const entrance = choice.entrance ?? style.entrance;
   const exit = choice.exit ?? style.exit;
   const length = item.range.out.value - item.range.in.value;
-  const base = {
-    box,
-    frame: { width: W, height: H },
-    rate: sequence.rate,
-    length,
-    rest: item.transform,
-  };
+  const base = { box, frame: { width: W, height: H }, rate: sequence.rate, length };
   const inFrames = entrance === "none" ? -1 : motionPresetFrames(entrance, sequence.rate);
   const outFrames = exit === "none" ? -1 : motionPresetFrames(exit, sequence.rate);
+  const exitStart = length - 1 - outFrames;
   if (inFrames >= 0 && outFrames >= 0 && inFrames + outFrames > length - 1) {
     throw new CommandError(
       "invalid_command",
       `The ${entrance} entrance and ${exit} exit need ${inFrames + outFrames + 1} frames; the item has ${length}. Lengthen the item or set entrance or exit to "none".`,
     );
   }
-  const made = [
-    ...(entrance === "none" ? [] : motionPresetKeyframes(entrance, { ...base, direction: "in" })),
-    ...(exit === "none" ? [] : motionPresetKeyframes(exit, { ...base, direction: "out" })),
-  ].filter((k) => item.kind === "graphics" || k.property !== "opacityPermille");
-  const touched = new Set(made.map((k) => k.property));
-  const keys: Keyframe[] = (item.keyframes ?? []).filter((k) => !touched.has(k.property));
-  for (const property of touched) {
-    for (const key of made) {
-      if (key.property !== property) continue;
-      const prev = keys.at(-1);
-      // The entrance's last key and the exit's first can share a frame; both are the rest value.
-      if (prev?.property === property && prev.frame === key.frame) continue;
-      keys.push(key);
+  const existing = item.keyframes ?? [];
+  const restAt = (offset: number): Transform => {
+    const t = transformAt(item, item.range.in.value + offset);
+    const out = { ...t };
+    for (const p of PROPERTIES) out[p] = Math.round(t[p]);
+    return out;
+  };
+  const keep = (k: Keyframe) => item.kind === "graphics" || k.property !== "opacityPermille";
+  const enter =
+    entrance === "none"
+      ? []
+      : motionPresetKeyframes(entrance, {
+          ...base,
+          rest: restAt(inFrames),
+          direction: "in",
+        }).filter(keep);
+  const leave =
+    exit === "none"
+      ? []
+      : motionPresetKeyframes(exit, { ...base, rest: restAt(exitStart), direction: "out" }).filter(
+          keep,
+        );
+  const enterTouched = new Set(enter.map((k) => k.property));
+  const leaveTouched = new Set(leave.map((k) => k.property));
+  // The left key's easing drives a segment, so the preset's landing key carries on the existing
+  // segment's easing (a punch-in hold stays a hold).
+  const easingAt = (property: TransformProperty, offset: number) =>
+    existing.filter((k) => k.property === property && k.frame <= offset).at(-1)?.easing;
+  const keys: Keyframe[] = [];
+  for (const property of PROPERTIES) {
+    const own: Keyframe[] = [];
+    for (const k of enter) {
+      if (k.property !== property) continue;
+      if (k.frame === inFrames) {
+        const easing = easingAt(property, inFrames);
+        own.push(easing === undefined ? k : { ...k, easing });
+      } else own.push(k);
     }
+    for (const k of existing) {
+      if (k.property !== property) continue;
+      if (enterTouched.has(property) && k.frame <= inFrames) continue;
+      if (leaveTouched.has(property) && k.frame >= exitStart) continue;
+      own.push(k);
+    }
+    for (const k of leave) {
+      if (k.property !== property) continue;
+      // The entrance's last key and the exit's first can share a frame; both are the rest value.
+      if (own.at(-1)?.frame === k.frame) continue;
+      own.push(k);
+    }
+    keys.push(...own);
   }
   return [{ type: "setProperty", target: "item", id: item.id, key: "keyframes", value: keys }];
 }

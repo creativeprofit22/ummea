@@ -10,6 +10,7 @@ import {
   motionPresetFrames,
   motionPresetKeyframes,
   motionPresetPose,
+  punchInCommands,
   parseEasing,
   transformAt,
   type Keyframe,
@@ -292,7 +293,7 @@ describe("motionPresetCommands", () => {
     expect(Math.max(...keys.map((k) => k.frame))).toBe(12);
   });
 
-  test("replaces only the properties the presets touch", () => {
+  test("keeps existing keys outside the preset windows", () => {
     const opacity: Keyframe[] = [
       { property: "opacityPermille", frame: 0, value: 0 },
       { property: "opacityPermille", frame: 10, value: 1000 },
@@ -302,8 +303,27 @@ describe("motionPresetCommands", () => {
     const commands = motionPresetCommands(p.sequences[0]!, id(40), { entrance: "slam" }, style);
     const keys = keysOf(applyCommands(p, commands).project);
     expect(keys.filter((k) => k.property === "opacityPermille")).toEqual(opacity);
-    expect(keys).not.toContainEqual(position);
+    expect(keys).toContainEqual(position);
     expect(keys.some((k) => k.property === "scaleXPermille")).toBe(true);
+  });
+
+  test("a punch-in zoom survives an entrance preset", () => {
+    const p = project([clip(90)], "video");
+    const zoomed = applyCommands(p, punchInCommands(p.sequences[0]!, id(20), [30, 60])).project;
+    const commands = motionPresetCommands(
+      zoomed.sequences[0]!,
+      id(30),
+      { entrance: "slam" },
+      style,
+    );
+    const keys = keysOf(applyCommands(zoomed, commands).project);
+    for (const property of ["scaleXPermille", "scaleYPermille"] as const) {
+      expect(keys).toContainEqual({ property, frame: 30, value: 1100, easing: "steps(1)" });
+      expect(keys).toContainEqual({ property, frame: 60, value: 1000, easing: "steps(1)" });
+    }
+    const item = applyCommands(zoomed, commands).project.sequences[0]!.tracks[0]!.items[0]!;
+    expect(transformAt(item, 45).scaleXPermille).toBe(1100);
+    expect(transformAt(item, 20).scaleXPermille).toBe(1000);
   });
 
   test('"none" skips both, keeping existing keys', () => {
