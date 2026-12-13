@@ -14,7 +14,16 @@ import type { OverlayItem } from "./draw";
 import { DEFAULT_STYLE_PRESET, type StylePreset } from "./style-preset";
 import { keyframeExpression, keyframeRuns } from "./keyframes";
 import { framesToMicroseconds, rationalTimeToMicroseconds, type FrameRange } from "./time";
-import type { Keyframe, Project, Sequence, Track, Transform, TransformProperty } from "./timeline";
+import type {
+  ImageItem,
+  Keyframe,
+  Project,
+  Sequence,
+  Track,
+  Transform,
+  TransformProperty,
+  VideoItem,
+} from "./timeline";
 
 export type RenderQuality = "draft" | "export";
 export type LoudnessTarget = Pick<StylePreset["mix"], "integratedLufs" | "truePeakDbtp">;
@@ -348,6 +357,206 @@ type AudioSource = {
   fades?: { inFrames: number; outFrames: number };
 };
 
+type VideoContext = {
+  W: number;
+  H: number;
+  rateText: string;
+  quality: RenderQuality;
+  us: (frames: number) => number;
+  input: string[];
+  last: string;
+};
+
+// One video/image item as overlay chains on `ctx.last`; each extra branch re-reads `ctx.input`.
+function videoItemChains(
+  item: VideoItem | ImageItem,
+  index: number,
+  ctx: VideoContext,
+): { inputs: string[][]; chains: string[]; last: string } {
+  const { W, H, rateText, quality, us } = ctx;
+  const inputs: string[][] = [];
+  const chains: string[] = [];
+  let last = ctx.last;
+  const startUs = us(item.range.in.value);
+  const lenUs = us(item.range.out.value) - startUs;
+  const t = item.transform;
+  const keys = item.keyframes?.length ? item.keyframes : null;
+  const length = item.range.out.value - item.range.in.value;
+  const unkeyedXy = isDefaultGeometry(t)
+    ? "x=0:y=0"
+    : `x='${overlayCoordinate("x", t.positionXPermille)}':y='${overlayCoordinate("y", t.positionYPermille)}'`;
+  const branches: KeyedBranch[] = keys
+    ? keyedBranches(keys, t, W, H, length, quality)
+    : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy }];
+  const tail: string[] = [];
+  if (!keys && (t.scaleXPermille !== 1000 || t.scaleYPermille !== 1000))
+    tail.push(
+      `scale=w='max(1\\,round(iw*${permille(t.scaleXPermille)}))':h='max(1\\,round(ih*${permille(t.scaleYPermille)}))':flags=lanczos`,
+    );
+  if (!keys && t.rotationMilliDegrees !== 0)
+    tail.push(
+      `rotate=angle=${permille(t.rotationMilliDegrees)}*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0`,
+    );
+  if (t.opacityPermille !== 1000) tail.push(`colorchannelmixer=aa=${permille(t.opacityPermille)}`);
+  const start = item.range.in.value;
+  // Half a frame either side, so float times never miss a boundary frame.
+  const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
+  for (const [b, branch] of branches.entries()) {
+    const input = index + b;
+    inputs.push(ctx.input);
+    const label = b === 0 ? `${index}` : `${index}k${b}`;
+    const [w, h] = branch.size ?? [W, H];
+    const chain = [
+      "setpts=PTS-STARTPTS",
+      // Drop unused frames before scaling: fps first, so select's n is the item frame.
+      ...(branch.frames ? [`fps=${rateText}`, `select=${quote(between(branch.frames))}`] : []),
+      `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
+      ...(branch.zoom ? [branch.zoom] : []),
+      "format=rgba",
+      `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
+      ...tail,
+      ...(branch.frames ? [] : [`fps=${rateText}`]),
+      ...branch.filters,
+      `setpts=PTS+${seconds(startUs)}/TB`,
+    ];
+    chains.push(`[${input}:v:0]${chain.join(",")}[v${label}]`);
+    const window = branch.frames
+      ? `enable=${quote(
+          frameRanges(branch.frames)
+            .map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`)
+            .join("+"),
+        )}`
+      : `enable='gte(t\\,${seconds(startUs)})*lt(t\\,${seconds(startUs + lenUs)})'`;
+    const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
+    chains.push(
+      `[${last}][v${label}]overlay=${branch.xy}:format=auto:eof_action=pass:${window}[${out}]`,
+    );
+    last = out;
+  }
+  return { inputs, chains, last };
+}
+
+type AudioOptions = {
+  base: number;
+  json: boolean;
+  measured?: LoudnessMeasured | null;
+  loudness: LoudnessTarget;
+  dur: string;
+};
+
+// Audio mix: one bus per track, ducking, loudnorm. `base` is the first audio input index.
+function compileAudio(
+  sources: readonly { trackId: string; source: AudioSource }[],
+  sequence: Sequence,
+  { base, json, measured, loudness, dur }: AudioOptions,
+): { inputs: string[][]; filter: string } | null {
+  const sr = sequence.audioSampleRate;
+  const us = (frames: number) =>
+    framesToMicroseconds(frames, sequence.rate, "nearestTiesAwayFromZero");
+  if (sources.length === 0) return null;
+  const audioInputs: string[][] = [];
+  const parts: string[] = [];
+  const busItems = new Map<string, string[]>();
+  sources.forEach(({ trackId, source }, n) => {
+    const index = base + n;
+    const startUs = us(source.range.in.value);
+    const lenUs = us(source.range.out.value) - startUs;
+    audioInputs.push([
+      "-vn",
+      "-ss",
+      seconds(source.sourceInUs),
+      "-t",
+      seconds(lenUs),
+      "-i",
+      source.path,
+    ]);
+    const f = [
+      `aresample=${sr}`,
+      "aformat=sample_fmts=fltp:channel_layouts=stereo",
+      `atrim=duration=${seconds(lenUs)}`,
+      "asetpts=PTS-STARTPTS",
+    ];
+    const gain = volume(source.gain);
+    if (gain) f.push(gain);
+    const fades = source.fades;
+    if (fades && fades.inFrames > 0)
+      f.push(`afade=t=in:st=0.000000:d=${seconds(us(fades.inFrames))}:curve=tri`);
+    if (fades && fades.outFrames > 0) {
+      const outUs = us(source.range.out.value - fades.outFrames) - startUs;
+      f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(lenUs - outUs)}:curve=tri`);
+    }
+    if (startUs > 0) {
+      const samples = (BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n;
+      f.push(`adelay=delays=${samples}S:all=1`);
+    }
+    parts.push(`[${index}:a:0]${f.join(",")}[a${index}]`);
+    busItems.set(trackId, [...(busItems.get(trackId) ?? []), `a${index}`]);
+  });
+
+  const mix = (labels: string[], tail: string[]) =>
+    labels.length === 1
+      ? `[${labels[0]}]${tail.length ? tail.join(",") : "anull"}`
+      : `${labels.map((l) => `[${l}]`).join("")}${[`amix=inputs=${labels.length}:duration=longest:normalize=0`, ...tail].join(",")}`;
+
+  // One bus per track that has audible items, in track order.
+  const buses: { trackId: string; label: string }[] = [];
+  for (const track of sequence.tracks) {
+    const labels = busItems.get(track.id);
+    if (!labels) continue;
+    const gain = track.kind === "audio" ? volume(track.gainMilliDecibels) : null;
+    const label = `t${buses.length}`;
+    parts.push(`${mix(labels, gain ? [gain] : [])}[${label}]`);
+    buses.push({ trackId: track.id, label });
+  }
+  const busOf = new Map(buses.map((b) => [b.trackId, b.label]));
+
+  // Ducking: key = mix of audible sidechain buses, padded to the sequence length.
+  const ducks: { bus: string; keys: string[]; filter: string }[] = [];
+  for (const track of sequence.tracks) {
+    if (track.kind !== "audio" || !track.ducking || track.ducking.depthMilliDecibels === 0)
+      continue;
+    const bus = busOf.get(track.id);
+    const keys = track.ducking.sidechainTrackIds
+      .map((id) => busOf.get(id))
+      .filter((l): l is string => !!l);
+    if (!bus || keys.length === 0) continue;
+    const d = track.ducking;
+    const filter = `sidechaincompress=threshold=${duckingThreshold(d.depthMilliDecibels).toFixed(6)}:ratio=${DUCK_RATIO}:attack=${clamp(d.attackMs, 0.01, 2000)}:release=${clamp(d.releaseMs, 0.01, 9000)}`;
+    ducks.push({ bus, keys, filter });
+  }
+  // A label is consumable once: asplit every bus used more than once.
+  const uses = new Map<string, number>(buses.map((b) => [b.label, 1]));
+  for (const duck of ducks) for (const k of duck.keys) uses.set(k, (uses.get(k) ?? 0) + 1);
+  const taken = new Map<string, number>();
+  const take = (label: string) => {
+    const n = uses.get(label) ?? 1;
+    if (n === 1) return label;
+    const i = taken.get(label) ?? 0;
+    taken.set(label, i + 1);
+    return `${label}s${i}`;
+  };
+  for (const [label, n] of uses)
+    if (n > 1)
+      parts.push(
+        `[${label}]asplit=${n}${Array.from({ length: n }, (_, i) => `[${label}s${i}]`).join("")}`,
+      );
+  const finalLabels = new Map(buses.map((b) => [b.label, b.label]));
+  ducks.forEach((duck, i) => {
+    const keyLabels = duck.keys.map(take);
+    parts.push(`${mix(keyLabels, [`apad=whole_dur=${dur}`])}[k${i}]`);
+    finalLabels.set(duck.bus, `d${i}`);
+  });
+  // Bus inputs to the compressors are taken after the keys so asplit names stay ordered.
+  ducks.forEach((duck, i) => parts.push(`[${take(duck.bus)}][k${i}]${duck.filter}[d${i}]`));
+  const final = buses.map((b) =>
+    finalLabels.get(b.label) === b.label ? take(b.label) : finalLabels.get(b.label)!,
+  );
+  parts.push(
+    `${mix(final, [`apad=whole_dur=${dur}`, `atrim=duration=${dur}`, loudnormFilter(loudness, measured, json), `aresample=${OUTPUT_SAMPLE_RATE}`])}[amix]`,
+  );
+  return { inputs: audioInputs, filter: parts.join(";") };
+}
+
 // Tracks are stacked in array order: tracks[0] is the bottom layer.
 export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const { project, media, quality, encoder, outPath } = options;
@@ -447,66 +656,14 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
       }
       if (hidden) continue;
       const index = inputs.length;
-      inputs.push(
+      const input =
         item.kind === "image"
           ? ["-loop", "1", "-t", seconds(lenUs), "-i", path]
-          : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), "-i", path],
-      );
-      const t = item.transform;
-      const keys = item.keyframes?.length ? item.keyframes : null;
-      const length = item.range.out.value - item.range.in.value;
-      const unkeyedXy = isDefaultGeometry(t)
-        ? "x=0:y=0"
-        : `x='${overlayCoordinate("x", t.positionXPermille)}':y='${overlayCoordinate("y", t.positionYPermille)}'`;
-      const branches: KeyedBranch[] = keys
-        ? keyedBranches(keys, t, W, H, length, quality)
-        : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy }];
-      const tail: string[] = [];
-      if (!keys && (t.scaleXPermille !== 1000 || t.scaleYPermille !== 1000))
-        tail.push(
-          `scale=w='max(1\\,round(iw*${permille(t.scaleXPermille)}))':h='max(1\\,round(ih*${permille(t.scaleYPermille)}))':flags=lanczos`,
-        );
-      if (!keys && t.rotationMilliDegrees !== 0)
-        tail.push(
-          `rotate=angle=${permille(t.rotationMilliDegrees)}*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0`,
-        );
-      if (t.opacityPermille !== 1000)
-        tail.push(`colorchannelmixer=aa=${permille(t.opacityPermille)}`);
-      const start = item.range.in.value;
-      // Half a frame either side, so float times never miss a boundary frame.
-      const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
-      for (const [b, branch] of branches.entries()) {
-        const input = b === 0 ? index : inputs.length;
-        if (b > 0) inputs.push(inputs[index]!);
-        const label = b === 0 ? `${index}` : `${index}k${b}`;
-        const [w, h] = branch.size ?? [W, H];
-        const chain = [
-          "setpts=PTS-STARTPTS",
-          // Drop unused frames before scaling: fps first, so select's n is the item frame.
-          ...(branch.frames ? [`fps=${rateText}`, `select=${quote(between(branch.frames))}`] : []),
-          `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
-          ...(branch.zoom ? [branch.zoom] : []),
-          "format=rgba",
-          `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
-          ...tail,
-          ...(branch.frames ? [] : [`fps=${rateText}`]),
-          ...branch.filters,
-          `setpts=PTS+${seconds(startUs)}/TB`,
-        ];
-        chains.push(`[${input}:v:0]${chain.join(",")}[v${label}]`);
-        const window = branch.frames
-          ? `enable=${quote(
-              frameRanges(branch.frames)
-                .map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`)
-                .join("+"),
-            )}`
-          : `enable='gte(t\\,${seconds(startUs)})*lt(t\\,${seconds(startUs + lenUs)})'`;
-        const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
-        chains.push(
-          `[${last}][v${label}]overlay=${branch.xy}:format=auto:eof_action=pass:${window}[${out}]`,
-        );
-        last = out;
-      }
+          : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), "-i", path];
+      const built = videoItemChains(item, index, { W, H, rateText, quality, us, input, last });
+      inputs.push(...built.inputs);
+      chains.push(...built.chains);
+      last = built.last;
     }
   }
 
@@ -537,115 +694,9 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   chains.push(`[${last}]${colorFilter(pix)}[vout]`);
   const videoFilter = chains.join(";");
 
-  // ---- audio ----
-  const sr = sequence.audioSampleRate;
-  const buildAudio = (base: number, json: boolean, measured?: LoudnessMeasured | null) => {
-    if (audioSources.length === 0) return null;
-    const audioInputs: string[][] = [];
-    const parts: string[] = [];
-    const busItems = new Map<string, string[]>();
-    audioSources.forEach(({ trackId, source }, n) => {
-      const index = base + n;
-      const startUs = us(source.range.in.value);
-      const lenUs = us(source.range.out.value) - startUs;
-      audioInputs.push([
-        "-vn",
-        "-ss",
-        seconds(source.sourceInUs),
-        "-t",
-        seconds(lenUs),
-        "-i",
-        source.path,
-      ]);
-      const f = [
-        `aresample=${sr}`,
-        "aformat=sample_fmts=fltp:channel_layouts=stereo",
-        `atrim=duration=${seconds(lenUs)}`,
-        "asetpts=PTS-STARTPTS",
-      ];
-      const gain = volume(source.gain);
-      if (gain) f.push(gain);
-      const fades = source.fades;
-      if (fades && fades.inFrames > 0)
-        f.push(`afade=t=in:st=0.000000:d=${seconds(us(fades.inFrames))}:curve=tri`);
-      if (fades && fades.outFrames > 0) {
-        const outUs = us(source.range.out.value - fades.outFrames) - startUs;
-        f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(lenUs - outUs)}:curve=tri`);
-      }
-      if (startUs > 0) {
-        const samples = (BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n;
-        f.push(`adelay=delays=${samples}S:all=1`);
-      }
-      parts.push(`[${index}:a:0]${f.join(",")}[a${index}]`);
-      busItems.set(trackId, [...(busItems.get(trackId) ?? []), `a${index}`]);
-    });
-
-    const mix = (labels: string[], tail: string[]) =>
-      labels.length === 1
-        ? `[${labels[0]}]${tail.length ? tail.join(",") : "anull"}`
-        : `${labels.map((l) => `[${l}]`).join("")}${[`amix=inputs=${labels.length}:duration=longest:normalize=0`, ...tail].join(",")}`;
-
-    // One bus per track that has audible items, in track order.
-    const buses: { trackId: string; label: string }[] = [];
-    for (const track of sequence.tracks) {
-      const labels = busItems.get(track.id);
-      if (!labels) continue;
-      const gain = track.kind === "audio" ? volume(track.gainMilliDecibels) : null;
-      const label = `t${buses.length}`;
-      parts.push(`${mix(labels, gain ? [gain] : [])}[${label}]`);
-      buses.push({ trackId: track.id, label });
-    }
-    const busOf = new Map(buses.map((b) => [b.trackId, b.label]));
-
-    // Ducking: key = mix of audible sidechain buses, padded to the sequence length.
-    const ducks: { bus: string; keys: string[]; filter: string }[] = [];
-    for (const track of sequence.tracks) {
-      if (track.kind !== "audio" || !track.ducking || track.ducking.depthMilliDecibels === 0)
-        continue;
-      const bus = busOf.get(track.id);
-      const keys = track.ducking.sidechainTrackIds
-        .map((id) => busOf.get(id))
-        .filter((l): l is string => !!l);
-      if (!bus || keys.length === 0) continue;
-      const d = track.ducking;
-      const filter = `sidechaincompress=threshold=${duckingThreshold(d.depthMilliDecibels).toFixed(6)}:ratio=${DUCK_RATIO}:attack=${clamp(d.attackMs, 0.01, 2000)}:release=${clamp(d.releaseMs, 0.01, 9000)}`;
-      ducks.push({ bus, keys, filter });
-    }
-    // A label is consumable once: asplit every bus used more than once.
-    const uses = new Map<string, number>(buses.map((b) => [b.label, 1]));
-    for (const duck of ducks) for (const k of duck.keys) uses.set(k, (uses.get(k) ?? 0) + 1);
-    const taken = new Map<string, number>();
-    const take = (label: string) => {
-      const n = uses.get(label) ?? 1;
-      if (n === 1) return label;
-      const i = taken.get(label) ?? 0;
-      taken.set(label, i + 1);
-      return `${label}s${i}`;
-    };
-    for (const [label, n] of uses)
-      if (n > 1)
-        parts.push(
-          `[${label}]asplit=${n}${Array.from({ length: n }, (_, i) => `[${label}s${i}]`).join("")}`,
-        );
-    const finalLabels = new Map(buses.map((b) => [b.label, b.label]));
-    ducks.forEach((duck, i) => {
-      const keyLabels = duck.keys.map(take);
-      parts.push(`${mix(keyLabels, [`apad=whole_dur=${dur}`])}[k${i}]`);
-      finalLabels.set(duck.bus, `d${i}`);
-    });
-    // Bus inputs to the compressors are taken after the keys so asplit names stay ordered.
-    ducks.forEach((duck, i) => parts.push(`[${take(duck.bus)}][k${i}]${duck.filter}[d${i}]`));
-    const final = buses.map((b) =>
-      finalLabels.get(b.label) === b.label ? take(b.label) : finalLabels.get(b.label)!,
-    );
-    parts.push(
-      `${mix(final, [`apad=whole_dur=${dur}`, `atrim=duration=${dur}`, loudnormFilter(loudness, measured, json), `aresample=${OUTPUT_SAMPLE_RATE}`])}[amix]`,
-    );
-    return { inputs: audioInputs, filter: parts.join(";") };
-  };
-
   const audioBase = inputs.length;
-  const audio = buildAudio(audioBase, false);
+  const audioOptions = { base: audioBase, json: false, loudness, dur };
+  const audio = compileAudio(audioSources, sequence, audioOptions);
 
   return {
     width: W,
@@ -657,7 +708,9 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     videoFilter,
     audio,
     args({ measured, threads } = {}) {
-      const a = measured ? buildAudio(audioBase, false, measured) : audio;
+      const a = measured
+        ? compileAudio(audioSources, sequence, { ...audioOptions, measured })
+        : audio;
       const graph = a ? `${videoFilter};${a.filter}` : videoFilter;
       const threadArgs = threads ? ["-filter_complex_threads", String(threads)] : [];
       return [
@@ -680,7 +733,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
       ];
     },
     measureArgs() {
-      const a = buildAudio(0, true);
+      const a = compileAudio(audioSources, sequence, { ...audioOptions, base: 0, json: true });
       if (!a) return null;
       return [...a.inputs.flat(), "-filter_complex", a.filter, "-map", "[amix]", "-f", "null", "-"];
     },
