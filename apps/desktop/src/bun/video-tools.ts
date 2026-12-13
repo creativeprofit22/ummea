@@ -24,7 +24,7 @@ import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "t
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { journaledTool } from "./agent-tools";
 import { grabFrame, type Region, type Runner } from "./analyse";
-import { toolsFor, type Log } from "./ffmpeg";
+import { FfmpegError, toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import { analyseMedia, type MediaAnalysis, type PartError } from "./media-cache";
 import { render } from "./render";
@@ -105,9 +105,14 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const imageLimit = ctx.maxImagesPerRun ?? MAX_IMAGES_PER_RUN;
   let imagesSent = 0;
   const load = () => ctx.journal.load(ctx.projectId);
-  const analyse = async (path: string, parts: Parameters<typeof analyseMedia>[1]["parts"]) =>
+  const analyse = async (
+    path: string,
+    parts: Parameters<typeof analyseMedia>[1]["parts"],
+    signal?: AbortSignal,
+  ) =>
     analyseMedia(path, {
       parts,
+      ...(signal ? { signal } : {}),
       tools: await toolsFor("8.1.2", ctx.toolsDir),
       cacheDir: ctx.cacheDir,
       getKey: ctx.getKey,
@@ -115,6 +120,48 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       ...(ctx.run ? { run: ctx.run } : {}),
       log: ctx.log,
     });
+
+  // Concurrent callers for one draft share a render; it is cancelled only once all of them abort.
+  type Drafting = { promise: Promise<number>; controller: AbortController; waiters: number };
+  const drafting = new Map<string, Drafting>();
+
+  function share(path: string, start: (signal: AbortSignal) => Promise<number>) {
+    let entry = drafting.get(path);
+    const joined = entry !== undefined;
+    if (!entry) {
+      const controller = new AbortController();
+      const created: Drafting = { promise: start(controller.signal), controller, waiters: 0 };
+      const drop = () => drafting.get(path) === created && drafting.delete(path);
+      created.promise.then(drop, drop);
+      drafting.set(path, created);
+      entry = created;
+    }
+    return { entry, joined };
+  }
+
+  function wait(path: string, entry: Drafting, signal: AbortSignal): Promise<number> {
+    entry.waiters++;
+    return new Promise<number>((resolve, reject) => {
+      const leave = () => {
+        signal.removeEventListener("abort", onAbort);
+        entry.waiters--;
+      };
+      const onAbort = () => {
+        leave();
+        if (entry.waiters === 0) {
+          if (drafting.get(path) === entry) drafting.delete(path);
+          entry.controller.abort();
+        }
+        reject(new FfmpegError("cancelled", "draft render cancelled"));
+      };
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      entry.promise.then(
+        (ms) => (leave(), resolve(ms)),
+        (error) => (leave(), reject(error)),
+      );
+    });
+  }
 
   // Renders once per revision and sequence; later calls reuse the file.
   async function draft(sequenceId: string | undefined, signal: AbortSignal) {
@@ -126,18 +173,23 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     if (existsSync(path)) return { path, revision, sequence, size, ms: null };
     if (endFrame(sequence) === 0)
       throw new Error(`Sequence ${sequence.id} is empty. Add items with edit_timeline.`);
-    mkdirSync(dir, { recursive: true });
-    const part = join(dir, `r${revision}-${sequence.id}.part.mp4`);
-    const result = await render(project, sequence.id, {
-      quality: "draft",
-      outPath: part,
-      toolsDir: ctx.toolsDir,
-      log: ctx.log,
-      loudness: { integratedLufs: style.mix.integratedLufs, truePeakDb: style.mix.truePeakDbtp },
-      signal,
+    const { entry, joined } = share(path, async (shared) => {
+      mkdirSync(dir, { recursive: true });
+      // Unique per render so another app instance drafting the same revision never shares it.
+      const part = join(dir, `r${revision}-${sequence.id}.${crypto.randomUUID()}.part.mp4`);
+      const result = await render(project, sequence.id, {
+        quality: "draft",
+        outPath: part,
+        toolsDir: ctx.toolsDir,
+        log: ctx.log,
+        loudness: { integratedLufs: style.mix.integratedLufs, truePeakDb: style.mix.truePeakDbtp },
+        signal: shared,
+      });
+      renameSync(part, path);
+      return result.ms;
     });
-    renameSync(part, path);
-    return { path, revision, sequence, size, ms: result.ms };
+    const ms = await wait(path, entry, signal);
+    return { path, revision, sequence, size, ms: joined ? null : ms };
   }
 
   async function grabAll(
@@ -265,10 +317,10 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     effect: "read",
     tier: "budget",
     costMicroUsd: ({ assetId }) => transcriptCost(assetId),
-    execute: (args) =>
+    execute: (args, { signal }) =>
       guarded(async () => {
         const asset = pickAsset(load().project, args.assetId);
-        const result = await analyse(asset.path, ["transcript"]);
+        const result = await analyse(asset.path, ["transcript"], signal);
         const transcript = result.transcript;
         if (!transcript || isPartError(transcript))
           return failed(
@@ -346,7 +398,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         } else {
           path = pickAsset(load().project, source.assetId).path;
         }
-        const result = await analyse(path, ["loudness", "silences", "sceneCuts"]);
+        const result = await analyse(path, ["loudness", "silences", "sceneCuts"], signal);
         const at = (t: number) => (rate === null ? `${t}s` : `${t}s/f${Math.round(t * rate)}`);
         const out: Record<string, unknown> = { durationS: result.durationS };
         const { loudness, silences, sceneCuts } = result;
@@ -405,56 +457,70 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           return failed(
             `Image budget used (${imageLimit} per run). Use measure or read_transcript instead.`,
           );
-        let images: ToolImage[];
-        let label: string;
-        if (source.kind === "sheet") {
-          const asset = pickAsset(load().project, source.assetId);
-          const sheet = (await analyse(asset.path, ["contactSheet"])).contactSheet;
-          if (!sheet || isPartError(sheet))
-            return failed(`No contact sheet (${sheet?.error ?? "unknown"}). Try seconds instead.`);
-          images = [
-            {
-              data: Buffer.from(await Bun.file(sheet.path).bytes()).toString("base64"),
-              mimeType: "image/jpeg",
-            },
-          ];
-          label = "contact sheet, 4x4 frames evenly spaced";
-        } else if (source.kind === "draft") {
-          const wanted = source.frames.slice(0, left);
-          const d = await draft(source.sequenceId, signal);
-          const end = endFrame(d.sequence);
-          const past = wanted.find((f) => f >= end);
-          if (past !== undefined)
-            return failed(
-              `Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`,
-            );
-          const scale = d.size.width / d.sequence.width;
-          const scaled = region && {
-            x: region.x * scale,
-            y: region.y * scale,
-            width: region.width * scale,
-            height: region.height * scale,
+        // Reserve before awaiting so concurrent calls can't overspend the budget.
+        const take =
+          source.kind === "sheet"
+            ? 1
+            : Math.min((source.kind === "draft" ? source.frames : source.seconds).length, left);
+        imagesSent += take;
+        let refund = take;
+        try {
+          let images: ToolImage[];
+          let label: string;
+          if (source.kind === "sheet") {
+            const asset = pickAsset(load().project, source.assetId);
+            const sheet = (await analyse(asset.path, ["contactSheet"], signal)).contactSheet;
+            if (!sheet || isPartError(sheet))
+              return failed(
+                `No contact sheet (${sheet?.error ?? "unknown"}). Try seconds instead.`,
+              );
+            images = [
+              {
+                data: Buffer.from(await Bun.file(sheet.path).bytes()).toString("base64"),
+                mimeType: "image/jpeg",
+              },
+            ];
+            label = "contact sheet, 4x4 frames evenly spaced";
+          } else if (source.kind === "draft") {
+            const wanted = source.frames.slice(0, take);
+            const d = await draft(source.sequenceId, signal);
+            const end = endFrame(d.sequence);
+            const past = wanted.find((f) => f >= end);
+            if (past !== undefined)
+              return failed(
+                `Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`,
+              );
+            const scale = d.size.width / d.sequence.width;
+            const scaled = region && {
+              x: region.x * scale,
+              y: region.y * scale,
+              width: region.width * scale,
+              height: region.height * scale,
+            };
+            const rate = fps(d.sequence);
+            // Floor to the millisecond so the seek never lands past the frame's start.
+            const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
+            images = await grabAll(d.path, times, scaled, signal);
+            label = `draft r${d.revision} frames ${wanted.join(", ")}`;
+          } else {
+            const asset = pickAsset(load().project, source.assetId);
+            const wanted = source.seconds.slice(0, take);
+            images = await grabAll(asset.path, wanted, region, signal);
+            label = `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`;
+          }
+          imagesSent -= take - images.length;
+          refund = 0;
+          const dropped =
+            source.kind !== "sheet" &&
+            (source.kind === "draft" ? source.frames : source.seconds).length > images.length;
+          const budget = `${imageLimit - imagesSent} images left this run`;
+          return {
+            content: `${label}${region ? ", zoomed" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
+            images,
           };
-          const rate = fps(d.sequence);
-          // Floor to the millisecond so the seek never lands past the frame's start.
-          const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
-          images = await grabAll(d.path, times, scaled, signal);
-          label = `draft r${d.revision} frames ${wanted.join(", ")}`;
-        } else {
-          const asset = pickAsset(load().project, source.assetId);
-          const wanted = source.seconds.slice(0, left);
-          images = await grabAll(asset.path, wanted, region, signal);
-          label = `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`;
+        } finally {
+          imagesSent -= refund;
         }
-        imagesSent += images.length;
-        const dropped =
-          source.kind !== "sheet" &&
-          (source.kind === "draft" ? source.frames : source.seconds).length > images.length;
-        const budget = `${imageLimit - imagesSent} images left this run`;
-        return {
-          content: `${label}${region ? ", zoomed" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
-          images,
-        };
       }),
   });
 

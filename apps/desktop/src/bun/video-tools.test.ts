@@ -109,10 +109,14 @@ function setup(overrides: Partial<VideoToolsContext> = {}) {
     ...overrides,
   });
   const byName = (name: string) => tools.find((tool) => tool.name === name)!;
-  const call = async (name: string, input: Record<string, unknown>) => {
+  const call = async (
+    name: string,
+    input: Record<string, unknown>,
+    signal = new AbortController().signal,
+  ) => {
     const tool = byName(name);
     const returned = (await tool.execute(tool.parameters.parse(input), {
-      signal: new AbortController().signal,
+      signal,
       toolCallId: "t1",
     })) as string | { content: string; isError?: boolean; images?: unknown[] };
     return typeof returned === "string" ? { content: returned } : returned;
@@ -223,6 +227,21 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("a cancelled call stops analysis instead of running on in the background", async () => {
+    const { call, journal } = setup();
+    const aborted = AbortSignal.abort();
+    for (const [name, input] of [
+      ["measure", { source: { kind: "asset", assetId: CLIP } }],
+      ["read_transcript", { assetId: CLIP }],
+      ["view_frames", { source: { kind: "sheet", assetId: CLIP } }],
+    ] as const) {
+      const result = await call(name, input, aborted);
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("cancelled");
+    }
+    journal.close();
+  });
+
   test("every tool is named in the prompt, every tool name there exists, and tiers are declared", () => {
     const { tools } = setup();
     assertValidTools(tools);
@@ -303,6 +322,31 @@ describe("video tools", () => {
       isError: true,
     });
   });
+
+  test("view_frames budget holds across concurrent calls", async () => {
+    const run: Runner = async (_exe, args) => {
+      await Bun.sleep(5);
+      writeFileSync(args.at(-1)!, new Uint8Array([0xff, 0xd8, 0xff]));
+    };
+    const { call } = setup({ run, maxImagesPerRun: 2 });
+    const source = { kind: "asset", assetId: CLIP, seconds: [0, 0.5] };
+    const results = await Promise.all([
+      call("view_frames", { source }),
+      call("view_frames", { source }),
+    ]);
+    expect(results.reduce((n, r) => n + (r.images?.length ?? 0), 0)).toBe(2);
+  });
+
+  test("concurrent render_draft calls share one render and the same file", async () => {
+    const { call } = setup();
+    await call("edit_timeline", { commands: placeClip() });
+    const results = await Promise.all([call("render_draft", {}), call("render_draft", {})]);
+    expect(results.filter((r) => r.isError)).toEqual([]);
+    const paths = results.map((r) => r.content.match(/^Draft r1: (.*?\.mp4),/)?.[1]);
+    expect(paths[0]).toBeString();
+    expect(paths[1]).toBe(paths[0]);
+    expect(results.filter((r) => r.content.endsWith("reused."))).toHaveLength(1);
+  }, 30_000);
 
   test("undo reverts this run's steps and stops at the user's edit", async () => {
     const { journal, call } = setup();
