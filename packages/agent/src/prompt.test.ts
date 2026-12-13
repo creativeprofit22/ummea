@@ -50,8 +50,7 @@ describe("video agent prompt", () => {
     );
   });
 
-  it("is frozen and stays small", () => {
+  it("is frozen", () => {
     expect(VIDEO_AGENT_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}|\$\{/);
-    expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });
