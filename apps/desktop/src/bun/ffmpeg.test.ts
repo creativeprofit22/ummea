@@ -167,6 +167,24 @@ describe("runFfmpeg", () => {
     expect((error as Error).message).toContain("bogus_enc");
     expect(lines.some((l) => /^ffmpeg bogus failed in \d+ ms exit \d+: /.test(l))).toBe(true);
   });
+
+  test("an input that throws fails the run even when FFmpeg exits 0", async () => {
+    async function* frames() {
+      yield new Uint8Array(16 * 16 * 4);
+      throw new Error("frame draw broke");
+    }
+    const error = await runFfmpeg(
+      tools.ffmpeg,
+      ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "16x16", "-i", "pipe:0", "-f", "null", "-"],
+      { label: "piped", log, input: frames() },
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(FfmpegError);
+    expect((error as FfmpegError).code).toBe("failed");
+    expect((error as Error).message).toBe("ffmpeg piped input failed: frame draw broke");
+    expect(
+      lines.some((l) => /^ffmpeg piped failed in \d+ ms: input failed: frame draw broke$/.test(l)),
+    ).toBe(true);
+  });
 });
 
 describe("encoder probe and choice", () => {

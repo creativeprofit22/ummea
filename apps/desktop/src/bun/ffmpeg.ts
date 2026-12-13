@@ -67,21 +67,38 @@ async function collect(
 }
 
 // A dying FFmpeg makes writes throw; its exit code reports the real cause, so writing just stops.
-async function feed(sink: import("bun").FileSink, input: AsyncIterable<Uint8Array>) {
-  try {
-    for await (const chunk of input) {
-      // write may return a promise that rejects with EPIPE once FFmpeg is killed; await it.
-      await sink.write(chunk);
-      await sink.flush();
+// Errors from the input itself are returned: FFmpeg may still exit 0 on a short stream.
+async function feed(
+  sink: import("bun").FileSink,
+  input: AsyncIterable<Uint8Array>,
+): Promise<Error | null> {
+  const chunks = input[Symbol.asyncIterator]();
+  let failure: Error | null = null;
+  for (;;) {
+    let next: IteratorResult<Uint8Array>;
+    try {
+      next = await chunks.next();
+    } catch (error) {
+      failure = error instanceof Error ? error : new Error(String(error));
+      break;
     }
-  } catch {
-    // reported through the exit code
+    if (next.done) break;
+    try {
+      // write may return a promise that rejects with EPIPE once FFmpeg is killed; await it.
+      await sink.write(next.value);
+      await sink.flush();
+    } catch {
+      // reported through the exit code
+      await chunks.return?.().catch(() => {});
+      break;
+    }
   }
   try {
     await sink.end();
   } catch {
     // already closed
   }
+  return failure;
 }
 
 // One timed log line per run; rejects with FfmpegError on failure or abort.
@@ -137,7 +154,7 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
       : (text) => (stdout += text),
   );
   const fed = input ? feed(proc.stdin as import("bun").FileSink, input) : null;
-  const [stderr, , code] = await Promise.all([
+  const [stderr, , code, inputError] = await Promise.all([
     collect(proc.stderr, options.onStderr, true),
     out,
     proc.exited,
@@ -152,6 +169,10 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   if (signal?.aborted) {
     log?.(`${tag} cancelled after ${ms(started)} ms`);
     throw new FfmpegError("cancelled", `${tag} cancelled`, stderr);
+  }
+  if (inputError) {
+    log?.(`${tag} failed in ${ms(started)} ms: input failed: ${inputError.message}`);
+    throw new FfmpegError("failed", `${tag} input failed: ${inputError.message}`, stderr);
   }
   if (code !== 0) {
     const reason = stderr.trim().split(/\r?\n/)[0] || "no error output";
