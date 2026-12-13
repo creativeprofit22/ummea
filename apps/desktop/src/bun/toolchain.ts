@@ -24,7 +24,7 @@ export type Build = {
 
 export type Tools = { ffmpeg: string; ffprobe: string };
 
-export type ToolchainErrorCode =
+type ToolchainErrorCode =
   | "unknown_build"
   | "download_failed"
   | "hash_mismatch"

@@ -58,7 +58,7 @@ const DEFAULT_TIMING: Timing = {
   deleteTimeoutMs: 30_000,
 };
 
-export type Word = {
+type Word = {
   text: string;
   startMs: number;
   endMs: number;

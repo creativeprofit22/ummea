@@ -34,7 +34,7 @@ import {
 } from "./transcribe";
 
 export type Part = "transcript" | "silences" | "loudness" | "sceneCuts" | "contactSheet" | "stills";
-export type PartErrorCode =
+type PartErrorCode =
   | TranscriptErrorCode
   | "analysis_failed"
   | "no_audio"
