@@ -12,7 +12,6 @@ import {
   motionBlurFrom,
   NO_MOTION_BLUR,
   parseLoudnorm,
-  settingsSchema,
   transformAt,
   type Encoder,
   type MediaInfo,
@@ -23,12 +22,12 @@ import {
   type RenderPlan,
   type ReadonlyStylePreset,
   type RenderQuality,
-  type Settings,
 } from "@ummea/core";
 import {
   FfmpegError,
   chooseEncoder,
   demoteEncoder,
+  encoderSettings,
   probeMedia,
   runFfmpeg,
   toolsFor,
@@ -48,10 +47,8 @@ export type RenderOptions = {
   log: Log;
   // Loudness and export blur come from it; unset uses the default preset.
   style?: ReadonlyStylePreset;
-  settings?: Settings;
   signal?: AbortSignal;
   onProgress?: (progress: Progress) => void;
-  stallMs?: number;
   onSpawn?: (pid: number) => void;
   // Unset: drafts get none, exports get the style's blur.
   motionBlur?: MotionBlur;
@@ -273,7 +270,7 @@ async function measure(plan: RenderPlan, tools: Tools, options: RenderOptions) {
     signal: options.signal,
     belowNormal: true,
     logLevel: "info",
-    stallMs: options.stallMs ?? STALL_MS,
+    stallMs: STALL_MS,
     onStderr: (text) => (tail = (tail + text).slice(-MEASURE_TAIL)),
   });
   const measured = parseLoudnorm(tail);
@@ -323,7 +320,7 @@ async function encodeOnce(
     log: options.log,
     signal: options.signal,
     belowNormal: true,
-    stallMs: options.stallMs ?? STALL_MS,
+    stallMs: STALL_MS,
     ...(source ? { input: source.frames } : {}),
     ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}),
@@ -345,7 +342,7 @@ export async function render(
     let tools = await toolsFor(DEFAULT_BUILD, options.toolsDir);
     if (quality === "export") {
       const choice = await chooseEncoder({
-        settings: options.settings ?? settingsSchema.parse({}),
+        settings: encoderSettings(),
         toolsDir: options.toolsDir,
         log,
       });

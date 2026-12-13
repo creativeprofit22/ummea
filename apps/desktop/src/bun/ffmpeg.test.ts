@@ -7,6 +7,7 @@ import {
   FfmpegError,
   chooseEncoder,
   demoteEncoder,
+  encoderSettings,
   loadSettings,
   probeEncoder,
   probeMedia,
@@ -217,6 +218,8 @@ describe("encoder probe and choice", () => {
       // Fresh toolsDir so the shared tool cache can't answer for the empty folder.
       const offline = { settings, toolsDir: join(dir, "offline-tools"), log };
       await expect(chooseEncoder(offline)).rejects.toThrow("UMMEA_FFMPEG_DIR has no");
+      // Exports retry with the user's setting, not the defaults.
+      expect(encoderSettings()).toEqual(settings);
     } finally {
       if (saved === undefined) delete process.env.UMMEA_FFMPEG_DIR;
       else process.env.UMMEA_FFMPEG_DIR = saved;

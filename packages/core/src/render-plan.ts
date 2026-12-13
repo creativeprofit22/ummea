@@ -74,8 +74,6 @@ export type ArgsOptions = { measured?: LoudnessMeasured | null; threads?: number
 export type RenderPlan = {
   width: number;
   height: number;
-  rate: Sequence["rate"];
-  durationFrames: number;
   inputs: string[][];
   graphics: GraphicsInput | null;
   videoFilter: string;
@@ -703,8 +701,6 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   return {
     width: W,
     height: H,
-    rate,
-    durationFrames,
     inputs,
     graphics,
     videoFilter,

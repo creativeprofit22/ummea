@@ -234,7 +234,7 @@ export function loadSettings(path: string, log?: Log): Settings {
 }
 
 export type EncoderChoice = EncoderCandidate & { tools: Tools; results: ProbeResult[] };
-export type ChooseOptions = { settings: Settings; toolsDir: string; log: Log; platform?: string };
+export type ChooseOptions = { settings: Settings; toolsDir: string; log: Log };
 
 const toolCache = new Map<string, Promise<Tools>>();
 export function toolsFor(build: FfmpegBuild, toolsDir: string): Promise<Tools> {
@@ -250,14 +250,9 @@ export function toolsFor(build: FfmpegBuild, toolsDir: string): Promise<Tools> {
 
 const short = (detail: string) => detail.split(/\r?\n/)[0] ?? "";
 
-async function choose({
-  settings,
-  toolsDir,
-  log,
-  platform,
-}: ChooseOptions): Promise<EncoderChoice> {
+async function choose({ settings, toolsDir, log }: ChooseOptions): Promise<EncoderChoice> {
   const started = performance.now();
-  const ladder = encoderLadder(settings.encoder, platform ?? process.platform);
+  const ladder = encoderLadder(settings.encoder, process.platform);
   const pick = await pickEncoder(ladder, async (candidate, earlier) => {
     const fail = (detail: string) => ({ ...candidate, ok: false, detail });
     if (candidate.build === "7.1") {
@@ -295,6 +290,11 @@ export function chooseEncoder(options: ChooseOptions): Promise<EncoderChoice> {
   lastOptions = options;
   chosen ??= forgetOnFailure(choose(options));
   return chosen;
+}
+
+// The settings the app last chose with, so a retry after a failed startup probe keeps the user's setting.
+export function encoderSettings(): Settings {
+  return lastOptions?.settings ?? settingsSchema.parse({});
 }
 
 // A failed choice (e.g. offline first launch) must not stick: the next call retries.
