@@ -8,7 +8,7 @@ import type {
 } from "../shared/rpc-schema";
 import type { ClaudeCode, SignIn } from "./claude-code";
 
-export type ClaudeAccountDeps = {
+type ClaudeAccountDeps = {
   // Lazy: the pinned binary is only resolved when the account is first used.
   claude: () => Promise<ClaudeCode>;
   openUrl: (url: string) => boolean;
@@ -118,7 +118,7 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
   };
 }
 
-export type ShellDeps = {
+type ShellDeps = {
   sampleVideo: () => SampleVideo;
   onReady: (ready: ViewReady) => void;
   account: ClaudeAccount;
