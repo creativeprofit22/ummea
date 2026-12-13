@@ -27,8 +27,8 @@ export interface ClaudeCodeStatus {
 export interface SignIn {
   // The page the user opens to sign in.
   readonly url: Promise<string>;
-  // The code the page shows when its redirect can't reach this PC. Resolves once sign-in
-  // ends; rejects with Claude Code's reply when it asks for the code again.
+  // Resolves when Claude Code exits (read `done` for the result); rejects with its first stderr line
+  // after the code, or unsent if the code is malformed, one is still checking, or sign-in ended.
   submitCode(code: string): Promise<void>;
   cancel(): void;
   readonly done: Promise<ClaudeCodeStatus>;
