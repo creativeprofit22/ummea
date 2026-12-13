@@ -5,7 +5,7 @@ Recorded 2026-12-13 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts r
 ## Setup
 
 - Machine: Intel Core i7-8700 (6 cores / 12 threads), GeForce GTX 1080 driver 561, Windows 10 Pro 19045, repo on the E: spinning drive.
-- Script: `bun scripts/render-bench.ts --quality draft|export` builds its fixtures once in git-ignored `.gg/tmp/render-bench/` (outside the timing) and prints `BENCH renderMs=` from `render()`: asset probes, loudness pass 1 and the one-pass render.
+- Script: `bun scripts/render-bench.ts --quality draft|export [--blur]` (`--blur` turns on the default motion blur) builds its fixtures once in git-ignored `.gg/tmp/render-bench/` (outside the timing) and prints `BENCH renderMs=` from `render()`: asset probes, loudness pass 1 and the one-pass render.
 - Timeline: 60 s, 1080x1920, 30 fps. One testsrc2 video, a speech-like voice track (220 Hz tone, 1.2 s on, 0.8 s off), pink-noise music at -6 dB ducked 9 dB under the voice, two graphics items (title box with text, a yellow bar) and one caption, piped in as raw RGBA up to frame 900.
 - Draft: 540x960, libx264 ultrafast. Export: 1080x1920, encoder picked by the startup probe (warmed before timing): `h264_nvenc@7.1` on this PC.
 - Both renders ran at below-normal priority with FFmpeg capped at 6 threads (cores / 2), one render at a time.
