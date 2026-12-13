@@ -1,0 +1,498 @@
+// Compiles a CORE-2 sequence into one FFmpeg run: inputs, video filter graph, graphics stdin input
+// and audio mix. Ported (cut down) from supa 7de30c35 packages/video-render/src/
+// compile-render-plan.ts, audio-mix.ts and ducking-intent.ts.
+import {
+  colorFilter,
+  draftCodecArgs,
+  encoderCodecArgs,
+  encoderPixFmt,
+  inputPath,
+  type Encoder,
+  type MediaInfo,
+} from "./media";
+import type { OverlayItem } from "./draw";
+import { framesToMicroseconds, rationalTimeToMicroseconds, type FrameRange } from "./time";
+import type { Project, Sequence, Track, Transform } from "./timeline";
+
+export type RenderQuality = "draft" | "export";
+export type LoudnessTarget = { integratedLufs: number; truePeakDb: number };
+export type LoudnessMeasured = {
+  inputI: string;
+  inputTp: string;
+  inputLra: string;
+  inputThresh: string;
+  targetOffset: string;
+};
+
+export const DEFAULT_LOUDNESS: LoudnessTarget = { integratedLufs: -16, truePeakDb: -1.5 };
+export const LOUDNESS_RANGE_LU = 11;
+export const DRAFT_SHORT_SIDE = 540;
+export const AUDIO_BITRATE = "192k";
+export const OUTPUT_SAMPLE_RATE = 48_000;
+// Speech level the ducking depth is computed against, and the fixed ratio (supa ducking-intent.ts).
+const REFERENCE_SPEECH_DBFS = -18;
+const DUCK_RATIO = 8;
+const THRESHOLD_MIN = 0.000976563;
+
+export type RenderPlanErrorCode =
+  | "nested_sequence_unsupported"
+  | "midi_needs_stem"
+  | "missing_media"
+  | "empty_sequence"
+  | "unknown_sequence";
+
+export class RenderPlanError extends Error {
+  constructor(
+    readonly code: RenderPlanErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "RenderPlanError";
+  }
+}
+
+export type GraphicsInput = {
+  inputIndex: number;
+  endFrame: number;
+  items: OverlayItem[];
+};
+
+export type ArgsOptions = { measured?: LoudnessMeasured | null; threads?: number };
+
+export type RenderPlan = {
+  width: number;
+  height: number;
+  rate: Sequence["rate"];
+  durationFrames: number;
+  inputs: string[][];
+  graphics: GraphicsInput | null;
+  videoFilter: string;
+  audio: { inputs: string[][]; filter: string } | null;
+  args(options?: ArgsOptions): string[];
+  measureArgs(): string[] | null;
+};
+
+export type CompileOptions = {
+  project: Project;
+  sequenceId: string;
+  media: ReadonlyMap<string, MediaInfo>;
+  quality: RenderQuality;
+  encoder: Encoder;
+  outPath: string;
+  loudness?: LoudnessTarget;
+};
+
+const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+
+// Draft: short side 540 (never upscaled), long side scaled to match, both even.
+export function renderSize(
+  width: number,
+  height: number,
+  quality: RenderQuality,
+): { width: number; height: number } {
+  const short = Math.min(width, height);
+  if (quality === "export" || short <= DRAFT_SHORT_SIDE) return { width, height };
+  const scale = DRAFT_SHORT_SIDE / short;
+  return { width: even(width * scale), height: even(height * scale) };
+}
+
+// Whole microseconds as seconds with six decimals.
+export function seconds(us: number): string {
+  const sign = us < 0 ? "-" : "";
+  const abs = Math.abs(us);
+  return `${sign}${Math.floor(abs / 1e6)}.${String(abs % 1e6).padStart(6, "0")}`;
+}
+
+const permille = (n: number) => {
+  const abs = Math.abs(n);
+  const fraction = String(abs % 1000)
+    .padStart(3, "0")
+    .replace(/0+$/, "");
+  return `${n < 0 ? "-" : ""}${Math.floor(abs / 1000)}${fraction ? `.${fraction}` : ""}`;
+};
+
+// FFmpeg `volume` dB with three decimals, e.g. -6000 → -6.000dB.
+function volume(milliDb: number | undefined): string | null {
+  if (!milliDb) return null;
+  const abs = Math.abs(milliDb);
+  return `volume=${milliDb < 0 ? "-" : ""}${Math.floor(abs / 1000)}.${String(abs % 1000).padStart(3, "0")}dB`;
+}
+
+const isDefaultGeometry = (t: Transform) =>
+  t.positionXPermille === 0 &&
+  t.positionYPermille === 0 &&
+  t.scaleXPermille === 1000 &&
+  t.scaleYPermille === 1000 &&
+  t.rotationMilliDegrees === 0;
+
+function overlayCoordinate(axis: "x" | "y", position: number): string {
+  const main = axis === "x" ? "main_w" : "main_h";
+  const over = axis === "x" ? "overlay_w" : "overlay_h";
+  const centred = `(${main}-${over})/2`;
+  if (position === 0) return centred;
+  return `${centred}${position < 0 ? "-" : "+"}${main}*${permille(Math.abs(position))}`;
+}
+
+// sidechaincompress threshold that pulls speech-level music down by `depth` at ratio 8.
+export function duckingThreshold(depthMilliDb: number): number {
+  const depthDb = Math.abs(depthMilliDb) / 1000;
+  const db = REFERENCE_SPEECH_DBFS - depthDb / (1 - 1 / DUCK_RATIO);
+  return Math.min(1, Math.max(THRESHOLD_MIN, 10 ** (db / 20)));
+}
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+export function loudnormFilter(
+  target: LoudnessTarget,
+  measured?: LoudnessMeasured | null,
+  json = false,
+): string {
+  let f = `loudnorm=I=${target.integratedLufs.toFixed(1)}:TP=${target.truePeakDb.toFixed(1)}:LRA=${LOUDNESS_RANGE_LU.toFixed(1)}`;
+  if (measured) {
+    f += `:measured_I=${measured.inputI}:measured_TP=${measured.inputTp}:measured_LRA=${measured.inputLra}:measured_thresh=${measured.inputThresh}:offset=${measured.targetOffset}:linear=true`;
+  }
+  return json ? `${f}:print_format=json` : f;
+}
+
+const finite = (s: unknown): s is string =>
+  typeof s === "string" && Number.isFinite(Number.parseFloat(s));
+
+// Reads the JSON block loudnorm prints at the end of a measure run; null when silent or absent.
+export function parseLoudnorm(stderr: string): LoudnessMeasured | null {
+  const start = stderr.lastIndexOf("{");
+  const end = stderr.lastIndexOf("}");
+  if (start < 0 || end < start) return null;
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(stderr.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const m = {
+    inputI: json.input_i,
+    inputTp: json.input_tp,
+    inputLra: json.input_lra,
+    inputThresh: json.input_thresh,
+    targetOffset: json.target_offset,
+  };
+  return Object.values(m).every(finite) ? (m as LoudnessMeasured) : null;
+}
+
+type AudioSource = {
+  path: string;
+  sourceInUs: number;
+  range: FrameRange;
+  gain: number;
+  fades?: { inFrames: number; outFrames: number };
+};
+
+// Tracks are stacked in array order: tracks[0] is the bottom layer.
+export function compileRenderPlan(options: CompileOptions): RenderPlan {
+  const { project, media, quality, encoder, outPath } = options;
+  const loudness = options.loudness ?? DEFAULT_LOUDNESS;
+  const sequence = project.sequences.find((s) => s.id === options.sequenceId);
+  if (!sequence)
+    throw new RenderPlanError("unknown_sequence", `sequence ${options.sequenceId} not found`);
+  const rate = sequence.rate;
+  const rateText = `${rate.numerator}/${rate.denominator}`;
+  const us = (frames: number) => framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
+  const durationFrames = Math.max(
+    0,
+    ...sequence.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)),
+  );
+  if (durationFrames === 0)
+    throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
+  const durUs = us(durationFrames);
+  const dur = seconds(durUs);
+  const { width: W, height: H } = renderSize(sequence.width, sequence.height, quality);
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
+
+  const assetFor = (assetId: string, need: "video" | "audio", itemId: string) => {
+    const asset = assets.get(assetId);
+    const info = media.get(assetId);
+    if (!asset || !info)
+      throw new RenderPlanError("missing_media", `item ${itemId}: no media info for ${assetId}`);
+    if (need === "video" ? !info.video : info.audio.length === 0)
+      throw new RenderPlanError(
+        "missing_media",
+        `item ${itemId}: ${asset.name} has no ${need} stream`,
+      );
+    return { path: inputPath(asset.path), info };
+  };
+  const nested = (itemId: string) =>
+    new RenderPlanError(
+      "nested_sequence_unsupported",
+      `item ${itemId} uses a nested sequence, which render does not support yet`,
+    );
+
+  // ---- video ----
+  const inputs: string[][] = [];
+  const chains: string[] = [`color=c=black:s=${W}x${H}:r=${rateText}:d=${dur}[base]`];
+  let last = "base";
+  const overlays: OverlayItem[] = [];
+  const audioSources: { trackId: string; source: AudioSource }[] = [];
+  const anySolo = sequence.tracks.some((t) => t.kind === "audio" && t.solo);
+  const audible = (t: Track) =>
+    t.kind === "audio" ? !t.muted && (!anySolo || !!t.solo) : t.kind === "video" && !anySolo;
+
+  for (const track of sequence.tracks) {
+    const hidden = track.kind !== "audio" && !!track.hidden;
+    for (const item of track.items) {
+      if (item.kind === "graphics" || item.kind === "caption") {
+        if (!hidden) overlays.push(item);
+        continue;
+      }
+      if (item.kind === "midi") {
+        if (audible(track))
+          throw new RenderPlanError(
+            "midi_needs_stem",
+            `MIDI item ${item.id} needs a rendered audio stem before it can be mixed`,
+          );
+        continue;
+      }
+      const startUs = us(item.range.in.value);
+      const lenUs = us(item.range.out.value) - startUs;
+      if (item.kind === "audio") {
+        if (!audible(track)) continue;
+        if (item.source.kind !== "asset") throw nested(item.id);
+        const { path } = assetFor(item.source.assetId, "audio", item.id);
+        audioSources.push({
+          trackId: track.id,
+          source: {
+            path,
+            sourceInUs: rationalTimeToMicroseconds(item.sourceIn, "nearestTiesAwayFromZero"),
+            range: item.range,
+            gain: item.gainMilliDecibels,
+            ...(item.fades ? { fades: item.fades } : {}),
+          },
+        });
+        continue;
+      }
+      // video or image
+      if (item.kind === "video" && item.source.kind !== "asset") throw nested(item.id);
+      const assetId =
+        item.kind === "video" ? (item.source as { assetId: string }).assetId : item.assetId;
+      const { path, info } = assetFor(assetId, "video", item.id);
+      const sourceInUs =
+        item.kind === "video"
+          ? rationalTimeToMicroseconds(item.sourceIn, "nearestTiesAwayFromZero")
+          : 0;
+      if (item.kind === "video" && audible(track) && info.audio.length > 0) {
+        audioSources.push({
+          trackId: track.id,
+          source: { path, sourceInUs, range: item.range, gain: item.gainMilliDecibels },
+        });
+      }
+      if (hidden) continue;
+      const index = inputs.length;
+      inputs.push(
+        item.kind === "image"
+          ? ["-loop", "1", "-t", seconds(lenUs), "-i", path]
+          : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), "-i", path],
+      );
+      const t = item.transform;
+      const filters = [
+        "setpts=PTS-STARTPTS",
+        `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
+        "format=rgba",
+        `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
+      ];
+      if (t.scaleXPermille !== 1000 || t.scaleYPermille !== 1000)
+        filters.push(
+          `scale=w='max(1\\,round(iw*${permille(t.scaleXPermille)}))':h='max(1\\,round(ih*${permille(t.scaleYPermille)}))':flags=lanczos`,
+        );
+      if (t.rotationMilliDegrees !== 0)
+        filters.push(
+          `rotate=angle=${permille(t.rotationMilliDegrees)}*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0`,
+        );
+      if (t.opacityPermille !== 1000)
+        filters.push(`colorchannelmixer=aa=${permille(t.opacityPermille)}`);
+      filters.push(`fps=${rateText}`, `setpts=PTS+${seconds(startUs)}/TB`);
+      chains.push(`[${index}:v:0]${filters.join(",")}[v${index}]`);
+      const xy = isDefaultGeometry(t)
+        ? "x=0:y=0"
+        : `x='${overlayCoordinate("x", t.positionXPermille)}':y='${overlayCoordinate("y", t.positionYPermille)}'`;
+      const window = `enable='gte(t\\,${seconds(startUs)})*lt(t\\,${seconds(startUs + lenUs)})'`;
+      chains.push(
+        `[${last}][v${index}]overlay=${xy}:format=auto:eof_action=pass:${window}[c${index}]`,
+      );
+      last = `c${index}`;
+    }
+  }
+
+  let graphics: GraphicsInput | null = null;
+  if (overlays.length > 0) {
+    const index = inputs.length;
+    inputs.push([
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-s",
+      `${W}x${H}`,
+      "-r",
+      rateText,
+      "-i",
+      "pipe:0",
+    ]);
+    graphics = {
+      inputIndex: index,
+      endFrame: Math.max(...overlays.map((o) => o.range.out.value)),
+      items: overlays,
+    };
+    chains.push(`[${last}][${index}:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]`);
+    last = "g";
+  }
+  const pix = quality === "draft" ? "yuv420p" : encoderPixFmt(encoder);
+  chains.push(`[${last}]${colorFilter(pix)}[vout]`);
+  const videoFilter = chains.join(";");
+
+  // ---- audio ----
+  const sr = sequence.audioSampleRate;
+  const buildAudio = (base: number, json: boolean, measured?: LoudnessMeasured | null) => {
+    if (audioSources.length === 0) return null;
+    const audioInputs: string[][] = [];
+    const parts: string[] = [];
+    const busItems = new Map<string, string[]>();
+    audioSources.forEach(({ trackId, source }, n) => {
+      const index = base + n;
+      const startUs = us(source.range.in.value);
+      const lenUs = us(source.range.out.value) - startUs;
+      audioInputs.push([
+        "-vn",
+        "-ss",
+        seconds(source.sourceInUs),
+        "-t",
+        seconds(lenUs),
+        "-i",
+        source.path,
+      ]);
+      const f = [
+        `aresample=${sr}`,
+        "aformat=sample_fmts=fltp:channel_layouts=stereo",
+        `atrim=duration=${seconds(lenUs)}`,
+        "asetpts=PTS-STARTPTS",
+      ];
+      const gain = volume(source.gain);
+      if (gain) f.push(gain);
+      const fades = source.fades;
+      if (fades && fades.inFrames > 0)
+        f.push(`afade=t=in:st=0.000000:d=${seconds(us(fades.inFrames))}:curve=tri`);
+      if (fades && fades.outFrames > 0) {
+        const outUs = us(source.range.out.value - fades.outFrames) - startUs;
+        f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(lenUs - outUs)}:curve=tri`);
+      }
+      if (startUs > 0) {
+        const samples = (BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n;
+        f.push(`adelay=delays=${samples}S:all=1`);
+      }
+      parts.push(`[${index}:a:0]${f.join(",")}[a${index}]`);
+      busItems.set(trackId, [...(busItems.get(trackId) ?? []), `a${index}`]);
+    });
+
+    const mix = (labels: string[], tail: string[]) =>
+      labels.length === 1
+        ? `[${labels[0]}]${tail.length ? tail.join(",") : "anull"}`
+        : `${labels.map((l) => `[${l}]`).join("")}${[`amix=inputs=${labels.length}:duration=longest:normalize=0`, ...tail].join(",")}`;
+
+    // One bus per track that has audible items, in track order.
+    const buses: { trackId: string; label: string }[] = [];
+    for (const track of sequence.tracks) {
+      const labels = busItems.get(track.id);
+      if (!labels) continue;
+      const gain = track.kind === "audio" ? volume(track.gainMilliDecibels) : null;
+      const label = `t${buses.length}`;
+      parts.push(`${mix(labels, gain ? [gain] : [])}[${label}]`);
+      buses.push({ trackId: track.id, label });
+    }
+    const busOf = new Map(buses.map((b) => [b.trackId, b.label]));
+
+    // Ducking: key = mix of audible sidechain buses, padded to the sequence length.
+    const ducks: { bus: string; keys: string[]; filter: string }[] = [];
+    for (const track of sequence.tracks) {
+      if (track.kind !== "audio" || !track.ducking || track.ducking.depthMilliDecibels === 0)
+        continue;
+      const bus = busOf.get(track.id);
+      const keys = track.ducking.sidechainTrackIds
+        .map((id) => busOf.get(id))
+        .filter((l): l is string => !!l);
+      if (!bus || keys.length === 0) continue;
+      const d = track.ducking;
+      const filter = `sidechaincompress=threshold=${duckingThreshold(d.depthMilliDecibels).toFixed(6)}:ratio=${DUCK_RATIO}:attack=${clamp(d.attackMs, 0.01, 2000)}:release=${clamp(d.releaseMs, 0.01, 9000)}`;
+      ducks.push({ bus, keys, filter });
+    }
+    // A label is consumable once: asplit every bus used more than once.
+    const uses = new Map<string, number>(buses.map((b) => [b.label, 1]));
+    for (const duck of ducks) for (const k of duck.keys) uses.set(k, (uses.get(k) ?? 0) + 1);
+    const taken = new Map<string, number>();
+    const take = (label: string) => {
+      const n = uses.get(label) ?? 1;
+      if (n === 1) return label;
+      const i = taken.get(label) ?? 0;
+      taken.set(label, i + 1);
+      return `${label}s${i}`;
+    };
+    for (const [label, n] of uses)
+      if (n > 1)
+        parts.push(
+          `[${label}]asplit=${n}${Array.from({ length: n }, (_, i) => `[${label}s${i}]`).join("")}`,
+        );
+    const finalLabels = new Map(buses.map((b) => [b.label, b.label]));
+    ducks.forEach((duck, i) => {
+      const keyLabels = duck.keys.map(take);
+      parts.push(`${mix(keyLabels, [`apad=whole_dur=${dur}`])}[k${i}]`);
+      finalLabels.set(duck.bus, `d${i}`);
+    });
+    // Bus inputs to the compressors are taken after the keys so asplit names stay ordered.
+    ducks.forEach((duck, i) => parts.push(`[${take(duck.bus)}][k${i}]${duck.filter}[d${i}]`));
+    const final = buses.map((b) =>
+      finalLabels.get(b.label) === b.label ? take(b.label) : finalLabels.get(b.label)!,
+    );
+    parts.push(
+      `${mix(final, [`apad=whole_dur=${dur}`, `atrim=duration=${dur}`, loudnormFilter(loudness, measured, json), `aresample=${OUTPUT_SAMPLE_RATE}`])}[amix]`,
+    );
+    return { inputs: audioInputs, filter: parts.join(";") };
+  };
+
+  const audioBase = inputs.length;
+  const audio = buildAudio(audioBase, false);
+
+  return {
+    width: W,
+    height: H,
+    rate,
+    durationFrames,
+    inputs,
+    graphics,
+    videoFilter,
+    audio,
+    args({ measured, threads } = {}) {
+      const a = measured ? buildAudio(audioBase, false, measured) : audio;
+      const graph = a ? `${videoFilter};${a.filter}` : videoFilter;
+      const threadArgs = threads ? ["-filter_complex_threads", String(threads)] : [];
+      return [
+        ...threadArgs,
+        ...inputs.flat(),
+        ...(a?.inputs.flat() ?? []),
+        "-filter_complex",
+        graph,
+        "-map",
+        "[vout]",
+        ...(a ? ["-map", "[amix]", "-c:a", "aac", "-b:a", AUDIO_BITRATE] : []),
+        ...(quality === "draft" ? draftCodecArgs() : encoderCodecArgs(encoder)),
+        ...(threads ? ["-threads", String(threads)] : []),
+        "-t",
+        dur,
+        "-movflags",
+        "+faststart",
+        "-y",
+        outPath,
+      ];
+    },
+    measureArgs() {
+      const a = buildAudio(0, true);
+      if (!a) return null;
+      return [...a.inputs.flat(), "-filter_complex", a.filter, "-map", "[amix]", "-f", "null", "-"];
+    },
+  };
+}

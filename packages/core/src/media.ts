@@ -25,26 +25,16 @@ const COLOR = [
 
 // Explicit bt709 matrix: swscale defaults to bt601 for rgb->yuv, which would shift colours.
 // setparams too: untagged rawvideo frame props otherwise override the -color_* output flags.
-const vf = (pix: string) => [
-  "-vf",
-  `scale=out_color_matrix=bt709:out_range=tv,format=${pix},setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709`,
-];
+export const colorFilter = (pix: string) =>
+  `scale=out_color_matrix=bt709:out_range=tv,format=${pix},setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709`;
 
-export function encoderArgs(encoder: Encoder): string[] {
+export const encoderPixFmt = (encoder: Encoder) => (encoder === "h264_mf" ? "nv12" : "yuv420p");
+
+// Codec and colour tags without -vf: FFmpeg refuses -vf on a -filter_complex output.
+export function encoderCodecArgs(encoder: Encoder): string[] {
   switch (encoder) {
     case "libx264":
-      return [
-        "-c:v",
-        "libx264",
-        "-crf",
-        "18",
-        "-preset",
-        "slow",
-        "-tune",
-        "animation",
-        ...vf("yuv420p"),
-        ...COLOR,
-      ];
+      return ["-c:v", "libx264", "-crf", "18", "-preset", "slow", "-tune", "animation", ...COLOR];
     case "h264_mf":
       return [
         "-c:v",
@@ -55,12 +45,27 @@ export function encoderArgs(encoder: Encoder): string[] {
         "100",
         "-b:v",
         "12007k",
-        ...vf("nv12"),
         ...COLOR,
       ];
     case "h264_nvenc":
-      return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", ...vf("yuv420p"), ...COLOR];
+      return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", ...COLOR];
   }
+}
+
+export const draftCodecArgs = (): string[] => [
+  "-c:v",
+  "libx264",
+  "-preset",
+  "ultrafast",
+  "-crf",
+  "23",
+  ...COLOR,
+];
+
+export function encoderArgs(encoder: Encoder): string[] {
+  const codec = encoderCodecArgs(encoder);
+  const at = codec.indexOf("-colorspace");
+  return [...codec.slice(0, at), "-vf", colorFilter(encoderPixFmt(encoder)), ...codec.slice(at)];
 }
 
 const LIBX264: EncoderCandidate = { encoder: "libx264", build: "8.1.2" };

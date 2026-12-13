@@ -16,6 +16,7 @@
       "name": "@ummea/desktop",
       "version": "0.0.0",
       "dependencies": {
+        "@napi-rs/canvas": "1.2.1",
         "@ummea/core": "workspace:*",
         "electrobun": "2.0.8",
         "react": "19.3.1",
@@ -31,6 +32,9 @@
       "version": "0.0.0",
       "dependencies": {
         "zod": "4.6.5",
+      },
+      "devDependencies": {
+        "@napi-rs/canvas": "1.2.1",
       },
     },
   },

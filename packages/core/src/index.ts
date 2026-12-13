@@ -30,3 +30,5 @@ export * from "./time-schema";
 export * from "./timeline";
 export * from "./commands";
 export * from "./media";
+export * from "./draw";
+export * from "./render-plan";

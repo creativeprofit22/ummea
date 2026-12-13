@@ -9,6 +9,7 @@
     "typecheck": "electrobun prepare && tsc --noEmit -p ."
   },
   "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "@ummea/core": "workspace:*",
     "electrobun": "2.0.8",
     "react": "19.3.1",

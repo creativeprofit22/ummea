@@ -1,0 +1,394 @@
+import { describe, expect, test } from "bun:test";
+import {
+  RenderPlanError,
+  compileRenderPlan,
+  duckingThreshold,
+  encoderArgs,
+  parseLoudnorm,
+  renderSize,
+  type MediaInfo,
+  type Project,
+  type Track,
+  type TimelineItem,
+} from "./index";
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
+const transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+const CLIP = id(1);
+const LOGO = id(2);
+const SONG = id(3);
+const VOICE = id(4);
+const SEQ = id(10);
+
+const video: MediaInfo = {
+  durationUs: 10_000_000,
+  video: {
+    width: 1920,
+    height: 1080,
+    rate: { numerator: 30, denominator: 1 },
+    codec: "h264",
+    pixFmt: "yuv420p",
+  },
+  audio: [],
+};
+const audio: MediaInfo = {
+  durationUs: 10_000_000,
+  video: null,
+  audio: [{ codec: "pcm_s16le", sampleRate: 48_000, channels: 2, layout: "stereo" }],
+};
+const media = new Map<string, MediaInfo>([
+  [CLIP, video],
+  [LOGO, { ...video, durationUs: null }],
+  [SONG, audio],
+  [VOICE, audio],
+]);
+
+const clip = (n: number, a: number, b: number): TimelineItem => ({
+  id: id(n),
+  kind: "video",
+  range: range(a, b),
+  source: { kind: "asset", assetId: CLIP },
+  sourceIn: t(15),
+  transform,
+  gainMilliDecibels: 0,
+});
+const sound = (n: number, asset: string, a: number, b: number): TimelineItem => ({
+  id: id(n),
+  kind: "audio",
+  range: range(a, b),
+  source: { kind: "asset", assetId: asset },
+  sourceIn: t(0),
+  gainMilliDecibels: 0,
+});
+const graphic: TimelineItem = {
+  id: id(40),
+  kind: "graphics",
+  range: range(0, 30),
+  transform,
+  layers: [
+    {
+      kind: "rect",
+      box: { xPermille: 0, yPermille: 0, widthPermille: 500, heightPermille: 100 },
+      color: "#ff0000",
+    },
+  ],
+};
+
+function project(tracks: Track[]): Project {
+  return {
+    id: id(99),
+    name: "P",
+    assets: [
+      { id: CLIP, name: "clip", path: "C:/m/clip.mp4", media: "video" },
+      { id: LOGO, name: "logo", path: "C:/m/logo.png", media: "image" },
+      { id: SONG, name: "song", path: "C:/m/song.wav", media: "audio" },
+      { id: VOICE, name: "voice", path: "C:/m/voice.wav", media: "audio" },
+    ],
+    sequences: [
+      {
+        id: SEQ,
+        name: "S",
+        rate: { numerator: 30, denominator: 1 },
+        width: 1080,
+        height: 1920,
+        audioSampleRate: 48_000,
+        tracks,
+      },
+    ],
+    activeSequenceId: SEQ,
+  };
+}
+const plan = (tracks: Track[], quality: "draft" | "export" = "draft") =>
+  compileRenderPlan({
+    project: project(tracks),
+    sequenceId: SEQ,
+    media,
+    quality,
+    encoder: "libx264",
+    outPath: "C:/o/out.mp4",
+  });
+const music = (extra: Partial<Extract<Track, { kind: "audio" }>> = {}): Track => ({
+  id: id(21),
+  kind: "audio",
+  items: [sound(32, SONG, 0, 90)],
+  ...extra,
+});
+const voice = (extra: Partial<Extract<Track, { kind: "audio" }>> = {}): Track => ({
+  id: id(22),
+  kind: "audio",
+  items: [sound(33, VOICE, 30, 60)],
+  ...extra,
+});
+const codeOf = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof RenderPlanError) return error.code;
+    throw error;
+  }
+  return null;
+};
+
+describe("render size", () => {
+  test("draft short side is 540 and both sides stay even", () => {
+    expect(renderSize(1080, 1920, "draft")).toEqual({ width: 540, height: 960 });
+    expect(renderSize(1920, 1080, "draft")).toEqual({ width: 960, height: 540 });
+    expect(renderSize(1000, 1234, "draft")).toEqual({ width: 540, height: 666 });
+    expect(renderSize(720, 1258, "draft")).toEqual({ width: 540, height: 944 });
+    expect(renderSize(320, 240, "draft")).toEqual({ width: 320, height: 240 });
+    expect(renderSize(1080, 1920, "export")).toEqual({ width: 1080, height: 1920 });
+  });
+});
+
+describe("video graph", () => {
+  test("video, image and graphics golden at draft size", () => {
+    const p = plan([
+      {
+        id: id(20),
+        kind: "video",
+        items: [
+          clip(30, 0, 60),
+          {
+            id: id(31),
+            kind: "image",
+            range: range(30, 60),
+            assetId: LOGO,
+            transform: {
+              ...transform,
+              positionXPermille: 250,
+              scaleXPermille: 500,
+              scaleYPermille: 500,
+              opacityPermille: 800,
+            },
+          },
+        ],
+      },
+      { id: id(23), kind: "graphics", items: [graphic] },
+    ]);
+    expect(p.inputs).toEqual([
+      ["-ss", "0.500000", "-t", "2.000000", "-i", "C:/m/clip.mp4"],
+      ["-loop", "1", "-t", "1.000000", "-i", "C:/m/logo.png"],
+      ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "540x960", "-r", "30/1", "-i", "pipe:0"],
+    ]);
+    expect(p.videoFilter.split(";")).toEqual(GOLDEN);
+    expect(p.graphics).toMatchObject({ inputIndex: 2, endFrame: 30 });
+    expect(p.audio).toBeNull();
+    expect(p.measureArgs()).toBeNull();
+  });
+
+  test("graphics input only when graphics or captions are visible", () => {
+    const base: Track = { id: id(20), kind: "video", items: [clip(30, 0, 60)] };
+    expect(plan([base]).graphics).toBeNull();
+    expect(plan([base]).args().join(" ")).not.toContain("pipe:0");
+    expect(
+      plan([base, { id: id(23), kind: "graphics", hidden: true, items: [graphic] }]).graphics,
+    ).toBeNull();
+    const caption: Track = {
+      id: id(24),
+      kind: "caption",
+      items: [{ id: id(41), kind: "caption", range: range(10, 50), text: "hi" }],
+    };
+    const p = plan([base, caption], "export");
+    expect(p.graphics).toMatchObject({ endFrame: 50 });
+    expect(p.inputs[1]).toContain("1080x1920");
+  });
+
+  test("hidden video tracks draw nothing", () => {
+    const p = plan([{ id: id(20), kind: "video", hidden: true, items: [clip(30, 0, 60)] }]);
+    expect(p.inputs).toEqual([]);
+    expect(p.videoFilter).toStartWith(
+      "color=c=black:s=540x960:r=30/1:d=2.000000[base];[base]scale=",
+    );
+  });
+});
+
+describe("audio mix", () => {
+  test("per-track gain, item delay and loudnorm tail", () => {
+    const p = plan([music({ gainMilliDecibels: -6_500 }), voice()]);
+    expect(p.audio!.inputs[0]).toEqual([
+      "-vn",
+      "-ss",
+      "0.000000",
+      "-t",
+      "3.000000",
+      "-i",
+      "C:/m/song.wav",
+    ]);
+    const parts = p.audio!.filter.split(";");
+    expect(parts[0]).toBe(
+      "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=3.000000,asetpts=PTS-STARTPTS[a0]",
+    );
+    expect(parts[1]).toEndWith("asetpts=PTS-STARTPTS,adelay=delays=48000S:all=1[a1]");
+    expect(parts[2]).toBe("[a0]volume=-6.500dB[t0]");
+    expect(parts.at(-1)).toBe(
+      "[t0][t1]amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=3.000000,atrim=duration=3.000000,loudnorm=I=-16.0:TP=-1.5:LRA=11.0,aresample=48000[amix]",
+    );
+    expect(p.measureArgs()!.join(" ")).toContain(
+      "LRA=11.0:print_format=json,aresample=48000[amix] -map [amix] -f null -",
+    );
+  });
+
+  test("mute and solo", () => {
+    expect(plan([music({ muted: true }), voice()]).audio!.inputs.map((i) => i.at(-1))).toEqual([
+      "C:/m/voice.wav",
+    ]);
+    expect(plan([music(), voice({ solo: true })]).audio!.inputs.map((i) => i.at(-1))).toEqual([
+      "C:/m/voice.wav",
+    ]);
+    expect(
+      plan([
+        music({ muted: true }),
+        voice({ muted: true }),
+        { id: id(20), kind: "video", items: [clip(30, 0, 60)] },
+      ]).audio,
+    ).toBeNull();
+  });
+
+  test("fades become tri afades", () => {
+    const track = music();
+    (track.items[0] as Extract<TimelineItem, { kind: "audio" }>).fades = {
+      inFrames: 15,
+      outFrames: 30,
+    };
+    expect(plan([track]).audio!.filter).toContain(
+      "afade=t=in:st=0.000000:d=0.500000:curve=tri,afade=t=out:st=2.000000:d=1.000000:curve=tri",
+    );
+  });
+
+  test("ducking splits the key bus, pads the key and maps depth to a threshold", () => {
+    const ducking = {
+      sidechainTrackIds: [id(22)],
+      depthMilliDecibels: -9_000,
+      attackMs: 20,
+      releaseMs: 250,
+    };
+    const parts = plan([music({ ducking }), voice()]).audio!.filter.split(";");
+    expect(parts.slice(2)).toEqual([
+      "[a0]anull[t0]",
+      "[a1]anull[t1]",
+      "[t1]asplit=2[t1s0][t1s1]",
+      "[t1s0]apad=whole_dur=3.000000[k0]",
+      `[t0][k0]sidechaincompress=threshold=${duckingThreshold(-9_000).toFixed(6)}:ratio=8:attack=20:release=250[d0]`,
+      "[d0][t1s1]amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=3.000000,atrim=duration=3.000000,loudnorm=I=-16.0:TP=-1.5:LRA=11.0,aresample=48000[amix]",
+    ]);
+    // A muted key track means no ducking, not an error.
+    expect(plan([music({ ducking }), voice({ muted: true })]).audio!.filter).not.toContain(
+      "sidechaincompress",
+    );
+  });
+
+  test("threshold from depth, clamped to FFmpeg's range", () => {
+    expect(duckingThreshold(-9_000)).toBeCloseTo(10 ** ((-18 - 9 / 0.875) / 20), 12);
+    expect(duckingThreshold(-96_000)).toBe(0.000976563);
+    expect(duckingThreshold(0)).toBeCloseTo(0.125893, 6);
+  });
+});
+
+describe("errors are loud", () => {
+  test("each code", () => {
+    expect(codeOf(() => plan([]))).toBe("empty_sequence");
+    expect(
+      codeOf(() =>
+        plan([
+          {
+            id: id(20),
+            kind: "video",
+            items: [
+              {
+                ...clip(30, 0, 30),
+                source: { kind: "sequence", sequenceId: id(11) },
+              } as TimelineItem,
+            ],
+          },
+        ]),
+      ),
+    ).toBe("nested_sequence_unsupported");
+    const midi: TimelineItem = {
+      id: id(50),
+      kind: "midi",
+      range: range(0, 30),
+      ticksPerQuarter: 480,
+      lengthTicks: 480,
+      tempoMap: [{ tick: 0, microsecondsPerQuarter: 500_000 }],
+      instrumentId: "piano",
+      notes: [],
+      gainMilliDecibels: 0,
+    };
+    expect(codeOf(() => plan([{ id: id(21), kind: "audio", items: [midi] }]))).toBe(
+      "midi_needs_stem",
+    );
+    expect(
+      codeOf(() => plan([{ id: id(21), kind: "audio", muted: true, items: [midi] }, voice()])),
+    ).toBeNull();
+    expect(
+      codeOf(() => plan([{ id: id(21), kind: "audio", items: [sound(32, CLIP, 0, 30)] }])),
+    ).toBe("missing_media");
+    expect(
+      codeOf(() =>
+        compileRenderPlan({
+          project: project([music()]),
+          sequenceId: SEQ,
+          media: new Map(),
+          quality: "draft",
+          encoder: "libx264",
+          outPath: "C:/o.mp4",
+        }),
+      ),
+    ).toBe("missing_media");
+  });
+});
+
+test("parseLoudnorm reads the last JSON block", () => {
+  const stderr = `[Parsed_loudnorm_0 @ 0x1]\n{\n\t"input_i" : "-27.61",\n\t"input_tp" : "-4.47",\n\t"input_lra" : "18.06",\n\t"input_thresh" : "-39.20",\n\t"output_i" : "-16.58",\n\t"target_offset" : "0.58"\n}\n`;
+  expect(parseLoudnorm(stderr)).toEqual({
+    inputI: "-27.61",
+    inputTp: "-4.47",
+    inputLra: "18.06",
+    inputThresh: "-39.20",
+    targetOffset: "0.58",
+  });
+  expect(parseLoudnorm(stderr.replace('"-27.61"', '"-inf"'))).toBeNull();
+  expect(parseLoudnorm("no json here")).toBeNull();
+});
+
+test("encoderArgs output is unchanged by the codec/colour split", () => {
+  expect(encoderArgs("h264_mf")).toEqual([
+    "-c:v",
+    "h264_mf",
+    "-hw_encoding",
+    "1",
+    "-profile:v",
+    "100",
+    "-b:v",
+    "12007k",
+    "-vf",
+    "scale=out_color_matrix=bt709:out_range=tv,format=nv12,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+    "-colorspace",
+    "bt709",
+    "-color_primaries",
+    "bt709",
+    "-color_trc",
+    "bt709",
+    "-color_range",
+    "tv",
+  ]);
+});
+
+const GOLDEN = [
+  "color=c=black:s=540x960:r=30/1:d=2.000000[base]",
+  "[0:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,setpts=PTS+0.000000/TB[v0]",
+  "[base][v0]overlay=x=0:y=0:format=auto:eof_action=pass:enable='gte(t\\,0.000000)*lt(t\\,2.000000)'[c0]",
+  "[1:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,scale=w='max(1\\,round(iw*0.5))':h='max(1\\,round(ih*0.5))':flags=lanczos,colorchannelmixer=aa=0.8,fps=30/1,setpts=PTS+1.000000/TB[v1]",
+  "[c0][v1]overlay=x='(main_w-overlay_w)/2+main_w*0.25':y='(main_h-overlay_h)/2':format=auto:eof_action=pass:enable='gte(t\\,1.000000)*lt(t\\,2.000000)'[c1]",
+  "[c1][2:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]",
+  "[g]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]",
+];
