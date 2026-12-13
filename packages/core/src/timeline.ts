@@ -263,6 +263,105 @@ function checkKeyframes(
   });
 }
 
+type ItemContext = {
+  sequenceId: string;
+  sameRate: (time: { rateNumerator: number; rateDenominator: number }) => boolean;
+  assets: ReadonlyMap<string, Asset>;
+  sequenceIds: ReadonlySet<string>;
+  edges: Set<string>;
+  issue: (message: string, path: Path) => void;
+};
+
+const itemLength = (item: TimelineItem) => item.range.out.value - item.range.in.value;
+
+function checkAsset(
+  kind: keyof typeof assetMediaForItem,
+  assetId: string,
+  path: Path,
+  ctx: ItemContext,
+): void {
+  const asset = ctx.assets.get(assetId);
+  if (!asset) ctx.issue("Asset does not exist", path);
+  else if (!(assetMediaForItem[kind] as readonly string[]).includes(asset.media)) {
+    ctx.issue(`A ${kind} item cannot use a ${asset.media} asset`, path);
+  }
+}
+
+function checkMediaSource(item: VideoItem | AudioItem, itemPath: Path, ctx: ItemContext): void {
+  if (!ctx.sameRate(item.sourceIn)) {
+    ctx.issue("Item sourceIn must use the sequence rate", [...itemPath, "sourceIn"]);
+  }
+  if (item.source.kind === "asset") {
+    checkAsset(item.kind, item.source.assetId, [...itemPath, "source", "assetId"], ctx);
+  } else if (!ctx.sequenceIds.has(item.source.sequenceId)) {
+    ctx.issue("Nested sequence does not exist", [...itemPath, "source", "sequenceId"]);
+  } else {
+    ctx.edges.add(`${ctx.sequenceId}>${item.source.sequenceId}`);
+  }
+}
+
+function checkVisualKeyframes(
+  item: VideoItem | ImageItem | CaptionItem | GraphicsItem,
+  itemPath: Path,
+  ctx: ItemContext,
+): void {
+  if (!item.keyframes) return;
+  if (item.kind === "video" || item.kind === "image") {
+    item.keyframes.forEach((key, i) => {
+      if (key.property === "opacityPermille") {
+        ctx.issue(
+          "Video and image items can key position, scale and rotation; opacity stays on the transform",
+          [...itemPath, "keyframes", i, "property"],
+        );
+      }
+    });
+  }
+  checkKeyframes(item.keyframes, itemLength(item), [...itemPath, "keyframes"], ctx.issue);
+}
+
+function checkMidi(item: MidiItem, itemPath: Path, issue: ItemContext["issue"]): void {
+  if (item.tempoMap[0]?.tick !== 0) {
+    issue("Tempo map must start at tick 0", [...itemPath, "tempoMap", 0, "tick"]);
+  }
+  for (let p = 1; p < item.tempoMap.length; p++) {
+    if (item.tempoMap[p]!.tick <= item.tempoMap[p - 1]!.tick) {
+      issue("Tempo map ticks must strictly increase", [...itemPath, "tempoMap", p, "tick"]);
+    }
+  }
+  item.notes.forEach((note, n) => {
+    if (note.startTick + note.durationTicks > item.lengthTicks) {
+      issue("MIDI note must end within the item", [...itemPath, "notes", n]);
+    }
+  });
+}
+
+// Per-kind rules; order within each case matches the order issues are reported.
+function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
+  switch (item.kind) {
+    case "video":
+      checkMediaSource(item, itemPath, ctx);
+      checkVisualKeyframes(item, itemPath, ctx);
+      break;
+    case "audio":
+      checkMediaSource(item, itemPath, ctx);
+      if (item.fades && item.fades.inFrames + item.fades.outFrames > itemLength(item)) {
+        ctx.issue("Fades cannot be longer than the item", [...itemPath, "fades"]);
+      }
+      break;
+    case "image":
+      checkVisualKeyframes(item, itemPath, ctx);
+      checkAsset("image", item.assetId, [...itemPath, "assetId"], ctx);
+      break;
+    case "caption":
+    case "graphics":
+      checkVisualKeyframes(item, itemPath, ctx);
+      break;
+    case "midi":
+      checkMidi(item, itemPath, ctx.issue);
+      break;
+  }
+}
+
 function checkSequence(
   sequence: Sequence,
   sequencePath: Path,
@@ -275,6 +374,14 @@ function checkSequence(
   const sameRate = (time: { rateNumerator: number; rateDenominator: number }) =>
     time.rateNumerator === rate.numerator && time.rateDenominator === rate.denominator;
   const audioTrackIds = new Set(sequence.tracks.filter((t) => t.kind === "audio").map((t) => t.id));
+  const ctx: ItemContext = {
+    sequenceId: sequence.id,
+    sameRate,
+    assets,
+    sequenceIds,
+    edges,
+    issue,
+  };
 
   sequence.tracks.forEach((track, j) => {
     const trackPath = [...sequencePath, "tracks", j];
@@ -301,72 +408,7 @@ function checkSequence(
         issue("Item range must use the sequence rate", [...itemPath, "range"]);
       }
 
-      const checkAsset = (assetId: string, media: readonly string[], path: Path) => {
-        const asset = assets.get(assetId);
-        if (!asset) issue("Asset does not exist", path);
-        else if (!media.includes(asset.media)) {
-          issue(`A ${item.kind} item cannot use a ${asset.media} asset`, path);
-        }
-      };
-
-      if (item.kind === "video" || item.kind === "audio") {
-        if (!sameRate(item.sourceIn)) {
-          issue("Item sourceIn must use the sequence rate", [...itemPath, "sourceIn"]);
-        }
-        if (item.source.kind === "asset") {
-          checkAsset(item.source.assetId, assetMediaForItem[item.kind], [
-            ...itemPath,
-            "source",
-            "assetId",
-          ]);
-        } else if (!sequenceIds.has(item.source.sequenceId)) {
-          issue("Nested sequence does not exist", [...itemPath, "source", "sequenceId"]);
-        } else {
-          edges.add(`${sequence.id}>${item.source.sequenceId}`);
-        }
-      }
-      if (item.kind === "audio" && item.fades) {
-        const length = item.range.out.value - item.range.in.value;
-        if (item.fades.inFrames + item.fades.outFrames > length) {
-          issue("Fades cannot be longer than the item", [...itemPath, "fades"]);
-        }
-      }
-      if ((item.kind === "video" || item.kind === "image") && item.keyframes) {
-        item.keyframes.forEach((key, i) => {
-          if (key.property === "opacityPermille") {
-            issue(
-              "Video and image items can key position, scale and rotation; opacity stays on the transform",
-              [...itemPath, "keyframes", i, "property"],
-            );
-          }
-        });
-      }
-      if (item.kind !== "audio" && item.kind !== "midi" && item.keyframes) {
-        checkKeyframes(
-          item.keyframes,
-          item.range.out.value - item.range.in.value,
-          [...itemPath, "keyframes"],
-          issue,
-        );
-      }
-      if (item.kind === "image") {
-        checkAsset(item.assetId, assetMediaForItem.image, [...itemPath, "assetId"]);
-      }
-      if (item.kind === "midi") {
-        if (item.tempoMap[0]?.tick !== 0) {
-          issue("Tempo map must start at tick 0", [...itemPath, "tempoMap", 0, "tick"]);
-        }
-        for (let p = 1; p < item.tempoMap.length; p++) {
-          if (item.tempoMap[p]!.tick <= item.tempoMap[p - 1]!.tick) {
-            issue("Tempo map ticks must strictly increase", [...itemPath, "tempoMap", p, "tick"]);
-          }
-        }
-        item.notes.forEach((note, n) => {
-          if (note.startTick + note.durationTicks > item.lengthTicks) {
-            issue("MIDI note must end within the item", [...itemPath, "notes", n]);
-          }
-        });
-      }
+      checkItem(item, itemPath, ctx);
     });
   });
 }
