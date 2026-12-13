@@ -1,0 +1,11 @@
+{
+  "id": "5551722-f677-48a6-9287-39c0aafd9ac1",
+  "status": "queued",
+  "audio_url": "https://cdn.assemblyai.com/upload/4b1f9a52-6d3e-4c8a-9f0e-2a7b5c1d8e90",
+  "speech_models": ["assemblyai-stt-3-7", "universal-2"],
+  "language_detection": true,
+  "speaker_labels": true,
+  "disfluencies": true,
+  "text": null,
+  "words": null
+}

@@ -1,0 +1,333 @@
+// AssemblyAI transcription (ported from supa 7de30c35 crates/analysis/src/assemblyai_transcription.rs):
+// FFmpeg extracts mono 16 kHz FLAC, which is uploaded, transcribed, polled, then always deleted.
+// The key goes only into the authorization header; logs carry id, outcome, delete status and timings.
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { inputPath } from "@ummea/core";
+import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
+
+export const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
+// assemblyai-stt-3-7 handles its 32 languages; universal-2 covers the rest (owner decision 2026-12-12).
+export const SPEECH_MODELS = ["assemblyai-stt-3-7", "universal-2"] as const;
+export const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
+const MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024;
+const MAX_SMALL_BODY_BYTES = 1024 * 1024;
+const MAX_ATTEMPTS = 4;
+
+export type TranscriptErrorCode =
+  | "assemblyai_key_missing"
+  | "assemblyai_key_rejected"
+  | "assemblyai_unavailable"
+  | "assemblyai_failed"
+  | "cancelled";
+
+const MESSAGES: Record<TranscriptErrorCode, string> = {
+  assemblyai_key_missing: "No AssemblyAI key is saved",
+  assemblyai_key_rejected: "AssemblyAI rejected the key",
+  assemblyai_unavailable: "AssemblyAI is unavailable right now",
+  assemblyai_failed: "AssemblyAI could not transcribe the audio",
+  cancelled: "Transcription was cancelled",
+};
+
+// Fixed messages only: provider text and the key are never echoed.
+export class TranscriptError extends Error {
+  constructor(readonly code: TranscriptErrorCode) {
+    super(MESSAGES[code]);
+    this.name = "TranscriptError";
+  }
+}
+
+export type Timing = {
+  pollMs: number;
+  backoffBaseMs: number;
+  backoffCapMs: number;
+  retryAfterCapMs: number;
+  deadlineMs: number;
+  deleteTimeoutMs: number;
+};
+
+export const DEFAULT_TIMING: Timing = {
+  pollMs: 3_000,
+  backoffBaseMs: 1_000,
+  backoffCapMs: 30_000,
+  retryAfterCapMs: 60_000,
+  deadlineMs: 60 * 60_000,
+  deleteTimeoutMs: 30_000,
+};
+
+export type Word = {
+  text: string;
+  startMs: number;
+  endMs: number;
+  confidence?: number;
+  speaker?: string;
+};
+
+export type Transcript = {
+  languageCode: string | null;
+  speechModel: string | null;
+  text: string;
+  words: Word[];
+};
+
+export type TranscribeOptions = {
+  audio: Uint8Array<ArrayBuffer>;
+  durationMs: number;
+  getKey: () => Promise<string | null>;
+  fetch?: typeof globalThis.fetch;
+  timing?: Partial<Timing>;
+  signal?: AbortSignal;
+  log?: Log;
+  baseUrl?: string;
+};
+
+const elapsed = (started: number) => Math.round(performance.now() - started);
+
+export async function extractFlac(
+  ffmpeg: string,
+  source: string,
+  tmpDir: string,
+  options: { signal?: AbortSignal; log?: Log; run?: typeof runFfmpeg } = {},
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { run = runFfmpeg, signal, log } = options;
+  const dir = mkdtempSync(join(tmpDir, "assemblyai-audio-"));
+  try {
+    const out = join(dir, "input.flac");
+    const args = ["-i", inputPath(source), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000"];
+    try {
+      await run(ffmpeg, [...args, "-c:a", "flac", "-f", "flac", "-y", out], {
+        signal,
+        log,
+        label: "extract flac",
+      });
+    } catch (error) {
+      if (error instanceof FfmpegError && error.code === "cancelled")
+        throw new TranscriptError("cancelled");
+      throw error;
+    }
+    const size = statSync(out).size;
+    if (size === 0 || size > MAX_UPLOAD_BYTES)
+      throw new Error(`extracted audio is ${size === 0 ? "empty" : "over 512 MiB"}`);
+    return new Uint8Array(await Bun.file(out).arrayBuffer());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+type RawWord = {
+  text?: unknown;
+  start?: unknown;
+  end?: unknown;
+  confidence?: unknown;
+  speaker?: unknown;
+};
+type RawTranscript = {
+  status?: unknown;
+  text?: unknown;
+  words?: RawWord[] | null;
+  language_code?: unknown;
+  speech_model_used?: unknown;
+};
+
+export function mapWords(response: RawTranscript, durationMs: number): Transcript {
+  if (!Number.isFinite(durationMs) || durationMs < 1)
+    throw new TranscriptError("assemblyai_failed");
+  const text = typeof response.text === "string" ? response.text.trim() : "";
+  const raw = Array.isArray(response.words) ? response.words : [];
+  const speakers: string[] = [];
+  const words: Word[] = [];
+  for (const w of raw) {
+    const wordText = typeof w.text === "string" ? w.text.trim() : "";
+    if (!wordText) continue;
+    if (typeof w.start !== "number" || typeof w.end !== "number")
+      throw new TranscriptError("assemblyai_failed");
+    let start = Math.min(Math.max(Math.round(w.start), 0), durationMs - 1);
+    let end = Math.min(Math.max(Math.round(w.end), 0), durationMs);
+    if (end <= start) {
+      end = Math.min(start + 1, durationMs);
+      start = end - 1;
+    }
+    const word: Word = { text: wordText, startMs: start, endMs: end };
+    const c = w.confidence;
+    if (typeof c === "number" && c >= 0 && c <= 1) word.confidence = c;
+    if (typeof w.speaker === "string" && w.speaker) {
+      let index = speakers.indexOf(w.speaker);
+      if (index < 0) index = speakers.push(w.speaker) - 1;
+      word.speaker = `speaker_${index}`;
+    }
+    words.push(word);
+  }
+  // No words and no text is silence; text without words can't be timed.
+  if (words.length === 0 && text) throw new TranscriptError("assemblyai_failed");
+  return {
+    languageCode: typeof response.language_code === "string" ? response.language_code : null,
+    speechModel: typeof response.speech_model_used === "string" ? response.speech_model_used : null,
+    text,
+    words,
+  };
+}
+
+function retryAfterMs(response: Response): number | null {
+  const value = response.headers.get("retry-after")?.trim();
+  return value && /^\d+$/.test(value) ? Number(value) * 1000 : null;
+}
+
+export async function transcribe(options: TranscribeOptions): Promise<Transcript> {
+  const timing = { ...DEFAULT_TIMING, ...options.timing };
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const base = options.baseUrl ?? ASSEMBLYAI_BASE_URL;
+  const { signal, log } = options;
+  const started = performance.now();
+  const deadlineAt = started + timing.deadlineMs;
+
+  if (signal?.aborted) throw new TranscriptError("cancelled");
+  if (options.audio.byteLength === 0 || options.audio.byteLength > MAX_UPLOAD_BYTES)
+    throw new TranscriptError("assemblyai_failed");
+  let key: string | null;
+  try {
+    key = await options.getKey();
+  } catch {
+    key = null;
+  }
+  if (!key) throw new TranscriptError("assemblyai_key_missing");
+  // A key fetch() can't put in a header would make it throw with the value; reject it first.
+  if (!/^[\x21-\x7e]+$/.test(key)) throw new TranscriptError("assemblyai_key_rejected");
+  const authorization = key;
+
+  const stopReason = () =>
+    signal?.aborted
+      ? new TranscriptError("cancelled")
+      : performance.now() >= deadlineAt
+        ? new TranscriptError("assemblyai_unavailable")
+        : null;
+
+  const pause = (ms: number) =>
+    new Promise<void>((resolve, reject) => {
+      const remaining = deadlineAt - performance.now();
+      if (remaining <= 0) return reject(new TranscriptError("assemblyai_unavailable"));
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new TranscriptError("cancelled"));
+      };
+      const timer = setTimeout(
+        () => {
+          signal?.removeEventListener("abort", onAbort);
+          if (ms > remaining) reject(new TranscriptError("assemblyai_unavailable"));
+          else resolve();
+        },
+        Math.min(ms, remaining),
+      );
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+
+  // One request with retries for 429, 5xx and network errors.
+  async function send(
+    method: string,
+    path: string,
+    maxBytes: number,
+    body?: { data: BodyInit; type: string },
+  ): Promise<unknown> {
+    let backoff = timing.backoffBaseMs;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const stop = stopReason();
+      if (stop) throw stop;
+      const deadline = AbortSignal.timeout(Math.max(1, deadlineAt - performance.now()));
+      const headers: Record<string, string> = { authorization };
+      if (body) headers["content-type"] = body.type;
+      let wait: number | null = null;
+      try {
+        const response = await doFetch(`${base}${path}`, {
+          method,
+          headers,
+          body: body?.data,
+          redirect: "manual",
+          signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        });
+        const status = response.status;
+        if (status >= 200 && status < 300) {
+          const bytes = await response.arrayBuffer();
+          if (bytes.byteLength > maxBytes) throw new TranscriptError("assemblyai_failed");
+          try {
+            return JSON.parse(new TextDecoder().decode(bytes));
+          } catch {
+            throw new TranscriptError("assemblyai_failed");
+          }
+        }
+        await response.body?.cancel().catch(() => {});
+        if (status === 401 || status === 403) throw new TranscriptError("assemblyai_key_rejected");
+        if (status !== 429 && status < 500) throw new TranscriptError("assemblyai_failed");
+        const after = retryAfterMs(response);
+        wait = after === null ? backoff : Math.min(after, timing.retryAfterCapMs);
+      } catch (error) {
+        if (error instanceof TranscriptError) throw error;
+        const stop = stopReason();
+        if (stop) throw stop;
+        wait = backoff; // network error
+      }
+      if (attempt === MAX_ATTEMPTS) break;
+      await pause(wait);
+      backoff = Math.min(backoff * 2, timing.backoffCapMs);
+    }
+    throw new TranscriptError("assemblyai_unavailable");
+  }
+
+  const upload = (await send("POST", "/v2/upload", MAX_SMALL_BODY_BYTES, {
+    data: options.audio,
+    type: "application/octet-stream",
+  })) as { upload_url?: unknown };
+  if (typeof upload?.upload_url !== "string" || !upload.upload_url)
+    throw new TranscriptError("assemblyai_failed");
+  const uploadedMs = elapsed(started);
+
+  const request = {
+    audio_url: upload.upload_url,
+    speech_models: SPEECH_MODELS,
+    language_detection: true,
+    speaker_labels: true,
+    // Keeps "um"/"uh" for the filler-word tools.
+    disfluencies: true,
+  };
+  const submitted = (await send("POST", "/v2/transcript", MAX_SMALL_BODY_BYTES, {
+    data: JSON.stringify(request),
+    type: "application/json",
+  })) as { id?: unknown };
+  const id = submitted?.id;
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id))
+    throw new TranscriptError("assemblyai_failed");
+
+  let outcome = "completed";
+  try {
+    for (;;) {
+      const response = (await send(
+        "GET",
+        `/v2/transcript/${id}`,
+        MAX_TRANSCRIPT_BYTES,
+      )) as RawTranscript;
+      if (response?.status === "completed") return mapWords(response, options.durationMs);
+      if (response?.status !== "queued" && response?.status !== "processing")
+        throw new TranscriptError("assemblyai_failed");
+      await pause(timing.pollMs);
+    }
+  } catch (error) {
+    outcome = error instanceof TranscriptError ? error.code : "assemblyai_failed";
+    throw error;
+  } finally {
+    // Best effort, even after cancel: deleting the transcript also deletes the upload.
+    let deleted = "unsent";
+    try {
+      const response = await doFetch(`${base}/v2/transcript/${id}`, {
+        method: "DELETE",
+        headers: { authorization },
+        redirect: "manual",
+        signal: AbortSignal.timeout(timing.deleteTimeoutMs),
+      });
+      deleted = String(response.status);
+      await response.body?.cancel().catch(() => {});
+    } catch {
+      // logged as unsent
+    }
+    log?.(
+      `assemblyai transcript ${id}: outcome ${outcome}, delete status ${deleted}, done in ${elapsed(started)} ms (upload ${uploadedMs} ms)`,
+    );
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "5551722-f677-48a6-9287-39c0aafd9ac1",
+  "status": "completed",
+  "language_code": "en",
+  "speech_model_used": "assemblyai-stt-3-7",
+  "audio_duration": 3,
+  "text": "Um, so welcome back. Thanks!",
+  "words": [
+    { "text": "Um,", "start": 120, "end": 380, "confidence": 0.91, "speaker": "B" },
+    { "text": "so", "start": 400, "end": 560, "confidence": 0.98, "speaker": "B" },
+    { "text": "welcome", "start": 580, "end": 990, "confidence": 0.99, "speaker": "B" },
+    { "text": "back.", "start": 1000, "end": 1320, "confidence": 1.4, "speaker": "B" },
+    { "text": "Thanks!", "start": 2900, "end": 3400, "confidence": 0.95, "speaker": "A" }
+  ],
+  "error": null
+}
