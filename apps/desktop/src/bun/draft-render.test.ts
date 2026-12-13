@@ -1,13 +1,41 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DEFAULT_STYLE_PRESET, type Project, type Sequence } from "@ummea/core";
 import { createDraftRenderer, draftName } from "./draft-render";
 import type { Snapshot } from "./journal";
+import * as renderModule from "./render";
 
 const work = mkdtempSync(join(tmpdir(), "ummea-draft-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
+afterEach(() => mock.restore());
+
+// A fake render that writes its output, so no FFmpeg run is needed.
+function fakeRender(projectId: string) {
+  spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
+    writeFileSync(options.outPath, "video");
+    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0 };
+  });
+  return createDraftRenderer({
+    load: () => ({ project: {} as Project, revision: 1 }) as Snapshot,
+    pickSequence: () =>
+      ({
+        id: "seq",
+        width: 160,
+        height: 90,
+        tracks: [
+          { items: [{ range: { out: { value: 30, rateNumerator: 30, rateDenominator: 1 } } }] },
+        ],
+      }) as unknown as Sequence,
+    appDataDir: work,
+    projectId,
+    toolsDir: work,
+    log: () => {},
+    style: DEFAULT_STYLE_PRESET,
+  });
+}
 
 test("a style.mix change at the same revision names a different draft", async () => {
   const sequence = { id: "seq", width: 1920, height: 1080 } as Sequence;
@@ -36,4 +64,30 @@ test("a style.mix change at the same revision names a different draft", async ()
   expect(a.path).not.toBe(b.path);
   expect(a.ms).toBeNull();
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).toBe(draftName(3, "seq", DEFAULT_STYLE_PRESET));
+});
+
+test("a failed rename removes the part file and rethrows", async () => {
+  const draft = fakeRender("rename-fails");
+  spyOn(fs, "renameSync").mockImplementation(() => {
+    throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+  });
+  await expect(draft(undefined, new AbortController().signal)).rejects.toThrow("EBUSY");
+  const left = readdirSync(join(work, "drafts", "rename-fails"));
+  expect(left.filter((file) => file.endsWith(".part.mp4"))).toEqual([]);
+});
+
+test("the first draft sweeps part files older than an hour and keeps younger ones", async () => {
+  const dir = join(work, "drafts", "sweep");
+  mkdirSync(dir, { recursive: true });
+  const stale = join(dir, "r0-seq-x.old.part.mp4");
+  const live = join(dir, "r0-seq-x.live.part.mp4");
+  writeFileSync(stale, "");
+  writeFileSync(live, "");
+  const twoHoursAgo = (Date.now() - 2 * 60 * 60 * 1000) / 1000;
+  utimesSync(stale, twoHoursAgo, twoHoursAgo);
+  const drafted = await fakeRender("sweep")(undefined, new AbortController().signal);
+  const left = readdirSync(dir);
+  expect(left).not.toContain("r0-seq-x.old.part.mp4");
+  expect(left).toContain("r0-seq-x.live.part.mp4");
+  expect(left).toContain(basename(drafted.path));
 });

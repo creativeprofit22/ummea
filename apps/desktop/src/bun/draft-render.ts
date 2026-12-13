@@ -1,6 +1,6 @@
 // Draft renders for the video tools: one file per revision and sequence, shared by concurrent callers.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_BUILD,
@@ -32,11 +32,26 @@ export function draftName(revision: number, sequenceId: string, style: ReadonlyS
   return `r${revision}-${sequenceId}-${hash}`;
 }
 
+// Old enough that no live instance is still writing it; younger parts may belong to another instance.
+const STALE_PART_MS = 60 * 60 * 1000;
+
+// Removes part files left by a crash or a failed rename; files that can't be removed are left for next launch.
+function sweepStaleParts(dir: string, now = Date.now()) {
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith(".part.mp4")) continue;
+    const full = join(dir, file);
+    try {
+      if (now - statSync(full).mtimeMs > STALE_PART_MS) rmSync(full, { force: true });
+    } catch {}
+  }
+}
+
 type Drafting = { promise: Promise<number>; controller: AbortController; waiters: number };
 
 export function createDraftRenderer(deps: DraftRendererDeps) {
   // Concurrent callers for one draft share a render; it is cancelled only once all of them abort.
   const drafting = new Map<string, Drafting>();
+  let swept = false;
 
   function share(path: string, start: (signal: AbortSignal) => Promise<number>) {
     let entry = drafting.get(path);
@@ -89,6 +104,10 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
       throw new Error(`Sequence ${sequence.id} is empty. Add items with edit_timeline.`);
     const { entry, joined } = share(path, async (shared) => {
       mkdirSync(dir, { recursive: true });
+      if (!swept) {
+        swept = true;
+        sweepStaleParts(dir);
+      }
       // Unique per render so another app instance drafting the same revision never shares it.
       const part = join(dir, `${name}.${crypto.randomUUID()}.part.mp4`);
       const result = await render(project, sequence.id, {
@@ -99,7 +118,12 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         style: deps.style,
         signal: shared,
       });
-      renameSync(part, path);
+      try {
+        renameSync(part, path);
+      } catch (error) {
+        rmSync(part, { force: true });
+        throw error;
+      }
       return result.ms;
     });
     const ms = await wait(path, entry, signal);
