@@ -247,6 +247,21 @@ test("a font that fails to load rejects the render before FFmpeg starts", async 
   }
 });
 
+test("an item pointing at a missing asset names that asset before FFmpeg starts", async () => {
+  const spawn = spyOn(ffmpeg, "runFfmpeg");
+  try {
+    const p = project([clipTrack(30)]);
+    const missing = { ...p, assets: p.assets.filter((a) => a.id !== CLIP) };
+    const out = join(dir, "missing-asset.mp4");
+    await expect(
+      render(missing, SEQ, { quality: "draft", outPath: out, toolsDir, log }),
+    ).rejects.toThrow(`asset ${CLIP} is used on the timeline but missing from the project`);
+    expect(spawn).not.toHaveBeenCalled();
+  } finally {
+    spawn.mockRestore();
+  }
+});
+
 describe("render", () => {
   test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {
     for (const target of [-16, -23]) {

@@ -493,6 +493,14 @@ export type Track = z.infer<typeof trackSchema>;
 export type Sequence = z.infer<typeof sequenceSchema>;
 export type Project = z.infer<typeof projectSchema>;
 
+// The asset an item plays, or null for items without media and nested-sequence sources.
+export function itemAssetId(item: TimelineItem): string | null {
+  if (item.kind === "image") return item.assetId;
+  if ((item.kind === "video" || item.kind === "audio") && item.source.kind === "asset")
+    return item.source.assetId;
+  return null;
+}
+
 // Where a sequence ends: the latest item out point across all tracks (0 when empty).
 export function sequenceEndFrame(sequence: Sequence): number {
   return Math.max(0, ...sequence.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)));

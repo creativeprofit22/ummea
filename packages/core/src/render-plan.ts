@@ -15,7 +15,7 @@ import type { OverlayItem } from "./draw";
 import { DEFAULT_STYLE_PRESET, type StylePreset } from "./style-preset";
 import { keyframeExpression, keyframeRuns } from "./keyframes";
 import { framesToMicroseconds, rationalTimeToMicroseconds, type FrameRange } from "./time";
-import { sequenceEndFrame } from "./timeline";
+import { itemAssetId, sequenceEndFrame } from "./timeline";
 import type {
   ImageItem,
   Keyframe,
@@ -649,10 +649,12 @@ function collectItems(
       }
       const startUs = us(item.range.in.value);
       const lenUs = us(item.range.out.value) - startUs;
+      // graphics, caption and midi are handled above, so null here means a nested sequence
+      const assetId = itemAssetId(item);
       if (item.kind === "audio") {
         if (!audible(track)) continue;
-        if (item.source.kind !== "asset") throw nested(item.id);
-        const { path } = assetFor(item.source.assetId, "audio", item.id);
+        if (assetId === null) throw nested(item.id);
+        const { path } = assetFor(assetId, "audio", item.id);
         audioSources.push({
           trackId: track.id,
           source: {
@@ -666,11 +668,7 @@ function collectItems(
         continue;
       }
       // video or image
-      let assetId: string;
-      if (item.kind === "video") {
-        if (item.source.kind !== "asset") throw nested(item.id);
-        assetId = item.source.assetId;
-      } else assetId = item.assetId;
+      if (assetId === null) throw nested(item.id);
       const { path, info } = assetFor(assetId, "video", item.id);
       const sourceInUs =
         item.kind === "video"

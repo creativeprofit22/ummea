@@ -9,9 +9,11 @@ import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   drawGraphicsFrame,
+  itemAssetId,
   motionBlurFrom,
   NO_MOTION_BLUR,
   parseLoudnorm,
+  RenderPlanError,
   transformAt,
   type Encoder,
   type LoudnessMeasured,
@@ -225,14 +227,9 @@ export function graphicsFrames(
 }
 
 function usedAssetIds(project: Project, sequenceId: string): string[] {
-  const ids = new Set<string>();
-  for (const track of project.sequences.find((s) => s.id === sequenceId)?.tracks ?? [])
-    for (const item of track.items) {
-      if ((item.kind === "video" || item.kind === "audio") && item.source.kind === "asset")
-        ids.add(item.source.assetId);
-      if (item.kind === "image") ids.add(item.assetId);
-    }
-  return [...ids];
+  const tracks = project.sequences.find((s) => s.id === sequenceId)?.tracks ?? [];
+  const ids = tracks.flatMap((t) => t.items.map(itemAssetId));
+  return [...new Set(ids.filter((id) => id !== null))];
 }
 
 async function probeAll(
@@ -246,7 +243,11 @@ async function probeAll(
   await Promise.all(
     usedAssetIds(project, sequenceId).map(async (id) => {
       const asset = project.assets.find((a) => a.id === id);
-      if (!asset) return;
+      if (!asset)
+        throw new RenderPlanError(
+          "missing_media",
+          `asset ${id} is used on the timeline but missing from the project`,
+        );
       let info = byPath.get(asset.path);
       if (!info) {
         info = probeMedia(ffprobe, asset.path, { log: options.log, signal: options.signal });
