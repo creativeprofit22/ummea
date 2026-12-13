@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseEasing } from "./motion";
+import { easingSpec } from "./motion";
 import { frameRangeSchema, frameRateSchema, rationalTimeSchema } from "./time-schema";
 
 const int = z.int();
@@ -253,7 +253,7 @@ function checkKeyframes(
     if (!transformSchema.shape[key.property].safeParse(key.value).success) {
       issue(`Keyframe value is out of range for ${key.property}`, [...path, i, "value"]);
     }
-    if (key.easing !== undefined && !parseEasing(key.easing)) {
+    if (key.easing !== undefined && easingSpec(key.easing) === undefined) {
       issue("Unknown easing: use a preset name or a cubicBezier/spring/steps descriptor", [
         ...path,
         i,
