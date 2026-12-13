@@ -160,6 +160,23 @@ describe("encoder probe and choice", () => {
     resetEncoderChoice();
   });
 
+  test("a failed choice is not cached: the next call retries", async () => {
+    resetEncoderChoice();
+    const saved = process.env.UMMEA_FFMPEG_DIR;
+    process.env.UMMEA_FFMPEG_DIR = mkdtempSync(join(tmpdir(), "ummea-noffmpeg-"));
+    const settings = { encoder: "libx264" as const };
+    try {
+      // Fresh toolsDir so the shared tool cache can't answer for the empty folder.
+      const offline = { settings, toolsDir: join(dir, "offline-tools"), log };
+      await expect(chooseEncoder(offline)).rejects.toThrow("UMMEA_FFMPEG_DIR has no");
+    } finally {
+      if (saved === undefined) delete process.env.UMMEA_FFMPEG_DIR;
+      else process.env.UMMEA_FFMPEG_DIR = saved;
+    }
+    expect((await chooseEncoder({ settings, toolsDir, log })).encoder).toBe("libx264");
+    resetEncoderChoice();
+  });
+
   test("settings file: default auto, bad values fall back loudly", () => {
     expect(loadSettings(join(dir, "missing.json"))).toEqual({ encoder: "auto" });
     const path = join(dir, "settings.json");

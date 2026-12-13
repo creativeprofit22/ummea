@@ -198,19 +198,29 @@ let lastOptions: ChooseOptions | null = null;
 // One probe run per launch; later callers share the cached choice.
 export function chooseEncoder(options: ChooseOptions): Promise<EncoderChoice> {
   lastOptions = options;
-  chosen ??= choose(options);
+  chosen ??= forgetOnFailure(choose(options));
   return chosen;
+}
+
+// A failed choice (e.g. offline first launch) must not stick: the next call retries.
+function forgetOnFailure(choice: Promise<EncoderChoice>): Promise<EncoderChoice> {
+  choice.catch(() => {
+    if (chosen === choice) chosen = null;
+  });
+  return choice;
 }
 
 // After a failed GPU export: libx264 for the rest of the launch. Never upgrades.
 export function demoteEncoder(reason: string): Promise<EncoderChoice> {
   if (!lastOptions) throw new Error("demoteEncoder called before chooseEncoder");
   const { toolsDir, log } = lastOptions;
-  chosen = (async () => {
-    const tools = await toolsFor("8.1.2", toolsDir);
-    log(`encoder demoted to libx264@8.1.2: ${reason}`);
-    return { encoder: "libx264" as const, build: "8.1.2" as const, tools, results: [] };
-  })();
+  chosen = forgetOnFailure(
+    (async () => {
+      const tools = await toolsFor("8.1.2", toolsDir);
+      log(`encoder demoted to libx264@8.1.2: ${reason}`);
+      return { encoder: "libx264" as const, build: "8.1.2" as const, tools, results: [] };
+    })(),
+  );
   return chosen;
 }
 
