@@ -185,7 +185,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         outPath: part,
         toolsDir: ctx.toolsDir,
         log: ctx.log,
-        loudness: { integratedLufs: style.mix.integratedLufs, truePeakDb: style.mix.truePeakDbtp },
+        style,
         signal: shared,
       });
       renameSync(part, path);

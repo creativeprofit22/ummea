@@ -11,12 +11,13 @@ import {
   type MediaInfo,
 } from "./media";
 import type { OverlayItem } from "./draw";
+import { DEFAULT_STYLE_PRESET, type StylePreset } from "./style-preset";
 import { keyframeExpression, keyframeRuns } from "./keyframes";
 import { framesToMicroseconds, rationalTimeToMicroseconds, type FrameRange } from "./time";
 import type { Keyframe, Project, Sequence, Track, Transform, TransformProperty } from "./timeline";
 
 export type RenderQuality = "draft" | "export";
-export type LoudnessTarget = { integratedLufs: number; truePeakDb: number };
+export type LoudnessTarget = Pick<StylePreset["mix"], "integratedLufs" | "truePeakDbtp">;
 export type LoudnessMeasured = {
   inputI: string;
   inputTp: string;
@@ -25,7 +26,6 @@ export type LoudnessMeasured = {
   targetOffset: string;
 };
 
-export const DEFAULT_LOUDNESS: LoudnessTarget = { integratedLufs: -16, truePeakDb: -1.5 };
 export const LOUDNESS_RANGE_LU = 11;
 export const DRAFT_SHORT_SIDE = 540;
 export const AUDIO_BITRATE = "192k";
@@ -309,7 +309,7 @@ export function loudnormFilter(
   measured?: LoudnessMeasured | null,
   json = false,
 ): string {
-  let f = `loudnorm=I=${target.integratedLufs.toFixed(1)}:TP=${target.truePeakDb.toFixed(1)}:LRA=${LOUDNESS_RANGE_LU.toFixed(1)}`;
+  let f = `loudnorm=I=${target.integratedLufs.toFixed(1)}:TP=${target.truePeakDbtp.toFixed(1)}:LRA=${LOUDNESS_RANGE_LU.toFixed(1)}`;
   if (measured) {
     f += `:measured_I=${measured.inputI}:measured_TP=${measured.inputTp}:measured_LRA=${measured.inputLra}:measured_thresh=${measured.inputThresh}:offset=${measured.targetOffset}:linear=true`;
   }
@@ -351,7 +351,7 @@ type AudioSource = {
 // Tracks are stacked in array order: tracks[0] is the bottom layer.
 export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const { project, media, quality, encoder, outPath } = options;
-  const loudness = options.loudness ?? DEFAULT_LOUDNESS;
+  const loudness = options.loudness ?? DEFAULT_STYLE_PRESET.mix;
   const sequence = project.sequences.find((s) => s.id === options.sequenceId);
   if (!sequence)
     throw new RenderPlanError("unknown_sequence", `sequence ${options.sequenceId} not found`);

@@ -163,7 +163,7 @@ vs export: Stopped after 10 of 10 runs.
 
 ## Loudness
 
-Target -16 LUFS, true peak -1.5 dBTP. Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):
+Target -16 LUFS, true peak -1 dBTP (the style preset's `mix`). Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):
 
 ```text
 loudness draft I=-16.09 LUFS TP=-7.25 dBTP (libx264)

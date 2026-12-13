@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  DEFAULT_STYLE_PRESET,
   parseLoudnorm,
   projectSchema,
   sampleKeyframes,
@@ -229,7 +230,10 @@ describe("render", () => {
         outPath: out,
         toolsDir,
         log,
-        loudness: { integratedLufs: target, truePeakDb: -1.5 },
+        style: {
+          ...DEFAULT_STYLE_PRESET,
+          mix: { ...DEFAULT_STYLE_PRESET.mix, integratedLufs: target },
+        },
       });
       expect(Math.abs((await loudnessOf(out)) - target)).toBeLessThanOrEqual(1);
     }

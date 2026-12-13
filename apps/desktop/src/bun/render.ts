@@ -13,13 +13,13 @@ import {
   settingsSchema,
   transformAt,
   type Encoder,
-  type LoudnessTarget,
   type MediaInfo,
   type MotionBlur,
   type OverlayItem,
   type Progress,
   type Project,
   type RenderPlan,
+  type ReadonlyStylePreset,
   type RenderQuality,
   type Settings,
 } from "@ummea/core";
@@ -44,13 +44,14 @@ export type RenderOptions = {
   outPath: string;
   toolsDir: string;
   log: Log;
-  loudness?: LoudnessTarget;
+  // Loudness and export blur come from it; unset uses the default preset.
+  style?: ReadonlyStylePreset;
   settings?: Settings;
   signal?: AbortSignal;
   onProgress?: (progress: Progress) => void;
   stallMs?: number;
   onSpawn?: (pid: number) => void;
-  // Unset: drafts get none, exports get the default preset's blur.
+  // Unset: drafts get none, exports get the style's blur.
   motionBlur?: MotionBlur;
 };
 
@@ -286,7 +287,7 @@ const planFor = (
     quality: options.quality,
     encoder,
     outPath: options.outPath,
-    ...(options.loudness ? { loudness: options.loudness } : {}),
+    loudness: (options.style ?? DEFAULT_STYLE_PRESET).mix,
   });
 
 async function encodeOnce(
@@ -299,7 +300,9 @@ async function encodeOnce(
   const g = plan.graphics;
   const blur =
     options.motionBlur ??
-    (options.quality === "export" ? motionBlurFrom(DEFAULT_STYLE_PRESET.motion) : NO_MOTION_BLUR);
+    (options.quality === "export"
+      ? motionBlurFrom((options.style ?? DEFAULT_STYLE_PRESET).motion)
+      : NO_MOTION_BLUR);
   const source = g
     ? graphicsFrames(g.items, g.endFrame, plan.width, plan.height, options.signal, blur)
     : null;

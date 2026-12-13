@@ -232,7 +232,7 @@ describe("audio mix", () => {
     expect(parts[1]).toEndWith("asetpts=PTS-STARTPTS,adelay=delays=48000S:all=1[a1]");
     expect(parts[2]).toBe("[a0]volume=-6.500dB[t0]");
     expect(parts.at(-1)).toBe(
-      "[t0][t1]amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=3.000000,atrim=duration=3.000000,loudnorm=I=-16.0:TP=-1.5:LRA=11.0,aresample=48000[amix]",
+      "[t0][t1]amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=3.000000,atrim=duration=3.000000,loudnorm=I=-16.0:TP=-1.0:LRA=11.0,aresample=48000[amix]",
     );
     expect(p.measureArgs()!.join(" ")).toContain(
       "LRA=11.0:print_format=json,aresample=48000[amix] -map [amix] -f null -",
@@ -280,7 +280,7 @@ describe("audio mix", () => {
       "[t1]asplit=2[t1s0][t1s1]",
       "[t1s0]apad=whole_dur=3.000000[k0]",
       `[t0][k0]sidechaincompress=threshold=${duckingThreshold(-9_000).toFixed(6)}:ratio=8:attack=20:release=250[d0]`,
-      "[d0][t1s1]amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=3.000000,atrim=duration=3.000000,loudnorm=I=-16.0:TP=-1.5:LRA=11.0,aresample=48000[amix]",
+      "[d0][t1s1]amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=3.000000,atrim=duration=3.000000,loudnorm=I=-16.0:TP=-1.0:LRA=11.0,aresample=48000[amix]",
     ]);
     // A muted key track means no ducking, not an error.
     expect(plan([music({ ducking }), voice({ muted: true })]).audio!.filter).not.toContain(
