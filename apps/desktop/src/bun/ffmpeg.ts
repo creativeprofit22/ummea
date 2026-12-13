@@ -105,9 +105,11 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
       log?.(`${tag} could not lower priority: ${(error as Error).message}`);
     }
   }
-  options.onSpawn?.(proc.pid);
   const kill = () => proc.kill();
   signal?.addEventListener("abort", kill, { once: true });
+  options.onSpawn?.(proc.pid);
+  // An abort raised inside onSpawn may fire before the listener could react.
+  if (signal?.aborted) kill();
   let stalled = false;
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
   const armStall = () => {

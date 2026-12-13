@@ -348,8 +348,7 @@ describe("render", () => {
       toolsDir,
       log,
       signal: controller.signal,
-      // run() listens for abort only once onSpawn returns, so wait one tick.
-      onSpawn: () => queueMicrotask(() => controller.abort()),
+      onSpawn: () => controller.abort(),
     });
     const error = await result.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(FfmpegError);

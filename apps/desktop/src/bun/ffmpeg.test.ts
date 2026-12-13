@@ -132,6 +132,19 @@ describe("runFfmpeg", () => {
     expect(lines.some((l) => /^ffmpeg long cancelled after \d+ ms$/.test(l))).toBe(true);
   });
 
+  test("abort inside onSpawn still kills the run", async () => {
+    const controller = new AbortController();
+    const started = performance.now();
+    const error = await runFfmpeg(
+      tools.ffmpeg,
+      ["-re", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30", "-t", "60", "-f", "null", "-"],
+      { label: "spawn-abort", log, signal: controller.signal, onSpawn: () => controller.abort() },
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(FfmpegError);
+    expect((error as FfmpegError).code).toBe("cancelled");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   test("a failing run rejects with FFmpeg's reason", async () => {
     const error = await runFfmpeg(
       tools.ffmpeg,
