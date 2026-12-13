@@ -30,10 +30,17 @@ import {
   transcribe,
   type Timing,
   type Transcript,
+  type TranscriptErrorCode,
 } from "./transcribe";
 
 export type Part = "transcript" | "silences" | "loudness" | "sceneCuts" | "contactSheet" | "stills";
-export type PartError = { error: string; message?: string };
+export type PartErrorCode =
+  | TranscriptErrorCode
+  | "analysis_failed"
+  | "no_audio"
+  | "no_video"
+  | "duration_unknown";
+export type PartError = { error: PartErrorCode; message?: string };
 export type MediaAnalysis = {
   digest: string;
   durationS: number | null;
@@ -210,8 +217,8 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     caller,
   );
   const { durationS, size, hasAudio, hasVideo, timedAudio, timedVideo } = probeSummary(info);
-  const noAudio = hasAudio ? "duration_unknown" : "no_audio";
-  const noVideo = hasVideo ? "duration_unknown" : "no_video";
+  const noAudio: PartErrorCode = hasAudio ? "duration_unknown" : "no_audio";
+  const noVideo: PartErrorCode = hasVideo ? "duration_unknown" : "no_video";
   const knownS = () => {
     if (durationS === null) throw new Error("duration_unknown");
     return durationS;
@@ -219,8 +226,13 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   const result: MediaAnalysis = { digest, durationS, size };
   const outcomes: string[] = [];
 
-  const part = async <T>(name: string, needs: boolean, missing: string, work: () => Promise<T>) => {
-    if (!needs) return { error: missing } as PartError;
+  const part = async <T>(
+    name: string,
+    needs: boolean,
+    missing: PartErrorCode,
+    work: () => Promise<T>,
+  ) => {
+    if (!needs) return { error: missing } satisfies PartError;
     try {
       return await work();
     } catch (error) {
@@ -236,7 +248,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     name: string;
     file: "transcript" | "audio" | "video";
     needs: boolean;
-    missing: string;
+    missing: PartErrorCode;
     work: Work<T>;
     assign: (value: T | PartError) => void;
   }) => ({
