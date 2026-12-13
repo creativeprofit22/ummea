@@ -101,7 +101,7 @@ Claude cannot take audio input. It can read text and images. So tools turn audio
 
 - The key lives only in the OS keychain through `Bun.secrets`; it is never returned to the UI, logged or written to a file.
 - Bun `fetch` to `api.assemblyai.com`: `POST /v2/upload`, `POST /v2/transcript`, poll every 3 s with a 60-minute deadline, then `DELETE /v2/transcript/{id}` after success, failure, timeout or cancel (that also deletes the upload).
-- 429, 5xx and network errors retry up to 4 times with backoff, honouring `Retry-After`. Errors are named: `assemblyai_key_missing`, `assemblyai_key_rejected`, `assemblyai_unavailable`, `assemblyai_failed`, `cancelled` (on abort). The media cache can also return `no_audio` (no audio stream) or `analysis_failed` (FLAC extraction failed) for the transcript part.
+- 429, 5xx and network errors get up to 4 attempts (3 retries) with backoff, honouring `Retry-After`. Errors are named: `assemblyai_key_missing`, `assemblyai_key_rejected`, `assemblyai_unavailable`, `assemblyai_failed`, `cancelled` (on abort). The media cache can also return `no_audio` (no audio stream), `duration_unknown` (length unknown) or `analysis_failed` (FLAC extraction failed) for the transcript part.
 - Permission tier: `budget`. It is a paid job, so it runs inside the user's budget without asking. Adding the key is the user's one-time choice to upload audio; no per-call prompt.
 - If there is no key, the transcript part fails loudly (`assemblyai_key_missing`) while the other parts still return. Never invent text.
 
