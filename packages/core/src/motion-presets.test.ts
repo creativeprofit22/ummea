@@ -349,7 +349,7 @@ describe("motionPresetCommands", () => {
     );
   });
 
-  test("caption items are refused with the alternative", () => {
+  test("a caption item gets an entrance with its fade, sized to the caption band", () => {
     const caption: TimelineItem = {
       id: id(50),
       kind: "caption",
@@ -357,8 +357,28 @@ describe("motionPresetCommands", () => {
       text: "Hello",
     };
     const p = project([caption], "caption");
-    expect(() => motionPresetCommands(p.sequences[0]!, id(50), {}, style)).toThrow(
-      "use a graphics item",
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(50),
+      { entrance: "cursorDrag", exit: "none" },
+      style,
+    );
+    const keys = keysOf(applyCommands(p, commands).project);
+    const opacity = keys.filter((k) => k.property === "opacityPermille");
+    expect(opacity[0]!.frame).toBe(0);
+    expect(opacity[0]!.value).toBeLessThan(10);
+    expect(opacity.at(-1)?.value).toBe(1000);
+    // Pivoting on the low caption band, not the frame centre, gives different position keys.
+    const blank = project([{ ...graphic(60), layers: [] } as TimelineItem]);
+    const full = motionPresetCommands(
+      blank.sequences[0]!,
+      id(40),
+      { entrance: "cursorDrag", exit: "none" },
+      style,
+    );
+    const fullKeys = keysOf(applyCommands(blank, full).project);
+    expect(keys.filter((k) => k.property === "positionYPermille")).not.toEqual(
+      fullKeys.filter((k) => k.property === "positionYPermille"),
     );
   });
 

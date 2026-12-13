@@ -27,6 +27,18 @@ const CAPTION_SIZE_PERMILLE = 50;
 const CAPTION_BOTTOM_PERMILLE = 920;
 const CAPTION_WIDTH_PERMILLE = 900;
 
+// The widest one-line caption band in pixels; motion presets size caption moves from it.
+export function captionBox(
+  width: number,
+  height: number,
+): { x: number; y: number; width: number; height: number } {
+  const size = (CAPTION_SIZE_PERMILLE * height) / 1000;
+  const boxWidth = (CAPTION_WIDTH_PERMILLE * width) / 1000 + size * 0.6;
+  const boxHeight = size * LINE_HEIGHT + size * 0.6;
+  const bottom = (CAPTION_BOTTOM_PERMILLE * height) / 1000;
+  return { x: (width - boxWidth) / 2, y: bottom - boxHeight, width: boxWidth, height: boxHeight };
+}
+
 function wrap(ctx: Canvas2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
   for (const paragraph of text.split(/\r?\n/)) {

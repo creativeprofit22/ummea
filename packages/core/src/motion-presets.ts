@@ -4,6 +4,7 @@
 // degrees add to rest, times in seconds; keys without easing are linear; pivot is the box centre.
 // Advice and defaults only: callers may pick any preset or "none".
 import { CommandError, type Command } from "./commands";
+import { captionBox } from "./draw";
 import { easeBetween } from "./motion";
 import { transformAt } from "./keyframes";
 import type { FrameRate } from "./time";
@@ -338,18 +339,18 @@ export function motionPresetCommands(
 ): Command[] {
   const item = sequence.tracks.flatMap((t) => t.items).find((i) => i.id === itemId);
   if (!item) throw new CommandError("unknown_item", `Item ${itemId} does not exist`);
-  if (item.kind === "caption") {
-    throw new CommandError(
-      "invalid_command",
-      "Caption items take no motion preset yet; use a graphics item for an animated title.",
-    );
-  }
-  if (item.kind !== "video" && item.kind !== "image" && item.kind !== "graphics") {
+  if (
+    item.kind !== "video" &&
+    item.kind !== "image" &&
+    item.kind !== "graphics" &&
+    item.kind !== "caption"
+  ) {
     throw new CommandError("invalid_command", `A ${item.kind} item has no picture to animate`);
   }
   const W = sequence.width;
   const H = sequence.height;
-  let box: PixelBox = { x: 0, y: 0, width: W, height: H };
+  let box: PixelBox =
+    item.kind === "caption" ? captionBox(W, H) : { x: 0, y: 0, width: W, height: H };
   if (item.kind === "graphics" && item.layers.length > 0) {
     const l = Math.min(...item.layers.map((g) => g.box.xPermille));
     const t = Math.min(...item.layers.map((g) => g.box.yPermille));
@@ -383,7 +384,8 @@ export function motionPresetCommands(
     return out;
   };
   // render-plan only renders static opacity on video/image items, so keyed fades would be lost there.
-  const keep = (k: Keyframe) => item.kind === "graphics" || k.property !== "opacityPermille";
+  const keep = (k: Keyframe) =>
+    item.kind === "graphics" || item.kind === "caption" || k.property !== "opacityPermille";
   const enter =
     entrance === "none"
       ? []
