@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { MediaInfo } from "@ummea/core";
+import type { Runner } from "./analyse";
+import { analyseMedia, sourceDigest, type AnalyseOptions, type Part } from "./media-cache";
+
+const KEY = "fake-key-77e1c0d2";
+const fixture = (dir: string, name: string) =>
+  Bun.file(join(import.meta.dir, "fixtures", dir, name)).text();
+const ALL: Part[] = ["transcript", "silences", "loudness", "sceneCuts", "contactSheet", "stills"];
+const info: MediaInfo = {
+  durationUs: 5_000_000,
+  video: {
+    width: 320,
+    height: 180,
+    rate: { numerator: 25, denominator: 1 },
+    codec: "h264",
+    pixFmt: "yuv420p",
+  },
+  audio: [{ codec: "aac", sampleRate: 48000, channels: 1, layout: "mono" }],
+};
+
+let dir: string;
+let source: string;
+const runs: string[] = [];
+let fetches = 0;
+
+// Plays recorded stderr and writes the files each pass would produce.
+const run: Runner = async (_exe, args, options) => {
+  runs.push(options.label);
+  const out = args.at(-1)!;
+  const emit = (text: string) => options.onStderr?.(text);
+  if (options.label === "analyse audio") emit(await fixture("ffmpeg", "audio-pass.txt"));
+  else if (options.label === "analyse video") emit(await fixture("ffmpeg", "video-pass.txt"));
+  else if (options.label === "contact sheet" || options.label === "extract flac")
+    writeFileSync(out, "jpg-or-flac");
+  else if (options.label === "scene stills") {
+    for (let i = 1; i <= 6; i++) writeFileSync(join(dirname(out), `still-00${i}.jpg`), "jpg");
+    emit(await fixture("ffmpeg", "stills-pass.txt"));
+  }
+};
+
+const api = async (url: string | URL | Request, init?: RequestInit) => {
+  fetches++;
+  const path = new URL(String(url)).pathname;
+  const file =
+    init?.method === "DELETE"
+      ? "deleted"
+      : path === "/v2/upload"
+        ? "upload"
+        : path === "/v2/transcript"
+          ? "submitted"
+          : "completed";
+  return new Response(await fixture("assemblyai", `${file}.json`));
+};
+
+const options = (extra: Partial<AnalyseOptions> = {}): AnalyseOptions => ({
+  parts: ALL,
+  tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
+  cacheDir: join(dir, "cache"),
+  getKey: async () => KEY,
+  fetch: api as typeof globalThis.fetch,
+  run,
+  probe: async () => info,
+  timing: { pollMs: 1, backoffBaseMs: 1 },
+  ...extra,
+});
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "ummea-cache-"));
+  source = join(dir, "clip.mp4");
+  writeFileSync(source, `source bytes ${Math.random()}`);
+  runs.length = 0;
+  fetches = 0;
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+test("each part runs once per source; the second call reads the cache", async () => {
+  const lines: string[] = [];
+  const first = await analyseMedia(source, options({ log: (l) => lines.push(l) }));
+  expect(runs.sort()).toEqual([
+    "analyse audio",
+    "analyse video",
+    "contact sheet",
+    "extract flac",
+    "scene stills",
+  ]);
+  expect(fetches).toBe(4); // upload, submit, one poll, delete
+  expect(first.durationS).toBe(5);
+  expect(first.transcript).toMatchObject({ languageCode: "en" });
+  expect(first.silences).toEqual([{ startS: 2, endS: 3 }]);
+  expect(first.loudness).toMatchObject({ integratedLufs: -21.9 });
+  expect(first.sceneCuts).toHaveLength(2);
+  expect(existsSync((first.contactSheet as { path: string }).path)).toBe(true);
+  const stills = first.stills as { path: string; t: number }[];
+  expect(stills.length).toBeGreaterThan(0);
+  expect(stills.every((s) => existsSync(s.path))).toBe(true);
+  expect(lines.at(-1)).toMatch(/^analyse [0-9a-f]{12} \[transcript,.*\] done in \d+ ms$/);
+
+  runs.length = 0;
+  fetches = 0;
+  const second = await analyseMedia(
+    source,
+    options({ probe: async () => Promise.reject(new Error("probed again")) }),
+  );
+  expect(runs).toEqual([]);
+  expect(fetches).toBe(0);
+  expect(second).toEqual(first);
+});
+
+test("concurrent calls share one run per part", async () => {
+  await Promise.all([analyseMedia(source, options()), analyseMedia(source, options())]);
+  expect(runs.filter((r) => r === "analyse audio")).toHaveLength(1);
+  expect(runs.filter((r) => r === "extract flac")).toHaveLength(1);
+});
+
+test("no key: transcript fails loudly, other parts still return, failure isn't cached", async () => {
+  let asked = 0;
+  const lines: string[] = [];
+  const getKey = async () => (asked++, null);
+  const out = await analyseMedia(source, options({ getKey, log: (l) => lines.push(l) }));
+  expect(out.transcript).toEqual({ error: "assemblyai_key_missing" });
+  expect(out.silences).toEqual([{ startS: 2, endS: 3 }]);
+  expect(out.sceneCuts).toHaveLength(2);
+  expect(fetches).toBe(0);
+  expect(runs).not.toContain("extract flac");
+  expect(lines.at(-1)).toContain("transcript failed: assemblyai_key_missing");
+  await analyseMedia(source, options({ getKey, parts: ["transcript"] }));
+  expect(asked).toBe(2);
+});
+
+test("missing streams are named per part", async () => {
+  const silent = { ...info, audio: [] };
+  const out = await analyseMedia(source, options({ probe: async () => silent }));
+  expect(out.transcript).toEqual({ error: "no_audio" });
+  expect(out.loudness).toEqual({ error: "no_audio" });
+  expect(out.sceneCuts).toHaveLength(2);
+});
+
+test("unknown length: timed parts fail without running or caching, untimed parts still run", async () => {
+  const unknown = { ...info, durationUs: null };
+  const out = await analyseMedia(source, options({ probe: async () => unknown }));
+  expect(out.transcript).toEqual({ error: "duration_unknown" });
+  expect(out.contactSheet).toEqual({ error: "duration_unknown" });
+  expect(out.stills).toEqual({ error: "duration_unknown" });
+  expect(out.sceneCuts).toHaveLength(2);
+  expect(fetches).toBe(0);
+  expect(runs).not.toContain("extract flac");
+  expect(runs).not.toContain("contact sheet");
+});
+
+test("source digest is the file's SHA-256 and changes with the file", async () => {
+  const bytes = await Bun.file(source).bytes();
+  expect(await sourceDigest(source)).toBe(
+    new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+  );
+  writeFileSync(source, "different and longer content");
+  expect(await sourceDigest(source)).toBe(
+    new Bun.CryptoHasher("sha256").update("different and longer content").digest("hex"),
+  );
+});

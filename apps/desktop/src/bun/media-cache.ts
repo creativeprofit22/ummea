@@ -1,0 +1,241 @@
+// Per-source analysis cache for inspect_media: each part runs once per source digest and is stored
+// under <cacheDir>/<digest>/. Parts fail independently; a failed part returns { error } and isn't cached.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, join } from "node:path";
+import type { MediaInfo } from "@ummea/core";
+import {
+  analyseAudio,
+  analyseVideo,
+  contactSheet,
+  sceneStills,
+  type Loudness,
+  type Runner,
+  type SceneCut,
+  type Silence,
+  type Still,
+} from "./analyse";
+import { probeMedia, runFfmpeg, type Log } from "./ffmpeg";
+import type { Tools } from "./toolchain";
+import {
+  TranscriptError,
+  extractFlac,
+  transcribe,
+  type Timing,
+  type Transcript,
+} from "./transcribe";
+
+export type Part = "transcript" | "silences" | "loudness" | "sceneCuts" | "contactSheet" | "stills";
+export type PartError = { error: string; message?: string };
+export type MediaAnalysis = {
+  digest: string;
+  durationS: number | null;
+  transcript?: Transcript | PartError;
+  silences?: Silence[] | PartError;
+  loudness?: Loudness | PartError;
+  sceneCuts?: SceneCut[] | PartError;
+  contactSheet?: { path: string } | PartError;
+  stills?: Still[] | PartError;
+};
+
+export type AnalyseOptions = {
+  parts: Part[];
+  tools: Tools;
+  cacheDir: string;
+  getKey: () => Promise<string | null>;
+  fetch?: typeof globalThis.fetch;
+  run?: Runner;
+  probe?: (path: string) => Promise<MediaInfo>;
+  timing?: Partial<Timing>;
+  signal?: AbortSignal;
+  log?: Log;
+};
+
+const elapsed = (started: number) => Math.round(performance.now() - started);
+
+const digests = new Map<string, Promise<string>>();
+
+// Streaming SHA-256 of the file, memoised by path + size + mtime so big sources hash once.
+export function sourceDigest(path: string): Promise<string> {
+  const { size, mtimeMs } = statSync(path);
+  const key = `${path}|${size}|${mtimeMs}`;
+  let digest = digests.get(key);
+  if (!digest) {
+    digest = (async () => {
+      const hasher = new Bun.CryptoHasher("sha256");
+      for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
+      return hasher.digest("hex");
+    })();
+    digest.catch(() => digests.delete(key));
+    digests.set(key, digest);
+  }
+  return digest;
+}
+
+function writeJson(file: string, value: unknown) {
+  writeFileSync(`${file}.part`, JSON.stringify(value));
+  renameSync(`${file}.part`, file);
+}
+
+const readJson = async <T>(file: string): Promise<T | null> =>
+  existsSync(file) ? ((await Bun.file(file).json()) as T) : null;
+
+// Concurrent callers for the same digest and pass share one run.
+const inflight = new Map<string, Promise<unknown>>();
+function once<T>(key: string, work: () => Promise<T>): Promise<T> {
+  let running = inflight.get(key) as Promise<T> | undefined;
+  if (!running) {
+    running = work().finally(() => inflight.delete(key));
+    inflight.set(key, running);
+  }
+  return running;
+}
+
+async function cached<T>(file: string, key: string, work: () => Promise<T>): Promise<T> {
+  const hit = await readJson<T>(file);
+  if (hit !== null) return hit;
+  return once(key, async () => {
+    const value = await work();
+    writeJson(file, value);
+    return value;
+  });
+}
+
+function toPartError(error: unknown): PartError {
+  if (error instanceof TranscriptError) return { error: error.code };
+  return { error: "analysis_failed", message: (error as Error).message };
+}
+
+export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
+  const started = performance.now();
+  const { tools, cacheDir, signal, log } = options;
+  const run = options.run ?? runFfmpeg;
+  const want = new Set(options.parts);
+  const digest = await sourceDigest(path);
+  const dir = join(cacheDir, digest);
+  mkdirSync(dir, { recursive: true });
+  const short = digest.slice(0, 12);
+
+  const probe = options.probe ?? ((p: string) => probeMedia(tools.ffprobe, p, { signal, log }));
+  const info = await cached(join(dir, "probe.json"), `${digest}|probe`, () => probe(path));
+  const durationS = info.durationUs === null ? null : info.durationUs / 1e6;
+  const hasAudio = info.audio.length > 0;
+  const hasVideo = info.video !== null;
+  // Timed parts need a known length; guessing one would cache squashed timings for good.
+  const timedAudio = hasAudio && durationS !== null;
+  const timedVideo = hasVideo && durationS !== null;
+  const noAudio = hasAudio ? "duration_unknown" : "no_audio";
+  const noVideo = hasVideo ? "duration_unknown" : "no_video";
+  const result: MediaAnalysis = { digest, durationS };
+  const outcomes: string[] = [];
+
+  const part = async <T>(name: string, needs: boolean, missing: string, work: () => Promise<T>) => {
+    if (!needs) return { error: missing } as PartError;
+    try {
+      return await work();
+    } catch (error) {
+      const failure = toPartError(error);
+      outcomes.push(`${name} failed: ${failure.error}`);
+      return failure;
+    }
+  };
+
+  const jobs: Promise<void>[] = [];
+  if (want.has("transcript"))
+    jobs.push(
+      part("transcript", timedAudio, noAudio, () =>
+        cached(join(dir, "transcript.json"), `${digest}|transcript`, async () => {
+          // Missing key fails before the FLAC extraction is paid for.
+          const key = await options.getKey().catch(() => null);
+          if (!key) throw new TranscriptError("assemblyai_key_missing");
+          const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
+          return transcribe({
+            audio,
+            durationMs: Math.max(1, Math.round((durationS ?? 0) * 1000)),
+            getKey: async () => key,
+            fetch: options.fetch,
+            timing: options.timing,
+            signal,
+            log,
+          });
+        }),
+      ).then((v) => void (result.transcript = v)),
+    );
+
+  if (want.has("silences") || want.has("loudness"))
+    jobs.push(
+      part("audio", hasAudio, "no_audio", () =>
+        cached(join(dir, "audio.json"), `${digest}|audio`, () =>
+          analyseAudio(tools.ffmpeg, path, { run, signal, log, durationS: durationS ?? undefined }),
+        ),
+      ).then((v) => {
+        const failed = "error" in v;
+        if (want.has("silences")) result.silences = failed ? v : v.silences;
+        if (want.has("loudness")) result.loudness = failed ? v : v.loudness;
+      }),
+    );
+
+  if (want.has("sceneCuts"))
+    jobs.push(
+      part("sceneCuts", hasVideo, "no_video", () =>
+        cached(join(dir, "video.json"), `${digest}|video`, () =>
+          analyseVideo(tools.ffmpeg, path, { run, signal, log }),
+        ),
+      ).then((v) => void (result.sceneCuts = "error" in v ? v : v.sceneCuts)),
+    );
+
+  if (want.has("contactSheet"))
+    jobs.push(
+      part("contactSheet", timedVideo, noVideo, async () => {
+        const sheet = join(dir, "contact-sheet.jpg");
+        if (!existsSync(sheet))
+          await once(`${digest}|sheet`, async () => {
+            const part = join(dir, "contact-sheet.part.jpg");
+            await contactSheet(tools.ffmpeg, path, part, {
+              run,
+              signal,
+              log,
+              durationS: durationS ?? 1,
+            });
+            renameSync(part, sheet);
+          });
+        return { path: sheet };
+      }).then((v) => void (result.contactSheet = v)),
+    );
+
+  if (want.has("stills"))
+    jobs.push(
+      part("stills", timedVideo, noVideo, async () => {
+        const stillsDir = join(dir, "stills");
+        const saved = await cached(join(dir, "stills.json"), `${digest}|stills`, async () => {
+          const work = mkdtempSync(join(dir, "stills-part-"));
+          try {
+            const stills = await sceneStills(tools.ffmpeg, path, work, {
+              run,
+              signal,
+              log,
+              durationS: durationS ?? 1,
+            });
+            rmSync(stillsDir, { recursive: true, force: true });
+            renameSync(work, stillsDir);
+            return stills.map((s) => ({ file: basename(s.path), t: s.t }));
+          } finally {
+            rmSync(work, { recursive: true, force: true });
+          }
+        });
+        return saved.map((s) => ({ path: join(stillsDir, s.file), t: s.t }));
+      }).then((v) => void (result.stills = v)),
+    );
+
+  await Promise.all(jobs);
+  const failures = outcomes.length ? `; ${outcomes.join("; ")}` : "";
+  log?.(`analyse ${short} [${options.parts.join(",")}] done in ${elapsed(started)} ms${failures}`);
+  return result;
+}
