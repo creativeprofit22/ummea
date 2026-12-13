@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "items": {
+    "agent-setup": {
+      "checkedAt": "2026-12-13T15:32:27.114Z",
+      "commit": "5c2e5d3",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "AGENTS.md is current, matches the code and is back under its 20 KB limit.",
+      "findings": [],
+      "evidence": [
+        "wc -c AGENTS.md — 19164 bytes after trimming the polish-loop text that repeats .gg/commands/polish.md",
+        "Review subagent verified hooks.json preEdit rule, named scripts, journal.ts and pre-commit partial-stage check exist",
+        "oxfmt --check AGENTS.md — clean"
+      ]
+    }
+  }
+}
