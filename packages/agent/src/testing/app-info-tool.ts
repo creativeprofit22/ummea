@@ -8,6 +8,7 @@ export const appInfoTool = defineTool({
   description: "The app's name and version.",
   parameters: z.object({}),
   effect: "read",
+  tier: "auto",
   outputSchema: z.object({ name: z.string(), version: z.string() }),
   execute: async () => ({ name: "ummea", version: "0.0.0" }),
 });

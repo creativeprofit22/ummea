@@ -1,4 +1,5 @@
 import { addUsage, costMicroUsd, usageFromApi, ZERO_USAGE, type TokenUsage } from "./cost";
+import { createPolicy, type PermissionDecision, type Policy } from "./policy";
 import type { AgentTool } from "./tool";
 import { createToolServer, type ToolCallEvent, type ToolServer } from "./tool-server";
 
@@ -8,9 +9,7 @@ import { createToolServer, type ToolCallEvent, type ToolServer } from "./tool-se
 export const TOOL_SERVER_NAME = "ummea";
 export const TOOL_PREFIX = `mcp__${TOOL_SERVER_NAME}__`;
 
-export type PermissionDecision =
-  | { readonly behavior: "allow"; readonly updatedInput: Record<string, unknown> }
-  | { readonly behavior: "deny"; readonly message: string };
+export type { PermissionDecision } from "./policy";
 
 export interface QueryOptions {
   readonly pathToClaudeCodeExecutable: string;
@@ -74,6 +73,8 @@ export interface RunAgentOptions {
   readonly system: string;
   readonly prompt: string;
   readonly tools: readonly AgentTool[];
+  // Decides each tool call; without one, auto tools run and budget/ask tools are denied.
+  readonly policy?: Policy;
   readonly model: string;
   readonly maxTurns?: number;
   readonly signal?: AbortSignal;
@@ -137,7 +138,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
       signal: controller.signal,
       ...(options.onTool ? { onCall: options.onTool } : {}),
     });
-    const allowed = new Set(options.tools.map((tool) => `${TOOL_PREFIX}${tool.name}`));
+    const policy = options.policy ?? createPolicy({ tools: options.tools, roots: [] });
     const messages = options.query({
       prompt: options.prompt,
       options: {
@@ -156,10 +157,13 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
         mcpServers: {
           [TOOL_SERVER_NAME]: { type: "sdk", name: TOOL_SERVER_NAME, instance: server },
         },
-        canUseTool: async (toolName, input) =>
-          allowed.has(toolName)
-            ? { behavior: "allow", updatedInput: input }
-            : { behavior: "deny", message: `Tool "${toolName}" is not available here.` },
+        canUseTool: async (toolName, input, { signal }) =>
+          toolName.startsWith(TOOL_PREFIX)
+            ? policy.decide(toolName.slice(TOOL_PREFIX.length), input, signal)
+            : {
+                behavior: "deny",
+                message: `Tool "${toolName}" is not available here. Use one of your listed tools.`,
+              },
       },
     });
 

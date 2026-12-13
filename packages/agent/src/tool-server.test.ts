@@ -36,6 +36,7 @@ const add = defineTool({
   description: "Add two numbers.",
   parameters: z.object({ a: z.number(), b: z.number() }),
   effect: "read",
+  tier: "auto",
   execute: async ({ a, b }) => String(a + b),
 });
 const slow = defineTool({
@@ -43,6 +44,7 @@ const slow = defineTool({
   description: "Never finishes on its own.",
   parameters: z.object({}),
   effect: "read",
+  tier: "auto",
   execute: (_args, { signal }) =>
     new Promise((_resolve, reject) =>
       signal.addEventListener("abort", () => reject(new Error("x"))),
@@ -53,6 +55,7 @@ const broken = defineTool({
   description: "Throws.",
   parameters: z.object({}),
   effect: "write",
+  tier: "ask",
   execute: async () => {
     throw new Error("disk full");
   },
@@ -62,6 +65,7 @@ const typed = defineTool({
   description: "Returns JSON.",
   parameters: z.object({ good: z.boolean() }),
   effect: "read",
+  tier: "auto",
   outputSchema: z.object({ id: z.string() }),
   execute: async ({ good }) => (good ? { id: "c1" } : ({ id: 7 } as unknown as { id: string })),
 });

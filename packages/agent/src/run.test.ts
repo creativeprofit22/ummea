@@ -1,8 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
 import { costMicroUsd, usageFromApi } from "./cost";
+import { z } from "zod";
+
 import { runAgent, type RunAgentOptions, type TurnReport } from "./run";
 import { appInfoTool, createFakeClaudeCode, type FakeTurn } from "./testing";
+import { defineTool } from "./tool";
 import type { ToolCallEvent } from "./tool-server";
 
 const appInfo = appInfoTool;
@@ -98,6 +101,25 @@ describe("runAgent with a fake Claude Code", () => {
     expect((await result).ok).toBe(true);
     expect(fake.runs[0]!.denied).toEqual(["Bash", "mcp__other__app_info"]);
     expect(fake.runs[0]!.toolResults.every((tool) => tool.isError)).toBe(true);
+  });
+
+  it("denies an ask-tier tool by default, since no one can be asked", async () => {
+    const publish = defineTool({
+      name: "publish",
+      description: "Publish the video.",
+      parameters: z.object({}),
+      effect: "write",
+      tier: "ask",
+      execute: async () => "published",
+    });
+    const { fake, result } = start(
+      [{ tool: { name: "mcp__ummea__publish" } }, { tool: { name: "mcp__ummea__app_info" } }],
+      { tools: [appInfo, publish] },
+    );
+    expect((await result).ok).toBe(true);
+    expect(fake.runs[0]!.denied).toEqual(["mcp__ummea__publish"]);
+    expect(fake.runs[0]!.toolResults[0]!.text).toContain("needs the user's OK");
+    expect(fake.runs[0]!.toolResults[1]!.isError).toBe(false);
   });
 
   it("stops at max turns", async () => {
