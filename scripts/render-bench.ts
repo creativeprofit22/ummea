@@ -1,5 +1,5 @@
 // Render bench: a 60 s 1080x1920 timeline (punched-in video, voice, ducked music, two graphics, a caption)
-// rendered as draft or export; --blur turns on the default motion blur. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
+// rendered as draft or export; blur is forced off unless --blur (the product export default) is passed. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
