@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os, { tmpdir } from "node:os";
+import { GlobalFonts } from "@napi-rs/canvas";
 import { join, resolve } from "node:path";
 import {
   DEFAULT_STYLE_PRESET,
@@ -220,6 +221,24 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+// Must run before any successful render: a loaded font is cached for the process.
+test("a font that fails to load rejects the render before FFmpeg starts", async () => {
+  const register = spyOn(GlobalFonts, "registerFromPath").mockReturnValue(null);
+  const spawn = spyOn(ffmpeg, "runFfmpeg");
+  try {
+    const out = join(dir, "no-font.mp4");
+    const p = project([]);
+    await expect(render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log })).rejects.toThrow(
+      /render font failed to load/,
+    );
+    expect(spawn).not.toHaveBeenCalled();
+    expect(existsSync(out)).toBe(false);
+  } finally {
+    register.mockRestore();
+    spawn.mockRestore();
+  }
+});
 
 describe("render", () => {
   test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {

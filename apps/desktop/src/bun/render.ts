@@ -2,6 +2,7 @@
 // drawn by CPU Skia at output size and piped in through stdin, audio loudness-normalised in two passes.
 import { existsSync, rmSync } from "node:fs";
 import os from "node:os";
+import { join } from "node:path";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import {
   compileRenderPlan,
@@ -93,13 +94,23 @@ function release(): void {
   else active--;
 }
 
+// Shipped with the app (assets/fonts, OFL), so text renders the same on every machine.
+export const FONT_FAMILY = "Liberation Sans";
+const FONT_FILE = "LiberationSans-Regular.ttf";
+// Bundled build copies it next to the main script; dev and tests read it from assets.
+const FONT_PATHS = [
+  join(import.meta.dir, "fonts", FONT_FILE),
+  join(import.meta.dir, "../../assets/fonts", FONT_FILE),
+];
+
 let fontsReady = false;
 function registerFonts(log: Log): void {
   if (fontsReady) return;
+  const path = FONT_PATHS.find((p) => existsSync(p));
+  if (!path || !GlobalFonts.registerFromPath(path, FONT_FAMILY))
+    throw new Error(`render font failed to load: ${path ?? FONT_PATHS.join(" or ")}`);
   fontsReady = true;
-  const arial = "C:\\Windows\\Fonts\\arial.ttf";
-  if (existsSync(arial) && !GlobalFonts.registerFromPath(arial, "Arial"))
-    log(`render font failed to load: ${arial}`);
+  log(`render font loaded: ${path}`);
 }
 
 export type FrameSource = { frames: AsyncGenerator<Uint8Array>; draws: () => number };
@@ -143,7 +154,7 @@ export function graphicsFrames(
     // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's rgba
     // input would darken twice.
     const draw = (shown: readonly OverlayItem[], at: number) => {
-      drawGraphicsFrame(ctx, shown, width, height, "Arial", at);
+      drawGraphicsFrame(ctx, shown, width, height, FONT_FAMILY, at);
       draws++;
       const data = ctx.getImageData(0, 0, width, height).data;
       return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);

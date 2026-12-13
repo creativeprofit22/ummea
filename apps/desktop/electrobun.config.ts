@@ -15,6 +15,7 @@ export default {
     copy: {
       "src/views/main/index.html": "views/main/index.html",
       "assets/sample.mp4": "views/main/sample.mp4",
+      "assets/fonts/LiberationSans-Regular.ttf": "bun/fonts/LiberationSans-Regular.ttf",
     },
     mac: { bundleCEF: false },
     linux: { bundleCEF: false },
