@@ -2,7 +2,9 @@
 
 Researched 2026-12-13 with /steroids, then /research2 in decision mode. Research only: nothing here was run, built or benchmarked. Every speed, quality or "loads in Bun" claim is unverified until a later phase tests it.
 
-Local source: supa-video-produzah at `7de30c35` (cited as `7de30c35:<path>`; the commit is on `origin/main`). ummea has no audio code yet.
+Local source: supa-video-produzah at `7de30c35` (cited as `7de30c35:<path>`; the commit is on `origin/main`). At research time ummea had no audio code.
+
+Status 2026-12-13: ducking (a `ducking` setting on audio tracks; `sidechaincompress`, depth becomes compressor settings) and two-pass loudness (`loudnorm` measure, then apply) are built in `packages/core/src/render-plan.ts`, with the measure pass in `apps/desktop/src/bun/render.ts`. Loudness and silence analysis (`ebur128`, `silencedetect`) is in `apps/desktop/src/bun/analyse.ts`. Not started: pitch and time (Signalsmith), stems, tone score, SFX cues, key/tempo/onset analysis, Beat This!, music join.
 
 ## Decision
 
