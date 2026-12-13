@@ -64,6 +64,7 @@ export type CommandErrorCode =
   | "unknown_sequence"
   | "unknown_track"
   | "unknown_item"
+  | "unknown_project"
   | "bad_index"
   | "structural_key"
   | "invalid_project";
@@ -113,7 +114,8 @@ function findTarget(
   id: string,
 ): Record<string, unknown> {
   if (target === "project") {
-    if (project.id !== id) throw new CommandError("unknown_item", `Project ${id} does not match`);
+    if (project.id !== id)
+      throw new CommandError("unknown_project", `Project ${id} does not match`);
     return project;
   }
   for (const sequence of project.sequences) {
@@ -123,8 +125,13 @@ function findTarget(
       for (const item of track.items) if (target === "item" && item.id === id) return item;
     }
   }
-  const code = target === "sequence" ? "unknown_sequence" : `unknown_${target}`;
-  throw new CommandError(code as CommandErrorCode, `${target} ${id} does not exist`);
+  const code: CommandErrorCode =
+    target === "sequence"
+      ? "unknown_sequence"
+      : target === "track"
+        ? "unknown_track"
+        : "unknown_item";
+  throw new CommandError(code, `${target} ${id} does not exist`);
 }
 
 // Mutates the draft (a private clone) and returns the command that undoes it.

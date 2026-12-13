@@ -168,6 +168,11 @@ describe("applyCommand", () => {
       },
       "invalid_project",
     ],
+    [
+      "unknown project",
+      { type: "setProperty", target: "project", id: id(77), key: "name", value: "X" },
+      "unknown_project",
+    ],
     ["unknown item", { type: "removeItem", sequenceId: SEQ, itemId: id(77) }, "unknown_item"],
     ["unknown track", { type: "removeTrack", sequenceId: SEQ, trackId: id(77) }, "unknown_track"],
     [
