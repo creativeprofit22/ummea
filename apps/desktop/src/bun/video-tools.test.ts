@@ -1,0 +1,341 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  VIDEO_AGENT_PROMPT,
+  assertValidTools,
+  createPolicy,
+  createToolServer,
+  runAgent,
+  type AgentTool,
+  type AskRequest,
+  type JsonRpcTransport,
+} from "@ummea/agent";
+import { createFakeClaudeCode, type FakeTurn } from "@ummea/agent/testing";
+import { DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
+import type { Runner } from "./analyse";
+import { runFfmpeg } from "./ffmpeg";
+import { openJournal } from "./journal";
+import { resolveTools } from "./toolchain";
+import { createVideoTools, type VideoToolsContext } from "./video-tools";
+
+const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const PROJECT = id(99);
+const SEQ = id(10);
+const CLIP = id(1);
+const transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+
+let dir: string;
+let clip: string;
+
+function startProject(): Project {
+  return {
+    id: PROJECT,
+    name: "Demo",
+    assets: [{ id: CLIP, name: "clip", path: clip, media: "video" }],
+    sequences: [
+      {
+        id: SEQ,
+        name: "Main",
+        rate: { numerator: 30, denominator: 1 },
+        width: 160,
+        height: 90,
+        audioSampleRate: 48_000,
+        tracks: [],
+      },
+    ],
+    activeSequenceId: SEQ,
+  };
+}
+
+// One small edit: a video track and an audio track, each holding the 1 s clip.
+const placeClip = (frames = 30): Command[] => [
+  { type: "addTrack", sequenceId: SEQ, index: 0, track: { id: id(20), kind: "video", items: [] } },
+  { type: "addTrack", sequenceId: SEQ, index: 1, track: { id: id(21), kind: "audio", items: [] } },
+  {
+    type: "addItem",
+    sequenceId: SEQ,
+    trackId: id(20),
+    index: 0,
+    item: {
+      id: id(30),
+      kind: "video",
+      range: { in: t(0), out: t(frames) },
+      source: { kind: "asset", assetId: CLIP },
+      sourceIn: t(0),
+      transform,
+      gainMilliDecibels: 0,
+    },
+  },
+  {
+    type: "addItem",
+    sequenceId: SEQ,
+    trackId: id(21),
+    index: 0,
+    item: {
+      id: id(31),
+      kind: "audio",
+      range: { in: t(0), out: t(frames) },
+      source: { kind: "asset", assetId: CLIP },
+      sourceIn: t(0),
+      gainMilliDecibels: 0,
+    },
+  },
+];
+
+function setup(overrides: Partial<VideoToolsContext> = {}) {
+  const journal = openJournal(":memory:");
+  journal.createProject(startProject());
+  const work = mkdtempSync(join(dir, "run-"));
+  const tools = createVideoTools({
+    journal,
+    projectId: PROJECT,
+    runId: "run-1",
+    appDataDir: work,
+    toolsDir,
+    cacheDir: join(work, "cache"),
+    getKey: async () => null,
+    log: () => {},
+    ...overrides,
+  });
+  const byName = (name: string) => tools.find((tool) => tool.name === name)!;
+  const call = async (name: string, input: Record<string, unknown>) => {
+    const tool = byName(name);
+    const returned = (await tool.execute(tool.parameters.parse(input), {
+      signal: new AbortController().signal,
+      toolCallId: "t1",
+    })) as string | { content: string; isError?: boolean; images?: unknown[] };
+    return typeof returned === "string" ? { content: returned } : returned;
+  };
+  return { journal, tools, call, work };
+}
+
+async function listTools(tools: readonly AgentTool[]) {
+  const server = createToolServer({ name: "ummea", version: "0.0.0", tools });
+  let reply: unknown;
+  const transport: JsonRpcTransport = {
+    async send(message) {
+      reply = message;
+    },
+  };
+  await server.connect(transport);
+  transport.onmessage?.({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  await Bun.sleep(0);
+  return (reply as { result: { tools: { name: string }[] } }).result.tools;
+}
+
+beforeAll(async () => {
+  const { ffmpeg } = await resolveTools("8.1.2", toolsDir);
+  dir = mkdtempSync(join(tmpdir(), "ummea-video-tools-"));
+  clip = join(dir, "clip.mp4");
+  await runFfmpeg(
+    ffmpeg,
+    [
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=s=160x90:r=30:d=1",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:sample_rate=48000:duration=1",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-shortest",
+      "-y",
+      clip,
+    ],
+    { label: "fixture clip" },
+  );
+}, 300_000);
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("video tools", () => {
+  test("a fake model edits, renders a draft and reads back a measurement with zero asks", async () => {
+    const { journal, tools } = setup();
+    const asked: AskRequest[] = [];
+    const policy = createPolicy({
+      tools,
+      projectId: PROJECT,
+      roots: [dir],
+      budget: { get: journal.budget, charge: journal.charge },
+      ask: async (request) => {
+        asked.push(request);
+        return false;
+      },
+    });
+    const call = (name: string, input: Record<string, unknown> = {}): FakeTurn => ({
+      tool: { name: `mcp__ummea__${name}`, input },
+    });
+    const fake = createFakeClaudeCode([
+      call("read_project"),
+      call("edit_timeline", { commands: placeClip() }),
+      call("render_draft"),
+      call("measure", { source: { kind: "draft" } }),
+      {
+        text: "Placed the clip and checked the draft.",
+        ...call("view_frames", { source: { kind: "draft", frames: [15] } }),
+      },
+    ]);
+    const result = await runAgent({
+      query: fake.query,
+      executable: "C:/fake/claude.exe",
+      env: {},
+      cwd: dir,
+      system: VIDEO_AGENT_PROMPT,
+      prompt: "Put the clip on the timeline and check it.",
+      tools,
+      policy,
+      model: "claude-sonnet-4-5",
+    });
+
+    const run = fake.runs[0]!;
+    expect(result.ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(run.denied).toEqual([]);
+    expect(run.toolResults.filter((r) => r.isError)).toEqual([]);
+    expect(journal.history(PROJECT)).toHaveLength(1);
+    expect(run.toolResults[2]!.text).toMatch(/^Draft r1: .*r1-.*\.mp4, 160x90, 30 frames/);
+    const measured = JSON.parse(run.toolResults[3]!.text) as {
+      loudness: { integratedLufs: number };
+    };
+    expect(measured.loudness.integratedLufs).toBeNumber();
+    expect(Math.abs(measured.loudness.integratedLufs - -16)).toBeLessThan(2);
+    expect(run.toolResults[4]!.images).toHaveLength(1);
+    expect(run.toolResults[4]!.images[0]!.mimeType).toBe("image/jpeg");
+    journal.close();
+  }, 30_000);
+
+  test("every tool is named in the prompt, every tool name there exists, and tiers are declared", () => {
+    const { tools } = setup();
+    assertValidTools(tools);
+    const names = tools.map((tool) => tool.name).sort();
+    const snakeCase = [...new Set(VIDEO_AGENT_PROMPT.match(/\b[a-z]+(?:_[a-z]+)+\b/g))];
+    expect(snakeCase.filter((word) => !names.includes(word))).toEqual([]);
+    expect(names.filter((name) => !new RegExp(`\\b${name}\\b`).test(VIDEO_AGENT_PROMPT))).toEqual(
+      [],
+    );
+    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.tier]))).toEqual({
+      read_project: "auto",
+      read_craft_doc: "auto",
+      read_transcript: "budget",
+      measure: "auto",
+      view_frames: "auto",
+      edit_timeline: "auto",
+      undo: "auto",
+      render_draft: "auto",
+    });
+    for (const tool of tools) expect(tool.parameters.def.type).toBe("object");
+  });
+
+  test("taste extremes are applied, and measurements come back as notes, not errors", async () => {
+    const quiet = {
+      ...DEFAULT_STYLE_PRESET,
+      mix: { ...DEFAULT_STYLE_PRESET.mix, integratedLufs: -40 },
+    };
+    const { call } = setup({ style: quiet });
+    // A 1-frame shot and a -96 dB item are odd choices, not broken ones.
+    const edit = await call("edit_timeline", { commands: placeClip(1) });
+    expect(edit.isError).toBeUndefined();
+    const measured = await call("measure", { source: { kind: "asset", assetId: CLIP } });
+    expect(measured.isError).toBeUndefined();
+    const notes = (JSON.parse(measured.content) as { notes: string[] }).notes;
+    expect(notes.some((note) => note.includes("preset target is -40 LUFS"))).toBe(true);
+    const doc = await call("read_craft_doc", { name: "sound-and-music" });
+    expect(doc.content).toContain('Style preset mix: {"integratedLufs":-40');
+  }, 30_000);
+
+  test("broken input is an error that says what to do next", async () => {
+    const { call } = setup();
+    const empty = await call("render_draft", {});
+    expect(empty).toEqual({
+      content: `Sequence ${SEQ} is empty. Add items with edit_timeline.`,
+      isError: true,
+    });
+    const missing = await call("view_frames", { source: { kind: "sheet", assetId: id(77) } });
+    expect(missing.content).toBe(`No asset ${id(77)}. Check the ids in read_project.`);
+    const bad = await call("edit_timeline", {
+      commands: [{ type: "removeItem", sequenceId: SEQ, itemId: id(77) }],
+    });
+    expect(bad.isError).toBe(true);
+  });
+
+  test("view_frames keeps to the image budget", async () => {
+    const calls: string[][] = [];
+    const run: Runner = async (_exe, args) => {
+      calls.push(args);
+      writeFileSync(args.at(-1)!, new Uint8Array([0xff, 0xd8, 0xff]));
+    };
+    const { call } = setup({ run, maxImagesPerRun: 2 });
+    const first = await call("view_frames", {
+      source: { kind: "asset", assetId: CLIP, seconds: [0, 0.5, 0.9] },
+      region: { x: 40, y: 20, width: 80, height: 45 },
+    });
+    expect(first.images).toHaveLength(2);
+    expect(first.content).toBe(
+      "asset clip at 0 s, 0.5 s, zoomed. 0 images left this run; the rest were over budget.",
+    );
+    expect(calls[0]).toContain(
+      "crop=80:45:40:20,scale=768:768:force_original_aspect_ratio=decrease",
+    );
+    const second = await call("view_frames", {
+      source: { kind: "asset", assetId: CLIP, seconds: [0] },
+    });
+    expect(second).toEqual({
+      content: "Image budget used (2 per run). Use measure or read_transcript instead.",
+      isError: true,
+    });
+  });
+
+  test("undo reverts this run's steps and stops at the user's edit", async () => {
+    const { journal, call } = setup();
+    const edit = (actor: "user" | "agent", label: string, name: string, runId?: string) =>
+      journal.apply(PROJECT, {
+        baseRevision: journal.load(PROJECT).revision,
+        commands: [
+          { type: "setProperty", target: "project", id: PROJECT, key: "name", value: name },
+        ],
+        actor,
+        label,
+        ...(runId ? { runId } : {}),
+      });
+    edit("agent", "rename 1", "A", "run-1");
+    edit("user", "user rename", "B");
+    edit("agent", "rename 2", "C", "run-1");
+    const undone = await call("undo", { steps: 5 });
+    expect(undone.content).toBe('Undid 1 step. Revision 4. Stopped at "user rename" by the user.');
+    expect(journal.load(PROJECT).project.name).toBe("B");
+  });
+
+  test("read_transcript prices itself from the probed length, and nothing once cached", async () => {
+    const { tools } = setup();
+    const transcript = tools.find((tool) => tool.name === "read_transcript")!;
+    expect(await transcript.costMicroUsd!({ assetId: CLIP })).toBe(Math.ceil((1 / 3600) * 230_000));
+    expect(await transcript.costMicroUsd!({ assetId: id(77) })).toBe(0);
+  });
+
+  test("prompt and tool schemas stay under their ceilings", async () => {
+    const { tools } = setup();
+    const listed = await listTools(tools);
+    expect(listed.map((tool) => tool.name)).toHaveLength(8);
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(16_000);
+    expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
+  });
+});

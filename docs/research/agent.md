@@ -120,7 +120,29 @@ Keep `ModelTransport` (`send(body, signal, context, onDelta)`, `7de30c35:package
 
 ## Tools
 
-**First 10 (eager):**
+**Built in AGENT-3 (8, eager; `apps/desktop/src/bun/video-tools.ts`):**
+
+| Tool              | Tier   | What it does                                                                                                    |
+| ----------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| `read_project`    | auto   | Revision, assets, sequences, tracks and items (paged, optional frame window) and the last 10 edits by anyone.   |
+| `read_craft_doc`  | auto   | One `docs/craft` doc plus the matching style preset values.                                                     |
+| `read_transcript` | budget | Word timings for an asset in a seconds range, 400 words per call. Priced from the probed length; 0 once cached. |
+| `measure`         | auto   | Loudness, silences and scene cuts of the draft or an asset, with advice notes against the style preset.         |
+| `view_frames`     | auto   | Draft frames, asset seconds or a contact sheet, with an optional zoom region; 6 images per call, 20 per run.    |
+| `edit_timeline`   | auto   | A list of `@ummea/core` commands applied through the journal as one undo step.                                  |
+| `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                  |
+| `render_draft`    | auto   | Draft MP4 of a sequence at the current revision, reused until the next edit.                                    |
+
+`inspect_media` (below) was split three ways: `measure` (text), `view_frames` (images, so the image
+budget lives in one place) and `read_transcript` (the only paid part, so the only budget tool).
+`view_timeline` folded into `view_frames`, and `render` is draft-only for now. Sizes are in
+[docs/benchmarks/agent.md](../benchmarks/agent.md).
+
+Deferred from the first 10: `import_media` (core has no add-asset command yet), `read_file` and
+`edit_file` (no scene code yet), final export (the later render/export phase) and `ask_user`
+(asking stays in the reply; ask-tier tools go through the policy's `ask`).
+
+**First 10 as planned in AGENT-R1 (eager):**
 
 | Tool            | Tier     | What it does                                                                                                                |
 | --------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |

@@ -1,0 +1,529 @@
+// The video agent's first tools (docs/research/agent.md "Tools"). They take exact frames, seconds
+// and pixels, never judge taste, and return measurements with advice notes. Errors only for broken
+// input or output: missing media, an invalid timeline, a failed render.
+//
+// Descriptions, results and errors follow uimaxxxing methodology/11-microcopy.md "Agent-facing
+// text" (A1-A6): exact terms, limits once, errors name the fix, advice as notes.
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { defineTool, type AgentTool, type ToolImage, type ToolReturn } from "@ummea/agent";
+import {
+  DEFAULT_STYLE_PRESET,
+  commandSchema,
+  renderSize,
+  type Project,
+  type ReadonlyStylePreset,
+  type Sequence,
+} from "@ummea/core";
+import { z } from "zod";
+import captionsDoc from "../../../../docs/craft/captions.md" with { type: "text" };
+import motionDoc from "../../../../docs/craft/motion-and-graphics.md" with { type: "text" };
+import pacingDoc from "../../../../docs/craft/pacing-and-rhythm.md" with { type: "text" };
+import shotDoc from "../../../../docs/craft/shot-design.md" with { type: "text" };
+import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "text" };
+import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
+import { journaledTool } from "./agent-tools";
+import { grabFrame, type Region, type Runner } from "./analyse";
+import { toolsFor, type Log } from "./ffmpeg";
+import type { Journal } from "./journal";
+import { analyseMedia, type MediaAnalysis, type PartError } from "./media-cache";
+import { render } from "./render";
+import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
+
+export const MAX_IMAGES_PER_CALL = 6;
+export const MAX_IMAGES_PER_RUN = 20;
+export const FRAME_EDGE = 768;
+export const MAX_TRANSCRIPT_WORDS = 400;
+const HISTORY_SHOWN = 10;
+
+export interface VideoToolsContext {
+  readonly journal: Journal;
+  readonly projectId: string;
+  readonly runId: string;
+  readonly appDataDir: string;
+  readonly toolsDir: string;
+  readonly cacheDir: string;
+  readonly getKey: () => Promise<string | null>;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly log: Log;
+  readonly style?: ReadonlyStylePreset;
+  readonly maxImagesPerRun?: number;
+  // Test seam: replaces FFmpeg for frame grabs and analysis.
+  readonly run?: Runner;
+}
+
+const CRAFT_DOCS = {
+  "story-and-hooks": { text: storyDoc, preset: "pacing" },
+  "pacing-and-rhythm": { text: pacingDoc, preset: "pacing" },
+  "shot-design": { text: shotDoc, preset: null },
+  "sound-and-music": { text: soundDoc, preset: "mix" },
+  captions: { text: captionsDoc, preset: "caption" },
+  "motion-and-graphics": { text: motionDoc, preset: "motion" },
+} as const;
+const craftNames = Object.keys(CRAFT_DOCS) as [keyof typeof CRAFT_DOCS, ...string[]];
+
+const uuid = z.uuid();
+const failed = (content: string): ToolReturn => ({ content, isError: true });
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const fps = (s: Sequence) => s.rate.numerator / s.rate.denominator;
+const endFrame = (s: Sequence) =>
+  Math.max(0, ...s.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)));
+const isPartError = (v: unknown): v is PartError =>
+  typeof v === "object" && v !== null && "error" in v;
+
+function pickSequence(project: Project, sequenceId: string | undefined): Sequence {
+  const id = sequenceId ?? project.activeSequenceId ?? project.sequences[0]?.id;
+  const sequence = project.sequences.find((s) => s.id === id);
+  if (!sequence)
+    throw new Error(
+      sequenceId
+        ? `No sequence ${sequenceId}. Check the ids in read_project.`
+        : "The project has no sequence yet. Add one with edit_timeline.",
+    );
+  return sequence;
+}
+
+function pickAsset(project: Project, assetId: string) {
+  const asset = project.assets.find((a) => a.id === assetId);
+  if (!asset) throw new Error(`No asset ${assetId}. Check the ids in read_project.`);
+  if (!existsSync(asset.path))
+    throw new Error(`Media for asset ${assetId} is missing at ${asset.path}. Tell the user.`);
+  return asset;
+}
+
+// Broken input becomes an error result the model can fix; anything else is a real failure.
+async function guarded(work: () => Promise<ToolReturn>): Promise<ToolReturn> {
+  try {
+    return await work();
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : String(error));
+  }
+}
+
+export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
+  const style = ctx.style ?? DEFAULT_STYLE_PRESET;
+  const imageLimit = ctx.maxImagesPerRun ?? MAX_IMAGES_PER_RUN;
+  let imagesSent = 0;
+  const load = () => ctx.journal.load(ctx.projectId);
+  const analyse = async (path: string, parts: Parameters<typeof analyseMedia>[1]["parts"]) =>
+    analyseMedia(path, {
+      parts,
+      tools: await toolsFor("8.1.2", ctx.toolsDir),
+      cacheDir: ctx.cacheDir,
+      getKey: ctx.getKey,
+      ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
+      ...(ctx.run ? { run: ctx.run } : {}),
+      log: ctx.log,
+    });
+
+  // Renders once per revision and sequence; later calls reuse the file.
+  async function draft(sequenceId: string | undefined, signal: AbortSignal) {
+    const { project, revision } = load();
+    const sequence = pickSequence(project, sequenceId);
+    const dir = join(ctx.appDataDir, "drafts", ctx.projectId);
+    const path = join(dir, `r${revision}-${sequence.id}.mp4`);
+    const size = renderSize(sequence.width, sequence.height, "draft");
+    if (existsSync(path)) return { path, revision, sequence, size, ms: null };
+    if (endFrame(sequence) === 0)
+      throw new Error(`Sequence ${sequence.id} is empty. Add items with edit_timeline.`);
+    mkdirSync(dir, { recursive: true });
+    const part = join(dir, `r${revision}-${sequence.id}.part.mp4`);
+    const result = await render(project, sequence.id, {
+      quality: "draft",
+      outPath: part,
+      toolsDir: ctx.toolsDir,
+      log: ctx.log,
+      loudness: { integratedLufs: style.mix.integratedLufs, truePeakDb: style.mix.truePeakDbtp },
+      signal,
+    });
+    renameSync(part, path);
+    return { path, revision, sequence, size, ms: result.ms };
+  }
+
+  async function grabAll(
+    source: string,
+    times: readonly number[],
+    region: Region | undefined,
+    signal: AbortSignal,
+  ): Promise<ToolImage[]> {
+    const { ffmpeg } = await toolsFor("8.1.2", ctx.toolsDir);
+    mkdirSync(ctx.cacheDir, { recursive: true });
+    const dir = mkdtempSync(join(ctx.cacheDir, "frames-"));
+    try {
+      const images: ToolImage[] = [];
+      for (const [n, tS] of times.entries()) {
+        const out = join(dir, `f${n}.jpg`);
+        await grabFrame(ffmpeg, source, tS, out, {
+          maxEdge: FRAME_EDGE,
+          signal,
+          log: ctx.log,
+          ...(region ? { region } : {}),
+          ...(ctx.run ? { run: ctx.run } : {}),
+        });
+        if (!existsSync(out))
+          throw new Error(`No frame at ${round2(tS)} s. Pick a time inside the media.`);
+        images.push({
+          data: Buffer.from(await Bun.file(out).bytes()).toString("base64"),
+          mimeType: "image/jpeg",
+        });
+      }
+      return images;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const readProject = defineTool({
+    name: "read_project",
+    description:
+      "Read the project: revision, assets, sequences, tracks, items (paged, optionally only those in a frame window) and the last 10 edits by anyone.",
+    parameters: z.object({
+      sequenceId: uuid.optional(),
+      fromFrame: z.int().nonnegative().optional(),
+      toFrame: z.int().positive().optional(),
+      offset: z.int().nonnegative().default(0),
+      limit: z.int().min(1).max(200).default(50),
+    }),
+    effect: "read",
+    tier: "auto",
+    execute: (args) =>
+      guarded(async () => {
+        const { project, revision } = load();
+        const sequence = project.sequences.length ? pickSequence(project, args.sequenceId) : null;
+        const from = args.fromFrame ?? 0;
+        const to = args.toFrame ?? Number.POSITIVE_INFINITY;
+        const items = (sequence?.tracks ?? []).flatMap((track) =>
+          track.items
+            .filter((i) => i.range.out.value > from && i.range.in.value < to)
+            .map((item) => ({ trackId: track.id, ...item })),
+        );
+        const page = items.slice(args.offset, args.offset + args.limit);
+        const next = args.offset + page.length;
+        const history = ctx.journal
+          .history(ctx.projectId)
+          .slice(-HISTORY_SHOWN)
+          .map((e) => ({
+            seq: e.seq,
+            by: e.actor === "user" ? "user" : e.runId === ctx.runId ? "you" : "agent",
+            label: e.label,
+            ...(e.undone ? { undone: true } : {}),
+          }));
+        return JSON.stringify({
+          revision,
+          name: project.name,
+          activeSequenceId: project.activeSequenceId,
+          assets: project.assets,
+          sequences: project.sequences.map(({ tracks, ...s }) => ({
+            ...s,
+            endFrame: endFrame({ ...s, tracks }),
+            tracks: tracks.map(({ items: trackItems, ...t }) => ({
+              ...t,
+              itemCount: trackItems.length,
+            })),
+          })),
+          ...(sequence ? { itemsOf: sequence.id, items: page, itemsTotal: items.length } : {}),
+          ...(next < items.length ? { nextOffset: next } : {}),
+          history,
+        });
+      }),
+  });
+
+  const readCraftDoc = defineTool({
+    name: "read_craft_doc",
+    description:
+      "Load a craft doc of taste defaults (advice, not rules) with the matching style preset values.",
+    parameters: z.object({ name: z.enum(craftNames) }),
+    effect: "read",
+    tier: "auto",
+    execute: async ({ name }) => {
+      const doc = CRAFT_DOCS[name as keyof typeof CRAFT_DOCS];
+      const preset = doc.preset
+        ? `\n\nStyle preset ${doc.preset}: ${JSON.stringify(style[doc.preset])}`
+        : "";
+      return `${doc.text.trim()}${preset}`;
+    },
+  });
+
+  const transcriptCost = async (assetId: string) => {
+    const asset = load().project.assets.find((a) => a.id === assetId);
+    // An unknown asset costs nothing; execute then says what is wrong.
+    if (!asset || !existsSync(asset.path)) return 0;
+    const probed = await analyse(asset.path, []);
+    if (existsSync(join(ctx.cacheDir, probed.digest, "transcript.json"))) return 0;
+    if (probed.durationS === null) return Number.NaN;
+    return Math.ceil((probed.durationS / 3600) * ASSEMBLYAI_MICRO_USD_PER_HOUR);
+  };
+
+  const readTranscript = defineTool({
+    name: "read_transcript",
+    description: `Word timings (source seconds) for an asset, at most ${MAX_TRANSCRIPT_WORDS} words per call. Paid once per asset ($0.23 an hour of audio), then cached.`,
+    parameters: z.object({
+      assetId: uuid,
+      fromS: z.number().nonnegative().default(0),
+      toS: z.number().positive().optional(),
+    }),
+    effect: "read",
+    tier: "budget",
+    costMicroUsd: ({ assetId }) => transcriptCost(assetId),
+    execute: (args) =>
+      guarded(async () => {
+        const asset = pickAsset(load().project, args.assetId);
+        const result = await analyse(asset.path, ["transcript"]);
+        const transcript = result.transcript;
+        if (!transcript || isPartError(transcript))
+          return failed(
+            `Transcript failed (${transcript?.error ?? "unknown"}). Tell the user; other tools still work.`,
+          );
+        const to = args.toS ?? Number.POSITIVE_INFINITY;
+        const inRange = transcript.words.filter(
+          (w) => w.endMs / 1000 > args.fromS && w.startMs / 1000 < to,
+        );
+        const words = inRange.slice(0, MAX_TRANSCRIPT_WORDS);
+        const lines = words.map(
+          (w) =>
+            `${(w.startMs / 1000).toFixed(2)}-${(w.endMs / 1000).toFixed(2)}${w.speaker ? ` ${w.speaker}` : ""} ${w.text}`,
+        );
+        const more =
+          inRange.length > words.length
+            ? `\nMore words: call again with fromS ${(words.at(-1)!.endMs / 1000).toFixed(2)}.`
+            : "";
+        const head = `Language ${transcript.languageCode ?? "unknown"}, ${inRange.length} words in range.`;
+        return `${head}\n${lines.join("\n")}${more}`;
+      }),
+  });
+
+  const sourceSchema = z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() }),
+    z.object({ kind: z.literal("asset"), assetId: uuid }),
+  ]);
+
+  function notesFor(result: MediaAnalysis, cutsS: number[], durationS: number | null): string[] {
+    const notes: string[] = [];
+    const target = style.mix.integratedLufs;
+    const loudness = result.loudness;
+    if (loudness && !isPartError(loudness)) {
+      const lufs = loudness.integratedLufs;
+      if (lufs !== null && Math.abs(lufs - target) > 1)
+        notes.push(`Loudness ${lufs} LUFS; the preset target is ${target} LUFS.`);
+      const peak = loudness.truePeakDbfs;
+      if (peak !== null && peak > style.mix.truePeakDbtp)
+        notes.push(`Peak ${peak} dBFS is over the preset ${style.mix.truePeakDbtp} dBTP.`);
+    }
+    if (durationS !== null && cutsS.length > 0) {
+      const bounds = [0, ...cutsS, durationS];
+      const shots = bounds.slice(1).map((end, i) => end - bounds[i]!);
+      const long = shots.filter((s) => s > style.pacing.shotMaxS).length;
+      const short = shots.filter((s) => s < style.pacing.shotMinS).length;
+      const mean = round2(durationS / shots.length);
+      notes.push(
+        `Mean shot ${mean} s (preset ${style.pacing.shotMinS}-${style.pacing.shotMaxS} s, default ${style.pacing.shotDefaultS} s).`,
+      );
+      if (long)
+        notes.push(
+          `${long} shots run past ${style.pacing.shotMaxS} s; fine if the hold is the point.`,
+        );
+      if (short)
+        notes.push(`${short} shots are under ${style.pacing.shotMinS} s; fine for a burst.`);
+    }
+    return notes;
+  }
+
+  const measure = defineTool({
+    name: "measure",
+    description:
+      "Measure the draft (rendered first if needed) or an asset: loudness, silences and scene cuts, with advice notes against the style preset.",
+    parameters: z.object({ source: sourceSchema }),
+    effect: "read",
+    tier: "auto",
+    execute: ({ source }, { signal }) =>
+      guarded(async () => {
+        let path: string;
+        let rate: number | null = null;
+        if (source.kind === "draft") {
+          const d = await draft(source.sequenceId, signal);
+          path = d.path;
+          rate = fps(d.sequence);
+        } else {
+          path = pickAsset(load().project, source.assetId).path;
+        }
+        const result = await analyse(path, ["loudness", "silences", "sceneCuts"]);
+        const at = (t: number) => (rate === null ? `${t}s` : `${t}s/f${Math.round(t * rate)}`);
+        const out: Record<string, unknown> = { durationS: result.durationS };
+        const { loudness, silences, sceneCuts } = result;
+        out.loudness = isPartError(loudness)
+          ? loudness.error
+          : loudness && {
+              integratedLufs: loudness.integratedLufs,
+              lraLu: loudness.lraLu,
+              truePeakDbfs: loudness.truePeakDbfs,
+            };
+        out.silences = isPartError(silences)
+          ? silences.error
+          : (silences ?? []).map((s) => `${at(s.startS)}-${at(s.endS)}`);
+        const cuts = sceneCuts && !isPartError(sceneCuts) ? sceneCuts : [];
+        out.cuts = isPartError(sceneCuts)
+          ? sceneCuts.error
+          : cuts.map((c) => `${at(c.t)} ${c.kind}`);
+        const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
+        out.notes = notesFor(result, hard, result.durationS);
+        return JSON.stringify(out);
+      }),
+  });
+
+  const regionSchema = z.object({
+    x: z.number().nonnegative(),
+    y: z.number().nonnegative(),
+    width: z.number().positive(),
+    height: z.number().positive(),
+  });
+
+  const viewFrames = defineTool({
+    name: "view_frames",
+    description: `See images: the draft at timeline frames, an asset at seconds, or an asset contact sheet. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${MAX_IMAGES_PER_RUN} per run.`,
+    parameters: z.object({
+      source: z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("draft"),
+          sequenceId: uuid.optional(),
+          frames: z.array(z.int().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
+        }),
+        z.object({
+          kind: z.literal("asset"),
+          assetId: uuid,
+          seconds: z.array(z.number().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
+        }),
+        z.object({ kind: z.literal("sheet"), assetId: uuid }),
+      ]),
+      region: regionSchema.optional(),
+    }),
+    effect: "read",
+    tier: "auto",
+    execute: ({ source, region }, { signal }) =>
+      guarded(async () => {
+        const left = imageLimit - imagesSent;
+        if (left <= 0)
+          return failed(
+            `Image budget used (${imageLimit} per run). Use measure or read_transcript instead.`,
+          );
+        let images: ToolImage[];
+        let label: string;
+        if (source.kind === "sheet") {
+          const asset = pickAsset(load().project, source.assetId);
+          const sheet = (await analyse(asset.path, ["contactSheet"])).contactSheet;
+          if (!sheet || isPartError(sheet))
+            return failed(`No contact sheet (${sheet?.error ?? "unknown"}). Try seconds instead.`);
+          images = [
+            {
+              data: Buffer.from(await Bun.file(sheet.path).bytes()).toString("base64"),
+              mimeType: "image/jpeg",
+            },
+          ];
+          label = "contact sheet, 4x4 frames evenly spaced";
+        } else if (source.kind === "draft") {
+          const wanted = source.frames.slice(0, left);
+          const d = await draft(source.sequenceId, signal);
+          const end = endFrame(d.sequence);
+          const past = wanted.find((f) => f >= end);
+          if (past !== undefined)
+            return failed(
+              `Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`,
+            );
+          const scale = d.size.width / d.sequence.width;
+          const scaled = region && {
+            x: region.x * scale,
+            y: region.y * scale,
+            width: region.width * scale,
+            height: region.height * scale,
+          };
+          const rate = fps(d.sequence);
+          // Floor to the millisecond so the seek never lands past the frame's start.
+          const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
+          images = await grabAll(d.path, times, scaled, signal);
+          label = `draft r${d.revision} frames ${wanted.join(", ")}`;
+        } else {
+          const asset = pickAsset(load().project, source.assetId);
+          const wanted = source.seconds.slice(0, left);
+          images = await grabAll(asset.path, wanted, region, signal);
+          label = `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`;
+        }
+        imagesSent += images.length;
+        const dropped =
+          source.kind !== "sheet" &&
+          (source.kind === "draft" ? source.frames : source.seconds).length > images.length;
+        const budget = `${imageLimit - imagesSent} images left this run`;
+        return {
+          content: `${label}${region ? ", zoomed" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
+          images,
+        };
+      }),
+  });
+
+  const target = { journal: ctx.journal, projectId: ctx.projectId, runId: ctx.runId };
+  const editTimeline = journaledTool(target, {
+    name: "edit_timeline",
+    description:
+      "Apply timeline commands in order as one undo step. Frames are integers at the sequence rate. Ids are new UUIDs you choose.",
+    parameters: z.object({ commands: z.array(commandSchema).min(1).max(100) }),
+    toCommands: ({ commands }) => commands,
+  });
+
+  const undo = defineTool({
+    name: "undo",
+    description:
+      "Undo your own last steps in this run, newest first. Stops at a step that isn't yours, so the user's edits stay.",
+    parameters: z.object({ steps: z.int().min(1).max(20).default(1) }),
+    effect: "write",
+    tier: "auto",
+    journaled: true,
+    execute: ({ steps }) =>
+      guarded(async () => {
+        let undone = 0;
+        let stop = "";
+        // Sync journal calls, so no other edit can land between the check and the undo.
+        while (undone < steps) {
+          const newest = ctx.journal
+            .history(ctx.projectId)
+            .filter((e) => !e.undone)
+            .at(-1);
+          if (!newest) {
+            stop = " Nothing older to undo.";
+            break;
+          }
+          if (newest.actor !== "agent" || newest.runId !== ctx.runId) {
+            stop = ` Stopped at "${newest.label}" by the ${newest.actor === "user" ? "user" : "another run"}.`;
+            break;
+          }
+          ctx.journal.undo(ctx.projectId, load().revision);
+          undone++;
+        }
+        return `Undid ${undone} step${undone === 1 ? "" : "s"}. Revision ${load().revision}.${stop}`;
+      }),
+  });
+
+  const renderDraft = defineTool({
+    name: "render_draft",
+    description:
+      "Render a draft MP4 of the active (or given) sequence at the current revision, loudness-normalised. Reused until the next edit.",
+    parameters: z.object({ sequenceId: uuid.optional() }),
+    effect: "read",
+    tier: "auto",
+    execute: ({ sequenceId }, { signal }) =>
+      guarded(async () => {
+        const d = await draft(sequenceId, signal);
+        const frames = endFrame(d.sequence);
+        const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
+        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${frames} frames (${round2(frames / fps(d.sequence))} s), ${took}.`;
+      }),
+  });
+
+  return [
+    readProject,
+    readCraftDoc,
+    readTranscript,
+    measure,
+    viewFrames,
+    editTimeline,
+    undo,
+    renderDraft,
+  ];
+}
