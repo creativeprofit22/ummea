@@ -3,8 +3,9 @@
 - ummea is an agentic desktop video editor: Bun + TypeScript 7 + Electrobun + React 19, foundation copied from supah-crm.
 - These rules exist so ummea never becomes a compliance machine: the agent helps, it does not police.
 
-## Principles
+## Principles (hard rules; breaking one is a bug)
 
+- Quality first: videos must look and feel designed (motion, type, colour, pacing). Clean but ugly is a failure; passing checks is not the goal.
 - Fast: speed is a feature; see Speed below.
 - Reliable: same behaviour every run; failures are loud and clear.
 - Lean: few files, few layers, small docs.
@@ -28,6 +29,13 @@
   - Defects (broken output) block.
   - Notes are advice only: never scored into orders, never fed into repair loops.
 - Agents never block manual edits; the user can always do by hand what an agent does.
+
+## Porting from supa-video-produzah and diffusion-studio-2 (hard rule)
+
+- Take mechanics only: pure functions, maths, FFmpeg recipes, with their tests.
+- Never port supa's gates, approval or proposal flows, scorecards, repair loops, specialist agents or "reason" fields.
+- diffusion-studio-2 was an experiment: reuse proven pieces, not its structure.
+- Neither shows good taste: visual quality is designed here, from references and style presets.
 
 ## UI and UX: uimaxxxing, always (hard rule)
 
@@ -53,12 +61,13 @@
 ## Speed
 
 - Pre-commit hook: a few seconds.
-- Unit test suite: under 10 s.
+- Unit test suite: under 10 s; `bun run test` fails past it (`scripts/budget.ts`).
 - Edit-to-test loop: under 20 s.
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.
 - Every speed number comes from `/bench` (`bench run .gg/bench/<name>.json`; else `bun E:/Projects/benchmaxxxing/bin/bench.ts`). Quote its output as printed; never compute or round numbers yourself.
 - Dev-loop configs live in `.gg/bench/` (`test`, `typecheck`, `edit-loop`); baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
+- Roadmap phases that touch a hot path (render, export, analysis, agent requests, dev loop) put a `/bench` run in doneWhen; results go in `docs/benchmarks/`.
 
 ## No ceremony
 
@@ -66,17 +75,12 @@
 - No byte-exact docs rules.
 - No per-feature check scripts unless they caught a real bug.
 - Scratch, plans and run output go in git-ignored `.gg/`.
-- Keep docs small: this file stays under 20 KB (the `## Polish` section takes about 13 KB).
+- Keep docs small: this file stays under 20 KB.
 
 ## Commands
 
 - `bun run typecheck`, `bun run lint`, `bun run format:check` (`bun run format` to fix), `bun run test`.
 - `bun run check` runs all of the above; CI runs it too.
-
-## Ports
-
-- When ummea needs a fixed port, reserve it in `E:/Projects/ports.json` under `ummea`.
-- Check with `node E:/Projects/check-ports.mjs` (`--live` shows listeners).
 
 ## Git and CI
 
@@ -88,6 +92,7 @@
 
 - When a phase meets every doneWhen item (checked locally, with evidence), mark it Done right away with `roadmap_status`; this is standing authorization, don't ask first.
 - If an item can't be verified, report it and leave the phase open.
+- When drafting phases, add a research phase (`<AREA>-R<n>`) first only where the approach is unsettled: new area, library choice, port vs build. It runs `/steroids`, then `/research2` (decision mode), into `docs/research/<area>.md`. Skip it when existing research or code settles the approach.
 
 ## Polish
 
