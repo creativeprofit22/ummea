@@ -34,7 +34,15 @@ const replay =
 describe("parsers on recorded stderr", () => {
   test("silencedetect spans", async () => {
     expect(parseSilences(await read("audio-pass.txt"))).toEqual([{ startS: 2, endS: 3 }]);
-    expect(parseSilences("[x] silence_start: 4.5", 6)).toEqual([{ startS: 4.5, endS: 6 }]);
+  });
+
+  test("silence running to end of stream is closed by FFmpeg, not dropped", async () => {
+    // Recorded from the pinned 8.1.2 build: 1 s tone then 1 s silence, no trailing tone.
+    expect(parseSilences(await read("audio-tail-silence.txt"))).toEqual([{ startS: 1, endS: 2 }]);
+  });
+
+  test("a silence left open throws instead of vanishing", () => {
+    expect(() => parseSilences("[x] silence_start: 4.5")).toThrow("silence open at 4.5 s");
   });
 
   test("ebur128 summary and 1 s short-term series", async () => {
@@ -90,7 +98,6 @@ describe("passes with a recorded runner", () => {
     const calls: string[][] = [];
     const out = await analyseAudio("ffmpeg", "C:/media/a.wav", {
       run: replay(await read("audio-pass.txt"), calls),
-      durationS: 5,
     });
     expect(calls[0]).toContain("silencedetect=noise=-35dB:d=0.4,ebur128=peak=true:framelog=info");
     expect(out.silences).toEqual([{ startS: 2, endS: 3 }]);

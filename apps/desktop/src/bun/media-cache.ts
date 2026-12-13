@@ -258,13 +258,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
         cached(
           join(dir, CACHE_FILES.audio),
           `${digest}|audio`,
-          (signal, log) =>
-            analyseAudio(tools.ffmpeg, path, {
-              run,
-              signal,
-              log,
-              durationS: durationS ?? undefined,
-            }),
+          (signal, log) => analyseAudio(tools.ffmpeg, path, { run, signal, log }),
           caller,
         ),
       ).then((v) => {

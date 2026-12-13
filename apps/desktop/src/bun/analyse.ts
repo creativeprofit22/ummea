@@ -30,7 +30,8 @@ const num = (text: string | undefined) => {
   return text !== undefined && Number.isFinite(n) ? n : null;
 };
 
-export function parseSilences(stderr: string, durationS?: number): Silence[] {
+// silencedetect closes a silence still open at end of stream itself (7.1 and 8.1.2 both do).
+export function parseSilences(stderr: string): Silence[] {
   const out: Silence[] = [];
   let start: number | null = null;
   for (const line of lines(stderr)) {
@@ -42,8 +43,7 @@ export function parseSilences(stderr: string, durationS?: number): Silence[] {
       start = null;
     }
   }
-  if (start !== null && durationS !== undefined && durationS > start)
-    out.push({ startS: round3(start), endS: round3(durationS) });
+  if (start !== null) throw new Error(`silencedetect left a silence open at ${round3(start)} s`);
   return out;
 }
 
@@ -120,7 +120,7 @@ function stderrSink() {
 export async function analyseAudio(
   ffmpeg: string,
   source: string,
-  options: PassOptions & { durationS?: number } = {},
+  options: PassOptions = {},
 ): Promise<{ silences: Silence[]; loudness: Loudness }> {
   const { run = runFfmpeg, signal, log } = options;
   const sink = stderrSink();
@@ -138,7 +138,7 @@ export async function analyseAudio(
     },
   );
   const text = sink.text();
-  return { silences: parseSilences(text, options.durationS), loudness: parseLoudness(text) };
+  return { silences: parseSilences(text), loudness: parseLoudness(text) };
 }
 
 export async function analyseVideo(
