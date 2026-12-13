@@ -449,62 +449,52 @@ type AudioOptions = {
   dur: string;
 };
 
-// Audio mix: one bus per track, ducking, loudnorm. `base` is the first audio input index.
-function compileAudio(
-  sources: readonly { trackId: string; source: AudioSource }[],
+const mix = (labels: string[], tail: string[]) =>
+  labels.length === 1
+    ? `[${labels[0]}]${tail.length ? tail.join(",") : "anull"}`
+    : `${labels.map((l) => `[${l}]`).join("")}${[`amix=inputs=${labels.length}:duration=longest:normalize=0`, ...tail].join(",")}`;
+
+// One source: its FFmpeg input args and the chain that trims, fades and places it as [a<index>].
+function sourceChain(
+  source: AudioSource,
+  index: number,
+  sr: number,
+  us: (frames: number) => number,
+): { input: string[]; part: string } {
+  const startUs = us(source.range.in.value);
+  const lenUs = us(source.range.out.value) - startUs;
+  const input = ["-vn", "-ss", seconds(source.sourceInUs), "-t", seconds(lenUs), "-i", source.path];
+  const f = [
+    `aresample=${sr}`,
+    "aformat=sample_fmts=fltp:channel_layouts=stereo",
+    `atrim=duration=${seconds(lenUs)}`,
+    "asetpts=PTS-STARTPTS",
+  ];
+  const gain = volume(source.gain);
+  if (gain) f.push(gain);
+  const fades = source.fades;
+  if (fades && fades.inFrames > 0)
+    f.push(`afade=t=in:st=0.000000:d=${seconds(us(fades.inFrames))}:curve=tri`);
+  if (fades && fades.outFrames > 0) {
+    const outUs = us(source.range.out.value - fades.outFrames) - startUs;
+    f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(lenUs - outUs)}:curve=tri`);
+  }
+  if (startUs > 0) {
+    const samples = (BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n;
+    f.push(`adelay=delays=${samples}S:all=1`);
+  }
+  return { input, part: `[${index}:a:0]${f.join(",")}[a${index}]` };
+}
+
+type Bus = { trackId: string; label: string };
+
+// One bus [t<n>] per track that has audible items, in track order.
+function trackBuses(
   sequence: Sequence,
-  { base, json, measured, loudness, dur }: AudioOptions,
-): { inputs: string[][]; filter: string } | null {
-  const sr = sequence.audioSampleRate;
-  const us = (frames: number) =>
-    framesToMicroseconds(frames, sequence.rate, "nearestTiesAwayFromZero");
-  if (sources.length === 0) return null;
-  const audioInputs: string[][] = [];
+  busItems: ReadonlyMap<string, string[]>,
+): { parts: string[]; buses: Bus[] } {
   const parts: string[] = [];
-  const busItems = new Map<string, string[]>();
-  sources.forEach(({ trackId, source }, n) => {
-    const index = base + n;
-    const startUs = us(source.range.in.value);
-    const lenUs = us(source.range.out.value) - startUs;
-    audioInputs.push([
-      "-vn",
-      "-ss",
-      seconds(source.sourceInUs),
-      "-t",
-      seconds(lenUs),
-      "-i",
-      source.path,
-    ]);
-    const f = [
-      `aresample=${sr}`,
-      "aformat=sample_fmts=fltp:channel_layouts=stereo",
-      `atrim=duration=${seconds(lenUs)}`,
-      "asetpts=PTS-STARTPTS",
-    ];
-    const gain = volume(source.gain);
-    if (gain) f.push(gain);
-    const fades = source.fades;
-    if (fades && fades.inFrames > 0)
-      f.push(`afade=t=in:st=0.000000:d=${seconds(us(fades.inFrames))}:curve=tri`);
-    if (fades && fades.outFrames > 0) {
-      const outUs = us(source.range.out.value - fades.outFrames) - startUs;
-      f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(lenUs - outUs)}:curve=tri`);
-    }
-    if (startUs > 0) {
-      const samples = (BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n;
-      f.push(`adelay=delays=${samples}S:all=1`);
-    }
-    parts.push(`[${index}:a:0]${f.join(",")}[a${index}]`);
-    busItems.set(trackId, [...(busItems.get(trackId) ?? []), `a${index}`]);
-  });
-
-  const mix = (labels: string[], tail: string[]) =>
-    labels.length === 1
-      ? `[${labels[0]}]${tail.length ? tail.join(",") : "anull"}`
-      : `${labels.map((l) => `[${l}]`).join("")}${[`amix=inputs=${labels.length}:duration=longest:normalize=0`, ...tail].join(",")}`;
-
-  // One bus per track that has audible items, in track order.
-  const buses: { trackId: string; label: string }[] = [];
+  const buses: Bus[] = [];
   for (const track of sequence.tracks) {
     const labels = busItems.get(track.id);
     if (!labels) continue;
@@ -513,9 +503,17 @@ function compileAudio(
     parts.push(`${mix(labels, gain ? [gain] : [])}[${label}]`);
     buses.push({ trackId: track.id, label });
   }
-  const busOf = new Map(buses.map((b) => [b.trackId, b.label]));
+  return { parts, buses };
+}
 
-  // Ducking: key = mix of audible sidechain buses, padded to the sequence length.
+// Ducking: key = mix of audible sidechain buses, padded to the sequence length. Returns the
+// graph parts and, per bus, the label to feed the master mix.
+function duckGraph(
+  sequence: Sequence,
+  buses: readonly Bus[],
+  dur: string,
+): { parts: string[]; final: string[] } {
+  const busOf = new Map(buses.map((b) => [b.trackId, b.label]));
   const ducks: { bus: string; keys: string[]; filter: string }[] = [];
   for (const track of sequence.tracks) {
     if (track.kind !== "audio" || !track.ducking || track.ducking.depthMilliDecibels === 0)
@@ -530,6 +528,7 @@ function compileAudio(
     ducks.push({ bus, keys, filter });
   }
   // A label is consumable once: asplit every bus used more than once.
+  const parts: string[] = [];
   const uses = new Map<string, number>(buses.map((b) => [b.label, 1]));
   for (const duck of ducks) for (const k of duck.keys) uses.set(k, (uses.get(k) ?? 0) + 1);
   const taken = new Map<string, number>();
@@ -556,10 +555,35 @@ function compileAudio(
   const final = buses.map((b) =>
     finalLabels.get(b.label) === b.label ? take(b.label) : finalLabels.get(b.label)!,
   );
+  return { parts, final };
+}
+
+// Audio mix: one bus per track, ducking, loudnorm. `base` is the first audio input index.
+function compileAudio(
+  sources: readonly { trackId: string; source: AudioSource }[],
+  sequence: Sequence,
+  { base, json, measured, loudness, dur }: AudioOptions,
+): { inputs: string[][]; filter: string } | null {
+  if (sources.length === 0) return null;
+  const us = (frames: number) =>
+    framesToMicroseconds(frames, sequence.rate, "nearestTiesAwayFromZero");
+  const inputs: string[][] = [];
+  const parts: string[] = [];
+  const busItems = new Map<string, string[]>();
+  sources.forEach(({ trackId, source }, n) => {
+    const chain = sourceChain(source, base + n, sequence.audioSampleRate, us);
+    inputs.push(chain.input);
+    parts.push(chain.part);
+    busItems.set(trackId, [...(busItems.get(trackId) ?? []), `a${base + n}`]);
+  });
+  const { parts: busParts, buses } = trackBuses(sequence, busItems);
+  const duck = duckGraph(sequence, buses, dur);
   parts.push(
-    `${mix(final, [`apad=whole_dur=${dur}`, `atrim=duration=${dur}`, loudnormFilter(loudness, measured, json), `aresample=${OUTPUT_SAMPLE_RATE}`])}[amix]`,
+    ...busParts,
+    ...duck.parts,
+    `${mix(duck.final, [`apad=whole_dur=${dur}`, `atrim=duration=${dur}`, loudnormFilter(loudness, measured, json), `aresample=${OUTPUT_SAMPLE_RATE}`])}[amix]`,
   );
-  return { inputs: audioInputs, filter: parts.join(";") };
+  return { inputs, filter: parts.join(";") };
 }
 
 type ItemContext = Omit<VideoContext, "input" | "last"> & { dur: string };
