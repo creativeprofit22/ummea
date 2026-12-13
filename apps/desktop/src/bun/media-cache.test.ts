@@ -149,6 +149,10 @@ test("unknown length: timed parts fail without running or caching, untimed parts
   expect(fetches).toBe(0);
   expect(runs).not.toContain("extract flac");
   expect(runs).not.toContain("contact sheet");
+  expect(runs).not.toContain("scene stills");
+  const cache = join(dir, "cache", out.digest);
+  for (const file of ["transcript.json", "contact-sheet.jpg", "stills.json"])
+    expect(existsSync(join(cache, file))).toBe(false);
 });
 
 test("source digest is the file's SHA-256 and changes with the file", async () => {
@@ -160,4 +164,65 @@ test("source digest is the file's SHA-256 and changes with the file", async () =
   expect(await sourceDigest(source)).toBe(
     new Bun.CryptoHasher("sha256").update("different and longer content").digest("hex"),
   );
+});
+
+// Holds the upload until released, so two callers are both waiting on one shared run.
+function gatedUpload() {
+  let release!: () => void;
+  let reached!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const atUpload = new Promise<void>((r) => (reached = r));
+  let uploads = 0;
+  const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (new URL(String(url)).pathname === "/v2/upload") {
+      uploads++;
+      reached();
+      await gate;
+    }
+    return api(url, init);
+  }) as typeof globalThis.fetch;
+  return { fetch, release, atUpload, uploads: () => uploads };
+}
+
+for (const aborted of ["first", "second"] as const)
+  test(`${aborted} of two concurrent callers aborts: only it is cancelled, the run is shared`, async () => {
+    const gated = gatedUpload();
+    const abort = new AbortController();
+    const linesA: string[] = [];
+    const linesB: string[] = [];
+    const withSignal = (lines: string[], signal?: AbortSignal) =>
+      options({ parts: ["transcript"], fetch: gated.fetch, signal, log: (l) => lines.push(l) });
+    const a = analyseMedia(
+      source,
+      withSignal(linesA, aborted === "first" ? abort.signal : undefined),
+    );
+    const b = analyseMedia(
+      source,
+      withSignal(linesB, aborted === "second" ? abort.signal : undefined),
+    );
+    await gated.atUpload;
+    await Bun.sleep(20); // let the other caller join the shared run
+    abort.abort();
+    const [cancelled, kept] = aborted === "first" ? [a, b] : [b, a];
+    expect((await cancelled).transcript).toEqual({ error: "cancelled" });
+    gated.release();
+    expect((await kept).transcript).toMatchObject({ languageCode: "en" });
+    expect(gated.uploads()).toBe(1);
+    // The caller still waiting gets the shared run's lines, even if it didn't start the run.
+    const keptLines = aborted === "first" ? linesB : linesA;
+    expect(keptLines.some((l) => l.startsWith("assemblyai transcript"))).toBe(true);
+    expect(runs.filter((r) => r === "extract flac")).toHaveLength(1);
+  });
+
+test("the shared run is cancelled once every waiting caller aborts", async () => {
+  const gated = gatedUpload();
+  const abort = new AbortController();
+  const opts = options({ parts: ["transcript"], fetch: gated.fetch, signal: abort.signal });
+  const both = Promise.all([analyseMedia(source, opts), analyseMedia(source, opts)]);
+  await gated.atUpload;
+  abort.abort();
+  gated.release();
+  for (const out of await both) expect(out.transcript).toEqual({ error: "cancelled" });
+  const again = await analyseMedia(source, options({ parts: ["transcript"] }));
+  expect(again.transcript).toMatchObject({ languageCode: "en" });
 });

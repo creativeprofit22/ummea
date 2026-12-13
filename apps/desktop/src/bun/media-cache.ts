@@ -87,25 +87,76 @@ function writeJson(file: string, value: unknown) {
 const readJson = async <T>(file: string): Promise<T | null> =>
   existsSync(file) ? ((await Bun.file(file).json()) as T) : null;
 
-// Concurrent callers for the same digest and pass share one run.
-const inflight = new Map<string, Promise<unknown>>();
-function once<T>(key: string, work: () => Promise<T>): Promise<T> {
-  let running = inflight.get(key) as Promise<T> | undefined;
-  if (!running) {
-    running = work().finally(() => inflight.delete(key));
-    inflight.set(key, running);
+// Concurrent callers for the same digest and pass share one run. Each caller waits on its own
+// signal; the run itself is cancelled only once every waiting caller has aborted.
+type Shared = {
+  promise: Promise<unknown>;
+  controller: AbortController;
+  waiters: number;
+  logs: Set<Log>;
+};
+const inflight = new Map<string, Shared>();
+type Work<T> = (signal: AbortSignal, log: Log) => Promise<T>;
+type Caller = { signal?: AbortSignal; log?: Log };
+
+function once<T>(key: string, work: Work<T>, caller: Caller = {}): Promise<T> {
+  const { signal, log } = caller;
+  if (signal?.aborted) return Promise.reject(new TranscriptError("cancelled"));
+  let shared = inflight.get(key);
+  if (!shared) {
+    const entry: Shared = {
+      promise: Promise.resolve(),
+      controller: new AbortController(),
+      waiters: 0,
+      logs: new Set(),
+    };
+    const fanOut: Log = (line) => entry.logs.forEach((l) => l(line));
+    const drop = () => inflight.get(key) === entry && inflight.delete(key);
+    entry.promise = work(entry.controller.signal, fanOut);
+    entry.promise.then(drop, drop);
+    inflight.set(key, entry);
+    shared = entry;
   }
-  return running;
+  const entry = shared;
+  entry.waiters++;
+  if (log) entry.logs.add(log);
+  return new Promise<T>((resolve, reject) => {
+    let left = false;
+    const leave = () => {
+      if (left) return;
+      left = true;
+      signal?.removeEventListener("abort", onAbort);
+      if (log) entry.logs.delete(log);
+      entry.waiters--;
+    };
+    const onAbort = () => {
+      leave();
+      if (entry.waiters === 0) {
+        if (inflight.get(key) === entry) inflight.delete(key);
+        entry.controller.abort();
+      }
+      reject(new TranscriptError("cancelled"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    entry.promise.then(
+      (value) => (leave(), resolve(value as T)),
+      (error) => (leave(), reject(error)),
+    );
+  });
 }
 
-async function cached<T>(file: string, key: string, work: () => Promise<T>): Promise<T> {
+async function cached<T>(file: string, key: string, work: Work<T>, caller: Caller): Promise<T> {
   const hit = await readJson<T>(file);
   if (hit !== null) return hit;
-  return once(key, async () => {
-    const value = await work();
-    writeJson(file, value);
-    return value;
-  });
+  return once(
+    key,
+    async (signal, log) => {
+      const value = await work(signal, log);
+      writeJson(file, value);
+      return value;
+    },
+    caller,
+  );
 }
 
 function toPartError(error: unknown): PartError {
@@ -123,8 +174,14 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   mkdirSync(dir, { recursive: true });
   const short = digest.slice(0, 12);
 
-  const probe = options.probe ?? ((p: string) => probeMedia(tools.ffprobe, p, { signal, log }));
-  const info = await cached(join(dir, "probe.json"), `${digest}|probe`, () => probe(path));
+  const caller = { signal, log };
+  const info = await cached(
+    join(dir, "probe.json"),
+    `${digest}|probe`,
+    (signal, log) =>
+      options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
+    caller,
+  );
   const durationS = info.durationUs === null ? null : info.durationUs / 1e6;
   const hasAudio = info.audio.length > 0;
   const hasVideo = info.video !== null;
@@ -133,6 +190,10 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   const timedVideo = hasVideo && durationS !== null;
   const noAudio = hasAudio ? "duration_unknown" : "no_audio";
   const noVideo = hasVideo ? "duration_unknown" : "no_video";
+  const knownS = () => {
+    if (durationS === null) throw new Error("duration_unknown");
+    return durationS;
+  };
   const result: MediaAnalysis = { digest, durationS };
   const outcomes: string[] = [];
 
@@ -151,29 +212,43 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   if (want.has("transcript"))
     jobs.push(
       part("transcript", timedAudio, noAudio, () =>
-        cached(join(dir, "transcript.json"), `${digest}|transcript`, async () => {
-          // Missing key fails before the FLAC extraction is paid for.
-          const key = await options.getKey().catch(() => null);
-          if (!key) throw new TranscriptError("assemblyai_key_missing");
-          const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
-          return transcribe({
-            audio,
-            durationMs: Math.max(1, Math.round((durationS ?? 0) * 1000)),
-            getKey: async () => key,
-            fetch: options.fetch,
-            timing: options.timing,
-            signal,
-            log,
-          });
-        }),
+        cached(
+          join(dir, "transcript.json"),
+          `${digest}|transcript`,
+          async (signal, log) => {
+            // Missing key fails before the FLAC extraction is paid for.
+            const key = await options.getKey().catch(() => null);
+            if (!key) throw new TranscriptError("assemblyai_key_missing");
+            const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
+            return transcribe({
+              audio,
+              durationMs: Math.max(1, Math.round(knownS() * 1000)),
+              getKey: async () => key,
+              fetch: options.fetch,
+              timing: options.timing,
+              signal,
+              log,
+            });
+          },
+          caller,
+        ),
       ).then((v) => void (result.transcript = v)),
     );
 
   if (want.has("silences") || want.has("loudness"))
     jobs.push(
       part("audio", hasAudio, "no_audio", () =>
-        cached(join(dir, "audio.json"), `${digest}|audio`, () =>
-          analyseAudio(tools.ffmpeg, path, { run, signal, log, durationS: durationS ?? undefined }),
+        cached(
+          join(dir, "audio.json"),
+          `${digest}|audio`,
+          (signal, log) =>
+            analyseAudio(tools.ffmpeg, path, {
+              run,
+              signal,
+              log,
+              durationS: durationS ?? undefined,
+            }),
+          caller,
         ),
       ).then((v) => {
         const failed = "error" in v;
@@ -185,8 +260,11 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   if (want.has("sceneCuts"))
     jobs.push(
       part("sceneCuts", hasVideo, "no_video", () =>
-        cached(join(dir, "video.json"), `${digest}|video`, () =>
-          analyseVideo(tools.ffmpeg, path, { run, signal, log }),
+        cached(
+          join(dir, "video.json"),
+          `${digest}|video`,
+          (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
+          caller,
         ),
       ).then((v) => void (result.sceneCuts = "error" in v ? v : v.sceneCuts)),
     );
@@ -196,16 +274,20 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
       part("contactSheet", timedVideo, noVideo, async () => {
         const sheet = join(dir, "contact-sheet.jpg");
         if (!existsSync(sheet))
-          await once(`${digest}|sheet`, async () => {
-            const part = join(dir, "contact-sheet.part.jpg");
-            await contactSheet(tools.ffmpeg, path, part, {
-              run,
-              signal,
-              log,
-              durationS: durationS ?? 1,
-            });
-            renameSync(part, sheet);
-          });
+          await once(
+            `${digest}|sheet`,
+            async (signal, log) => {
+              const part = join(dir, "contact-sheet.part.jpg");
+              await contactSheet(tools.ffmpeg, path, part, {
+                run,
+                signal,
+                log,
+                durationS: knownS(),
+              });
+              renameSync(part, sheet);
+            },
+            caller,
+          );
         return { path: sheet };
       }).then((v) => void (result.contactSheet = v)),
     );
@@ -214,22 +296,27 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     jobs.push(
       part("stills", timedVideo, noVideo, async () => {
         const stillsDir = join(dir, "stills");
-        const saved = await cached(join(dir, "stills.json"), `${digest}|stills`, async () => {
-          const work = mkdtempSync(join(dir, "stills-part-"));
-          try {
-            const stills = await sceneStills(tools.ffmpeg, path, work, {
-              run,
-              signal,
-              log,
-              durationS: durationS ?? 1,
-            });
-            rmSync(stillsDir, { recursive: true, force: true });
-            renameSync(work, stillsDir);
-            return stills.map((s) => ({ file: basename(s.path), t: s.t }));
-          } finally {
-            rmSync(work, { recursive: true, force: true });
-          }
-        });
+        const saved = await cached(
+          join(dir, "stills.json"),
+          `${digest}|stills`,
+          async (signal, log) => {
+            const work = mkdtempSync(join(dir, "stills-part-"));
+            try {
+              const stills = await sceneStills(tools.ffmpeg, path, work, {
+                run,
+                signal,
+                log,
+                durationS: knownS(),
+              });
+              rmSync(stillsDir, { recursive: true, force: true });
+              renameSync(work, stillsDir);
+              return stills.map((s) => ({ file: basename(s.path), t: s.t }));
+            } finally {
+              rmSync(work, { recursive: true, force: true });
+            }
+          },
+          caller,
+        );
         return saved.map((s) => ({ path: join(stillsDir, s.file), t: s.t }));
       }).then((v) => void (result.stills = v)),
     );
