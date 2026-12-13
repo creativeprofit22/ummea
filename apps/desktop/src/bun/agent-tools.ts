@@ -1,9 +1,20 @@
 // Agent edit tools that go through the edit journal: they run without asking (tier `auto`),
 // because every edit is tagged with the run and can be undone.
-import { defineTool, type AgentTool } from "@ummea/agent";
+import { defineTool, type AgentTool, type ToolReturn } from "@ummea/agent";
 import type { Command, Project } from "@ummea/core";
 import type { z } from "zod";
 import type { Journal } from "./journal";
+
+export const failed = (content: string): ToolReturn => ({ content, isError: true });
+
+// Every failure becomes an error result the model sees; the message names the fix.
+export async function guarded(work: () => Promise<ToolReturn>): Promise<ToolReturn> {
+  try {
+    return await work();
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : String(error));
+  }
+}
 
 export interface JournalTarget {
   readonly journal: Journal;
@@ -29,8 +40,8 @@ export function journaledTool<P extends z.ZodType>(
     effect: "write",
     tier: "auto",
     journaled: true,
-    execute: async (args) => {
-      try {
+    execute: (args) =>
+      guarded(async () => {
         const base = target.journal.load(target.projectId);
         const done = target.journal.apply(target.projectId, {
           baseRevision: base.revision,
@@ -40,9 +51,6 @@ export function journaledTool<P extends z.ZodType>(
           label: spec.name,
         });
         return `Done. Revision ${done.revision}.`;
-      } catch (error) {
-        return { content: error instanceof Error ? error.message : String(error), isError: true };
-      }
-    },
+      }),
   });
 }

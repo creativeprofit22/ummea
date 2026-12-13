@@ -27,7 +27,7 @@ import pacingDoc from "../../../../docs/craft/pacing-and-rhythm.md" with { type:
 import shotDoc from "../../../../docs/craft/shot-design.md" with { type: "text" };
 import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "text" };
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
-import { journaledTool } from "./agent-tools";
+import { failed, guarded, journaledTool } from "./agent-tools";
 import { grabFrame, type Region, type Runner } from "./analyse";
 import { createDraftRenderer } from "./draft-render";
 import { toolsFor, type Log } from "./ffmpeg";
@@ -68,7 +68,6 @@ const CRAFT_DOCS = {
 const craftNames = Object.keys(CRAFT_DOCS) as [keyof typeof CRAFT_DOCS, ...string[]];
 
 const uuid = z.uuid();
-const failed = (content: string): ToolReturn => ({ content, isError: true });
 
 const jpegImage = async (path: string): Promise<ToolImage> => ({
   data: Buffer.from(await Bun.file(path).bytes()).toString("base64"),
@@ -147,15 +146,6 @@ export function notesFor(
     if (short) notes.push(`${short} shots are under ${style.pacing.shotMinS} s; fine for a burst.`);
   }
   return notes;
-}
-
-// Broken input becomes an error result the model can fix; anything else is a real failure.
-async function guarded(work: () => Promise<ToolReturn>): Promise<ToolReturn> {
-  try {
-    return await work();
-  } catch (error) {
-    return failed(error instanceof Error ? error.message : String(error));
-  }
 }
 
 export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
