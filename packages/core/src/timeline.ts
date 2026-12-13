@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseEasing } from "./motion";
 import { frameRangeSchema, frameRateSchema, rationalTimeSchema } from "./time-schema";
 
 const int = z.int();
@@ -27,6 +28,27 @@ export const transformSchema = z
     opacityPermille: int.min(0).max(1_000),
   })
   .strict();
+
+export const TRANSFORM_PROPERTIES = [
+  "positionXPermille",
+  "positionYPermille",
+  "scaleXPermille",
+  "scaleYPermille",
+  "rotationMilliDegrees",
+  "opacityPermille",
+] as const satisfies readonly (keyof Transform)[];
+
+// frame is an offset from the item start in sequence frames; easing eases into the next key.
+export const keyframeSchema = z
+  .object({
+    property: z.enum(TRANSFORM_PROPERTIES),
+    frame: nonNegativeInt,
+    value: int,
+    easing: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+const keyframesField = z.array(keyframeSchema).max(1000).optional();
 
 export const itemGainMilliDecibelsSchema = int.min(-96_000).max(24_000);
 export const trackGainMilliDecibelsSchema = int.min(-96_000).max(12_000);
@@ -70,6 +92,7 @@ export const captionItemSchema = z
     kind: z.literal("caption"),
     text: z.string().min(1).max(10_000),
     language: z.string().min(2).max(35).optional(),
+    keyframes: keyframesField,
   })
   .strict();
 
@@ -101,6 +124,7 @@ export const graphicsItemSchema = z
     kind: z.literal("graphics"),
     transform: transformSchema,
     layers: z.array(graphicsLayerSchema),
+    keyframes: keyframesField,
   })
   .strict();
 
@@ -201,6 +225,37 @@ const assetMediaForItem = {
 
 type Path = (string | number)[];
 
+function checkKeyframes(
+  keys: readonly Keyframe[],
+  length: number,
+  path: Path,
+  issue: (message: string, path: Path) => void,
+): void {
+  const last = new Map<string, number>();
+  keys.forEach((key, i) => {
+    const prev = last.get(key.property);
+    if (prev !== undefined && key.frame <= prev) {
+      issue("Keyframe frames must strictly increase per property, in array order", [
+        ...path,
+        i,
+        "frame",
+      ]);
+    }
+    last.set(key.property, key.frame);
+    if (key.frame > length) issue("Keyframe must be within the item", [...path, i, "frame"]);
+    if (!transformSchema.shape[key.property].safeParse(key.value).success) {
+      issue(`Keyframe value is out of range for ${key.property}`, [...path, i, "value"]);
+    }
+    if (key.easing !== undefined && !parseEasing(key.easing)) {
+      issue("Unknown easing: use a preset name or a cubicBezier/spring/steps descriptor", [
+        ...path,
+        i,
+        "easing",
+      ]);
+    }
+  });
+}
+
 function checkSequence(
   sequence: Sequence,
   sequencePath: Path,
@@ -268,6 +323,14 @@ function checkSequence(
         if (item.fades.inFrames + item.fades.outFrames > length) {
           issue("Fades cannot be longer than the item", [...itemPath, "fades"]);
         }
+      }
+      if ((item.kind === "graphics" || item.kind === "caption") && item.keyframes) {
+        checkKeyframes(
+          item.keyframes,
+          item.range.out.value - item.range.in.value,
+          [...itemPath, "keyframes"],
+          issue,
+        );
       }
       if (item.kind === "image") {
         checkAsset(item.assetId, assetMediaForItem.image, [...itemPath, "assetId"]);
@@ -356,6 +419,8 @@ export const projectSchema = z
 
 export type Asset = z.infer<typeof assetSchema>;
 export type Transform = z.infer<typeof transformSchema>;
+export type Keyframe = z.infer<typeof keyframeSchema>;
+export type TransformProperty = (typeof TRANSFORM_PROPERTIES)[number];
 export type ItemSource = z.infer<typeof itemSourceSchema>;
 export type VideoItem = z.infer<typeof videoItemSchema>;
 export type AudioItem = z.infer<typeof audioItemSchema>;

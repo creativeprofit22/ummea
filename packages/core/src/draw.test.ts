@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { drawGraphicsFrame, type GraphicsItem } from "./index";
+import { drawGraphicsFrame, type CaptionItem, type GraphicsItem, type OverlayItem } from "./index";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const item: GraphicsItem = {
@@ -53,4 +53,56 @@ test("draft and full canvases draw the same relative layout", () => {
   ] as const)
     expect(draft(x, y)).toEqual(full(x * 2 + 1, y * 2 + 1));
   expect(draft(40, 22)[3]).toBe(128);
+});
+
+const fadeIn: GraphicsItem = {
+  ...item,
+  keyframes: [
+    { property: "opacityPermille", frame: 10, value: 0, easing: "linear" },
+    { property: "opacityPermille", frame: 20, value: 1_000 },
+  ],
+};
+
+function renderAt(items: OverlayItem[], frame?: number, width = 64, height = 36) {
+  const canvas = createCanvas(width, height);
+  drawGraphicsFrame(canvas.getContext("2d"), items, width, height, "Arial", frame);
+  return canvas.data();
+}
+const pixel = (data: Uint8Array, x: number, y: number, width = 64) => [
+  ...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4),
+];
+
+test("an opacity keyframe pair gives half alpha at the midpoint and holds outside", () => {
+  expect(pixel(renderAt([fadeIn], 15), 20, 22)[3]).toBe(128);
+  expect(pixel(renderAt([fadeIn], 0), 20, 22)[3]).toBe(0);
+  expect(pixel(renderAt([fadeIn], 29), 20, 22)).toEqual([255, 0, 0, 255]);
+});
+
+test("a position key moves the rect", () => {
+  const slide: GraphicsItem = {
+    ...item,
+    keyframes: [{ property: "positionXPermille", frame: 0, value: 500 }],
+  };
+  const moved = renderAt([slide], 0);
+  expect(pixel(moved, 20, 22)).toEqual([0, 0, 0, 0]);
+  expect(pixel(moved, 52, 22)).toEqual([255, 0, 0, 255]); // x 48..64
+});
+
+test("a keyed caption fades with its key, an unkeyed one draws as before", () => {
+  const caption: CaptionItem = {
+    id: "00000000-0000-4000-8000-000000000002",
+    kind: "caption",
+    range: { in: t(0), out: t(30) },
+    text: "Hi",
+  };
+  const faded = {
+    ...caption,
+    keyframes: [{ property: "opacityPermille" as const, frame: 0, value: 0 }],
+  };
+  expect(renderAt([faded], 5).every((v) => v === 0)).toBe(true);
+  expect(renderAt([caption], 5)).toEqual(renderAt([caption]));
+});
+
+test("items without keyframes draw byte-identical pixels with and without a frame", () => {
+  expect(renderAt([item], 12, 128, 72)).toEqual(renderAt([item], undefined, 128, 72));
 });

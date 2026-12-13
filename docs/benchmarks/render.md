@@ -33,6 +33,37 @@ Stopped after 10 of 10 runs.
 
 Graphics were drawn 3 times per render (one per distinct set of visible items), not once per frame.
 
+## MOTION-2 rerun (keyframes)
+
+Same setup, after adding keyframe sampling to the graphics path. The fixture has no keyframes, so this checks the unkeyed path did not slow down: draft 12 s and export 26 s against 13 s and 27 s before, within run-to-run noise.
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export is 74–167% higher on renderMs than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 26 s | 🔴 **74–167% higher** |
+| timeline-60s-1080x1920 | 26 s | 🔴 **110% higher** (draft 12 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 13 s | 27 s |
+| CPU time | 51 s | 99 s |
+| Peak memory | 307 MB | 976 MB |
+
+Stopped after 10 of 10 runs.
+3 runs re-done because the machine was busy.
+```
+
 ## Loudness
 
 Target -16 LUFS, true peak -1.5 dBTP. Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):

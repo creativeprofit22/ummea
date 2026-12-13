@@ -252,3 +252,48 @@ describe("applyCommands", () => {
     expect(original).toEqual(project());
   });
 });
+
+describe("keyframes via setProperty", () => {
+  const TITLE = id(50);
+  const withGraphics = (): Project => {
+    const p = project();
+    p.sequences[0]!.tracks.push({
+      id: id(23),
+      kind: "graphics",
+      items: [{ id: TITLE, kind: "graphics", range: range(0, 30), transform, layers: [] }],
+    });
+    return p;
+  };
+  const keyframes = [
+    { property: "opacityPermille", frame: 0, value: 0, easing: "easeOut" },
+    { property: "opacityPermille", frame: 10, value: 1_000 },
+  ];
+
+  test("sets keyframes and inverts back in one step", () => {
+    const original = withGraphics();
+    const set = applyCommand(original, {
+      type: "setProperty",
+      target: "item",
+      id: TITLE,
+      key: "keyframes",
+      value: keyframes,
+    });
+    expect(set.project.sequences[0]!.tracks[3]!.items[0]).toMatchObject({ keyframes });
+    const undone = applyCommand(set.project, set.inverse).project;
+    expect(Object.hasOwn(undone.sequences[0]!.tracks[3]!.items[0]!, "keyframes")).toBe(false);
+    expect(undone).toEqual(original);
+  });
+
+  test("refuses an invalid keyframe list", () => {
+    const command: Command = {
+      type: "setProperty",
+      target: "item",
+      id: TITLE,
+      key: "keyframes",
+      value: [{ ...keyframes[0], frame: 31 }],
+    };
+    expect(() => applyCommand(withGraphics(), command)).toThrow(
+      expect.objectContaining({ code: "invalid_project" }),
+    );
+  });
+});

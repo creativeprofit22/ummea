@@ -327,3 +327,44 @@ describe("timeline project schema", () => {
     });
   });
 });
+
+describe("keyframes", () => {
+  const at = ["sequences", 0, "tracks", 4, "items", 0, "keyframes"];
+  const withKeys = (keys: unknown[]) =>
+    mutate((p) => (p.sequences[0].tracks[4].items[0].keyframes = keys));
+  const key = (frame: number, value = 500, extra = {}) => ({
+    property: "opacityPermille",
+    frame,
+    value,
+    ...extra,
+  });
+
+  test("accepts eased keys on graphics and caption items", () => {
+    const project = mutate((p) => {
+      p.sequences[0].tracks[4].items[0].keyframes = [
+        key(0, 0, { easing: "snappy" }),
+        key(10, 1_000),
+        { property: "positionYPermille", frame: 0, value: 50, easing: "cubicBezier(0.2,0,0,1)" },
+        { property: "positionYPermille", frame: 60, value: 0 },
+      ];
+      p.sequences[0].tracks[3].items[0].keyframes = [key(0, 0), key(30, 1_000)];
+    });
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
+  test("rejects out-of-order frames, frames past the end, bad values and unknown easing", () => {
+    expect(issues(withKeys([key(10), key(10)]))).toEqual([
+      {
+        path: [...at, 1, "frame"],
+        message: "Keyframe frames must strictly increase per property, in array order",
+      },
+    ]);
+    expect(issues(withKeys([key(61)]))).toEqual([
+      { path: [...at, 0, "frame"], message: "Keyframe must be within the item" },
+    ]);
+    expect(issues(withKeys([key(0, 1_001)]))).toEqual([
+      { path: [...at, 0, "value"], message: "Keyframe value is out of range for opacityPermille" },
+    ]);
+    expect(firstPath(withKeys([key(0, 0, { easing: "wobbly" })]))).toEqual([...at, 0, "easing"]);
+  });
+});

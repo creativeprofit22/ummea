@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { parseLoudnorm, type Project, type Track } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
-import { render } from "./render";
+import { graphicsFrames, render } from "./render";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -285,4 +285,37 @@ describe("render", () => {
       for (const spy of [...spies, demote]) spy.mockRestore();
     }
   });
+});
+
+test("a 10-frame fade then a 20-frame hold draws 11 times, not 30", async () => {
+  const source = graphicsFrames(
+    [
+      {
+        id: id(60),
+        kind: "graphics",
+        range: range(0, 30),
+        transform,
+        layers: [
+          {
+            kind: "rect",
+            box: { xPermille: 0, yPermille: 0, widthPermille: 500, heightPermille: 500 },
+            color: "#ffffff",
+          },
+        ],
+        keyframes: [
+          { property: "opacityPermille", frame: 0, value: 0 },
+          { property: "opacityPermille", frame: 10, value: 1_000 },
+        ],
+      },
+    ],
+    30,
+    16,
+    16,
+  );
+  const alphas: number[] = [];
+  for await (const pixels of source.frames) alphas.push(pixels[3]!);
+  expect(source.draws()).toBe(11);
+  expect(alphas[0]).toBe(0);
+  expect(alphas[5]).toBeWithin(120, 136);
+  expect(alphas.slice(10)).toEqual(Array(20).fill(255));
 });

@@ -8,6 +8,7 @@ import {
   drawGraphicsFrame,
   parseLoudnorm,
   settingsSchema,
+  transformAt,
   type Encoder,
   type LoudnessTarget,
   type MediaInfo,
@@ -97,7 +98,8 @@ function registerFonts(log: Log): void {
 export type FrameSource = { frames: AsyncGenerator<Uint8Array>; draws: () => number };
 
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
-// items reuse one buffer, so a still title is drawn once, not once per frame.
+// items at the same keyframed values reuse one buffer, so a still title is drawn once, not once
+// per frame, and a fade redraws only while it moves.
 export function graphicsFrames(
   items: readonly OverlayItem[],
   endFrame: number,
@@ -117,10 +119,14 @@ export function graphicsFrames(
         yield empty;
         continue;
       }
-      const key = shown.map((i) => i.id).join(",");
+      const key = shown
+        .map((i) =>
+          i.keyframes?.length ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}` : i.id,
+        )
+        .join(",");
       let pixels = cache.get(key);
       if (!pixels) {
-        drawGraphicsFrame(ctx, shown, width, height);
+        drawGraphicsFrame(ctx, shown, width, height, "Arial", frame);
         draws++;
         // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's
         // rgba input would darken twice.
