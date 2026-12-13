@@ -35,7 +35,7 @@ import {
 } from "./ffmpeg";
 import type { Tools } from "./toolchain";
 
-export const MAX_RENDERS = 1;
+const MAX_RENDERS = 1;
 const STALL_MS = 60_000;
 const CACHE_BYTES = 256 * 1024 * 1024;
 const MEASURE_TAIL = 65_536;
@@ -111,11 +111,11 @@ function registerFonts(log: Log): void {
   log(`render font loaded: ${path}`);
 }
 
-export type FrameSource = { frames: AsyncGenerator<Uint8Array>; draws: () => number };
+type FrameSource = { frames: AsyncGenerator<Uint8Array>; draws: () => number };
 
 // Sub-frame offsets in frames, fixed per sample (diffusion-studio-2 @9186df4 encoder.mjs:41-57,
 // blobbies runtime.mjs:72-78): centred straddles the frame; "frame" opens at it, so hits land clean.
-export function blurOffsets(blur: MotionBlur): number[] {
+function blurOffsets(blur: MotionBlur): number[] {
   const n = blur.samples;
   return Array.from({ length: n }, (_, s) =>
     blur.start === "frame" ? (blur.shutter * (s + 0.5)) / n : blur.shutter * ((s + 0.5) / n - 0.5),

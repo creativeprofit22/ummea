@@ -233,8 +233,8 @@ export function loadSettings(path: string, log?: Log): Settings {
   }
 }
 
-export type EncoderChoice = EncoderCandidate & { tools: Tools; results: ProbeResult[] };
-export type ChooseOptions = { settings: Settings; toolsDir: string; log: Log };
+type EncoderChoice = EncoderCandidate & { tools: Tools; results: ProbeResult[] };
+type ChooseOptions = { settings: Settings; toolsDir: string; log: Log };
 
 const toolCache = new Map<string, Promise<Tools>>();
 export function toolsFor(build: FfmpegBuild, toolsDir: string): Promise<Tools> {

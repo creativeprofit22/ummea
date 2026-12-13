@@ -35,10 +35,10 @@ export type LoudnessMeasured = {
   targetOffset: string;
 };
 
-export const LOUDNESS_RANGE_LU = 11;
-export const DRAFT_SHORT_SIDE = 540;
-export const AUDIO_BITRATE = "192k";
-export const OUTPUT_SAMPLE_RATE = 48_000;
+const LOUDNESS_RANGE_LU = 11;
+const DRAFT_SHORT_SIDE = 540;
+const AUDIO_BITRATE = "192k";
+const OUTPUT_SAMPLE_RATE = 48_000;
 // libx264 output depends on its thread count, so it stays fixed for the same bytes on every machine.
 export const ENCODER_THREADS = 6;
 // Speech level the ducking depth is computed against, and the fixed ratio (supa ducking-intent.ts).
@@ -305,7 +305,7 @@ function keyedBranches(
 }
 
 // sidechaincompress threshold that pulls speech-level music down by `depth` at ratio 8.
-export function duckingThreshold(depthMilliDb: number): number {
+function duckingThreshold(depthMilliDb: number): number {
   const depthDb = Math.abs(depthMilliDb) / 1000;
   const db = REFERENCE_SPEECH_DBFS - depthDb / (1 - 1 / DUCK_RATIO);
   return Math.min(1, Math.max(THRESHOLD_MIN, 10 ** (db / 20)));
@@ -313,7 +313,7 @@ export function duckingThreshold(depthMilliDb: number): number {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-export function loudnormFilter(
+function loudnormFilter(
   target: LoudnessTarget,
   measured?: LoudnessMeasured | null,
   json = false,

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   RenderPlanError,
   compileRenderPlan,
-  duckingThreshold,
   encoderArgs,
   parseLoudnorm,
   renderSize,
@@ -291,7 +290,7 @@ describe("audio mix", () => {
       "[a1]anull[t1]",
       "[t1]asplit=2[t1s0][t1s1]",
       "[t1s0]apad=whole_dur=3.000000[k0]",
-      `[t0][k0]sidechaincompress=threshold=${duckingThreshold(-9_000).toFixed(6)}:ratio=8:attack=20:release=250[d0]`,
+      `[t0][k0]sidechaincompress=threshold=0.038522:ratio=8:attack=20:release=250[d0]`,
       "[d0][t1s1]amix=inputs=2:duration=longest:normalize=0,apad=whole_dur=3.000000,atrim=duration=3.000000,loudnorm=I=-16.0:TP=-1.0:LRA=11.0,aresample=48000[amix]",
     ]);
     // A muted key track means no ducking, not an error.
@@ -301,9 +300,21 @@ describe("audio mix", () => {
   });
 
   test("threshold from depth, clamped to FFmpeg's range", () => {
-    expect(duckingThreshold(-9_000)).toBeCloseTo(10 ** ((-18 - 9 / 0.875) / 20), 12);
-    expect(duckingThreshold(-96_000)).toBe(0.000976563);
-    expect(duckingThreshold(0)).toBeCloseTo(0.125893, 6);
+    const threshold = (depthMilliDecibels: number) => {
+      const ducking = {
+        sidechainTrackIds: [id(22)],
+        depthMilliDecibels,
+        attackMs: 20,
+        releaseMs: 250,
+      };
+      return /sidechaincompress=threshold=([\d.]+)/.exec(
+        plan([music({ ducking }), voice()]).audio!.filter,
+      )?.[1];
+    };
+    expect(threshold(-9_000)).toBe("0.038522");
+    expect(threshold(-96_000)).toBe("0.000977");
+    // Zero depth plans no compressor at all.
+    expect(threshold(0)).toBeUndefined();
   });
 });
 
