@@ -1,0 +1,116 @@
+import { z } from "zod";
+
+// Taste defaults, not rules: only broken input (wrong type, impossible range) is rejected.
+const seconds = z.number().nonnegative();
+const positiveSeconds = z.number().positive();
+const frames = z.int().nonnegative();
+const charsPerSecond = z.number().positive();
+
+const pacingSchema = z
+  .object({
+    shotMinS: positiveSeconds,
+    shotDefaultS: positiveSeconds,
+    shotMaxS: positiveSeconds,
+    beatToleranceFrames: frames,
+    hookFirstMotionS: seconds,
+    hookFirstWordS: seconds,
+    hookFirstCutS: seconds,
+  })
+  .strict()
+  .refine((p) => p.shotMinS <= p.shotDefaultS && p.shotDefaultS <= p.shotMaxS, {
+    message: "pacing needs shotMinS <= shotDefaultS <= shotMaxS",
+  });
+
+const captionSchema = z
+  .object({
+    readingSpeedVertical: charsPerSecond,
+    readingSpeedWide: charsPerSecond,
+    maxCharsPerLineVertical: z.int().positive(),
+    maxCharsPerLineWide: z.int().positive(),
+    minOnScreenS: positiveSeconds,
+    maxOnScreenVerticalS: positiveSeconds,
+    maxOnScreenWideS: positiveSeconds,
+    minGapFrames: frames,
+    cutClearanceFrames: frames,
+  })
+  .strict()
+  .refine((c) => c.minOnScreenS <= c.maxOnScreenVerticalS && c.minOnScreenS <= c.maxOnScreenWideS, {
+    message: "caption minOnScreenS must not exceed the max on-screen times",
+  });
+
+const mixSchema = z
+  .object({
+    integratedLufs: z.number().max(0),
+    truePeakDbtp: z.number().max(0),
+    duckUnderVoDb: z.number().nonnegative(),
+    sfxHeadroomCalmDb: z.number().nonnegative(),
+    sfxHeadroomExcitedDb: z.number().nonnegative(),
+  })
+  .strict();
+
+const motionSchema = z
+  .object({
+    ease: z.enum(["linear", "ease-in", "ease-out", "ease-in-out"]),
+    pushInPercent: z.number().nonnegative(),
+    holdOnTwos: z.boolean(),
+  })
+  .strict();
+
+export const stylePresetSchema = z
+  .object({
+    pacing: pacingSchema,
+    caption: captionSchema,
+    mix: mixSchema,
+    motion: motionSchema,
+  })
+  .strict();
+
+export type StylePreset = z.infer<typeof stylePresetSchema>;
+export type StylePresetOverrides = { [K in keyof StylePreset]?: Partial<StylePreset[K]> };
+
+export const DEFAULT_STYLE_PRESET: StylePreset = Object.freeze({
+  pacing: Object.freeze({
+    shotMinS: 1,
+    shotDefaultS: 3,
+    shotMaxS: 7,
+    beatToleranceFrames: 1,
+    hookFirstMotionS: 0.5,
+    hookFirstWordS: 1,
+    hookFirstCutS: 3,
+  }),
+  caption: Object.freeze({
+    readingSpeedVertical: 25,
+    readingSpeedWide: 17,
+    maxCharsPerLineVertical: 18,
+    maxCharsPerLineWide: 42,
+    minOnScreenS: 0.8,
+    maxOnScreenVerticalS: 3,
+    maxOnScreenWideS: 6,
+    minGapFrames: 2,
+    cutClearanceFrames: 4,
+  }),
+  mix: Object.freeze({
+    integratedLufs: -16,
+    truePeakDbtp: -1,
+    duckUnderVoDb: 12,
+    sfxHeadroomCalmDb: 14,
+    sfxHeadroomExcitedDb: 6,
+  }),
+  motion: Object.freeze({
+    ease: "ease-in-out",
+    pushInPercent: 5,
+    holdOnTwos: false,
+  }),
+}) as StylePreset;
+
+export function resolveStylePreset(
+  overrides: StylePresetOverrides = {},
+  base: StylePreset = DEFAULT_STYLE_PRESET,
+): StylePreset {
+  return stylePresetSchema.parse({
+    pacing: { ...base.pacing, ...overrides.pacing },
+    caption: { ...base.caption, ...overrides.caption },
+    mix: { ...base.mix, ...overrides.mix },
+    motion: { ...base.motion, ...overrides.motion },
+  });
+}
