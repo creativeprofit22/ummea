@@ -1,5 +1,5 @@
 // Draws graphics and caption items onto any Canvas 2D context, at whatever size the canvas is.
-import { transformAt } from "./keyframes";
+import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
 
 // The few Canvas 2D members used here; @napi-rs/canvas and the browser both satisfy it.
@@ -95,7 +95,6 @@ function drawCaption(
   width: number,
   height: number,
   font: string,
-  alpha = 1,
 ): void {
   const size = (CAPTION_SIZE_PERMILLE * height) / 1000;
   ctx.font = `${size}px ${font}`;
@@ -107,7 +106,6 @@ function drawCaption(
   const boxWidth = Math.max(...lines.map((l) => ctx.measureText(l).width)) + pad * 2;
   const boxHeight = lines.length * lineHeight + pad * 2;
   const top = (CAPTION_BOTTOM_PERMILLE * height) / 1000 - boxHeight;
-  ctx.globalAlpha = alpha;
   ctx.fillStyle = "#000000b3";
   ctx.fillRect((width - boxWidth) / 2, top, boxWidth, boxHeight);
   ctx.fillStyle = "#ffffff";
@@ -127,17 +125,10 @@ export function drawGraphicsFrame(
   ctx.clearRect(0, 0, width, height);
   for (const item of items) {
     ctx.save();
-    const keyed = frame !== undefined && !!item.keyframes?.length;
-    if (item.kind === "caption") {
-      if (keyed) {
-        const t = transformAt(item, frame);
-        applyTransform(ctx, t, width, height);
-        drawCaption(ctx, item, width, height, font, t.opacityPermille / 1000);
-      } else drawCaption(ctx, item, width, height, font);
-    } else {
-      applyTransform(ctx, keyed ? transformAt(item, frame) : item.transform, width, height);
-      for (const layer of item.layers) drawLayer(ctx, layer, width, height, font);
-    }
+    const base = item.kind === "caption" ? IDENTITY_TRANSFORM : item.transform;
+    applyTransform(ctx, frame === undefined ? base : transformAt(item, frame), width, height);
+    if (item.kind === "caption") drawCaption(ctx, item, width, height, font);
+    else for (const layer of item.layers) drawLayer(ctx, layer, width, height, font);
     ctx.restore();
   }
 }
