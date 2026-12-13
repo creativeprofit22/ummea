@@ -174,7 +174,7 @@ describe("journal", () => {
     temps.push(dir);
     const path = join(dir, "ummea.db");
     const first = openJournal(path);
-    expect(first.applied).toEqual([1]);
+    expect(first.applied).toEqual([1, 2]);
     first.createProject(project());
     first.apply(PROJECT, { baseRevision: 0, commands: rename("Saved"), actor: "user", label: "A" });
     first.close();
@@ -193,5 +193,27 @@ describe("journal", () => {
     db.run("PRAGMA user_version = 99");
     db.close();
     expect(() => openJournal(path)).toThrow(/version 99/);
+  });
+
+  test("a budget is set once per project and keeps its spending across reopen", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-journal-"));
+    temps.push(dir);
+    const path = join(dir, "ummea.db");
+    const first = openJournal(path);
+    first.createProject(project());
+    expect(first.budget(PROJECT)).toBeNull();
+    first.setBudget(PROJECT, 2_000_000);
+    first.charge(PROJECT, 300_000);
+    first.close();
+
+    const second = journal(path);
+    expect(second.budget(PROJECT)).toEqual({ limitMicroUsd: 2_000_000, spentMicroUsd: 300_000 });
+    expect(second.charge(PROJECT, 0.4)).toEqual({
+      limitMicroUsd: 2_000_000,
+      spentMicroUsd: 300_001,
+    });
+    expect(second.setBudget(PROJECT, 5_000_000).spentMicroUsd).toBe(300_001);
+    expect(() => second.charge(PROJECT, -1)).toThrow("0 or more");
+    expect(() => second.setBudget(id(1), 1)).toThrow(JournalError);
   });
 });

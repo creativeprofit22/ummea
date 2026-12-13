@@ -18,6 +18,12 @@ export interface HistoryEntry {
   at: string;
 }
 
+// Set once per project, never per run; spending survives restarts.
+export interface Budget {
+  limitMicroUsd: number;
+  spentMicroUsd: number;
+}
+
 export interface Snapshot {
   project: Project;
   revision: number;
@@ -76,6 +82,16 @@ CREATE INDEX entries_project ON entries(project_id, seq);
 CREATE INDEX entries_run ON entries(project_id, run_id);
 `,
   },
+  {
+    version: 2,
+    sql: `
+CREATE TABLE budgets (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id),
+  limit_micro_usd INTEGER NOT NULL CHECK (limit_micro_usd >= 0),
+  spent_micro_usd INTEGER NOT NULL DEFAULT 0 CHECK (spent_micro_usd >= 0)
+) STRICT;
+`,
+  },
 ];
 
 function migrate(db: Database): number[] {
@@ -123,6 +139,10 @@ export interface Journal {
   redo(projectId: string, baseRevision: number): Snapshot;
   restoreBeforeRun(projectId: string, runId: string, baseRevision: number): Snapshot;
   history(projectId: string): HistoryEntry[];
+  setBudget(projectId: string, limitMicroUsd: number): Budget;
+  /** Null when no budget was ever set; the agent policy then treats the limit as 0. */
+  budget(projectId: string): Budget | null;
+  charge(projectId: string, microUsd: number): Budget;
   close(): void;
 }
 
@@ -196,6 +216,19 @@ export function openJournal(path: string): Journal {
         "SELECT seq FROM entries WHERE project_id = ? AND undone = 0 ORDER BY seq DESC LIMIT 1",
       )
       .get(projectId)?.seq ?? null;
+
+  const readBudget = db.query<{ limit_micro_usd: number; spent_micro_usd: number }, [string]>(
+    "SELECT limit_micro_usd, spent_micro_usd FROM budgets WHERE project_id = ?",
+  );
+  const budget = (projectId: string): Budget | null => {
+    const row = readBudget.get(projectId);
+    return row ? { limitMicroUsd: row.limit_micro_usd, spentMicroUsd: row.spent_micro_usd } : null;
+  };
+  const microUsd = (value: number, what: string): number => {
+    if (!Number.isFinite(value) || value < 0) throw new Error(`${what} must be 0 or more`);
+    // Round up so many tiny charges never add up to less than was spent.
+    return Math.ceil(value);
+  };
 
   return {
     applied,
@@ -306,6 +339,32 @@ export function openJournal(path: string): Journal {
           undone: row.undone === 1,
           at: row.at,
         })),
+
+    setBudget: (projectId, limitMicroUsd) =>
+      db
+        .transaction(() => {
+          current(projectId);
+          db.query(
+            `INSERT INTO budgets (project_id, limit_micro_usd) VALUES (?, ?)
+             ON CONFLICT (project_id) DO UPDATE SET limit_micro_usd = excluded.limit_micro_usd`,
+          ).run(projectId, microUsd(limitMicroUsd, "Budget"));
+          return budget(projectId)!;
+        })
+        .immediate(),
+
+    budget,
+
+    charge: (projectId, amount) =>
+      db
+        .transaction(() => {
+          current(projectId);
+          db.query(
+            `INSERT INTO budgets (project_id, limit_micro_usd, spent_micro_usd) VALUES (?, 0, ?)
+             ON CONFLICT (project_id) DO UPDATE SET spent_micro_usd = spent_micro_usd + excluded.spent_micro_usd`,
+          ).run(projectId, microUsd(amount, "Charge"));
+          return budget(projectId)!;
+        })
+        .immediate(),
 
     close: () => db.close(),
   };
