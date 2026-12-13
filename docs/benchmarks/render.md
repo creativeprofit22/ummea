@@ -129,6 +129,38 @@ Stopped after 10 of 10 runs.
 2 runs re-done because the machine was busy.
 ```
 
+## MOTION-4 rerun (motion blur)
+
+Fixture change: the yellow bar now slides in over its first 12 frames and out over its last 12 (keyframed `positionXPermille`), so blur has moves to smear; draft and export rows are not directly comparable with earlier sections. `draft` and `export` run with blur off; `blur` is export with the default preset blur (8 sub-frames, 180 degree shutter, centred). Only the 23 moving frames are sub-sampled (191 graphics draws vs 26).
+
+```text
+bench: comparing blur with draft, export, up to 10 runs, seed 1
+**blur is 79–92% higher on renderMs than draft (sure). blur is 0.1–9.1% higher on renderMs than export (sure).**
+
+🟢 = blur better · ⚪ = about even · 🔴 = blur worse · ❔ = not sure. "67% less" means blur needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | blur | vs draft | vs export |
+|---|---|---|---|
+| All items (tested) | 27 s | 🔴 **79–92% higher** | 🔴 **0.1–9.1% higher** |
+| timeline-60s-1080x1920 | 27 s | 🔴 **87% higher** (draft 14 s) | ⚪ about even (export 25 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur |
+|---|---|---|---|
+| Wall time | 14 s | 26 s | 27 s |
+| CPU time | 83 s | 123 s | 125 s |
+| Peak memory | 619 MB | 1,863 MB | 2,144 MB |
+
+vs draft: Stopped after 10 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```
+
 ## Loudness
 
 Target -16 LUFS, true peak -1.5 dBTP. Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):

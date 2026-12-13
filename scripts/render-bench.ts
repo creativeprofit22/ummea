@@ -1,9 +1,12 @@
 // Render bench: a 60 s 1080x1920 timeline (punched-in video, voice, ducked music, two graphics, a caption)
-// rendered as draft or export. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
+// rendered as draft or export; --blur turns on the default motion blur. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   applyCommands,
+  DEFAULT_STYLE_PRESET,
+  motionBlurFrom,
+  NO_MOTION_BLUR,
   parseLoudnorm,
   punchInCommands,
   settingsSchema,
@@ -16,6 +19,9 @@ const quality = process.argv.includes("--quality")
   ? process.argv[process.argv.indexOf("--quality") + 1]
   : "draft";
 if (quality !== "draft" && quality !== "export") throw new Error("--quality draft|export");
+const motionBlur = process.argv.includes("--blur")
+  ? motionBlurFrom(DEFAULT_STYLE_PRESET.motion)
+  : NO_MOTION_BLUR;
 const ROOT = resolve(import.meta.dir, "..");
 const toolsDir = join(ROOT, ".gg/tools");
 const dir = join(ROOT, ".gg/tmp/render-bench");
@@ -159,6 +165,13 @@ const unkeyed: Project = {
               range: range(300, 600),
               transform: { ...transform, positionYPermille: 250 },
               layers: [{ kind: "rect", box: box(450, 100), color: "#ffcc00" }],
+              // Slides in over 12 frames and out over the last 12, so blur has moves to smear.
+              keyframes: [
+                { property: "positionXPermille", frame: 0, value: -1_000, easing: "easeOut" },
+                { property: "positionXPermille", frame: 12, value: 0 },
+                { property: "positionXPermille", frame: 288, value: 0, easing: "easeIn" },
+                { property: "positionXPermille", frame: 299, value: 1_000 },
+              ],
             },
           ],
         },
@@ -193,7 +206,7 @@ await fixtures(tools.ffmpeg);
 if (quality === "export")
   await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
 const outPath = join(dir, `out-${quality}.mp4`);
-const result = await render(project, id(10), { quality, outPath, toolsDir, log });
+const result = await render(project, id(10), { quality, outPath, toolsDir, log, motionBlur });
 console.log(`BENCH renderMs=${result.ms}`);
 
 if (process.argv.includes("--loudness")) {

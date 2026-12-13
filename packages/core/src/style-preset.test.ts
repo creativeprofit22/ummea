@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_STYLE_PRESET, resolveStylePreset, stylePresetSchema } from "./index";
+import {
+  DEFAULT_STYLE_PRESET,
+  motionBlurFrom,
+  resolveStylePreset,
+  stylePresetSchema,
+} from "./index";
 
 describe("style preset", () => {
   test("the default is frozen in type and at runtime", () => {
@@ -52,5 +57,21 @@ describe("style preset", () => {
     expect(
       resolveStylePreset({ caption: { readingSpeedWide: undefined } }).caption.readingSpeedWide,
     ).toBe(17);
+  });
+
+  test("motion blur defaults to 8 samples over a 180 degree centred shutter", () => {
+    expect(motionBlurFrom(resolveStylePreset().motion)).toEqual({
+      samples: 8,
+      shutter: 0.5,
+      start: "centred",
+    });
+    expect(resolveStylePreset({ motion: { blurStart: "frame" } }).motion.blurStart).toBe("frame");
+  });
+
+  test("impossible motion blur values are rejected", () => {
+    expect(() => resolveStylePreset({ motion: { blurShutter: 0 } })).toThrow();
+    expect(() => resolveStylePreset({ motion: { blurShutter: 1.5 } })).toThrow();
+    expect(() => resolveStylePreset({ motion: { blurSamples: 0 } })).toThrow();
+    expect(() => resolveStylePreset({ motion: { blurSamples: 2.5 } })).toThrow();
   });
 });

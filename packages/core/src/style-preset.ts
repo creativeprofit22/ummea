@@ -53,6 +53,12 @@ const motionSchema = z
     ease: z.enum(["linear", "ease-in", "ease-out", "ease-in-out"]),
     pushInPercent: z.number().nonnegative(),
     holdOnTwos: z.boolean(),
+    // Sub-frame draws averaged per output frame; 1 turns motion blur off.
+    blurSamples: z.int().min(1).max(64),
+    // Fraction of a frame the shutter stays open: 0.5 is a 180 degree shutter.
+    blurShutter: z.number().positive().max(1),
+    // "frame" opens the shutter at the frame, so a hit landing on it has no in-air samples.
+    blurStart: z.enum(["centred", "frame"]),
   })
   .strict();
 
@@ -103,6 +109,9 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
     ease: "ease-in-out",
     pushInPercent: 5,
     holdOnTwos: false,
+    blurSamples: 8,
+    blurShutter: 0.5,
+    blurStart: "centred",
   }),
 });
 
@@ -129,4 +138,16 @@ export function resolveStylePreset(
     mix: { ...base.mix, ...defined(overrides.mix) },
     motion: { ...base.motion, ...defined(overrides.motion) },
   });
+}
+
+export type MotionBlur = { samples: number; shutter: number; start: "centred" | "frame" };
+
+export const NO_MOTION_BLUR: MotionBlur = Object.freeze({
+  samples: 1,
+  shutter: 0.5,
+  start: "centred",
+});
+
+export function motionBlurFrom(motion: Readonly<StylePreset["motion"]>): MotionBlur {
+  return { samples: motion.blurSamples, shutter: motion.blurShutter, start: motion.blurStart };
 }

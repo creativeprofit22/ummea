@@ -7,6 +7,7 @@ import {
   projectSchema,
   sampleKeyframes,
   type Keyframe,
+  type MotionBlur,
   type Project,
   type Track,
 } from "@ummea/core";
@@ -500,4 +501,62 @@ test("a 10-frame fade then a 20-frame hold draws 11 times, not 30", async () => 
   expect(alphas[0]).toBe(0);
   expect(alphas[5]).toBeWithin(120, 136);
   expect(alphas.slice(10)).toEqual(Array(20).fill(255));
+});
+
+describe("motion blur", () => {
+  const rect = (y: number) => ({
+    kind: "rect" as const,
+    box: { xPermille: 0, yPermille: y, widthPermille: 250, heightPermille: 500 },
+    color: "#ffffff",
+  });
+  const moving = (end: number) => [
+    {
+      id: id(70),
+      kind: "graphics" as const,
+      range: range(0, end),
+      transform,
+      layers: [rect(0)],
+      keyframes: [
+        { property: "positionXPermille" as const, frame: 0, value: 0 },
+        { property: "positionXPermille" as const, frame: 8, value: 500 },
+      ],
+    },
+    { id: id(71), kind: "graphics" as const, range: range(0, end), transform, layers: [rect(500)] },
+  ];
+  const blur: MotionBlur = { samples: 8, shutter: 0.5, start: "centred" };
+  const run = async (end: number, b = blur) => {
+    const source = graphicsFrames(moving(end), end, 32, 32, undefined, b);
+    const frames: Uint8Array[] = [];
+    for await (const pixels of source.frames) frames.push(pixels.slice());
+    return { frames, draws: source.draws() };
+  };
+  const rowAlphas = (pixels: Uint8Array, y: number) =>
+    Array.from({ length: 32 }, (_, x) => pixels[(y * 32 + x) * 4 + 3]!);
+
+  test("two runs give byte-identical frames", async () => {
+    const [a, b] = [await run(20), await run(20)];
+    expect(a.frames.length).toBe(20);
+    a.frames.forEach((f, i) => expect(Buffer.compare(f, b.frames[i]!)).toBe(0));
+  });
+
+  test("a moving rect's edge is smeared while a static rect stays crisp", async () => {
+    const { frames } = await run(20);
+    const movingRow = rowAlphas(frames[4]!, 4);
+    expect(movingRow.some((a) => a > 0 && a < 255)).toBe(true);
+    for (const f of frames) expect(rowAlphas(f, 24).every((a) => a === 0 || a === 255)).toBe(true);
+    const { frames: sharp } = await run(20, { ...blur, samples: 1 });
+    expect(rowAlphas(sharp[4]!, 4).every((a) => a === 0 || a === 255)).toBe(true);
+  });
+
+  test("held frames are drawn once, not sub-sampled", async () => {
+    expect((await run(60)).draws).toBe((await run(20)).draws);
+  });
+
+  test("a shutter opening at the frame leaves the landing frame sharp", async () => {
+    const plain = await run(20, { ...blur, samples: 1 });
+    const atFrame = await run(20, { ...blur, start: "frame" });
+    const centred = await run(20);
+    expect(Buffer.compare(atFrame.frames[8]!, plain.frames[8]!)).toBe(0);
+    expect(Buffer.compare(centred.frames[8]!, plain.frames[8]!)).not.toBe(0);
+  });
 });
