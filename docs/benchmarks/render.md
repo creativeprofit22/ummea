@@ -1,0 +1,43 @@
+# Render benchmark (RENDER-1)
+
+Recorded 2026-12-13 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/render.json`). Output pasted as printed.
+
+## Setup
+
+- Machine: Intel Core i7-8700 (6 cores / 12 threads), GeForce GTX 1080 driver 561, Windows 10 Pro 19045, repo on the E: spinning drive.
+- Script: `bun scripts/render-bench.ts --quality draft|export` builds its fixtures once in git-ignored `.gg/tmp/render-bench/` (outside the timing) and prints `BENCH renderMs=` from `render()`: asset probes, loudness pass 1 and the one-pass render.
+- Timeline: 60 s, 1080x1920, 30 fps. One testsrc2 video, a speech-like voice track (220 Hz tone, 1.2 s on, 0.8 s off), pink-noise music at -6 dB ducked 9 dB under the voice, two graphics items (title box with text, a yellow bar) and one caption, piped in as raw RGBA up to frame 900.
+- Draft: 540x960, libx264 ultrafast. Export: 1080x1920, encoder picked by the startup probe (warmed before timing): `h264_nvenc@7.1` on this PC.
+- Both renders ran at below-normal priority with FFmpeg capped at 6 threads (cores / 2), one render at a time.
+
+## Result
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export is 29–239% higher on renderMs than draft (sure).**
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 27 s | 🔴 **29–239% higher** |
+| timeline-60s-1080x1920 | 27 s | 🔴 **114% higher** (draft 13 s) |
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 13 s | 28 s |
+| CPU time | 49 s | 98 s |
+| Peak memory | 307 MB | 971 MB |
+
+Stopped after 10 of 10 runs.
+16 runs re-done because the machine was busy.
+```
+
+Graphics were drawn 3 times per render (one per distinct set of visible items), not once per frame.
+
+## Loudness
+
+Target -16 LUFS, true peak -1.5 dBTP. Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):
+
+```text
+loudness draft I=-16.09 LUFS TP=-7.25 dBTP (libx264)
+loudness export I=-16.06 LUFS TP=-7.21 dBTP (h264_nvenc)
+```

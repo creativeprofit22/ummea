@@ -1,0 +1,199 @@
+// Render bench: a 60 s 1080x1920 timeline (video, voice, ducked music, two graphics, a caption)
+// rendered as draft or export. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
+import { existsSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseLoudnorm, settingsSchema, type Project } from "../packages/core/src/index";
+import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
+import { render } from "../apps/desktop/src/bun/render";
+
+const quality = process.argv.includes("--quality")
+  ? process.argv[process.argv.indexOf("--quality") + 1]
+  : "draft";
+if (quality !== "draft" && quality !== "export") throw new Error("--quality draft|export");
+const ROOT = resolve(import.meta.dir, "..");
+const toolsDir = join(ROOT, ".gg/tools");
+const dir = join(ROOT, ".gg/tmp/render-bench");
+const log = (line: string) => console.error(line);
+const SECONDS = 60;
+const FRAMES = SECONDS * 30;
+
+const files = {
+  video: join(dir, "video.mp4"),
+  voice: join(dir, "voice.wav"),
+  music: join(dir, "music.wav"),
+};
+
+async function fixtures(ffmpeg: string) {
+  mkdirSync(dir, { recursive: true });
+  const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
+  const make = async (out: string, args: string[]) => {
+    if (existsSync(out)) return;
+    await runFfmpeg(ffmpeg, [...args, "-y", out], { label: `fixture ${out}`, log });
+  };
+  await make(files.video, [
+    ...lavfi(`testsrc2=s=1080x1920:r=30:d=${SECONDS}`),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "20",
+    "-pix_fmt",
+    "yuv420p",
+  ]);
+  // Speech-like: a voiced tone that talks for 1.2 s, pauses 0.8 s.
+  await make(files.voice, [
+    ...lavfi(`sine=frequency=220:sample_rate=48000:duration=${SECONDS}`),
+    "-af",
+    "volume='if(lt(mod(t,2),1.2),0.5,0)':eval=frame",
+    "-ac",
+    "2",
+  ]);
+  await make(files.music, [
+    ...lavfi(`anoisesrc=color=pink:amplitude=0.2:sample_rate=48000:duration=${SECONDS}`),
+    "-ac",
+    "2",
+  ]);
+}
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
+const transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+const box = (y: number, h: number) => ({
+  xPermille: 80,
+  yPermille: y,
+  widthPermille: 840,
+  heightPermille: h,
+});
+const audio = (n: number, assetId: string) => ({
+  id: id(n),
+  kind: "audio" as const,
+  range: range(0, FRAMES),
+  source: { kind: "asset" as const, assetId },
+  sourceIn: t(0),
+  gainMilliDecibels: 0,
+});
+
+const project: Project = {
+  id: id(99),
+  name: "Render bench",
+  assets: [
+    { id: id(1), name: "video", path: files.video, media: "video" },
+    { id: id(2), name: "voice", path: files.voice, media: "audio" },
+    { id: id(3), name: "music", path: files.music, media: "audio" },
+  ],
+  sequences: [
+    {
+      id: id(10),
+      name: "Bench",
+      rate: { numerator: 30, denominator: 1 },
+      width: 1080,
+      height: 1920,
+      audioSampleRate: 48_000,
+      tracks: [
+        {
+          id: id(20),
+          kind: "video",
+          items: [
+            {
+              id: id(30),
+              kind: "video",
+              range: range(0, FRAMES),
+              source: { kind: "asset", assetId: id(1) },
+              sourceIn: t(0),
+              transform,
+              gainMilliDecibels: 0,
+            },
+          ],
+        },
+        { id: id(21), kind: "audio", items: [audio(31, id(2))] },
+        {
+          id: id(22),
+          kind: "audio",
+          gainMilliDecibels: -6_000,
+          ducking: {
+            sidechainTrackIds: [id(21)],
+            depthMilliDecibels: -9_000,
+            attackMs: 20,
+            releaseMs: 300,
+          },
+          items: [audio(32, id(3))],
+        },
+        {
+          id: id(23),
+          kind: "graphics",
+          items: [
+            {
+              id: id(40),
+              kind: "graphics",
+              range: range(0, 150),
+              transform,
+              layers: [
+                { kind: "rect", box: box(100, 160), color: "#101418cc" },
+                {
+                  kind: "text",
+                  box: box(120, 120),
+                  text: "Render bench title",
+                  color: "#ffffff",
+                  fontSizePermille: 50,
+                },
+              ],
+            },
+            {
+              id: id(41),
+              kind: "graphics",
+              range: range(300, 600),
+              transform: { ...transform, positionYPermille: 250 },
+              layers: [{ kind: "rect", box: box(450, 100), color: "#ffcc00" }],
+            },
+          ],
+        },
+        {
+          id: id(24),
+          kind: "caption",
+          items: [
+            {
+              id: id(42),
+              kind: "caption",
+              range: range(600, 900),
+              text: "A caption drawn by the same canvas path",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  activeSequenceId: id(10),
+};
+
+const tools = await toolsFor("8.1.2", toolsDir);
+await fixtures(tools.ffmpeg);
+// The encoder probe runs once per launch; warm it so the bench times the render alone.
+if (quality === "export")
+  await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
+const outPath = join(dir, `out-${quality}.mp4`);
+const result = await render(project, id(10), { quality, outPath, toolsDir, log });
+console.log(`BENCH renderMs=${result.ms}`);
+
+if (process.argv.includes("--loudness")) {
+  let tail = "";
+  await runFfmpeg(
+    tools.ffmpeg,
+    ["-i", outPath, "-af", "loudnorm=print_format=json", "-f", "null", "-"],
+    {
+      label: "loudness check",
+      logLevel: "info",
+      onStderr: (text) => (tail = (tail + text).slice(-65_536)),
+    },
+  );
+  const m = parseLoudnorm(tail);
+  console.log(`loudness ${quality} I=${m?.inputI} LUFS TP=${m?.inputTp} dBTP (${result.encoder})`);
+}
