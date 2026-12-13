@@ -117,30 +117,43 @@ async function loudnessOf(path: string): Promise<number> {
   return Number(measured!.inputI);
 }
 
+// runFfmpeg can't hand back raw stdout; this decodes and fails loudly with FFmpeg's own error.
+async function decodeRaw(args: string[]): Promise<Uint8Array> {
+  const proc = Bun.spawn([tools.ffmpeg, ...args], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).arrayBuffer(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(`ffmpeg exited ${code}: ${err.trim()}`);
+  return new Uint8Array(out);
+}
+
 async function pixel(path: string, at: number, x: number, y: number): Promise<number[]> {
-  const proc = Bun.spawn(
-    [tools.ffmpeg, "-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1"].concat([
+  const rgb = await decodeRaw(
+    ["-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1"].concat([
       "-vf",
       `crop=1:1:${x}:${y},format=rgb24`,
       "-f",
       "rawvideo",
       "-",
     ]),
-    { stdout: "pipe", stderr: "ignore" },
   );
-  return [...new Uint8Array(await new Response(proc.stdout).arrayBuffer())];
+  return [...rgb];
 }
 
 // Sub-pixel box edges from coverage: brightness-weighted centre and total along the middle row and
 // column of the box.
 async function boxEdges(path: string, frame: number) {
-  const proc = Bun.spawn(
-    [tools.ffmpeg, "-v", "error", "-i", path, "-vf", `select=eq(n\\,${frame}),format=rgb24`].concat(
-      ["-frames:v", "1", "-f", "rawvideo", "-"],
-    ),
-    { stdout: "pipe", stderr: "ignore" },
+  const rgb = await decodeRaw(
+    ["-v", "error", "-i", path, "-vf", `select=eq(n\\,${frame}),format=rgb24`].concat([
+      "-frames:v",
+      "1",
+      "-f",
+      "rawvideo",
+      "-",
+    ]),
   );
-  const rgb = new Uint8Array(await new Response(proc.stdout).arrayBuffer());
   const at = (x: number, y: number) => rgb[(y * 160 + x) * 3]! / 255;
   const span = (values: number[]) => {
     const total = values.reduce((a, v) => a + v, 0);
