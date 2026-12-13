@@ -6,13 +6,13 @@ Defaults, not rules. The user's choice wins.
 
 - Move the camera when the story changes; hold it still when it doesn't (Deakins; unverified: from memory).
 - A first backward move, first sideways move or the biggest move in the film each lands harder if saved for one moment.
-- **Default** push-in of 5% scale over a shot (range 0–15%). Preset: `motion.pushInPercent`. This number is ummea's own starting point, not from a source.
+- **Default** push-in of 5% scale over a shot (range 0–15%). This number is ummea's own starting point, not from a source.
 - **Override when** the shot is a flight through a space, a crash zoom, or deliberately static.
 
 ## Easing and frame rate
 
-- **Default** smooth, deliberate easing (`ease-in-out`), with motion blur on fast moves and layers moving at different depths. Preset: `motion.ease`.
-- **Default** animate on ones. Holding on twos (half the drawings per second) gives a printed or stop-motion feel. Preset: `motion.holdOnTwos`.
+- **Default** smooth, deliberate easing (`ease-in-out`), with motion blur on fast moves and layers moving at different depths.
+- **Default** animate on ones. Holding on twos (half the drawings per second) gives a printed or stop-motion feel.
 - **Override when** a style asks for it: linocut and anime looks often hold on twos and swap blur for drawn speed marks; landings still hit their exact frame.
 
 ## Looks

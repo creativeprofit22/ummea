@@ -29,9 +29,8 @@ describe("style preset", () => {
   });
 
   test("creative values outside the default range are accepted", () => {
-    const p = resolveStylePreset({ pacing: { shotMaxS: 30 }, motion: { holdOnTwos: true } });
+    const p = resolveStylePreset({ pacing: { shotMaxS: 30 } });
     expect(p.pacing.shotMaxS).toBe(30);
-    expect(p.motion.holdOnTwos).toBe(true);
   });
 
   test("overrides do not mutate the default", () => {

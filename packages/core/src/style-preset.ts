@@ -51,9 +51,6 @@ const mixSchema = z
 
 const motionSchema = z
   .object({
-    ease: z.enum(["linear", "ease-in", "ease-out", "ease-in-out"]),
-    pushInPercent: z.number().nonnegative(),
-    holdOnTwos: z.boolean(),
     // Sub-frame draws averaged per output frame; 1 turns motion blur off.
     blurSamples: z.int().min(1).max(64),
     // Fraction of a frame the shutter stays open: 0.5 is a 180 degree shutter.
@@ -110,9 +107,6 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
     sfxHeadroomExcitedDb: 6,
   }),
   motion: Object.freeze({
-    ease: "ease-in-out",
-    pushInPercent: 5,
-    holdOnTwos: false,
     blurSamples: 8,
     blurShutter: 0.5,
     blurStart: "centred",
