@@ -165,6 +165,16 @@ function toPartError(error: unknown): PartError {
   return { error: "analysis_failed", message: (error as Error).message };
 }
 
+// Bump a part's version when its filter, threshold, model or parser changes, so old results stop being read.
+export const CACHE_FILES = {
+  probe: "probe-v2.json",
+  transcript: "transcript-v1.json",
+  audio: "audio-v1.json",
+  video: "video-v1.json",
+  contactSheet: "contact-sheet-v1.jpg",
+  stills: "stills-v1.json",
+} as const;
+
 export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
   const started = performance.now();
   const { tools, cacheDir, signal, log } = options;
@@ -177,7 +187,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
 
   const caller = { signal, log };
   const info = await cached(
-    join(dir, "probe-v2.json"),
+    join(dir, CACHE_FILES.probe),
     `${digest}|probe`,
     (signal, log) =>
       options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
@@ -220,7 +230,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     jobs.push(
       part("transcript", timedAudio, noAudio, () =>
         cached(
-          join(dir, "transcript.json"),
+          join(dir, CACHE_FILES.transcript),
           `${digest}|transcript`,
           async (signal, log) => {
             // Missing key fails before the FLAC extraction is paid for.
@@ -246,7 +256,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     jobs.push(
       part("audio", hasAudio, "no_audio", () =>
         cached(
-          join(dir, "audio.json"),
+          join(dir, CACHE_FILES.audio),
           `${digest}|audio`,
           (signal, log) =>
             analyseAudio(tools.ffmpeg, path, {
@@ -268,7 +278,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     jobs.push(
       part("sceneCuts", hasVideo, "no_video", () =>
         cached(
-          join(dir, "video.json"),
+          join(dir, CACHE_FILES.video),
           `${digest}|video`,
           (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
           caller,
@@ -279,7 +289,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   if (want.has("contactSheet"))
     jobs.push(
       part("contactSheet", timedVideo, noVideo, async () => {
-        const sheet = join(dir, "contact-sheet.jpg");
+        const sheet = join(dir, CACHE_FILES.contactSheet);
         if (!existsSync(sheet))
           await once(
             `${digest}|sheet`,
@@ -304,7 +314,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
       part("stills", timedVideo, noVideo, async () => {
         const stillsDir = join(dir, "stills");
         const saved = await cached(
-          join(dir, "stills.json"),
+          join(dir, CACHE_FILES.stills),
           `${digest}|stills`,
           async (signal, log) => {
             const work = mkdtempSync(join(dir, "stills-part-"));

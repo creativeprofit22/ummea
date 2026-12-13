@@ -8,6 +8,7 @@ import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 export const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
 // assemblyai-stt-3-7 handles its 32 languages; universal-2 covers the rest (owner decision 2026-12-12).
+// Changing the models or transcript parsing: bump CACHE_FILES.transcript in media-cache.ts.
 export const SPEECH_MODELS = ["assemblyai-stt-3-7", "universal-2"] as const;
 // $0.21 model + $0.02 speaker labels per hour of audio (docs/research/agent.md, checked 2026-12-12).
 export const ASSEMBLYAI_MICRO_USD_PER_HOUR = 230_000;

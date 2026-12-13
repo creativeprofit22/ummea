@@ -32,7 +32,7 @@ import { grabFrame, SHEET_GRID, type Region, type Runner } from "./analyse";
 import { createDraftRenderer } from "./draft-render";
 import { toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
-import { analyseMedia, type MediaAnalysis, type PartError } from "./media-cache";
+import { analyseMedia, CACHE_FILES, type MediaAnalysis, type PartError } from "./media-cache";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 
 const MAX_IMAGES_PER_CALL = 6;
@@ -286,7 +286,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     // An unknown asset costs nothing; execute then says what is wrong.
     if (!asset || !existsSync(asset.path)) return 0;
     const probed = await analyse(asset.path, []);
-    if (existsSync(join(ctx.cacheDir, probed.digest, "transcript.json"))) return 0;
+    if (existsSync(join(ctx.cacheDir, probed.digest, CACHE_FILES.transcript))) return 0;
     if (probed.durationS === null) return Number.NaN;
     return Math.ceil((probed.durationS / 3600) * ASSEMBLYAI_MICRO_USD_PER_HOUR);
   };

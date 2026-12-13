@@ -20,6 +20,7 @@ export type SceneCut = { t: number; score: number; kind: "hard" | "soft" };
 export type Still = { path: string; t: number };
 
 export const HARD_CUT_SCORE = 10;
+// Changing this: bump CACHE_FILES.video in media-cache.ts.
 const SOFT_CUT_SCORE = 6;
 const SILENT_LUFS = -70;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -120,6 +121,7 @@ export async function analyseAudio(
 ): Promise<{ silences: Silence[]; loudness: Loudness }> {
   const { run = runFfmpeg, signal, log } = options;
   const sink = stderrSink();
+  // Changing this or its parsers: bump CACHE_FILES.audio in media-cache.ts.
   const filter = "silencedetect=noise=-35dB:d=0.4,ebur128=peak=true:framelog=info";
   await run(
     ffmpeg,
@@ -158,6 +160,7 @@ export async function analyseVideo(
   return { sceneCuts: parseSceneCuts(sink.text()) };
 }
 
+// Changing this or the sheet filter: bump CACHE_FILES.contactSheet in media-cache.ts.
 export const SHEET_GRID = { cols: 4, rows: 4 } as const;
 
 // One JPEG grid of evenly spaced frames, long edge at most 1568 px.
@@ -269,6 +272,7 @@ export async function sceneStills(
   outDir: string,
   options: PassOptions & { durationS: number; max?: number; threshold?: number },
 ): Promise<Still[]> {
+  // Changing these defaults: bump CACHE_FILES.stills in media-cache.ts.
   const { run = runFfmpeg, signal, log, durationS, max = 12, threshold = 0.3 } = options;
   const floor = Math.max(durationS / max, 0.5).toFixed(3);
   const select = `select='gt(scene\\,${threshold})+isnan(prev_selected_t)+gte(t-prev_selected_t\\,${floor})'`;

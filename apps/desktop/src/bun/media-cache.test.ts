@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { MediaInfo } from "@ummea/core";
 import type { Runner } from "./analyse";
-import { analyseMedia, sourceDigest, type AnalyseOptions, type Part } from "./media-cache";
+import {
+  analyseMedia,
+  CACHE_FILES,
+  sourceDigest,
+  type AnalyseOptions,
+  type Part,
+} from "./media-cache";
 
 const KEY = "fake-key-77e1c0d2";
 const fixture = (dir: string, name: string) =>
@@ -151,7 +157,7 @@ test("unknown length: timed parts fail without running or caching, untimed parts
   expect(runs).not.toContain("contact sheet");
   expect(runs).not.toContain("scene stills");
   const cache = join(dir, "cache", out.digest);
-  for (const file of ["transcript.json", "contact-sheet.jpg", "stills.json"])
+  for (const file of [CACHE_FILES.transcript, CACHE_FILES.contactSheet, CACHE_FILES.stills])
     expect(existsSync(join(cache, file))).toBe(false);
 });
 
@@ -231,4 +237,20 @@ test("size is the upright frame, so a quarter-turned clip swaps width and height
   const turned: MediaInfo = { ...info, video: { ...info.video!, rotation: 90 } };
   const out = await analyseMedia(source, options({ parts: [], probe: async () => turned }));
   expect(out.size).toEqual({ width: 180, height: 320 });
+});
+
+test("each part is cached under its versioned file name", async () => {
+  const out = await analyseMedia(source, options());
+  const cache = join(dir, "cache", out.digest);
+  for (const file of [
+    "probe-v2.json",
+    "transcript-v1.json",
+    "audio-v1.json",
+    "video-v1.json",
+    "contact-sheet-v1.jpg",
+    "stills-v1.json",
+  ])
+    expect(existsSync(join(cache, file))).toBe(true);
+  for (const file of ["transcript.json", "audio.json", "video.json", "stills.json"])
+    expect(existsSync(join(cache, file))).toBe(false);
 });
