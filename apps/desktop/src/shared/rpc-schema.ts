@@ -1,6 +1,6 @@
 import type { RPCSchema } from "electrobun/rpc";
 
-export type SampleVideo = { path: string; url: string };
+export type SampleVideo = { url: string };
 
 /** error: the exact MediaError code and message when the video failed. */
 export type ViewReady = { ms: number; videoOk: boolean; error?: string };

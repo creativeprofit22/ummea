@@ -19,7 +19,7 @@ function linkedTransports(): [RPCTransport, RPCTransport] {
   return [side(0), side(1)];
 }
 
-const video = { path: "C:/app/views/main/sample.mp4", url: "views://main/sample.mp4" };
+const video = { url: "views://main/sample.mp4" };
 
 function setup() {
   const ready = mock((_ready: ViewReady) => {});

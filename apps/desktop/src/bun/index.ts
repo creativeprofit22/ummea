@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BrowserView, BrowserWindow, PATHS, Utils } from "electrobun/main";
+import { BrowserView, BrowserWindow, Utils } from "electrobun/main";
 import type { ShellRPC } from "../shared/rpc-schema";
 import { createClaudeCode, type ClaudeCode } from "./claude-code";
 import { chooseEncoder, loadSettings } from "./ffmpeg";
@@ -36,7 +36,6 @@ const claude = () =>
 const rpc = BrowserView.defineRPC<ShellRPC>(
   shellBunRPCConfig({
     sampleVideo: () => ({
-      path: join(PATHS.VIEWS_FOLDER, "main", "sample.mp4"),
       url: "views://main/sample.mp4",
     }),
     account: claudeAccount({

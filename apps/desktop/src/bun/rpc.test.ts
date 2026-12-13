@@ -65,7 +65,7 @@ function setup(
   const bun = defineElectrobunRPC<ShellRPC, "bun">(
     "bun",
     shellBunRPCConfig({
-      sampleVideo: () => ({ path: "", url: "" }),
+      sampleVideo: () => ({ url: "" }),
       onReady: () => {},
       account,
     }),
