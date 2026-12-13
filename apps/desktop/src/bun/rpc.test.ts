@@ -163,3 +163,44 @@ test("code without a sign-in, and a missing binary, fail loudly", async () => {
   expect(await failure(view.request.claudeStatus())).toBe("Claude Code binary is missing: x");
   expect(await failure(view.request.claudeSignInStart())).toBe("Claude Code binary is missing: x");
 });
+
+function stalling(mode: string) {
+  return () => {
+    const userDataDir = mkdtempSync(join(tmpdir(), "ummea-rpc-"));
+    roots.push(userDataDir);
+    return createClaudeCode({
+      userDataDir,
+      command: fakeCli,
+      baseEnv: { ...process.env, FAKE_LOGIN: mode },
+      waitMs: 300,
+    });
+  };
+}
+
+test("a code Claude Code never answers times out and frees the next submit", async () => {
+  const { view, nextDone } = setup(stalling("hang"));
+  const done = nextDone();
+  await view.request.claudeSignInStart();
+  const started = performance.now();
+  expect(await failure(view.request.claudeSignInCode({ code: "good-code" }))).toBe(
+    "Claude Code didn't answer within 0.3 s.",
+  );
+  expect(performance.now() - started).toBeLessThan(2000);
+  expect(await failure(view.request.claudeSignInCode({ code: "good-code" }))).toBe(
+    "Claude Code didn't answer within 0.3 s.",
+  );
+  await view.request.claudeSignInCancel();
+  expect(await done).toEqual({ error: "Sign-in cancelled." });
+});
+
+test("a sign-in link that never comes times out and stops the sign-in", async () => {
+  const { view, results } = setup(stalling("no-link"));
+  expect(await failure(view.request.claudeSignInStart())).toBe(
+    "Claude Code didn't answer within 0.3 s.",
+  );
+  expect(await failure(view.request.claudeSignInCode({ code: "good-code" }))).toBe(
+    "No Claude sign-in is in progress.",
+  );
+  await Bun.sleep(100);
+  expect(results).toEqual([]);
+});

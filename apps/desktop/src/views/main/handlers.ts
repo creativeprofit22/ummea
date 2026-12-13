@@ -30,7 +30,7 @@ export function shellViewRPCConfig(deps: {
   onClaudeSignInDone: (result: ClaudeSignInResult) => void;
 }): ElectrobunRPCConfig<ShellRPC, "webview"> {
   return {
-    // Electrobun's 1 s default is shorter than Claude Code's own 30 s command limit.
+    // Electrobun's 1 s default is shorter than claude-code.ts's 30 s limit on each Claude Code step.
     maxRequestTime: 35_000,
     handlers: {
       requests: {},

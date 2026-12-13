@@ -45,11 +45,14 @@ if (args === "--version") {
   process.exit(loggedIn ? 0 : 1);
 } else if (args === "auth login --claudeai") {
   console.log("Opening browser to sign in…");
+  // FAKE_LOGIN=no-link: stall before the link; FAKE_LOGIN=hang: never answer a code.
+  if (process.env.FAKE_LOGIN === "no-link") await new Promise(() => {});
   console.log(
     "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&state=s1",
   );
   process.stdout.write("Paste code here if prompted > ");
   for await (const line of console) {
+    if (process.env.FAKE_LOGIN === "hang") continue;
     if (line.trim() === "good-code") {
       writeFileSync(stateFile, JSON.stringify({ loggedIn: true }));
       console.log("Login successful.");

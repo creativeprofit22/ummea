@@ -49,6 +49,8 @@ export interface ClaudeCodeOptions {
   // Launch prefix; defaults to the pinned binary. Tests point it at a fake CLI.
   readonly command?: readonly string[];
   readonly baseEnv?: Env;
+  // How long any one Claude Code step may take; tests shorten it.
+  readonly waitMs?: number;
 }
 
 export function claudeCodeEnv(base: Env, configDir: string): Record<string, string> {
@@ -124,6 +126,8 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
   const configDir = join(cwd, "config");
   mkdirSync(configDir, { recursive: true });
   const env = claudeCodeEnv(options.baseEnv ?? process.env, configDir);
+  const waitMs = options.waitMs ?? COMMAND_TIMEOUT_MS;
+  const noAnswer = () => new Error(`Claude Code didn't answer within ${waitMs / 1000} s.`);
 
   async function run(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
     const child = Bun.spawn([...command, ...args], {
@@ -132,7 +136,7 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
-      signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS),
+      signal: AbortSignal.timeout(waitMs),
     });
     const [stdout, stderr, code] = await Promise.all([
       new Response(child.stdout).text(),
@@ -176,6 +180,11 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       noUrl = reject;
     });
     url.catch(() => undefined);
+    const linkTimer = setTimeout(() => noUrl(noAnswer()), waitMs);
+    void url.then(
+      () => clearTimeout(linkTimer),
+      () => clearTimeout(linkTimer),
+    );
     const watch = async (stream: ReadableStream<Uint8Array>, isError: boolean) => {
       const decoder = new TextDecoder();
       for await (const chunk of stream) {
@@ -220,7 +229,16 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
         if (codeReply) return Promise.reject(new Error("Still checking the last code."));
         if (child.exitCode !== null) return Promise.reject(new Error("Sign-in already ended."));
         const reply = new Promise<void>((resolve, reject) => {
-          codeReply = { from: stderr.length, resolve, reject };
+          const entry = { from: stderr.length, resolve, reject };
+          codeReply = entry;
+          // A stalled check frees the slot so the user can try again or cancel.
+          const timer = setTimeout(() => {
+            if (codeReply !== entry) return;
+            codeReply = null;
+            reject(noAnswer());
+          }, waitMs);
+          entry.resolve = () => (clearTimeout(timer), resolve());
+          entry.reject = (error) => (clearTimeout(timer), reject(error));
         });
         child.stdin.write(`${trimmed}\n`);
         void child.stdin.flush();

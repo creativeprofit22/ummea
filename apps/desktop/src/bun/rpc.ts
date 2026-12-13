@@ -84,10 +84,17 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
       void exited.then(() => {
         if (active === signIn) active = null;
       });
-      const url = await signIn.url;
-      if (!url.startsWith("https://")) {
+      let url: string;
+      try {
+        url = await signIn.url;
+        if (!url.startsWith("https://")) {
+          throw new Error("Claude Code gave a sign-in link that isn't https.");
+        }
+      } catch (error) {
+        // The start request carries the error; no second report through signInDone.
+        if (active === signIn) active = null;
         signIn.cancel();
-        throw new Error("Claude Code gave a sign-in link that isn't https.");
+        throw error;
       }
       if (!deps.openUrl(url)) deps.log("claude sign-in: default browser did not open");
       return { url };
