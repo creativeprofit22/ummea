@@ -25,9 +25,7 @@ const state = (): { loggedIn: boolean } =>
   existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : { loggedIn: false };
 const args = process.argv.slice(2).join(" ");
 
-if (args === "--version") {
-  console.log("2.1.329 (Claude Code)");
-} else if (args === "auth status --json") {
+if (args === "auth status --json") {
   if (process.env.FAKE_STATUS === "garbage") {
     console.log("not json");
     console.error("Config file is corrupt.");
