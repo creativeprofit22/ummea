@@ -35,10 +35,10 @@ import type { Journal } from "./journal";
 import { analyseMedia, type MediaAnalysis, type PartError } from "./media-cache";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 
-export const MAX_IMAGES_PER_CALL = 6;
-export const MAX_IMAGES_PER_RUN = 20;
-export const FRAME_EDGE = 768;
-export const MAX_TRANSCRIPT_WORDS = 400;
+const MAX_IMAGES_PER_CALL = 6;
+const MAX_IMAGES_PER_RUN = 20;
+const FRAME_EDGE = 768;
+const MAX_TRANSCRIPT_WORDS = 400;
 const HISTORY_SHOWN = 10;
 
 export interface VideoToolsContext {
