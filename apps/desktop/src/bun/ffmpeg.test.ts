@@ -1,0 +1,173 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { Progress } from "@ummea/core";
+import {
+  FfmpegError,
+  chooseEncoder,
+  demoteEncoder,
+  loadSettings,
+  probeEncoder,
+  probeMedia,
+  resetEncoderChoice,
+  runFfmpeg,
+} from "./ffmpeg";
+import { resolveTools, type Tools } from "./toolchain";
+
+// Repo tools folder: the pinned build is fetched once on a clean Windows checkout.
+const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+let tools: Tools;
+let dir: string;
+let fixture: string;
+const lines: string[] = [];
+const log = (line: string) => lines.push(line);
+
+beforeAll(async () => {
+  tools = await resolveTools("8.1.2", toolsDir);
+  dir = mkdtempSync(join(tmpdir(), "ummea-ffmpeg-"));
+  fixture = join(dir, "-y fixture.mp4");
+  await runFfmpeg(
+    tools.ffmpeg,
+    [
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=s=160x90:r=30000/1001",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:sample_rate=48000",
+      "-t",
+      "1",
+      "-ac",
+      "2",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-shortest",
+      fixture,
+    ],
+    { label: "fixture", log },
+  );
+}, 300_000);
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("ffprobe media probe", () => {
+  test("returns duration, rate, size, codecs and audio layout", async () => {
+    const info = await probeMedia(tools.ffprobe, fixture, { log });
+    expect(info.durationUs).toBeGreaterThan(900_000);
+    expect(info.durationUs).toBeLessThan(1_200_000);
+    expect(info.video).toEqual({
+      width: 160,
+      height: 90,
+      rate: { numerator: 30000, denominator: 1001 },
+      codec: "h264",
+      pixFmt: "yuv420p",
+    });
+    expect(info.audio).toEqual([
+      { codec: "aac", sampleRate: 48000, channels: 2, layout: "stereo" },
+    ]);
+    expect(lines.some((l) => /^ffprobe probe done in \d+ ms$/.test(l))).toBe(true);
+  });
+
+  test("relative paths never reach ffprobe", async () => {
+    expect(probeMedia(tools.ffprobe, "-y")).rejects.toThrow("must be absolute");
+  });
+});
+
+describe("runFfmpeg", () => {
+  test("streams progress and logs one timed line", async () => {
+    const events: Progress[] = [];
+    await runFfmpeg(tools.ffmpeg, ["-i", fixture, "-f", "null", "-"], {
+      label: "decode",
+      log,
+      onProgress: (p) => events.push(p),
+    });
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.at(-1)?.done).toBe(true);
+    expect(events.at(-1)?.frame).toBeGreaterThanOrEqual(29);
+    expect(lines.some((l) => /^ffmpeg decode done in \d+ ms$/.test(l))).toBe(true);
+  });
+
+  test("abort kills the run and rejects with cancelled", async () => {
+    const controller = new AbortController();
+    const started = performance.now();
+    const timer = setTimeout(() => controller.abort(), 300);
+    const run = runFfmpeg(
+      tools.ffmpeg,
+      ["-re", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30", "-t", "60", "-f", "null", "-"],
+      { label: "long", log, signal: controller.signal },
+    );
+    const error = await run.catch((e: unknown) => e);
+    clearTimeout(timer);
+    expect(error).toBeInstanceOf(FfmpegError);
+    expect((error as FfmpegError).code).toBe("cancelled");
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(lines.some((l) => /^ffmpeg long cancelled after \d+ ms$/.test(l))).toBe(true);
+  });
+
+  test("a failing run rejects with FFmpeg's reason", async () => {
+    const error = await runFfmpeg(
+      tools.ffmpeg,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=160x90:r=30",
+        "-t",
+        "1",
+        "-c:v",
+        "bogus_enc",
+        "-f",
+        "null",
+        "-",
+      ],
+      { label: "bogus", log },
+    ).catch((e: unknown) => e);
+    expect((error as FfmpegError).code).toBe("failed");
+    expect((error as Error).message).toContain("bogus_enc");
+    expect(lines.some((l) => /^ffmpeg bogus failed in \d+ ms exit \d+: /.test(l))).toBe(true);
+  });
+});
+
+describe("encoder probe and choice", () => {
+  test("libx264 probes ok", async () => {
+    expect(await probeEncoder(tools.ffmpeg, "libx264", { log })).toEqual({
+      ok: true,
+      detail: "ok",
+    });
+  });
+
+  test("libx264 setting is chosen, cached for the launch, and demotion keeps libx264", async () => {
+    resetEncoderChoice();
+    const options = { settings: { encoder: "libx264" as const }, toolsDir, log };
+    const first = chooseEncoder(options);
+    expect(chooseEncoder(options)).toBe(first);
+    const choice = await first;
+    expect(choice.encoder).toBe("libx264");
+    expect(choice.results).toEqual([
+      { encoder: "libx264", build: "8.1.2", ok: true, detail: "ok" },
+    ]);
+    expect(lines.some((l) => l.startsWith("encoder libx264@8.1.2 chosen in "))).toBe(true);
+    expect((await demoteEncoder("test")).encoder).toBe("libx264");
+    resetEncoderChoice();
+  });
+
+  test("settings file: default auto, bad values fall back loudly", () => {
+    expect(loadSettings(join(dir, "missing.json"))).toEqual({ encoder: "auto" });
+    const path = join(dir, "settings.json");
+    writeFileSync(path, JSON.stringify({ encoder: "h264_mf" }));
+    expect(loadSettings(path)).toEqual({ encoder: "h264_mf" });
+    writeFileSync(path, JSON.stringify({ encoder: "nope" }));
+    const seen: string[] = [];
+    expect(loadSettings(path, (l) => seen.push(l))).toEqual({ encoder: "auto" });
+    expect(seen[0]).toContain("invalid, using defaults");
+  });
+});

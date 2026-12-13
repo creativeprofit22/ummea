@@ -23,4 +23,8 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      # Distro FFmpeg for the media tests; the pinned builds are Windows-only.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: bun run check
+        env:
+          UMMEA_FFMPEG_DIR: /usr/bin

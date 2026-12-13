@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { BrowserView, BrowserWindow, PATHS, Utils } from "electrobun/main";
 import type { GpuStatus, ShellRPC } from "../shared/rpc-schema";
 import { startGpu } from "./gpu";
+import { chooseEncoder, loadSettings } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { readyMarker, shellBunRPCConfig } from "./rpc";
 
@@ -55,3 +56,10 @@ void startGpu({
     rpc.send.gpuStatus(status);
   },
 });
+
+// Encoder probe runs off the startup path; the pinned FFmpeg is fetched here on first launch.
+const settings = loadSettings(join(Utils.paths.userData, "settings.json"), log);
+const toolsDir = process.env.UMMEA_TOOLS_DIR ?? join(Utils.paths.userData, "tools");
+chooseEncoder({ settings, toolsDir, log }).catch((error: Error) =>
+  log(`encoder choice failed: ${error.message}`),
+);

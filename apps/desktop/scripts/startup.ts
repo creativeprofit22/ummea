@@ -12,7 +12,12 @@ rmSync(readyFile, { force: true });
 
 const started = Date.now();
 const app = Bun.spawn([launcher], {
-  env: { ...process.env, UMMEA_READY_FILE: readyFile },
+  // Repo tools folder, so the bench never downloads FFmpeg into userData.
+  env: {
+    ...process.env,
+    UMMEA_READY_FILE: readyFile,
+    UMMEA_TOOLS_DIR: join(import.meta.dir, "../../../.gg/tools"),
+  },
   stdio: ["ignore", "ignore", "ignore"],
 });
 while (!existsSync(readyFile) || readFileSync(readyFile, "utf8") === "") {
