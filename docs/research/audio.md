@@ -112,7 +112,7 @@ Drop:
 
 - `sample_pitch.rs` as the tuning path, `MAX_TUNE_SEMITONES` and its mirrored copies, and `tuned_us` (length no longer follows pitch).
 - Every Rust/TypeScript mirror and shared golden (ummea is TypeScript; one copy of each rule).
-- Fixed track roles (dialogue, music, effects only). Roles become tags on any track; ducking is keyed by whichever tracks are tagged voice.
+- Fixed track roles (dialogue, music, effects only). Any audio track can duck: its `ducking.sidechainTrackIds` names, by id, the tracks that push it down (built in `packages/core/src/timeline.ts`). Voice tags that pick those keys automatically are a possible later convenience, not built.
 - The audio proposal review-then-apply step. In ummea, edits apply directly and undo replaces approval.
 - MusiCNN and DEAM mood models (`beat-detector/src/mood.rs`, `musicnn.rs`) and the measured music arc check built on them (non-commercial). They can return later as an opt-in.
 - The `beat-detector` binary's video commands (depth, faces, matte, shots): not audio, so not ported here.
