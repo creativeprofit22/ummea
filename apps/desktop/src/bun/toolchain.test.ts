@@ -62,3 +62,24 @@ test("a mismatched archive throws and is deleted", async () => {
   expect(await Bun.file(zip).exists()).toBe(false);
   expect(bootstrap("6.0" as FfmpegBuild, tools)).rejects.toThrow("unknown FFmpeg build 6.0");
 });
+
+test("a stalled download fails loud and leaves no partial file", async () => {
+  const tools = temp();
+  const part = join(tools, "downloads", `${BUILDS["7.1"]!.id}.zip.part`);
+  const never = () => new Promise<Response>(() => {});
+  const error = await bootstrap("7.1", tools, { fetch: never, stallMs: 20 }).catch((e) => e);
+  expect((error as ToolchainError).code).toBe("download_failed");
+  expect((error as Error).message).toContain("timed out");
+  expect(await Bun.file(part).exists()).toBe(false);
+
+  // Some bytes, then silence: the watchdog still fires.
+  const stalls = async () =>
+    new Response(
+      new ReadableStream({
+        start: (c) => c.enqueue(new Uint8Array([1, 2, 3])),
+      }),
+    );
+  const midway = await bootstrap("7.1", tools, { fetch: stalls, stallMs: 20 }).catch((e) => e);
+  expect((midway as ToolchainError).code).toBe("download_failed");
+  expect(await Bun.file(part).exists()).toBe(false);
+});

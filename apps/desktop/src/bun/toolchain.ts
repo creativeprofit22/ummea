@@ -99,7 +99,62 @@ export async function verifyBuild(bin: string, build: Build): Promise<string | n
   return null;
 }
 
-export async function bootstrap(version: FfmpegBuild, toolsDir: string): Promise<Tools> {
+// Aborts when no bytes arrive for this long, so a slow link still finishes but a stall fails loud.
+const STALL_MS = 60_000;
+export type DownloadOptions = {
+  fetch?: (url: string, init: { signal: AbortSignal }) => Promise<Response>;
+  stallMs?: number;
+};
+
+// Races so a fetch or read that ignores the signal still settles.
+function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    work.then(resolve, reject);
+  });
+}
+
+async function download(url: string, dest: string, options: DownloadOptions): Promise<void> {
+  const stallMs = options.stallMs ?? STALL_MS;
+  const abort = new AbortController();
+  let timer = setTimeout(() => abort.abort(), stallMs);
+  const sink = Bun.file(dest).writer();
+  try {
+    const res = await abortable(
+      (options.fetch ?? fetch)(url, { signal: abort.signal }),
+      abort.signal,
+    );
+    if (!res.ok || !res.body)
+      throw new ToolchainError("download_failed", `download failed: ${res.status} ${url}`);
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await abortable(reader.read(), abort.signal);
+      if (done) break;
+      clearTimeout(timer);
+      timer = setTimeout(() => abort.abort(), stallMs);
+      sink.write(value);
+    }
+    await sink.end();
+  } catch (error) {
+    await Promise.resolve(sink.end()).catch(() => {});
+    rmSync(dest, { force: true });
+    if (error instanceof ToolchainError) throw error;
+    const detail = abort.signal.aborted
+      ? `timed out: no data for ${stallMs / 1000} s`
+      : (error as Error).message;
+    throw new ToolchainError("download_failed", `download ${detail}: ${url}`);
+  } finally {
+    clearTimeout(timer);
+    abort.abort();
+  }
+}
+
+export async function bootstrap(
+  version: FfmpegBuild,
+  toolsDir: string,
+  options: DownloadOptions = {},
+): Promise<Tools> {
   const build = BUILDS[version];
   if (!build)
     throw new ToolchainError(
@@ -114,10 +169,7 @@ export async function bootstrap(version: FfmpegBuild, toolsDir: string): Promise
   mkdirSync(downloads, { recursive: true });
   const zip = join(downloads, `${build.id}.zip`);
   if (!existsSync(zip)) {
-    const res = await fetch(build.url);
-    if (!res.ok)
-      throw new ToolchainError("download_failed", `download failed: ${res.status} ${build.url}`);
-    await Bun.write(`${zip}.part`, res);
+    await download(build.url, `${zip}.part`, options);
     renameSync(`${zip}.part`, zip);
   }
   const size = Bun.file(zip).size;
