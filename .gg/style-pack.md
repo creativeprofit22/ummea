@@ -55,13 +55,18 @@ assumed.
 
 | Default-visible choices | Conditional choices | Expert-only choices |
 | ----------------------- | ------------------- | ------------------- |
-| _Unknown_               | _Unknown_           | _Unknown_           |
+| Brief box, attach files, Start run, budget, Stop, Undo/Redo (naming the edit), the playing video, Export video, Show in folder | Setup rows when something is missing; reference style once a reference is attached; extra delivery ratios after an export; the failure notice after a failed run | Behind one named "More options" disclosure per region that summarises its state: edit kinds, job kinds, tracks, step limit, frame-level timing, keyframes, mixer tuning, export codec settings |
 
 ### Journey index
 
-| Journey         | Entry surface | Success surface / state | Carried context | Recovery route |
-| --------------- | ------------- | ----------------------- | --------------- | -------------- |
-| _None settled._ |               |                         |                 |                |
+| Journey | Entry surface | Success surface / state | Carried context | Recovery route |
+| ------- | ------------- | ----------------------- | --------------- | -------------- |
+| J1 Brief → agent run → finished video | Start brief box, or Workspace agent rail composer | Final video playing on the stage after the reveal, Export video one click away | Brief, attached files, last run choices per project, aspect ratio into delivery | Stop in the status strip; Undo the run as one named step; a failed run pins one notice with what happened and the next step |
+| J2 Reference video → replicate style | "Use as reference" on a media item, or attach in the brief | Learned style shown as the chosen style, then a run in that style | Reference choice; learned style chosen at once, earlier style one step away | Separate Learn style / Cancel analysis; stage and progress shown; refusals say what to attach instead |
+| J3 Review and touch up | Stage + timeline, History drawer tab | Edit visible on the stage and named in Undo | Selection through undo/redo; unsaved edits marked | Undo/Redo name the edit; history names each edit |
+| J4 Export and deliver | Reveal's "Export video", or Export & deliver drawer tab | File in the chosen folder, Show in folder | Project name as file name, last export folder, the video's own ratio | Separate Cancel export ending in Cancelled; replace an existing file or say why not; an edit during export says it stopped |
+| J5 Provider keys setup | Setup list (Start or Settings), or any "Fix in Settings › <section>" link | Every needed row reads Ready | Which run was weakened; back to it after fixing | Not working says why and links the provider's key page |
+| J6 New project and import | Start: brief box, New project, Reopen <last project>, recent list | Project open with its media Ready | Last project and folder; files through cancels | Import failure names the cause with one retry that works; reopen after restart is one click |
 
 ### Decision memory
 
@@ -71,6 +76,13 @@ assumed.
 | Beginner wording by default, pro terms behind disclosure | Owner is a beginner editor (owner, via supa style-pack 7de30c35 §1a (2026-11-22)) | The owner asks for pro terms up front |
 | Not a generic SaaS look | Owner goal (owner, UX-1 phase brief, 2026-12-13) | The owner picks a reference that says otherwise |
 | Agent operators are first-class users: unique named controls, exact error text | The in-app agent and drivah drive the app (owner, via supa style-pack 7de30c35 §1a (2026-11-22)) | A driven run finishes with zero hand steps |
+| One-screen workspace around the stage: stage plus self-building timeline, run status strip (state, step, elapsed time, spend vs budget, jobs), agent rail, one drawer | supa's scrolling page of panels lost the run from view (UF.11, UX.10); owner pick, blueprint 2026-12-13 rec 1 | A journey needs a second full screen |
+| Truthful about what, theatrical about how: real run and journal events choose what plays; the stage, timeline animation and crew only animate how | supa UX.9 truth rule; owner pick, blueprint 2026-12-13 rec 1 | The theatre slows or hides a core task |
+| Brief-first start, no system file dialogs in any journey: a brief creates the project, files join in-app, Reopen last everywhere, no system confirm before a run | Native dialogs and lost reopen caused 50 of supa's 110 hand steps (C2, C3, C5); owner pick, blueprint 2026-12-13 rec 2 | The OS forces a native picker for a permission |
+| Control rule: unique fixed verb + object names, state exposed (pressed, expanded, busy, value), start and cancel separate, status in live regions, errors name the fix (next control for the owner, next tool for the agent), no native selects | supa audits UF/UG/UH/UJ/UK and hand-step causes C1, C4, C7; owner pick, blueprint 2026-12-13 rec 3 | drivah or the agent still needs a hand step |
+| Driven-step budgets, 0 hand steps: J6 ≤ 3, J5 ≤ 3 per key, J1 ≤ 4, J2 ≤ 5, J3 ≤ 3 per edit, J4 ≤ 3; a full teaser pass ≤ 13 driven (supa: 93 hand steps) | Makes "far fewer than 93" checkable per journey phase; owner pick, blueprint 2026-12-13 rec 3 | A journey's real backend needs more decisions |
+| One setup list (Claude, media keys, stock keys, tools: Ready / Missing / Not working, what a missing one turns off) in a dialog named Settings, setup first; keys checked on save; every message points to Settings › <section> | supa UG.8, UK.1–UK.14; owner pick, blueprint 2026-12-13 rec 4 | Setup grows past one dialog |
+| The reveal ends on the final video playing with Export video and Show in folder; reduced motion gets a still cut; export defaults to the video's own ratio and the project name | supa ST.7, UF.12–UF.14, UJ.14; owner pick, blueprint 2026-12-13 rec 5 | The reveal delays play or export |
 
 <!-- prettier-ignore -->
 A direction picked from a
@@ -102,15 +114,17 @@ choices. §1b stores settled screen structure, navigation and responsive layout.
 
 ### Screen map
 
-| Screen          | Route | Group | Reached from | Focal point |
-| --------------- | ----- | ----- | ------------ | ----------- |
-| _None settled._ |       |       |              |             |
+| Screen | Route | Group | Reached from | Focal point |
+| ------ | ----- | ----- | ------------ | ----------- |
+| Start | `#start` | Home | Launch with no open project; "Projects" in the Workspace top bar | Brief box "What should we make?" with attach, beside "Reopen <last project>" |
+| Workspace | `#project` | Project | Start (brief, Reopen, recent, New project); launch reopens the last project | The stage (program monitor, crew, reveal) |
+| Settings | `#settings`, in-app dialog named "Settings" | Setup | "Settings" in the top bar; every "Fix in Settings › <section>" link | Setup list: ready or missing |
 
-**Navigation model:** _Unknown_ — e.g. sidebar, tabs, hub-and-spoke, wizard, single page.
+**Navigation model:** hub-and-spoke of two screens (Start ↔ Workspace) plus one in-app Settings dialog; hash routes so a driver can open each directly. Inside the Workspace nothing navigates away: one drawer with at most 7 tabs (Media, Reference style, Captions, Audio, Export & deliver, History), active tab marked `aria-current`. Recorded 2026-12-13 (blueprint rec 1, 2, 4).
 
-**Composition rules:** _None settled._ — grid, section order, one focal point per screen.
+**Composition rules:** one focal point per screen (brief box, stage, setup list). The Workspace is a fixed full-window shell with no page scroll; only regions scroll inside. Regions: top bar (project, Undo/Redo, Projects, Settings); agent rail; stage; run status strip under the stage, always visible; self-building timeline full width at the bottom; drawer. Each region leads with its beginner default and one primary action; pro controls sit behind one named "More options" disclosure that summarises its state. Every panel: header with a verb + object action, body, and its empty, loading, error and success states. Recorded 2026-12-13 (blueprint rec 1, 3, 5).
 
-**Responsive strategy:** _Unknown_ — how the layout reorganises between the main display and 390 px.
+**Responsive strategy:** 2560×1440: agent rail left, stage centre, drawer right, timeline full width below. ≤ 1280: drawer becomes an overlay opened from its tabs. ≤ 800: agent rail joins the drawer tabs. 390: one column — top bar, status strip, stage, then a bottom tab bar (Agent · Timeline · Media · Export); the timeline becomes a compact strip; no page scroll at any size. Recorded 2026-12-13 (blueprint rec 1).
 
 ## 2. Material lexicon
 
