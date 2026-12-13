@@ -299,7 +299,7 @@ describe("video tools", () => {
 
   test("view_frames clamps a region that runs past the frame edge", async () => {
     const { call } = setup();
-    await call("edit_timeline", { commands: placeClip() });
+    await call("edit_timeline", { commands: placeClip(5) });
     const region = { x: 100, y: 50, width: 200, height: 200 };
     const zoomed = await call("view_frames", { source: { kind: "draft", frames: [0] }, region });
     expect(zoomed.isError).toBeUndefined();

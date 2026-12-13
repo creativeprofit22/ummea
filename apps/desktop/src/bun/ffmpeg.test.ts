@@ -22,12 +22,19 @@ let dir: string;
 let fixture: string;
 const lines: string[] = [];
 const log = (line: string) => lines.push(line);
+const encoderOptions = () => ({ settings: { encoder: "libx264" as const }, toolsDir, log });
+// The 2 s encoder probes are shared fixtures, run alongside the media fixture.
+let probed: Promise<{ ok: boolean; detail: string }>;
+let firstChoice: ReturnType<typeof chooseEncoder>;
 
 beforeAll(async () => {
   tools = await resolveTools("8.1.2", toolsDir);
   dir = mkdtempSync(join(tmpdir(), "ummea-ffmpeg-"));
   fixture = join(dir, "-y fixture.mp4");
-  await runFfmpeg(
+  probed = probeEncoder(tools.ffmpeg, "libx264", { log });
+  resetEncoderChoice();
+  firstChoice = chooseEncoder(encoderOptions());
+  const made = runFfmpeg(
     tools.ffmpeg,
     [
       "-f",
@@ -55,6 +62,7 @@ beforeAll(async () => {
     ],
     { label: "fixture", log },
   );
+  await Promise.all([made, probed, firstChoice]);
 }, 300_000);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -99,14 +107,25 @@ describe("runFfmpeg", () => {
   test("abort kills the run and rejects with cancelled", async () => {
     const controller = new AbortController();
     const started = performance.now();
-    const timer = setTimeout(() => controller.abort(), 300);
     const run = runFfmpeg(
       tools.ffmpeg,
-      ["-re", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30", "-t", "60", "-f", "null", "-"],
-      { label: "long", log, signal: controller.signal },
+      [
+        "-re",
+        "-stats_period",
+        "0.05",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=160x90:r=30",
+        "-t",
+        "60",
+        "-f",
+        "null",
+        "-",
+      ],
+      { label: "long", log, signal: controller.signal, onProgress: () => controller.abort() },
     );
     const error = await run.catch((e: unknown) => e);
-    clearTimeout(timer);
     expect(error).toBeInstanceOf(FfmpegError);
     expect((error as FfmpegError).code).toBe("cancelled");
     expect(performance.now() - started).toBeLessThan(5_000);
@@ -139,17 +158,15 @@ describe("runFfmpeg", () => {
 
 describe("encoder probe and choice", () => {
   test("libx264 probes ok", async () => {
-    expect(await probeEncoder(tools.ffmpeg, "libx264", { log })).toEqual({
+    expect(await probed).toEqual({
       ok: true,
       detail: "ok",
     });
   });
 
   test("libx264 setting is chosen, cached for the launch, and demotion keeps libx264", async () => {
-    resetEncoderChoice();
-    const options = { settings: { encoder: "libx264" as const }, toolsDir, log };
-    const first = chooseEncoder(options);
-    expect(chooseEncoder(options)).toBe(first);
+    const first = firstChoice;
+    expect(chooseEncoder(encoderOptions())).toBe(first);
     const choice = await first;
     expect(choice.encoder).toBe("libx264");
     expect(choice.results).toEqual([

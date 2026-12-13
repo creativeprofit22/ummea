@@ -68,7 +68,7 @@ const toneTrack: Track = {
     {
       id: id(31),
       kind: "audio",
-      range: range(0, 180),
+      range: range(0, 90),
       source: { kind: "asset", assetId: TONE },
       sourceIn: t(0),
       gainMilliDecibels: 0,
@@ -167,8 +167,8 @@ beforeAll(async () => {
     runFfmpeg(
       tools.ffmpeg,
       [
-        ...lavfi("anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=6"),
-        ...lavfi("sine=frequency=330:sample_rate=48000:duration=6"),
+        ...lavfi("anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=3"),
+        ...lavfi("sine=frequency=330:sample_rate=48000:duration=3"),
         "-filter_complex",
         "[0][1]amix=inputs=2:normalize=0,volume=-6dB",
         "-ac",
@@ -303,11 +303,13 @@ describe("render", () => {
     const out = join(dir, "keyed.mp4");
     await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
     // Frame 6 is where easeInOut and linear differ by ~4 px; frame 30 is mid-spring.
-    for (const frame of [6, 10, 30]) {
+    const frames = [6, 10, 30];
+    const edges = await Promise.all(frames.map((frame) => boxEdges(out, frame)));
+    for (const [i, frame] of frames.entries()) {
       const s = sampleKeyframes(keyframes, "scaleXPermille", frame)! / 1000;
       const cx = 80 + (sampleKeyframes(keyframes, "positionXPermille", frame)! / 1000) * 160;
       const want = { left: cx - 20 * s, right: cx + 20 * s, top: 45 - 10 * s, bottom: 45 + 10 * s };
-      const got = await boxEdges(out, frame);
+      const got = edges[i]!;
       for (const edge of ["left", "right", "top", "bottom"] as const)
         expect(Math.abs(got[edge] - want[edge])).toBeLessThanOrEqual(1);
     }
@@ -346,7 +348,8 @@ describe("render", () => {
       toolsDir,
       log,
       signal: controller.signal,
-      onProgress: () => controller.abort(),
+      // run() listens for abort only once onSpawn returns, so wait one tick.
+      onSpawn: () => queueMicrotask(() => controller.abort()),
     });
     const error = await result.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(FfmpegError);

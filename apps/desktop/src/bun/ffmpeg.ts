@@ -70,7 +70,8 @@ async function collect(
 async function feed(sink: import("bun").FileSink, input: AsyncIterable<Uint8Array>) {
   try {
     for await (const chunk of input) {
-      sink.write(chunk);
+      // write may return a promise that rejects with EPIPE once FFmpeg is killed; await it.
+      await sink.write(chunk);
       await sink.flush();
     }
   } catch {
