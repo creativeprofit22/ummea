@@ -367,4 +367,39 @@ describe("keyframes", () => {
     ]);
     expect(firstPath(withKeys([key(0, 0, { easing: "wobbly" })]))).toEqual([...at, 0, "easing"]);
   });
+  const media = ["sequences", 0, "tracks", 0, "items"];
+  test("accepts scale, position and rotation keys on video and image items", () => {
+    const project = mutate((p) => {
+      p.sequences[0].tracks[0].items[0].keyframes = [
+        { property: "scaleXPermille", frame: 0, value: 1_000, easing: "easeOut" },
+        { property: "scaleXPermille", frame: 90, value: 1_100 },
+        { property: "positionXPermille", frame: 10, value: -50 },
+      ];
+      p.sequences[0].tracks[0].items[1].keyframes = [
+        { property: "rotationMilliDegrees", frame: 0, value: 0, easing: "gentle" },
+        { property: "rotationMilliDegrees", frame: 30, value: 5_000 },
+      ];
+    });
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
+  test("rejects opacity keys and keys past the end on video and image items", () => {
+    const opacity = mutate((p) => (p.sequences[0].tracks[0].items[0].keyframes = [key(0)]));
+    expect(issues(opacity)).toEqual([
+      {
+        path: [...media, 0, "keyframes", 0, "property"],
+        message:
+          "Video and image items can key position, scale and rotation; opacity stays on the transform",
+      },
+    ]);
+    const late = mutate(
+      (p) =>
+        (p.sequences[0].tracks[0].items[1].keyframes = [
+          { property: "scaleYPermille", frame: 31, value: 1_200 },
+        ]),
+    );
+    expect(issues(late)).toEqual([
+      { path: [...media, 1, "keyframes", 0, "frame"], message: "Keyframe must be within the item" },
+    ]);
+  });
 });

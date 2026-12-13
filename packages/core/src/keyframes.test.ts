@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { IDENTITY_TRANSFORM, sampleKeyframes, transformAt, type Keyframe } from "./index";
+import {
+  IDENTITY_TRANSFORM,
+  keyframeExpression,
+  sampleKeyframes,
+  transformAt,
+  type Keyframe,
+} from "./index";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const fade = (easing?: string): Keyframe[] => [
@@ -39,4 +45,45 @@ test("a caption has no transform, so its keys compose on identity", () => {
   const caption = { range: { in: t(0) }, keyframes: fade("linear") };
   expect(transformAt(caption, 15)).toEqual({ ...IDENTITY_TRANSFORM, opacityPermille: 500 });
   expect(transformAt({ range: { in: t(0) } }, 15)).toEqual(IDENTITY_TRANSFORM);
+});
+
+test("keyframeExpression: no keys is the base, one key is a constant", () => {
+  expect(keyframeExpression([], "scaleXPermille", 1_250, "N")).toBe("1250");
+  const one: Keyframe[] = [{ property: "scaleXPermille", frame: 5, value: 1_500 }];
+  expect(keyframeExpression(one, "scaleXPermille", 1_000, "N")).toBe("1500");
+  expect(keyframeExpression(one, "scaleYPermille", 1_000, "N")).toBe("1000");
+});
+
+test("keyframeExpression: two keys hold, ease with the left key's easing, then hold", () => {
+  const keys: Keyframe[] = [
+    { property: "positionXPermille", frame: 10, value: -100, easing: "linear" },
+    { property: "positionXPermille", frame: 20, value: 300 },
+  ];
+  expect(keyframeExpression(keys, "positionXPermille", 0, "N")).toBe(
+    "if(lt(N,10),-100,if(lt(N,20),-100+400*((N-10)/10),300))",
+  );
+  const down = keyframeExpression(
+    [keys[0]!, { ...keys[1]!, value: -300 }],
+    "positionXPermille",
+    0,
+    "N",
+  );
+  expect(down).toContain("-100+(-200)*");
+  expect(keyframeExpression(fade(), "opacityPermille", 0, "N")).toContain("while(");
+});
+
+test("keyframeExpression: three segments store per-segment values and share each easing once", () => {
+  const keys: Keyframe[] = [
+    { property: "scaleXPermille", frame: 0, value: 1_000, easing: "linear" },
+    { property: "scaleXPermille", frame: 10, value: 1_200, easing: "steps(1)" },
+    { property: "scaleXPermille", frame: 20, value: 1_000, easing: "linear" },
+    { property: "scaleXPermille", frame: 30, value: 1_100 },
+  ];
+  expect(keyframeExpression(keys, "scaleXPermille", 1_000, "N")).toBe(
+    "if(lt(N,0),1000,if(lt(N,30),(" +
+      "if(lt(N,10),st(6,1000);st(7,200);st(8,(N-0)/10);st(5,0)," +
+      "if(lt(N,20),st(6,1200);st(7,(-200));st(8,(N-10)/10);st(5,1)," +
+      "st(6,1000);st(7,100);st(8,(N-20)/10);st(5,0)))" +
+      ";ld(6)+ld(7)*if(eq(ld(5),0),(ld(8)),(floor(clip(ld(8),0,1)*1)*1))),1100))",
+  );
 });

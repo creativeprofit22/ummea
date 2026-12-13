@@ -2,7 +2,14 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseLoudnorm, type Project, type Track } from "@ummea/core";
+import {
+  parseLoudnorm,
+  projectSchema,
+  sampleKeyframes,
+  type Keyframe,
+  type Project,
+  type Track,
+} from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
 import { graphicsFrames, render } from "./render";
@@ -13,6 +20,7 @@ let tools: Tools;
 let dir: string;
 let tone: string;
 let clip: string;
+let boxClip: string;
 const lines: string[] = [];
 const log = (line: string) => lines.push(line);
 
@@ -126,11 +134,34 @@ async function pixel(path: string, at: number, x: number, y: number): Promise<nu
   return [...new Uint8Array(await new Response(proc.stdout).arrayBuffer())];
 }
 
+// Sub-pixel box edges from coverage: brightness-weighted centre and total along the middle row and
+// column of the box.
+async function boxEdges(path: string, frame: number) {
+  const proc = Bun.spawn(
+    [tools.ffmpeg, "-v", "error", "-i", path, "-vf", `select=eq(n\\,${frame}),format=rgb24`].concat(
+      ["-frames:v", "1", "-f", "rawvideo", "-"],
+    ),
+    { stdout: "pipe", stderr: "ignore" },
+  );
+  const rgb = new Uint8Array(await new Response(proc.stdout).arrayBuffer());
+  const at = (x: number, y: number) => rgb[(y * 160 + x) * 3]! / 255;
+  const span = (values: number[]) => {
+    const total = values.reduce((a, v) => a + v, 0);
+    const centre = values.reduce((a, v, i) => a + (i + 0.5) * v, 0) / total;
+    return [centre - total / 2, centre + total / 2] as const;
+  };
+  const [left, right] = span(Array.from({ length: 160 }, (_, x) => at(x, 45)));
+  const column = Math.floor((left + right) / 2);
+  const [top, bottom] = span(Array.from({ length: 90 }, (_, y) => at(column, y)));
+  return { left, right, top, bottom };
+}
+
 beforeAll(async () => {
   tools = await resolveTools("8.1.2", toolsDir);
   dir = mkdtempSync(join(tmpdir(), "ummea-render-"));
   tone = join(dir, "tone.wav");
   clip = join(dir, "clip.mp4");
+  boxClip = join(dir, "box.mp4");
   const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
   await Promise.all([
     runFfmpeg(
@@ -165,6 +196,23 @@ beforeAll(async () => {
         clip,
       ],
       { label: "fixture clip" },
+    ),
+    runFfmpeg(
+      tools.ffmpeg,
+      [
+        ...lavfi("color=c=black:s=160x90:r=30:d=1.4,drawbox=x=60:y=35:w=40:h=20:c=white:t=fill"),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-qp",
+        "0",
+        "-pix_fmt",
+        "yuv444p",
+        "-y",
+        boxClip,
+      ],
+      { label: "fixture box" },
     ),
   ]);
 }, 300_000);
@@ -207,7 +255,7 @@ describe("render", () => {
     expect((await pixel(out, 0.5, 100, 140))[0]).toBeWithin(116, 141);
     expect(priorities).toEqual([os.constants.priority.PRIORITY_BELOW_NORMAL]);
     expect(readdirSync(dir).sort()).toEqual(
-      ["clip.mp4", "draft.mp4", "loud-16.mp4", "loud-23.mp4", "tone.wav"].sort(),
+      ["box.mp4", "clip.mp4", "draft.mp4", "loud-16.mp4", "loud-23.mp4", "tone.wav"].sort(),
     );
     const stray = readdirSync(tmpdir()).filter(
       (f) => !before.has(f) && /ffmpeg|\.(mp4|mov|png|rgba|raw)$/i.test(f),
@@ -216,6 +264,54 @@ describe("render", () => {
     expect(lines.at(-1)).toMatch(
       /^render draft done in \d+ ms, 540x960, encoder libx264, 3 graphics draws$/,
     );
+  }, 30_000);
+
+  test("keyed scale and position land within 1 px of sampleKeyframes at eased frames", async () => {
+    const scale = (frame: number, value: number, easing?: string): Keyframe[] =>
+      (["scaleXPermille", "scaleYPermille"] as const).map((property) => ({
+        property,
+        frame,
+        value,
+        ...(easing ? { easing } : {}),
+      }));
+    const keyframes: Keyframe[] = [
+      ...scale(0, 1_000, "easeInOut"),
+      ...scale(20, 2_000, "gentle"),
+      ...scale(40, 1_000),
+      { property: "positionXPermille" as const, frame: 0, value: 0, easing: "linear" },
+      { property: "positionXPermille" as const, frame: 40, value: 100 },
+    ].sort((a, b) => a.frame - b.frame);
+    const track: Track = {
+      id: id(20),
+      kind: "video",
+      items: [
+        {
+          id: id(30),
+          kind: "video",
+          range: range(0, 40),
+          source: { kind: "asset", assetId: id(3) },
+          sourceIn: t(0),
+          transform,
+          gainMilliDecibels: 0,
+          keyframes,
+        },
+      ],
+    };
+    const p = project([track]);
+    p.assets.push({ id: id(3), name: "box", path: boxClip, media: "video" });
+    expect(projectSchema.safeParse(p).success).toBe(true);
+    const out = join(dir, "keyed.mp4");
+    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+    // Frame 6 is where easeInOut and linear differ by ~4 px; frame 30 is mid-spring.
+    for (const frame of [6, 10, 30]) {
+      const s = sampleKeyframes(keyframes, "scaleXPermille", frame)! / 1000;
+      const cx = 80 + (sampleKeyframes(keyframes, "positionXPermille", frame)! / 1000) * 160;
+      const want = { left: cx - 20 * s, right: cx + 20 * s, top: 45 - 10 * s, bottom: 45 + 10 * s };
+      const got = await boxEdges(out, frame);
+      for (const edge of ["left", "right", "top", "bottom"] as const)
+        expect(Math.abs(got[edge] - want[edge])).toBeLessThanOrEqual(1);
+    }
+    rmSync(out);
   }, 30_000);
 
   test("a second render waits for the first", async () => {

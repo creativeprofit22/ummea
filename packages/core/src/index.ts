@@ -35,3 +35,4 @@ export * from "./render-plan";
 export * from "./style-preset";
 export * from "./motion";
 export * from "./keyframes";
+export * from "./punch-in";

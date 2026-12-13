@@ -6,6 +6,7 @@ import {
   encoderArgs,
   parseLoudnorm,
   renderSize,
+  type Keyframe,
   type MediaInfo,
   type Project,
   type Track,
@@ -392,3 +393,58 @@ const GOLDEN = [
   "[c1][2:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]",
   "[g]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]",
 ];
+
+describe("keyed video and image items", () => {
+  const keyed = (keyframes: Keyframe[]) => ({ ...clip(30, 0, 90), keyframes }) as TimelineItem;
+  const videoTrack = (item: TimelineItem): Track => ({ id: id(20), kind: "video", items: [item] });
+  const zoom = (frames: number[], easing = "easeInOut") =>
+    frames.flatMap((frame, i) =>
+      (["scaleXPermille", "scaleYPermille"] as const).map((property) => ({
+        property,
+        frame,
+        value: i % 2 ? 1_200 : 1_000,
+        easing,
+      })),
+    );
+
+  test("an item without keys keeps the static graph", () => {
+    const plain = plan([videoTrack(clip(30, 0, 90))]).videoFilter;
+    expect(plan([videoTrack(keyed([]))]).videoFilter).toBe(plain);
+    expect(plain).not.toContain("perspective");
+  });
+
+  test("keys add pad, gbrap and a per-frame perspective, overlaid at -2", () => {
+    const keys = [
+      { property: "scaleXPermille" as const, frame: 0, value: 1_000, easing: "linear" },
+      { property: "scaleXPermille" as const, frame: 30, value: 2_000 },
+    ];
+    const f = plan([videoTrack(keyed(keys))]).videoFilter;
+    const chain = f.split(";").find((c) => c.startsWith("[0:v:0]"))!;
+    expect(chain).toContain(
+      "pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,pad=544:964:2:2:color=black@0,format=gbrap,perspective=",
+    );
+    expect(chain).toContain(
+      "x0='272-(0+(if(lt((in-1)\\,0)\\,1000\\,if(lt((in-1)\\,30)\\,1000+1000*(((in-1)-0)/30)\\,2000)))*0.272)'",
+    );
+    expect(chain).toContain("y0='482-(482)'");
+    expect(chain).toMatch(
+      /:sense=destination:eval=frame:interpolation=linear,setpts=PTS\+0\.000000\/TB\[v0\]$/,
+    );
+    expect(f).toContain("[base][v0]overlay=x=-2:y=-2:format=auto");
+    expect(plan([videoTrack(keyed(keys))], "export").videoFilter).toContain("interpolation=cubic");
+  });
+
+  test("rotation keys rotate the corners through one register", () => {
+    const f = plan([
+      videoTrack(keyed([{ property: "rotationMilliDegrees", frame: 0, value: 10_000 }])),
+    ]).videoFilter;
+    expect(f).toContain("x0='st(9\\,(10000)*");
+    expect(f).toContain("cos(ld(9))");
+  });
+
+  test("a 3-segment bezier zoom stays under 6 KB of video filter", () => {
+    const f = plan([videoTrack(keyed(zoom([0, 20, 40, 60])))]).videoFilter;
+    expect(f.split("while(").length - 1).toBe(8);
+    expect(f.length).toBeLessThan(6_144);
+  });
+});

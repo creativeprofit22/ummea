@@ -11,8 +11,9 @@ import {
   type MediaInfo,
 } from "./media";
 import type { OverlayItem } from "./draw";
+import { keyframeExpression } from "./keyframes";
 import { framesToMicroseconds, rationalTimeToMicroseconds, type FrameRange } from "./time";
-import type { Project, Sequence, Track, Transform } from "./timeline";
+import type { Keyframe, Project, Sequence, Track, Transform, TransformProperty } from "./timeline";
 
 export type RenderQuality = "draft" | "export";
 export type LoudnessTarget = { integratedLufs: number; truePeakDb: number };
@@ -131,6 +132,54 @@ function overlayCoordinate(axis: "x" | "y", position: number): string {
   const centred = `(${main}-${over})/2`;
   if (position === 0) return centred;
   return `${centred}${position < 0 ? "-" : "+"}${main}*${permille(Math.abs(position))}`;
+}
+
+// Transparent border around a keyed layer: perspective repeats edge pixels outside the frame.
+const KEYED_PAD = 2;
+
+// Keyed video/image layer: pad, then `perspective` moves the padded layer's four corners per frame
+// (sub-pixel, fixed output size), eased exactly at each frame; the overlay then sits at -KEYED_PAD.
+function keyedLayer(
+  keys: readonly Keyframe[],
+  t: Transform,
+  W: number,
+  H: number,
+  quality: RenderQuality,
+): string[] {
+  const P = KEYED_PAD;
+  // perspective counts input frames from 1.
+  const value = (property: TransformProperty) =>
+    keyframeExpression(keys, property, t[property], "(in-1)");
+  const keyed = (property: TransformProperty) => keys.some((k) => k.property === property);
+  const term = (property: TransformProperty, factor: number, add = 0): string =>
+    keyed(property)
+      ? `${add}+(${value(property)})*${factor / 1000}`
+      : String(add + (t[property] * factor) / 1000);
+  const hw = W / 2 + P;
+  const hh = H / 2 + P;
+  const offX = term("positionXPermille", W, W / 2 + P);
+  const offY = term("positionYPermille", H, H / 2 + P);
+  const sx = term("scaleXPermille", hw);
+  const sy = term("scaleYPermille", hh);
+  const rotated = keyed("rotationMilliDegrees") || t.rotationMilliDegrees !== 0;
+  const sign = (s: number, e: string) => (s < 0 ? `-(${e})` : `+(${e})`);
+  const corner = (su: number, sv: number): [string, string] => {
+    if (!rotated) return [`${offX}${sign(su, sx)}`, `${offY}${sign(sv, sy)}`];
+    const r = `st(9,(${value("rotationMilliDegrees")})*${Math.PI / 180_000});`;
+    return [
+      `${r}${offX}${sign(su, `cos(ld(9))*(${sx})`)}${sign(-sv, `sin(ld(9))*(${sy})`)}`,
+      `${r}${offY}${sign(su, `sin(ld(9))*(${sx})`)}${sign(sv, `cos(ld(9))*(${sy})`)}`,
+    ];
+  };
+  const quote = (e: string) => `'${e.replace(/[,;]/g, (c) => `\\${c}`)}'`;
+  const corners = [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)]
+    .map(([x, y], i) => `x${i}=${quote(x)}:y${i}=${quote(y)}`)
+    .join(":");
+  return [
+    `pad=${W + 2 * P}:${H + 2 * P}:${P}:${P}:color=black@0`,
+    "format=gbrap",
+    `perspective=${corners}:sense=destination:eval=frame:interpolation=${quality === "draft" ? "linear" : "cubic"}`,
+  ];
 }
 
 // sidechaincompress threshold that pulls speech-level music down by `depth` at ratio 8.
@@ -291,27 +340,32 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
           : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), "-i", path],
       );
       const t = item.transform;
+      const keys = item.keyframes?.length ? item.keyframes : null;
       const filters = [
         "setpts=PTS-STARTPTS",
         `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
         "format=rgba",
         `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
       ];
-      if (t.scaleXPermille !== 1000 || t.scaleYPermille !== 1000)
+      if (!keys && (t.scaleXPermille !== 1000 || t.scaleYPermille !== 1000))
         filters.push(
           `scale=w='max(1\\,round(iw*${permille(t.scaleXPermille)}))':h='max(1\\,round(ih*${permille(t.scaleYPermille)}))':flags=lanczos`,
         );
-      if (t.rotationMilliDegrees !== 0)
+      if (!keys && t.rotationMilliDegrees !== 0)
         filters.push(
           `rotate=angle=${permille(t.rotationMilliDegrees)}*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0`,
         );
       if (t.opacityPermille !== 1000)
         filters.push(`colorchannelmixer=aa=${permille(t.opacityPermille)}`);
-      filters.push(`fps=${rateText}`, `setpts=PTS+${seconds(startUs)}/TB`);
+      filters.push(`fps=${rateText}`);
+      if (keys) filters.push(...keyedLayer(keys, t, W, H, quality));
+      filters.push(`setpts=PTS+${seconds(startUs)}/TB`);
       chains.push(`[${index}:v:0]${filters.join(",")}[v${index}]`);
-      const xy = isDefaultGeometry(t)
-        ? "x=0:y=0"
-        : `x='${overlayCoordinate("x", t.positionXPermille)}':y='${overlayCoordinate("y", t.positionYPermille)}'`;
+      const xy = keys
+        ? `x=-${KEYED_PAD}:y=-${KEYED_PAD}`
+        : isDefaultGeometry(t)
+          ? "x=0:y=0"
+          : `x='${overlayCoordinate("x", t.positionXPermille)}':y='${overlayCoordinate("y", t.positionYPermille)}'`;
       const window = `enable='gte(t\\,${seconds(startUs)})*lt(t\\,${seconds(startUs + lenUs)})'`;
       chains.push(
         `[${last}][v${index}]overlay=${xy}:format=auto:eof_action=pass:${window}[c${index}]`,

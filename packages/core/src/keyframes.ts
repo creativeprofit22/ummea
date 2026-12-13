@@ -1,6 +1,6 @@
 // Keyframe sampling for graphics and caption items. Ideas (hold before the first and after the last
 // key, the left key's easing drives each segment) from supa 7de30c35 motion/keyframes.ts; no import.
-import { parseEasing, type Ease } from "./motion";
+import { easingExpression, parseEasing, type Ease } from "./motion";
 import type { Keyframe, Transform, TransformProperty } from "./timeline";
 
 export const DEFAULT_KEYFRAME_EASING = "easeInOut";
@@ -62,4 +62,42 @@ export function transformAt(item: Keyed, frame: number): Transform {
     if (value !== undefined) out[property] = value;
   }
   return out;
+}
+
+// The same sampling as an FFmpeg expression of `n` (the item-relative frame): hold, eased segments,
+// hold. Unknown easings fall back to linear, as in sampleKeyframes. With several segments, the
+// segment stores start (6), change (7), progress (8) and easing index (5), so each easing's maths
+// appears once; registers 0-8 are used, 9 is left free.
+export function keyframeExpression(
+  keys: readonly Keyframe[],
+  property: TransformProperty,
+  base: number,
+  n: string,
+): string {
+  const own = keys.filter((key) => key.property === property);
+  const first = own[0];
+  const last = own.at(-1);
+  if (!first || !last) return String(base);
+  if (own.length === 1) return String(first.value);
+  const easing = (key: Keyframe) => key.easing ?? DEFAULT_KEYFRAME_EASING;
+  const ease = (descriptor: string, k: string) => easingExpression(descriptor, k) ?? `(${k})`;
+  const k = (i: number) => `(${n}-${own[i]!.frame})/${own[i + 1]!.frame - own[i]!.frame}`;
+  const signed = (v: number) => (v < 0 ? `(${v})` : String(v));
+  const hold = (inner: string) =>
+    `if(lt(${n},${first.frame}),${first.value},if(lt(${n},${last.frame}),${inner},${last.value}))`;
+  if (own.length === 2) {
+    return hold(`${first.value}+${signed(last.value - first.value)}*${ease(easing(first), k(0))}`);
+  }
+  const easings = [...new Set(own.slice(0, -1).map(easing))];
+  let select = "";
+  for (let i = own.length - 2; i >= 0; i--) {
+    const a = own[i]!;
+    const which = easings.length > 1 ? `;st(5,${easings.indexOf(easing(a))})` : "";
+    const segment = `st(6,${a.value});st(7,${signed(own[i + 1]!.value - a.value)});st(8,${k(i)})${which}`;
+    select = select ? `if(lt(${n},${own[i + 1]!.frame}),${segment},${select})` : segment;
+  }
+  const dispatch = easings
+    .map((d) => ease(d, "ld(8)"))
+    .reduceRight((rest, e, i) => (rest ? `if(eq(ld(5),${i}),${e},${rest})` : e), "");
+  return hold(`(${select};ld(6)+ld(7)*${dispatch})`);
 }

@@ -3,6 +3,9 @@ import {
   cubicBezier,
   EASINGS,
   type Ease,
+  easingExpression,
+  easingSpec,
+  exprNumber,
   mix,
   outCubic,
   parseEasing,
@@ -11,6 +14,7 @@ import {
   sampleAtFrame,
   seg,
   spring,
+  springParams,
   steps,
   track,
 } from "./motion";
@@ -151,5 +155,42 @@ describe("rational-time sampling", () => {
     const e = resolve("snappy");
     const rate = createFrameRate(24, 1);
     for (let f = 0; f <= 24; f++) expect(sampleAtFrame(e, f, rate)).toBe(e(f / 24));
+  });
+});
+
+describe("easing as an FFmpeg expression", () => {
+  test("easingSpec expands presets and springParams matches the spring curve", () => {
+    expect(easingSpec("easeIn")).toEqual({ kind: "cubicBezier", x1: 0.42, y1: 0, x2: 1, y2: 1 });
+    expect(easingSpec("gentle")).toEqual({ kind: "spring", bounce: 0.5, durationMs: 628 });
+    expect(easingSpec("steps(3,true)")).toEqual({ kind: "steps", n: 3, fromStart: true });
+    expect(easingSpec("outBack")).toBeUndefined();
+    const p = springParams(0.5, 628);
+    expect(p.zeta).toBeLessThan(1);
+    expect(p.duration).toBeGreaterThan(0);
+  });
+
+  test("linear and steps are closed forms of k", () => {
+    expect(easingExpression("linear", "K")).toBe("(K)");
+    expect(easingExpression("cubicBezier(0.3,0.3,0.6,0.6)", "K")).toBe("(K)");
+    expect(easingExpression("steps(4)", "K")).toBe("(floor(clip(K,0,1)*4)*0.25)");
+    expect(easingExpression("steps(1,true)", "K")).toBe("(ceil(clip(K,0,1)*1)*1)");
+    expect(easingExpression("nope", "K")).toBeUndefined();
+  });
+
+  test("bezier stores k once, short-circuits 0 and 1, and loops at most 100 times", () => {
+    const e = easingExpression("easeInOut", "K")!;
+    expect(e.startsWith("(st(0,K);if(ld(0)*(1-ld(0)),")).toBe(true);
+    expect(e.match(/K/g)).toHaveLength(1);
+    expect(e).toContain("while(gt(abs(ld(5)),0.0000001)*lt(ld(3),100),");
+    expect(e.endsWith(",ld(0)))")).toBe(true);
+    expect(e).not.toMatch(/\d-\d|e-\d/);
+  });
+
+  test("an underdamped spring uses its solver constants", () => {
+    const { zeta, w0, duration } = springParams(0.5, 628);
+    const e = easingExpression("gentle", "K")!;
+    expect(e).toContain(`exp(-ld(0)*${exprNumber(duration)}*${exprNumber(zeta * w0)})`);
+    expect(e).toContain("cos(");
+    expect(e.match(/K/g)).toHaveLength(1);
   });
 });

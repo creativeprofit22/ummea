@@ -1,8 +1,14 @@
-// Render bench: a 60 s 1080x1920 timeline (video, voice, ducked music, two graphics, a caption)
+// Render bench: a 60 s 1080x1920 timeline (punched-in video, voice, ducked music, two graphics, a caption)
 // rendered as draft or export. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parseLoudnorm, settingsSchema, type Project } from "../packages/core/src/index";
+import {
+  applyCommands,
+  parseLoudnorm,
+  punchInCommands,
+  settingsSchema,
+  type Project,
+} from "../packages/core/src/index";
 import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import { render } from "../apps/desktop/src/bun/render";
 
@@ -82,7 +88,7 @@ const audio = (n: number, assetId: string) => ({
   gainMilliDecibels: 0,
 });
 
-const project: Project = {
+const unkeyed: Project = {
   id: id(99),
   name: "Render bench",
   assets: [
@@ -173,6 +179,13 @@ const project: Project = {
   ],
   activeSequenceId: id(10),
 };
+
+// Keyframed video: punch-in on a cut every 10 s, eased over 6 frames.
+const cuts = Array.from({ length: SECONDS / 10 - 1 }, (_, i) => (i + 1) * 300);
+const project = applyCommands(
+  unkeyed,
+  punchInCommands(unkeyed.sequences[0]!, id(20), cuts, { rampFrames: 6 }),
+).project;
 
 const tools = await toolsFor("8.1.2", toolsDir);
 await fixtures(tools.ffmpeg);

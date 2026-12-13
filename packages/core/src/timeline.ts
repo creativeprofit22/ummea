@@ -68,6 +68,7 @@ export const videoItemSchema = z
     sourceIn: rationalTimeSchema,
     transform: transformSchema,
     gainMilliDecibels: itemGainMilliDecibelsSchema,
+    keyframes: keyframesField,
   })
   .strict();
 
@@ -83,7 +84,13 @@ export const audioItemSchema = z
   .strict();
 
 export const imageItemSchema = z
-  .object({ ...itemBase, kind: z.literal("image"), assetId: z.uuid(), transform: transformSchema })
+  .object({
+    ...itemBase,
+    kind: z.literal("image"),
+    assetId: z.uuid(),
+    transform: transformSchema,
+    keyframes: keyframesField,
+  })
   .strict();
 
 export const captionItemSchema = z
@@ -324,7 +331,17 @@ function checkSequence(
           issue("Fades cannot be longer than the item", [...itemPath, "fades"]);
         }
       }
-      if ((item.kind === "graphics" || item.kind === "caption") && item.keyframes) {
+      if ((item.kind === "video" || item.kind === "image") && item.keyframes) {
+        item.keyframes.forEach((key, i) => {
+          if (key.property === "opacityPermille") {
+            issue(
+              "Video and image items can key position, scale and rotation; opacity stays on the transform",
+              [...itemPath, "keyframes", i, "property"],
+            );
+          }
+        });
+      }
+      if (item.kind !== "audio" && item.kind !== "midi" && item.keyframes) {
         checkKeyframes(
           item.keyframes,
           item.range.out.value - item.range.in.value,
