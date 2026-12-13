@@ -5,12 +5,14 @@ import { dirname, join } from "node:path";
 import type { MediaInfo } from "@ummea/core";
 import type { Runner } from "./analyse";
 import {
+  AnalysisCancelled,
   analyseMedia,
   CACHE_FILES,
   sourceDigest,
   type AnalyseOptions,
   type Part,
 } from "./media-cache";
+import { TranscriptError } from "./transcribe";
 
 const KEY = "fake-key-77e1c0d2";
 const fixture = (dir: string, name: string) =>
@@ -263,4 +265,18 @@ test("each part is cached under its versioned file name", async () => {
     expect(existsSync(join(cache, file))).toBe(true);
   for (const file of ["transcript.json", "audio.json", "video.json", "stills.json"])
     expect(existsSync(join(cache, file))).toBe(false);
+});
+
+test("aborting during the probe throws a neutral cancellation, not a transcript error", async () => {
+  const abort = new AbortController();
+  let reached!: () => void;
+  const atProbe = new Promise<void>((r) => (reached = r));
+  const probe = () => (reached(), new Promise<MediaInfo>(() => {}));
+  const out = analyseMedia(source, options({ parts: ["sceneCuts"], probe, signal: abort.signal }));
+  await atProbe;
+  abort.abort();
+  const error = await out.catch((e: Error) => e);
+  expect(error).toBeInstanceOf(AnalysisCancelled);
+  expect(error).not.toBeInstanceOf(TranscriptError);
+  expect((error as Error).message).not.toMatch(/transcri/i);
 });

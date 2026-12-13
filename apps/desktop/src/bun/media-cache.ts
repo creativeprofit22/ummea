@@ -103,9 +103,17 @@ const inflight = new Map<string, Shared>();
 type Work<T> = (signal: AbortSignal, log: Log) => Promise<T>;
 type Caller = { signal?: AbortSignal; log?: Log };
 
+// A caller left a shared run; neutral so the probe or any part can raise it.
+export class AnalysisCancelled extends Error {
+  constructor() {
+    super("Analysis was cancelled");
+    this.name = "AnalysisCancelled";
+  }
+}
+
 function once<T>(key: string, work: Work<T>, caller: Caller = {}): Promise<T> {
   const { signal, log } = caller;
-  if (signal?.aborted) return Promise.reject(new TranscriptError("cancelled"));
+  if (signal?.aborted) return Promise.reject(new AnalysisCancelled());
   let shared = inflight.get(key);
   if (!shared) {
     const entry: Shared = {
@@ -139,7 +147,7 @@ function once<T>(key: string, work: Work<T>, caller: Caller = {}): Promise<T> {
         if (inflight.get(key) === entry) inflight.delete(key);
         entry.controller.abort();
       }
-      reject(new TranscriptError("cancelled"));
+      reject(new AnalysisCancelled());
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     entry.promise.then(
@@ -165,6 +173,7 @@ async function cached<T>(file: string, key: string, work: Work<T>, caller: Calle
 
 function toPartError(error: unknown): PartError {
   if (error instanceof TranscriptError) return { error: error.code };
+  if (error instanceof AnalysisCancelled) return { error: "cancelled" };
   return { error: "analysis_failed", message: (error as Error).message };
 }
 
