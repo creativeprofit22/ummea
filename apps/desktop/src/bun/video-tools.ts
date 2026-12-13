@@ -28,7 +28,7 @@ import shotDoc from "../../../../docs/craft/shot-design.md" with { type: "text" 
 import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "text" };
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { failed, guarded, journaledTool } from "./agent-tools";
-import { grabFrame, type Region, type Runner } from "./analyse";
+import { grabFrame, SHEET_GRID, type Region, type Runner } from "./analyse";
 import { createDraftRenderer } from "./draft-render";
 import { toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
@@ -213,8 +213,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const readProject = defineTool({
     name: "read_project",
-    description:
-      "Read the project: revision, assets, sequences, tracks, items (paged, optionally only those in a frame window) and the last 10 edits by anyone.",
+    description: `Read the project: revision, assets, sequences, tracks, items (paged, optionally only those in a frame window) and the last ${HISTORY_SHOWN} edits by anyone.`,
     parameters: z.object({
       sequenceId: uuid.optional(),
       fromFrame: z.int().nonnegative().optional(),
@@ -294,7 +293,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const readTranscript = defineTool({
     name: "read_transcript",
-    description: `Word timings (source seconds) for an asset, at most ${MAX_TRANSCRIPT_WORDS} words per call. Paid once per asset ($0.23 an hour of audio), then cached.`,
+    description: `Word timings (source seconds) for an asset, at most ${MAX_TRANSCRIPT_WORDS} words per call. Paid once per asset ($${(ASSEMBLYAI_MICRO_USD_PER_HOUR / 1_000_000).toFixed(2)} an hour of audio), then cached.`,
     parameters: z.object({
       assetId: uuid,
       fromS: z.number().nonnegative().default(0),
@@ -414,7 +413,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       return failed(`No contact sheet (${sheet?.error ?? "unknown"}). Try seconds instead.`);
     return {
       images: [await jpegImage(sheet.path)],
-      label: "contact sheet, 4x4 frames evenly spaced",
+      label: `contact sheet, ${SHEET_GRID.cols}x${SHEET_GRID.rows} frames evenly spaced`,
       clamped: false,
     };
   }

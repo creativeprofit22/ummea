@@ -158,6 +158,8 @@ export async function analyseVideo(
   return { sceneCuts: parseSceneCuts(sink.text()) };
 }
 
+export const SHEET_GRID = { cols: 4, rows: 4 } as const;
+
 // One JPEG grid of evenly spaced frames, long edge at most 1568 px.
 export async function contactSheet(
   ffmpeg: string,
@@ -165,7 +167,14 @@ export async function contactSheet(
   out: string,
   options: PassOptions & { durationS: number; cols?: number; rows?: number },
 ): Promise<void> {
-  const { run = runFfmpeg, signal, log, durationS, cols = 4, rows = 4 } = options;
+  const {
+    run = runFfmpeg,
+    signal,
+    log,
+    durationS,
+    cols = SHEET_GRID.cols,
+    rows = SHEET_GRID.rows,
+  } = options;
   const rate = ((cols * rows) / Math.max(durationS, 0.04)).toFixed(6);
   const cell = `${Math.floor(1568 / cols)}:${Math.floor(1568 / rows)}`;
   const filter = `fps=${rate},scale=${cell}:force_original_aspect_ratio=decrease,tile=${cols}x${rows}`;
