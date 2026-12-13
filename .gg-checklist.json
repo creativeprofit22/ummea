@@ -2,16 +2,18 @@
   "version": 1,
   "items": {
     "agent-setup": {
-      "checkedAt": "2026-12-13T15:32:27.114Z",
-      "commit": "5c2e5d3",
-      "uncommittedChanges": true,
+      "checkedAt": "2026-12-13T17:13:57.114Z",
+      "commit": "a1dd0b2",
+      "uncommittedChanges": false,
       "result": "pass",
-      "summary": "AGENTS.md is current, matches the code and is back under its 20 KB limit.",
+      "summary": "AGENTS.md exists; its generated block and command notes match the code today; project commands and skills cover recurring polish/bench work.",
       "findings": [],
       "evidence": [
-        "wc -c AGENTS.md — 19164 bytes after trimming the polish-loop text that repeats .gg/commands/polish.md",
-        "Review subagent verified hooks.json preEdit rule, named scripts, journal.ts and pre-commit partial-stage check exist",
-        "oxfmt --check AGENTS.md — clean"
+        "Read package.json, apps/desktop/package.json, .githooks/pre-commit, pre-push, .gitignore, .gg/hooks.json",
+        "Confirmed toolchain.ts UMMEA_FFMPEG_DIR, secrets.ts keychain, journal.ts, startup.ts build requirement, bootstrap-ffmpeg.ts",
+        "Confirmed .gg/commands/polish.md, .gg/style-pack.md, .gg/bench/*.json exist; AGENTS.md 19164 bytes (<20 KB rule)",
+        "Scope: AGENTS.md generated block and hand-written commands/paths it names",
+        "Not checked: uimaxxxing external files under C:/ggcoder-projects, contents of .gg/skills"
       ]
     }
   }
