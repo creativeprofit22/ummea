@@ -9,6 +9,7 @@ const appsDir = resolve(coreDir, "../../apps");
 const forbiddenPackages = [
   /^electrobun(\/|$)/,
   /^(node:)?child_process$/,
+  /^bun:(sqlite|ffi)$/,
   /^(react|react-dom|preact|solid-js|svelte|vue)(\/|$)/,
   /^(styled-components|lit|framer-motion|motion|shadcn)(\/|$)/,
   /^(react|preact|solid)-/,
@@ -59,6 +60,7 @@ describe("packages/core import boundary", () => {
       `import { BrowserWindow } from "electrobun/bun";`,
       `import { spawn } from "node:child_process";`,
       `const cp = require("child_process");`,
+      `import { Database } from "bun:sqlite";`,
       `import React from "react";`,
       `export * from "../../../apps/desktop/src/index";`,
       `const ui = await import("lucide-react");`,
@@ -71,6 +73,7 @@ describe("packages/core import boundary", () => {
       "electrobun/bun",
       "node:child_process",
       "child_process",
+      "bun:sqlite",
       "react",
       "../../../apps/desktop/src/index",
       "lucide-react",
@@ -79,7 +82,7 @@ describe("packages/core import boundary", () => {
     ]);
   });
 
-  test("no core source file imports apps, Electrobun, child_process or UI libraries", async () => {
+  test("no core source file imports apps, Electrobun, child_process, bun:sqlite or UI libraries", async () => {
     const violations: string[] = [];
     for await (const rel of new Glob("src/**/*.{ts,tsx}").scan(coreDir)) {
       if (rel.endsWith("boundary.test.ts")) continue;
