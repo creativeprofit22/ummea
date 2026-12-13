@@ -72,7 +72,8 @@ export function parseLoudness(stderr: string): Loudness {
     shortTerm.push({ t: second, lufs: s <= SILENT_LUFS ? null : s });
   }
   const at = all.findIndex((l) => /\[Parsed_ebur128[^\]]*\] Summary:/.test(l));
-  const summary = at < 0 ? [] : all.slice(at);
+  if (at < 0) throw new Error("ebur128 summary missing from FFmpeg output");
+  const summary = all.slice(at);
   const field = (pattern: RegExp) => {
     for (const l of summary) {
       const m = l.match(pattern);
@@ -81,6 +82,8 @@ export function parseLoudness(stderr: string): Loudness {
     return null;
   };
   const integrated = field(/^\s+I:\s+(-?[\d.]+) LUFS/);
+  if (integrated === null)
+    throw new Error("ebur128 integrated loudness missing from FFmpeg output");
   return {
     integratedLufs: integrated !== null && integrated <= SILENT_LUFS ? null : integrated,
     lraLu: field(/^\s+LRA:\s+(-?[\d.]+) LU/),
@@ -302,11 +305,13 @@ export async function sceneStills(
   const files = readdirSync(outDir)
     .filter((f) => /^still-\d{3}\.jpg$/.test(f))
     .sort();
+  if (files.length !== times.length)
+    throw new Error(`scene stills: ${files.length} files but ${times.length} showinfo times`);
   const keep = new Set(pickStills(times, max, Math.max(durationS / (max * 4), 0.25)));
   const stills: Still[] = [];
   files.forEach((file, i) => {
     const path = join(outDir, file);
-    if (keep.has(i) && times[i] !== undefined) stills.push({ path, t: times[i] });
+    if (keep.has(i)) stills.push({ path, t: times[i]! });
     else rmSync(path, { force: true });
   });
   return stills;

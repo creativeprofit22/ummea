@@ -52,6 +52,14 @@ describe("parsers on recorded stderr", () => {
     });
   });
 
+  test("ebur128 without a summary throws instead of reading as silent", async () => {
+    const noSummary = (await read("audio-pass.txt")).split(/\r?\n/);
+    const at = noSummary.findIndex((l) => l.includes("Summary:"));
+    expect(() => parseLoudness(noSummary.slice(0, at).join("\n"))).toThrow(
+      "ebur128 summary missing",
+    );
+  });
+
   test("keepLine drops frame lines between whole seconds only", async () => {
     const all = (await read("audio-pass.txt")).split(/\r?\n/);
     const kept = all.filter(keepLine);
@@ -88,6 +96,23 @@ describe("passes with a recorded runner", () => {
     expect(out.silences).toEqual([{ startS: 2, endS: 3 }]);
     expect(out.loudness.integratedLufs).toBe(-21.9);
     expect(out.loudness.shortTerm).toHaveLength(5);
+  });
+
+  test("scene stills throw when showinfo times and files disagree", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "ummea-stills-"));
+    try {
+      const stderr = await read("stills-pass.txt");
+      const calls: string[][] = [];
+      const run: Runner = async (exe, args, options) => {
+        for (let i = 1; i <= 7; i++) await Bun.write(join(outDir, `still-00${i}.jpg`), "x");
+        await replay(stderr, calls)(exe, args, options);
+      };
+      await expect(
+        sceneStills("ffmpeg", "C:/media/v.mp4", outDir, { run, durationS: 3 }),
+      ).rejects.toThrow("scene stills: 7 files but 6 showinfo times");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
   });
 
   test("video pass scales to 320 px before scdet", async () => {
