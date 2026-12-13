@@ -1,0 +1,158 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  analyseAudio,
+  analyseVideo,
+  contactSheet,
+  keepLine,
+  parseLoudness,
+  parseSceneCuts,
+  parseShowinfoTimes,
+  parseSilences,
+  pickStills,
+  sceneStills,
+  type Runner,
+} from "./analyse";
+import { probeMedia, runFfmpeg } from "./ffmpeg";
+import { resolveTools, type Tools } from "./toolchain";
+
+// Recorded from the pinned 8.1.2 build: 2 s tone, 1 s silence, 2 s tone; 3 x 1 s distinct scenes.
+const fixtures = join(import.meta.dir, "fixtures/ffmpeg");
+const read = (name: string) => Bun.file(join(fixtures, name)).text();
+
+// Replays recorded stderr in uneven chunks, split mid-line, like a live process.
+const replay =
+  (text: string, calls: string[][]): Runner =>
+  async (_exe, args, options) => {
+    calls.push(args);
+    for (let i = 0; i < text.length; i += 97) options.onStderr?.(text.slice(i, i + 97));
+  };
+
+describe("parsers on recorded stderr", () => {
+  test("silencedetect spans", async () => {
+    expect(parseSilences(await read("audio-pass.txt"))).toEqual([{ startS: 2, endS: 3 }]);
+    expect(parseSilences("[x] silence_start: 4.5", 6)).toEqual([{ startS: 4.5, endS: 6 }]);
+  });
+
+  test("ebur128 summary and 1 s short-term series", async () => {
+    expect(parseLoudness(await read("audio-pass.txt"))).toEqual({
+      integratedLufs: -21.9,
+      lraLu: 0.4,
+      truePeakDbfs: -18.1,
+      shortTerm: [
+        { t: 1, lufs: null },
+        { t: 2, lufs: null },
+        { t: 3, lufs: -23.5 },
+        { t: 4, lufs: -23.3 },
+        { t: 5, lufs: -23.1 },
+      ],
+    });
+  });
+
+  test("keepLine drops frame lines between whole seconds only", async () => {
+    const all = (await read("audio-pass.txt")).split(/\r?\n/);
+    const kept = all.filter(keepLine);
+    expect(all.length - kept.length).toBe(45);
+    expect(parseLoudness(kept.join("\n"))).toEqual(parseLoudness(all.join("\n")));
+  });
+
+  test("scdet cuts split hard and soft", async () => {
+    expect(parseSceneCuts(await read("video-pass.txt"))).toEqual([
+      { t: 1, score: 21.544, kind: "hard" },
+      { t: 2, score: 20.578, kind: "hard" },
+    ]);
+    expect(
+      parseSceneCuts("[Parsed_scdet_1 @ 0] lavfi.scd.score: 7.2, lavfi.scd.time: 4.4"),
+    ).toEqual([{ t: 4.4, score: 7.2, kind: "soft" }]);
+  });
+
+  test("showinfo times and still picking", async () => {
+    const times = parseShowinfoTimes(await read("stills-pass.txt"));
+    expect(times).toEqual([0, 0.52, 1, 1.52, 2, 2.52]);
+    expect(pickStills(times, 12, 0.75)).toEqual([0, 2, 4]);
+    expect(pickStills(times, 2, 0.25)).toEqual([0, 3]);
+  });
+});
+
+describe("passes with a recorded runner", () => {
+  test("audio pass builds the filter and parses streamed stderr", async () => {
+    const calls: string[][] = [];
+    const out = await analyseAudio("ffmpeg", "C:/media/a.wav", {
+      run: replay(await read("audio-pass.txt"), calls),
+      durationS: 5,
+    });
+    expect(calls[0]).toContain("silencedetect=noise=-35dB:d=0.4,ebur128=peak=true:framelog=info");
+    expect(out.silences).toEqual([{ startS: 2, endS: 3 }]);
+    expect(out.loudness.integratedLufs).toBe(-21.9);
+    expect(out.loudness.shortTerm).toHaveLength(5);
+  });
+
+  test("video pass scales to 320 px before scdet", async () => {
+    const calls: string[][] = [];
+    const out = await analyseVideo("ffmpeg", "C:/media/v.mp4", {
+      run: replay(await read("video-pass.txt"), calls),
+    });
+    expect(calls[0]).toContain("scale=320:-2,scdet=threshold=6");
+    expect(out.sceneCuts.map((c) => c.t)).toEqual([1, 2]);
+  });
+});
+
+describe("frames with the pinned FFmpeg", () => {
+  const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+  let tools: Tools;
+  let dir: string;
+  let source: string;
+
+  beforeAll(async () => {
+    tools = await resolveTools("8.1.2", toolsDir);
+    dir = mkdtempSync(join(tmpdir(), "ummea-analyse-"));
+    source = join(dir, "scenes.mp4");
+    const scenes = ["testsrc2=", "color=c=red:", "smptebars="].flatMap((s) => [
+      "-f",
+      "lavfi",
+      "-i",
+      `${s}s=320x180:r=25:d=1`,
+    ]);
+    await runFfmpeg(
+      tools.ffmpeg,
+      [
+        ...scenes,
+        "-filter_complex",
+        "[0][1][2]concat=n=3:v=1:a=0[v]",
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        source,
+      ],
+      { label: "fixture" },
+    );
+  }, 300_000);
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("contact sheet is one JPEG with long edge at most 1568 px", async () => {
+    const out = join(dir, "sheet.jpg");
+    await contactSheet(tools.ffmpeg, source, out, { durationS: 3 });
+    const info = await probeMedia(tools.ffprobe, out);
+    expect(info.video?.width).toBe(1568);
+    expect(info.video!.height).toBeGreaterThan(800);
+    expect(info.video!.height).toBeLessThanOrEqual(1568);
+  });
+
+  test("scene stills keep timed JPEGs at most 768 px", async () => {
+    const outDir = join(dir, "stills");
+    mkdirSync(outDir);
+    const stills = await sceneStills(tools.ffmpeg, source, outDir, { durationS: 3, max: 4 });
+    expect(stills.length).toBeGreaterThan(0);
+    expect(stills.length).toBeLessThanOrEqual(4);
+    expect(stills[0]!.t).toBe(0);
+    expect(readdirSync(outDir).length).toBe(stills.length);
+    const info = await probeMedia(tools.ffprobe, stills[0]!.path);
+    expect(Math.max(info.video!.width, info.video!.height)).toBeLessThanOrEqual(768);
+  });
+});
