@@ -175,6 +175,22 @@ export const CACHE_FILES = {
   stills: "stills-v1.json",
 } as const;
 
+function probeSummary(info: MediaInfo) {
+  const durationS = info.durationUs === null ? null : info.durationUs / 1e6;
+  const hasAudio = info.audio.length > 0;
+  const hasVideo = info.video !== null;
+  // Frames reach filters upright (FFmpeg autorotates), so a quarter turn swaps the sides.
+  const turned = info.video?.rotation === 90 || info.video?.rotation === 270;
+  const size = info.video && {
+    width: turned ? info.video.height : info.video.width,
+    height: turned ? info.video.width : info.video.height,
+  };
+  // Timed parts need a known length; guessing one would cache squashed timings for good.
+  const timedAudio = hasAudio && durationS !== null;
+  const timedVideo = hasVideo && durationS !== null;
+  return { durationS, size, hasAudio, hasVideo, timedAudio, timedVideo };
+}
+
 export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
   const started = performance.now();
   const { tools, cacheDir, signal, log } = options;
@@ -193,23 +209,12 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
       options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
     caller,
   );
-  const durationS = info.durationUs === null ? null : info.durationUs / 1e6;
-  const hasAudio = info.audio.length > 0;
-  const hasVideo = info.video !== null;
-  // Timed parts need a known length; guessing one would cache squashed timings for good.
-  const timedAudio = hasAudio && durationS !== null;
-  const timedVideo = hasVideo && durationS !== null;
+  const { durationS, size, hasAudio, hasVideo, timedAudio, timedVideo } = probeSummary(info);
   const noAudio = hasAudio ? "duration_unknown" : "no_audio";
   const noVideo = hasVideo ? "duration_unknown" : "no_video";
   const knownS = () => {
     if (durationS === null) throw new Error("duration_unknown");
     return durationS;
-  };
-  // Frames reach filters upright (FFmpeg autorotates), so a quarter turn swaps the sides.
-  const turned = info.video?.rotation === 90 || info.video?.rotation === 270;
-  const size = info.video && {
-    width: turned ? info.video.height : info.video.width,
-    height: turned ? info.video.width : info.video.height,
   };
   const result: MediaAnalysis = { digest, durationS, size };
   const outcomes: string[] = [];
@@ -225,111 +230,129 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     }
   };
 
-  const jobs: Promise<void>[] = [];
-  if (want.has("transcript"))
-    jobs.push(
-      part("transcript", timedAudio, noAudio, () =>
-        cached(
-          join(dir, CACHE_FILES.transcript),
-          `${digest}|transcript`,
-          async (signal, log) => {
-            // Missing or unreadable key fails before the FLAC extraction is paid for.
-            const key = await options.getKey();
-            if (!key) throw new TranscriptError("assemblyai_key_missing");
-            const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
-            return transcribe({
-              audio,
-              durationMs: Math.max(1, Math.round(knownS() * 1000)),
-              key,
-              fetch: options.fetch,
-              timing: options.timing,
-              signal,
-              log,
-            });
-          },
-          caller,
-        ),
-      ).then((v) => void (result.transcript = v)),
-    );
+  // One entry per JSON-cached pass; the cache file and the shared-run key both come from `file`.
+  const cachedPart = <T>(spec: {
+    parts: Part[];
+    name: string;
+    file: "transcript" | "audio" | "video";
+    needs: boolean;
+    missing: string;
+    work: Work<T>;
+    assign: (value: T | PartError) => void;
+  }) => ({
+    parts: spec.parts,
+    start: () =>
+      part(spec.name, spec.needs, spec.missing, () =>
+        cached(join(dir, CACHE_FILES[spec.file]), `${digest}|${spec.file}`, spec.work, caller),
+      ).then(spec.assign),
+  });
 
-  if (want.has("silences") || want.has("loudness"))
-    jobs.push(
-      part("audio", hasAudio, "no_audio", () =>
-        cached(
-          join(dir, CACHE_FILES.audio),
-          `${digest}|audio`,
-          (signal, log) => analyseAudio(tools.ffmpeg, path, { run, signal, log }),
-          caller,
-        ),
-      ).then((v) => {
+  const table = [
+    cachedPart({
+      parts: ["transcript"],
+      name: "transcript",
+      file: "transcript",
+      needs: timedAudio,
+      missing: noAudio,
+      work: async (signal, log) => {
+        // Missing or unreadable key fails before the FLAC extraction is paid for.
+        const key = await options.getKey();
+        if (!key) throw new TranscriptError("assemblyai_key_missing");
+        const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
+        return transcribe({
+          audio,
+          durationMs: Math.max(1, Math.round(knownS() * 1000)),
+          key,
+          fetch: options.fetch,
+          timing: options.timing,
+          signal,
+          log,
+        });
+      },
+      assign: (v) => void (result.transcript = v),
+    }),
+    cachedPart({
+      parts: ["silences", "loudness"],
+      name: "audio",
+      file: "audio",
+      needs: hasAudio,
+      missing: "no_audio",
+      work: (signal, log) => analyseAudio(tools.ffmpeg, path, { run, signal, log }),
+      assign: (v) => {
         const failed = "error" in v;
         if (want.has("silences")) result.silences = failed ? v : v.silences;
         if (want.has("loudness")) result.loudness = failed ? v : v.loudness;
-      }),
-    );
+      },
+    }),
+    cachedPart({
+      parts: ["sceneCuts"],
+      name: "sceneCuts",
+      file: "video",
+      needs: hasVideo,
+      missing: "no_video",
+      work: (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
+      assign: (v) => void (result.sceneCuts = "error" in v ? v : v.sceneCuts),
+    }),
+  ];
 
-  if (want.has("sceneCuts"))
-    jobs.push(
-      part("sceneCuts", hasVideo, "no_video", () =>
-        cached(
-          join(dir, CACHE_FILES.video),
-          `${digest}|video`,
-          (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
-          caller,
-        ),
-      ).then((v) => void (result.sceneCuts = "error" in v ? v : v.sceneCuts)),
-    );
+  // The sheet and stills manage files beside their cache entry, so they stay hand-written.
+  const sheetPart = async () => {
+    const sheet = join(dir, CACHE_FILES.contactSheet);
+    if (!existsSync(sheet))
+      await once(
+        `${digest}|sheet`,
+        async (signal, log) => {
+          const part = join(dir, "contact-sheet.part.jpg");
+          await contactSheet(tools.ffmpeg, path, part, {
+            run,
+            signal,
+            log,
+            durationS: knownS(),
+          });
+          renameSync(part, sheet);
+        },
+        caller,
+      );
+    return { path: sheet };
+  };
 
+  const stillsPart = async () => {
+    const stillsDir = join(dir, "stills");
+    const saved = await cached(
+      join(dir, CACHE_FILES.stills),
+      `${digest}|stills`,
+      async (signal, log) => {
+        const work = mkdtempSync(join(dir, "stills-part-"));
+        try {
+          const stills = await sceneStills(tools.ffmpeg, path, work, {
+            run,
+            signal,
+            log,
+            durationS: knownS(),
+          });
+          rmSync(stillsDir, { recursive: true, force: true });
+          renameSync(work, stillsDir);
+          return stills.map((s) => ({ file: basename(s.path), t: s.t }));
+        } finally {
+          rmSync(work, { recursive: true, force: true });
+        }
+      },
+      caller,
+    );
+    return saved.map((s) => ({ path: join(stillsDir, s.file), t: s.t }));
+  };
+
+  const jobs: Promise<void>[] = [];
+  for (const entry of table) if (entry.parts.some((p) => want.has(p))) jobs.push(entry.start());
   if (want.has("contactSheet"))
     jobs.push(
-      part("contactSheet", timedVideo, noVideo, async () => {
-        const sheet = join(dir, CACHE_FILES.contactSheet);
-        if (!existsSync(sheet))
-          await once(
-            `${digest}|sheet`,
-            async (signal, log) => {
-              const part = join(dir, "contact-sheet.part.jpg");
-              await contactSheet(tools.ffmpeg, path, part, {
-                run,
-                signal,
-                log,
-                durationS: knownS(),
-              });
-              renameSync(part, sheet);
-            },
-            caller,
-          );
-        return { path: sheet };
-      }).then((v) => void (result.contactSheet = v)),
+      part("contactSheet", timedVideo, noVideo, sheetPart).then(
+        (v) => void (result.contactSheet = v),
+      ),
     );
-
   if (want.has("stills"))
     jobs.push(
-      part("stills", timedVideo, noVideo, async () => {
-        const stillsDir = join(dir, "stills");
-        const saved = await cached(
-          join(dir, CACHE_FILES.stills),
-          `${digest}|stills`,
-          async (signal, log) => {
-            const work = mkdtempSync(join(dir, "stills-part-"));
-            try {
-              const stills = await sceneStills(tools.ffmpeg, path, work, {
-                run,
-                signal,
-                log,
-                durationS: knownS(),
-              });
-              rmSync(stillsDir, { recursive: true, force: true });
-              renameSync(work, stillsDir);
-              return stills.map((s) => ({ file: basename(s.path), t: s.t }));
-            } finally {
-              rmSync(work, { recursive: true, force: true });
-            }
-          },
-          caller,
-        );
-        return saved.map((s) => ({ path: join(stillsDir, s.file), t: s.t }));
-      }).then((v) => void (result.stills = v)),
+      part("stills", timedVideo, noVideo, stillsPart).then((v) => void (result.stills = v)),
     );
 
   await Promise.all(jobs);
