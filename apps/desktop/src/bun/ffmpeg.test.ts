@@ -8,6 +8,7 @@ import {
   chooseEncoder,
   demoteEncoder,
   encoderSettings,
+  failureReason,
   loadSettings,
   probeEncoder,
   probeMedia,
@@ -163,6 +164,43 @@ describe("runFfmpeg", () => {
     expect((error as FfmpegError).code).toBe("failed");
     expect((error as Error).message).toContain("bogus_enc");
     expect(lines.some((l) => /^ffmpeg bogus failed in \d+ ms exit \d+: /.test(l))).toBe(true);
+  });
+
+  test("with info logging the reason is the error line, not the first info line", async () => {
+    const error = await runFfmpeg(
+      tools.ffmpeg,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=160x90:r=30",
+        "-t",
+        "1",
+        "-c:v",
+        "bogus_enc",
+        "-f",
+        "null",
+        "-",
+      ],
+      { label: "bogus info", log, logLevel: "info" },
+    ).catch((e: unknown) => e);
+    expect((error as Error).message).toContain("bogus_enc");
+    expect((error as Error).message).not.toContain("Input #0");
+  });
+
+  test("failureReason picks the first error line, else the last line", () => {
+    const stderr = [
+      "[aist#0:0/pcm_s16le @ 0000023c6dc94bc0] Guessed Channel Layout: mono",
+      "Input #0, matroska,webm, from 'tail.mkv':",
+      "[in#0 @ 000001] Error opening input: No such file or directory",
+      "Error opening input file tail.mkv.",
+      "",
+    ].join("\r\n");
+    expect(failureReason(stderr)).toBe(
+      "[in#0 @ 000001] Error opening input: No such file or directory",
+    );
+    expect(failureReason("first\nlast line\n")).toBe("last line");
+    expect(failureReason("  \n")).toBe("no error output");
   });
 
   test("an input that throws fails the run even when FFmpeg exits 0", async () => {

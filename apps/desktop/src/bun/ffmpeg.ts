@@ -62,9 +62,22 @@ async function collect(
   for await (const chunk of stream) {
     const text = decoder.decode(chunk, { stream: true });
     onText?.(text);
-    if (keep && kept.length < STDERR_LIMIT) kept += text.slice(0, STDERR_LIMIT - kept.length);
+    // Keep the tail: FFmpeg's real error comes last, after info and per-frame lines.
+    if (keep) kept = (kept + text).slice(-STDERR_LIMIT);
   }
   return kept;
+}
+
+// The first error-like line names the cause; FFmpeg's last lines are generic summaries.
+export function failureReason(stderr: string): string {
+  const lines = stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const cause = lines.find((line) =>
+    /error|invalid|unknown|no such|matches no|not found|failed/i.test(line),
+  );
+  return cause ?? lines.at(-1) ?? "no error output";
 }
 
 // A dying FFmpeg makes writes throw; its exit code reports the real cause, so writing just stops.
@@ -176,7 +189,7 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
     throw new FfmpegError("failed", `${tag} input failed: ${inputError.message}`, stderr);
   }
   if (code !== 0) {
-    const reason = stderr.trim().split(/\r?\n/)[0] || "no error output";
+    const reason = failureReason(stderr);
     log?.(`${tag} failed in ${ms(started)} ms exit ${code}: ${reason}`);
     throw new FfmpegError("failed", `${tag} failed (exit ${code}): ${reason}`, stderr);
   }
