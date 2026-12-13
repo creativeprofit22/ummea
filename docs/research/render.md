@@ -1,5 +1,15 @@
 # Render, encode and graphics: research decision (RENDER-R1)
 
+## Built differently (checked 2026-12-13)
+
+This file is the dated decision record. The code is current: `apps/desktop/src/bun/render.ts`, `packages/core/src/render-plan.ts` and `packages/core/src/media.ts`. Where they differ:
+
+- No worker pool: graphics are drawn on one thread, pulled frame by frame by FFmpeg; only FFmpeg's threads are capped at cores / 2.
+- Drafts always use `libx264 -preset ultrafast` (`draftCodecArgs`), never `h264_mf`.
+- No `-hwaccel d3d11va`: sources are decoded in software.
+- The log line is `render export done in N ms, WxH, encoder X, N graphics draws`.
+- The encoder ladder is `encoderLadder` in `media.ts` (NVENC, then 7.1 NVENC, then `h264_mf` on Windows, then libx264), not h264_mf → libx264.
+
 Researched 2026-12-12 with /steroids then /research2 in decision mode. Machine: Windows 10, i7-8700 (6 cores), GTX 1080 (Pascal), driver 561, spinning E: drive. Research only: nothing here was run or benchmarked on this PC. Every "unverified" item needs a local test in a later phase.
 
 Local sources: supa-video-produzah at `7de30c35` (cited as `7de30c35:<path>`) and diffusion-studio-2 at `9186df4` (cited as `9186df4:<path>`). Both commits are on `origin/main`.
