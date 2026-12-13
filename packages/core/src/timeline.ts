@@ -9,7 +9,7 @@ const colorSchema = z
   .string()
   .regex(/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i, "Colour must be #rrggbb or #rrggbbaa");
 
-export const assetSchema = z
+const assetSchema = z
   .object({
     id: z.uuid(),
     name,
@@ -18,7 +18,7 @@ export const assetSchema = z
   })
   .strict();
 
-export const transformSchema = z
+const transformSchema = z
   .object({
     positionXPermille: int.min(-1_000_000).max(1_000_000),
     positionYPermille: int.min(-1_000_000).max(1_000_000),
@@ -39,7 +39,7 @@ export const TRANSFORM_PROPERTIES = [
 ] as const satisfies readonly (keyof Transform)[];
 
 // frame is an offset from the item start in sequence frames; easing eases into the next key.
-export const keyframeSchema = z
+const keyframeSchema = z
   .object({
     property: z.enum(TRANSFORM_PROPERTIES),
     frame: nonNegativeInt,
@@ -50,17 +50,17 @@ export const keyframeSchema = z
 
 const keyframesField = z.array(keyframeSchema).max(1000).optional();
 
-export const itemGainMilliDecibelsSchema = int.min(-96_000).max(24_000);
-export const trackGainMilliDecibelsSchema = int.min(-96_000).max(12_000);
+const itemGainMilliDecibelsSchema = int.min(-96_000).max(24_000);
+const trackGainMilliDecibelsSchema = int.min(-96_000).max(12_000);
 
-export const itemSourceSchema = z.discriminatedUnion("kind", [
+const itemSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("asset"), assetId: z.uuid() }).strict(),
   z.object({ kind: z.literal("sequence"), sequenceId: z.uuid() }).strict(),
 ]);
 
 const itemBase = { id: z.uuid(), range: frameRangeSchema };
 
-export const videoItemSchema = z
+const videoItemSchema = z
   .object({
     ...itemBase,
     kind: z.literal("video"),
@@ -72,7 +72,7 @@ export const videoItemSchema = z
   })
   .strict();
 
-export const audioItemSchema = z
+const audioItemSchema = z
   .object({
     ...itemBase,
     kind: z.literal("audio"),
@@ -83,7 +83,7 @@ export const audioItemSchema = z
   })
   .strict();
 
-export const imageItemSchema = z
+const imageItemSchema = z
   .object({
     ...itemBase,
     kind: z.literal("image"),
@@ -93,7 +93,7 @@ export const imageItemSchema = z
   })
   .strict();
 
-export const captionItemSchema = z
+const captionItemSchema = z
   .object({
     ...itemBase,
     kind: z.literal("caption"),
@@ -112,7 +112,7 @@ const boxSchema = z
   })
   .strict();
 
-export const graphicsLayerSchema = z.discriminatedUnion("kind", [
+const graphicsLayerSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("text"),
@@ -125,7 +125,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rect"), box: boxSchema, color: colorSchema }).strict(),
 ]);
 
-export const graphicsItemSchema = z
+const graphicsItemSchema = z
   .object({
     ...itemBase,
     kind: z.literal("graphics"),
@@ -135,7 +135,7 @@ export const graphicsItemSchema = z
   })
   .strict();
 
-export const midiNoteSchema = z
+const midiNoteSchema = z
   .object({
     startTick: nonNegativeInt,
     durationTicks: int.positive(),
@@ -144,11 +144,11 @@ export const midiNoteSchema = z
   })
   .strict();
 
-export const tempoPointSchema = z
+const tempoPointSchema = z
   .object({ tick: nonNegativeInt, microsecondsPerQuarter: int.positive().max(60_000_000) })
   .strict();
 
-export const midiItemSchema = z
+const midiItemSchema = z
   .object({
     ...itemBase,
     kind: z.literal("midi"),
@@ -178,7 +178,7 @@ const trackBase = {
   locked: z.boolean().optional(),
 };
 
-export const duckingSchema = z
+const duckingSchema = z
   .object({
     sidechainTrackIds: z.array(z.uuid()).min(1),
     depthMilliDecibels: int.min(-96_000).max(0),
@@ -205,7 +205,7 @@ export const trackSchema = z.discriminatedUnion("kind", [
 
 const evenDimension = int.positive().max(16_384).multipleOf(2);
 
-export const sequenceSchema = z
+const sequenceSchema = z
   .object({
     id: z.uuid(),
     name,
@@ -217,7 +217,7 @@ export const sequenceSchema = z
   })
   .strict();
 
-export const allowedItemKinds = {
+const allowedItemKinds = {
   video: ["video", "image"],
   audio: ["audio", "midi"],
   caption: ["caption"],
@@ -476,19 +476,18 @@ export const projectSchema = z
     }
   });
 
-export type Asset = z.infer<typeof assetSchema>;
+type Asset = z.infer<typeof assetSchema>;
 export type Transform = z.infer<typeof transformSchema>;
 export type Keyframe = z.infer<typeof keyframeSchema>;
 export type TransformProperty = (typeof TRANSFORM_PROPERTIES)[number];
 export type VideoItem = z.infer<typeof videoItemSchema>;
-export type AudioItem = z.infer<typeof audioItemSchema>;
+type AudioItem = z.infer<typeof audioItemSchema>;
 export type ImageItem = z.infer<typeof imageItemSchema>;
 export type CaptionItem = z.infer<typeof captionItemSchema>;
 export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
 export type GraphicsItem = z.infer<typeof graphicsItemSchema>;
-export type MidiItem = z.infer<typeof midiItemSchema>;
+type MidiItem = z.infer<typeof midiItemSchema>;
 export type TimelineItem = z.infer<typeof timelineItemSchema>;
-export type Ducking = z.infer<typeof duckingSchema>;
 export type Track = z.infer<typeof trackSchema>;
 export type Sequence = z.infer<typeof sequenceSchema>;
 export type Project = z.infer<typeof projectSchema>;

@@ -8,7 +8,7 @@ import {
   type TransformProperty,
 } from "./timeline";
 
-export const DEFAULT_KEYFRAME_EASING = "easeInOut";
+const DEFAULT_KEYFRAME_EASING = "easeInOut";
 export const IDENTITY_TRANSFORM: Transform = {
   positionXPermille: 0,
   positionYPermille: 0,
@@ -99,7 +99,7 @@ export function keyframeExpression(
   return hold(`(${select};ld(6)+ld(7)*${dispatch})`);
 }
 
-export type KeyframeRun = { start: number; end: number; values: number[] };
+type KeyframeRun = { start: number; end: number; values: number[] };
 
 // Consecutive item-relative frames 0..length-1 whose sampled values (one per property, in order) are
 // identical, merged into runs. Same sampling as sampleKeyframes, one pointer per property.
