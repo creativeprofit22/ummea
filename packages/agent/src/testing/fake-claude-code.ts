@@ -1,0 +1,196 @@
+import type { QueryFn, QueryOptions } from "../run";
+import type { JsonRpcTransport } from "../tool-server";
+
+// Stands in for the Agent SDK's `query` and Claude Code: it connects to the in-process tool
+// servers the way the SDK does, plays scripted model turns, asks `canUseTool` before every tool
+// call and records what happened. No binary, no network.
+
+export type FakeTurn =
+  | {
+      readonly id?: string;
+      readonly model?: string;
+      readonly text?: string;
+      // The name as Claude Code sees it: `mcp__ummea__app_info`, or a built-in like `Bash`.
+      readonly tool?: { readonly name: string; readonly input?: Record<string, unknown> };
+      // A raw Anthropic usage block.
+      readonly usage?: Record<string, unknown>;
+    }
+  | { readonly fail: string }
+  | { readonly hang: true };
+
+export interface FakeToolResult {
+  readonly name: string;
+  readonly isError: boolean;
+  readonly text: string;
+}
+
+export interface FakeRun {
+  readonly prompt: string;
+  readonly options: QueryOptions;
+  readonly tools: { readonly name: string; readonly inputSchema: unknown }[];
+  readonly toolResults: FakeToolResult[];
+  readonly denied: string[];
+}
+
+export interface FakeClaudeCode {
+  readonly query: QueryFn;
+  readonly runs: FakeRun[];
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+function rpcClient() {
+  const pending = new Map<number, (reply: Record<string, unknown>) => void>();
+  let next = 0;
+  const transport: JsonRpcTransport = {
+    async start() {},
+    async send(message) {
+      const reply = asRecord(message);
+      if (typeof reply.id === "number") pending.get(reply.id)?.(reply);
+    },
+  };
+  const request = (method: string, params?: unknown) =>
+    new Promise<Record<string, unknown>>((resolve) => {
+      const id = ++next;
+      pending.set(id, resolve);
+      transport.onmessage?.({ jsonrpc: "2.0", id, method, params });
+    });
+  const notify = (method: string) => transport.onmessage?.({ jsonrpc: "2.0", method });
+  return { transport, request, notify };
+}
+
+const aborted = () => new Error("Claude Code process aborted by user");
+
+export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCode {
+  const runs: FakeRun[] = [];
+
+  async function* play(prompt: string, options: QueryOptions): AsyncGenerator<unknown, void> {
+    const run: FakeRun = { prompt, options, tools: [], toolResults: [], denied: [] };
+    runs.push(run);
+    const signal = options.abortController.signal;
+    const servers = new Map<string, ReturnType<typeof rpcClient>>();
+    for (const [name, config] of Object.entries(options.mcpServers)) {
+      const client = rpcClient();
+      await config.instance.connect(client.transport);
+      await client.request("initialize", { protocolVersion: "2025-11-25", capabilities: {} });
+      client.notify("notifications/initialized");
+      const list = asRecord((await client.request("tools/list")).result);
+      for (const tool of Array.isArray(list.tools) ? list.tools : []) {
+        const entry = asRecord(tool);
+        run.tools.push({
+          name: `mcp__${name}__${String(entry.name)}`,
+          inputSchema: entry.inputSchema,
+        });
+      }
+      servers.set(name, client);
+    }
+    yield { type: "system", subtype: "init", tools: run.tools.map((tool) => tool.name) };
+
+    let turns = 0;
+    let lastText = "";
+    for (const step of script) {
+      if (signal.aborted) throw aborted();
+      if ("fail" in step) {
+        yield {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          errors: [step.fail],
+        };
+        return;
+      }
+      if ("hang" in step) {
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+        throw aborted();
+      }
+      turns += 1;
+      if (turns > options.maxTurns) {
+        yield { type: "result", subtype: "error_max_turns", is_error: true, num_turns: turns - 1 };
+        return;
+      }
+      const id = step.id ?? `msg_${turns}`;
+      const message = (content: unknown) => ({
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: {
+          id,
+          model: step.model ?? options.model,
+          content: [content],
+          usage: step.usage ?? {},
+        },
+      });
+      if (step.text !== undefined) {
+        const half = Math.ceil(step.text.length / 2);
+        for (const piece of [step.text.slice(0, half), step.text.slice(half)]) {
+          yield {
+            type: "stream_event",
+            parent_tool_use_id: null,
+            event: {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "text_delta", text: piece },
+            },
+          };
+        }
+        yield message({ type: "text", text: step.text });
+        lastText = step.text;
+      }
+      if (step.tool) {
+        const input = step.tool.input ?? {};
+        const toolUseId = `toolu_${turns}`;
+        yield message({ type: "tool_use", id: toolUseId, name: step.tool.name, input });
+        const result = await callTool(run, servers, options, step.tool.name, input, signal);
+        run.toolResults.push(result);
+        yield {
+          type: "user",
+          parent_tool_use_id: null,
+          message: {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: toolUseId,
+                content: result.text,
+                is_error: result.isError,
+              },
+            ],
+          },
+        };
+      }
+    }
+    yield {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: lastText,
+      num_turns: turns,
+    };
+  }
+
+  return { query: ({ prompt, options }) => play(prompt, options), runs };
+}
+
+async function callTool(
+  run: FakeRun,
+  servers: Map<string, ReturnType<typeof rpcClient>>,
+  options: QueryOptions,
+  name: string,
+  input: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<FakeToolResult> {
+  const decision = await options.canUseTool(name, input, { signal });
+  if (decision.behavior === "deny") {
+    run.denied.push(name);
+    return { name, isError: true, text: decision.message };
+  }
+  const [, server = "", tool = ""] = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name) ?? [];
+  const client = servers.get(server);
+  if (!client) return { name, isError: true, text: `No such tool: ${name}` };
+  const reply = asRecord(
+    (await client.request("tools/call", { name: tool, arguments: decision.updatedInput })).result,
+  );
+  const content = Array.isArray(reply.content) ? reply.content : [];
+  const text = content.map((block) => String(asRecord(block).text ?? "")).join("");
+  return { name: tool, isError: reply.isError === true, text };
+}

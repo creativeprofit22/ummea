@@ -1,0 +1,146 @@
+import { describe, expect, it } from "bun:test";
+import { z } from "zod";
+
+import { defineTool } from "./tool";
+import { createToolServer, type JsonRpcTransport, type ToolServerOptions } from "./tool-server";
+
+// A client like the Agent SDK's: one request at a time, answered through `send`.
+function connectClient(options: Partial<ToolServerOptions> = {}) {
+  const pending = new Map<unknown, (reply: Record<string, unknown>) => void>();
+  const transport: JsonRpcTransport = {
+    async send(message) {
+      const reply = message as Record<string, unknown>;
+      pending.get(reply.id)?.(reply);
+    },
+  };
+  const calls: unknown[] = [];
+  const server = createToolServer({
+    name: "ummea",
+    version: "0.0.0",
+    tools: [add, slow, broken, typed],
+    onCall: (event) => calls.push(event),
+    ...options,
+  });
+  let next = 0;
+  const request = (method: string, params?: unknown) =>
+    new Promise<Record<string, unknown>>((resolve) => {
+      const id = ++next;
+      pending.set(id, resolve);
+      transport.onmessage?.({ jsonrpc: "2.0", id, method, params });
+    });
+  return { server, transport, request, calls, ready: server.connect(transport) };
+}
+
+const add = defineTool({
+  name: "add",
+  description: "Add two numbers.",
+  parameters: z.object({ a: z.number(), b: z.number() }),
+  effect: "read",
+  execute: async ({ a, b }) => String(a + b),
+});
+const slow = defineTool({
+  name: "slow",
+  description: "Never finishes on its own.",
+  parameters: z.object({}),
+  effect: "read",
+  execute: (_args, { signal }) =>
+    new Promise((_resolve, reject) =>
+      signal.addEventListener("abort", () => reject(new Error("x"))),
+    ),
+});
+const broken = defineTool({
+  name: "broken",
+  description: "Throws.",
+  parameters: z.object({}),
+  effect: "write",
+  execute: async () => {
+    throw new Error("disk full");
+  },
+});
+const typed = defineTool({
+  name: "typed",
+  description: "Returns JSON.",
+  parameters: z.object({ good: z.boolean() }),
+  effect: "read",
+  outputSchema: z.object({ id: z.string() }),
+  execute: async ({ good }) => (good ? { id: "c1" } : ({ id: 7 } as unknown as { id: string })),
+});
+
+const resultText = (reply: Record<string, unknown>) =>
+  (reply.result as { content: { text: string }[] }).content[0]?.text;
+const isError = (reply: Record<string, unknown>) =>
+  (reply.result as { isError?: boolean }).isError === true;
+
+describe("tool server", () => {
+  it("answers initialize, ping and tools/list with JSON schemas", async () => {
+    const { request, ready } = connectClient();
+    await ready;
+    const init = await request("initialize", { protocolVersion: "2025-11-25" });
+    expect(init.result).toEqual({
+      protocolVersion: "2025-11-25",
+      capabilities: { tools: {} },
+      serverInfo: { name: "ummea", version: "0.0.0" },
+    });
+    expect((await request("ping")).result).toEqual({});
+    const list = (await request("tools/list")).result as { tools: Record<string, unknown>[] };
+    expect(list.tools.map((tool) => tool.name)).toEqual(["add", "slow", "broken", "typed"]);
+    expect(list.tools[0]?.inputSchema).toMatchObject({
+      type: "object",
+      properties: { a: { type: "number" }, b: { type: "number" } },
+      required: ["a", "b"],
+    });
+    expect(list.tools[0]?.inputSchema).not.toHaveProperty("$schema");
+  });
+
+  it("calls a tool with checked arguments", async () => {
+    const { request, calls } = connectClient();
+    const reply = await request("tools/call", { name: "add", arguments: { a: 2, b: 3 } });
+    expect(resultText(reply)).toBe("5");
+    expect(isError(reply)).toBe(false);
+    expect(calls).toEqual([{ name: "add", ms: expect.any(Number), isError: false }]);
+  });
+
+  it("returns tool errors for bad arguments, unknown tools, throws and bad output", async () => {
+    const { request } = connectClient();
+    const bad = await request("tools/call", { name: "add", arguments: { a: "2" } });
+    expect(isError(bad)).toBe(true);
+    expect(resultText(bad)).toContain('Invalid arguments for "add": a:');
+    const unknown = await request("tools/call", { name: "nope" });
+    expect(resultText(unknown)).toBe('Unknown tool "nope".');
+    const thrown = await request("tools/call", { name: "broken", arguments: {} });
+    expect([isError(thrown), resultText(thrown)]).toEqual([true, "disk full"]);
+    const good = await request("tools/call", { name: "typed", arguments: { good: true } });
+    expect(resultText(good)).toBe('{"id":"c1"}');
+    const withheld = await request("tools/call", { name: "typed", arguments: { good: false } });
+    expect(resultText(withheld)).toBe("Tool output failed validation; payload withheld");
+  });
+
+  it("times a call out and honours abort and cancel", async () => {
+    const timed = connectClient({ timeoutMs: 20 });
+    const reply = await timed.request("tools/call", { name: "slow", arguments: {} });
+    expect(resultText(reply)).toBe('Tool "slow" timed out after 0.02 s.');
+
+    const controller = new AbortController();
+    const aborted = connectClient({ signal: controller.signal });
+    const pending = aborted.request("tools/call", { name: "slow", arguments: {} });
+    controller.abort();
+    expect(resultText(await pending)).toBe('Tool "slow" was cancelled.');
+
+    const cancelled = connectClient();
+    const waiting = cancelled.request("tools/call", { name: "slow", arguments: {} });
+    cancelled.transport.onmessage?.({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 1 },
+    });
+    expect(isError(await waiting)).toBe(true);
+  });
+
+  it("rejects unknown methods with a JSON-RPC error", async () => {
+    const { request } = connectClient();
+    expect((await request("resources/list")).error).toEqual({
+      code: -32601,
+      message: "Method not found: resources/list",
+    });
+  });
+});

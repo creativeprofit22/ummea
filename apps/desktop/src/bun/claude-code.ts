@@ -1,0 +1,223 @@
+// ummea's own Claude Code: the binary pinned with the Agent SDK, its own login folder under app
+// data, run with argument arrays only. ummea never reads, logs or returns the sign-in token.
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+export const CLAUDE_AGENT_SDK_VERSION = "0.3.329";
+const SDK = "@anthropic-ai/claude-agent-sdk";
+const COMMAND_TIMEOUT_MS = 30_000;
+const MAX_CODE_LENGTH = 2048;
+
+// Credentials and endpoints that would override ummea's own sign-in, plus Node flags.
+const STRIPPED_ENV = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "NODE_OPTIONS",
+];
+
+export type Env = Record<string, string | undefined>;
+
+export interface ClaudeCodeStatus {
+  readonly loggedIn: boolean;
+  readonly subscriptionType: string | null;
+}
+
+export interface SignIn {
+  // The page the user opens to sign in.
+  readonly url: Promise<string>;
+  // The code the page shows when its redirect can't reach this PC.
+  submitCode(code: string): void;
+  cancel(): void;
+  readonly done: Promise<ClaudeCodeStatus>;
+}
+
+export interface ClaudeCode {
+  readonly executable: string;
+  readonly configDir: string;
+  readonly cwd: string;
+  readonly env: Record<string, string>;
+  status(): Promise<ClaudeCodeStatus>;
+  signIn(): SignIn;
+  signOut(): Promise<void>;
+}
+
+export interface ClaudeCodeOptions {
+  readonly userDataDir: string;
+  // Launch prefix; defaults to the pinned binary. Tests point it at a fake CLI.
+  readonly command?: readonly string[];
+  readonly baseEnv?: Env;
+}
+
+export function claudeCodeEnv(base: Env, configDir: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(base)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (STRIPPED_ENV.includes(upper) || upper.startsWith("CLAUDE_CODE_USE_")) continue;
+    if (upper === "CLAUDE_CONFIG_DIR" || upper === "DISABLE_AUTOUPDATER") continue;
+    env[key] = value;
+  }
+  env.CLAUDE_CONFIG_DIR = configDir;
+  env.DISABLE_AUTOUPDATER = "1";
+  return env;
+}
+
+async function readJson(path: string): Promise<Record<string, unknown>> {
+  return (await Bun.file(path).json()) as Record<string, unknown>;
+}
+
+// The platform binary the SDK ships, at the pinned version; anything else fails loudly.
+export async function resolveClaudeCodeBinary(fromDir = import.meta.dir): Promise<string> {
+  const sdkDir = dirname(Bun.resolveSync(SDK, fromDir));
+  const sdkVersion = (await readJson(join(sdkDir, "package.json"))).version;
+  if (sdkVersion !== CLAUDE_AGENT_SDK_VERSION) {
+    throw new Error(`${SDK} is ${String(sdkVersion)}, expected ${CLAUDE_AGENT_SDK_VERSION}.`);
+  }
+  const platform = `${SDK}-${process.platform}-${process.arch}`;
+  let manifest: string;
+  try {
+    manifest = Bun.resolveSync(`${platform}/package.json`, sdkDir);
+  } catch {
+    throw new Error(`Claude Code binary package ${platform} is not installed.`);
+  }
+  const version = (await readJson(manifest)).version;
+  if (version !== CLAUDE_AGENT_SDK_VERSION) {
+    throw new Error(`${platform} is ${String(version)}, expected ${CLAUDE_AGENT_SDK_VERSION}.`);
+  }
+  const binary = join(dirname(manifest), process.platform === "win32" ? "claude.exe" : "claude");
+  if (!existsSync(binary)) throw new Error(`Claude Code binary is missing: ${binary}`);
+  return binary;
+}
+
+// The last line of output, for a failure message; never logged.
+function lastLine(text: string): string {
+  const lines = Bun.stripANSI(text)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return (lines.at(-1) ?? "").slice(0, 200);
+}
+
+export function parseStatus(stdout: string): ClaudeCodeStatus {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    throw new Error("Claude Code sign-in status was not readable.");
+  }
+  const record = typeof parsed === "object" && parsed !== null ? parsed : {};
+  const { loggedIn, subscriptionType } = record as Record<string, unknown>;
+  if (typeof loggedIn !== "boolean")
+    throw new Error("Claude Code sign-in status was not readable.");
+  return {
+    loggedIn,
+    subscriptionType: typeof subscriptionType === "string" ? subscriptionType : null,
+  };
+}
+
+export async function createClaudeCode(options: ClaudeCodeOptions): Promise<ClaudeCode> {
+  const command = options.command ?? [await resolveClaudeCodeBinary()];
+  const cwd = join(options.userDataDir, "claude-code");
+  const configDir = join(cwd, "config");
+  mkdirSync(configDir, { recursive: true });
+  const env = claudeCodeEnv(options.baseEnv ?? process.env, configDir);
+
+  async function run(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+    const child = Bun.spawn([...command, ...args], {
+      cwd,
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS),
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    if (child.signalCode) throw new Error(`Claude Code "${args.join(" ")}" timed out.`);
+    return { code, stdout, stderr };
+  }
+
+  async function status(): Promise<ClaudeCodeStatus> {
+    // Exits 1 when signed out but still prints the JSON.
+    const { code, stdout } = await run(["auth", "status", "--json"]);
+    try {
+      return parseStatus(stdout);
+    } catch (error) {
+      throw new Error(`${(error as Error).message} (exit ${code})`);
+    }
+  }
+
+  function signIn(): SignIn {
+    const child = Bun.spawn([...command, "auth", "login", "--claudeai"], {
+      cwd,
+      env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    let cancelled = false;
+    let stdout = "";
+    let stderr = "";
+    let foundUrl: (url: string) => void = () => {};
+    let noUrl: (error: Error) => void = () => {};
+    const url = new Promise<string>((resolve, reject) => {
+      foundUrl = resolve;
+      noUrl = reject;
+    });
+    url.catch(() => undefined);
+    const watch = async (stream: ReadableStream<Uint8Array>, isError: boolean) => {
+      const decoder = new TextDecoder();
+      for await (const chunk of stream) {
+        const text = decoder.decode(chunk, { stream: true });
+        if (isError) stderr += text;
+        else stdout += text;
+        const match = Bun.stripANSI(stdout + stderr).match(/https:\/\/\S+/);
+        if (match) foundUrl(match[0]);
+      }
+    };
+    const done = (async () => {
+      await Promise.all([watch(child.stdout, false), watch(child.stderr, true), child.exited]);
+      noUrl(new Error("Claude Code ended before giving a sign-in link."));
+      if (cancelled) throw new Error("Sign-in cancelled.");
+      if (child.exitCode !== 0) {
+        const detail = lastLine(stderr) || lastLine(stdout);
+        throw new Error(
+          `Claude sign-in failed (exit ${child.exitCode})${detail ? `: ${detail}` : "."}`,
+        );
+      }
+      return status();
+    })();
+    done.catch(() => undefined);
+    return {
+      url,
+      done,
+      submitCode(code) {
+        const trimmed = code.trim();
+        if (!trimmed || trimmed.length > MAX_CODE_LENGTH || /[\s\p{Cc}]/u.test(trimmed)) {
+          throw new Error("That sign-in code doesn't look right.");
+        }
+        child.stdin.write(`${trimmed}\n`);
+        void child.stdin.flush();
+      },
+      cancel() {
+        cancelled = true;
+        child.kill();
+      },
+    };
+  }
+
+  async function signOut(): Promise<void> {
+    const { code, stdout, stderr } = await run(["auth", "logout"]);
+    if (code !== 0) {
+      const detail = lastLine(stderr || stdout);
+      throw new Error(`Claude sign-out failed (exit ${code})${detail ? `: ${detail}` : "."}`);
+    }
+  }
+
+  return { executable: command[0] ?? "", configDir, cwd, env, status, signIn, signOut };
+}
