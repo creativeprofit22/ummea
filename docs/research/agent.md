@@ -11,7 +11,7 @@ Scope: port vs depend, licence, which engine modules to keep, how a Claude-only 
 Owner decision, 2026-12-12: ummea reaches Claude through the owner's Claude plan, using the gg-framework-fork method. ummea runs its own pinned Claude Code (the binary that ships with `@anthropic-ai/claude-agent-sdk` 0.3.329, Claude Code 2.1.329) with its own login folder (`<app data>/claude-code/config`), driven through the Agent SDK's `query()`. Claude Code runs the agent loop, compaction and prompt caching.
 
 - Built: `packages/agent` holds the tool contract (from supa `tools/agent-tool.ts`, effects `read`/`write`), an in-process MCP tool server, the run driver and a cost estimate at API prices. The SDK `query` is injected, so the package never imports the SDK (dependency-ban test). `apps/desktop/src/bun/claude-code.ts` offers sign-in, status and sign-out; `agent-transport.ts` passes the real `query`. Provenance: `packages/agent/NOTICE.md`.
-- Superseded below: the "Decision" paragraph's `ModelTransport`, the module table's loop, compaction, Messages wire, session, children and approval-gate rows, the cache-breakpoint notes and "Testing with a fake model" (now a fake Claude Code that talks to our tool server, `packages/agent/src/testing`).
+- Superseded below: the "Decision" paragraph's `ModelTransport`, the module table's loop, compaction, Messages wire, session, children and approval-gate rows, the cache-breakpoint notes, the "Where it lands" lines for `apps/desktop/src/bun/agent/` with a Messages transport, Claude keys in the keychain via `Bun.secrets`, and the Bun transport request checks, and "Testing with a fake model" (now a fake Claude Code that talks to our tool server, `packages/agent/src/testing`).
 - Still stands: tools and their consolidation, `inspect_media`, media understanding, permission tiers (AGENT-2) and the prompt notes.
 - Risk: Anthropic's Agent SDK terms say third-party products may not offer claude.ai login without approval. Fine for the owner's own use; check before any release (compliance-guard), and keep an API-key route in mind.
 
@@ -71,7 +71,7 @@ Supa's engine is 9,463 lines of shipped source (tests excluded) in 41 files.
 
 No tool demands a "reason" field: drop supa's `presetReason` (`7de30c35:apps/desktop/src/agent/editorAgentPrompt.ts:49`).
 
-**Where it lands:**
+**Where it lands:** (all but `packages/agent` superseded by Route change, AGENT-1)
 
 - `packages/agent`: the engine. Generic; no ummea imports, no `node:`, no `process`, no `fetch`.
 - `apps/desktop/src/bun/agent/`: the Claude transport (Bun `fetch` to the Messages API with streaming), the JSONL session store, and the tools. Tools call `@ummea/core` commands and FFmpeg.
@@ -275,6 +275,6 @@ Save with /unbox2 learn.
 ## Open items (need a local test in a later phase)
 
 - AssemblyAI's current API (model names, pricing, retention) rechecked against its docs when the client is built; supa's ADR is the starting point.
-- Bun `fetch` streaming of the Messages API with the 90 s idle timeout, and Bun's `Bun.secrets` on this Windows 10 machine.
+- ~~Bun `fetch` streaming of the Messages API with the 90 s idle timeout~~ (superseded by Route change, AGENT-1), and Bun's `Bun.secrets` on this Windows 10 machine (still needed for the AssemblyAI key).
 - Whether 20 images per request is still the right default on the high-resolution tier (2,576 px edge, 4,784 tokens per image).
 - Licences of the corpus repositories marked "unverified": they are cited for ideas only.
