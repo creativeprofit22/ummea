@@ -1,5 +1,6 @@
 // Runs FFmpeg/ffprobe with argument arrays only (never a shell), plus encoder choice per launch.
 import { existsSync, readFileSync } from "node:fs";
+import os from "node:os";
 import {
   encoderArgs,
   encoderLadder,
@@ -25,6 +26,14 @@ export type RunOptions = {
   signal?: AbortSignal;
   onProgress?: (progress: Progress) => void;
   log?: Log;
+  // Piped to stdin with backpressure: the next chunk is pulled only after the last one flushed.
+  input?: AsyncIterable<Uint8Array>;
+  belowNormal?: boolean;
+  onStderr?: (text: string) => void;
+  logLevel?: "error" | "info";
+  // Abort as `failed: stalled` when no progress arrives for this long.
+  stallMs?: number;
+  onSpawn?: (pid: number) => void;
 };
 
 export class FfmpegError extends Error {
@@ -42,29 +51,73 @@ const STDERR_LIMIT = 16_384;
 const ms = (started: number) => Math.round(performance.now() - started);
 const toolName = (exe: string) => (/ffprobe(\.exe)?$/i.test(exe) ? "ffprobe" : "ffmpeg");
 
-async function collect(stream: ReadableStream<Uint8Array>, onText?: (text: string) => void) {
+async function collect(
+  stream: ReadableStream<Uint8Array>,
+  onText?: (text: string) => void,
+  keep = !onText,
+) {
   const decoder = new TextDecoder();
   let kept = "";
   for await (const chunk of stream) {
     const text = decoder.decode(chunk, { stream: true });
     onText?.(text);
-    if (!onText && kept.length < STDERR_LIMIT) kept += text.slice(0, STDERR_LIMIT - kept.length);
+    if (keep && kept.length < STDERR_LIMIT) kept += text.slice(0, STDERR_LIMIT - kept.length);
   }
   return kept;
 }
 
+// A dying FFmpeg makes writes throw; its exit code reports the real cause, so writing just stops.
+async function feed(sink: import("bun").FileSink, input: AsyncIterable<Uint8Array>) {
+  try {
+    for await (const chunk of input) {
+      sink.write(chunk);
+      await sink.flush();
+    }
+  } catch {
+    // reported through the exit code
+  }
+  try {
+    await sink.end();
+  } catch {
+    // already closed
+  }
+}
+
 // One timed log line per run; rejects with FfmpegError on failure or abort.
 async function run(exe: string, args: string[], options: RunOptions): Promise<string> {
-  const { label, signal, onProgress, log } = options;
+  const { label, signal, onProgress, log, input, stallMs } = options;
   const tag = `${toolName(exe)} ${label}`;
   const started = performance.now();
   if (signal?.aborted) {
     log?.(`${tag} cancelled after 0 ms`);
     throw new FfmpegError("cancelled", `${tag} cancelled`);
   }
-  const proc = Bun.spawn([exe, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn([exe, ...args], {
+    stdin: input ? "pipe" : "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (options.belowNormal) {
+    try {
+      os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+    } catch (error) {
+      log?.(`${tag} could not lower priority: ${(error as Error).message}`);
+    }
+  }
+  options.onSpawn?.(proc.pid);
   const kill = () => proc.kill();
   signal?.addEventListener("abort", kill, { once: true });
+  let stalled = false;
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  const armStall = () => {
+    if (!stallMs) return;
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      stalled = true;
+      proc.kill();
+    }, stallMs);
+  };
+  armStall();
   let pending = "";
   let stdout = "";
   const out = collect(
@@ -73,12 +126,26 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
       ? (text) => {
           const parsed = parseProgress(pending + text);
           pending = parsed.rest;
-          for (const event of parsed.events) onProgress(event);
+          for (const event of parsed.events) {
+            armStall();
+            onProgress(event);
+          }
         }
       : (text) => (stdout += text),
   );
-  const [stderr, , code] = await Promise.all([collect(proc.stderr), out, proc.exited]);
+  const fed = input ? feed(proc.stdin as import("bun").FileSink, input) : null;
+  const [stderr, , code] = await Promise.all([
+    collect(proc.stderr, options.onStderr, true),
+    out,
+    proc.exited,
+    fed,
+  ]);
+  clearTimeout(stallTimer);
   signal?.removeEventListener("abort", kill);
+  if (stalled) {
+    log?.(`${tag} stalled: no progress for ${stallMs} ms, stopped after ${ms(started)} ms`);
+    throw new FfmpegError("failed", `${tag} failed: stalled`, stderr);
+  }
   if (signal?.aborted) {
     log?.(`${tag} cancelled after ${ms(started)} ms`);
     throw new FfmpegError("cancelled", `${tag} cancelled`, stderr);
@@ -93,7 +160,8 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
 }
 
 export function runFfmpeg(exe: string, args: string[], options: RunOptions): Promise<void> {
-  const head = ["-hide_banner", "-nostats", "-v", "error", "-progress", "pipe:1"];
+  const level = options.logLevel ?? "error";
+  const head = ["-hide_banner", "-nostats", "-v", level, "-progress", "pipe:1"];
   return run(exe, [...head, ...args], {
     ...options,
     onProgress: options.onProgress ?? (() => {}),

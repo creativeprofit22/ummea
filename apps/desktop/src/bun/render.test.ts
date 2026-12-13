@@ -1,0 +1,288 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import os, { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseLoudnorm, type Project, type Track } from "@ummea/core";
+import * as ffmpeg from "./ffmpeg";
+import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
+import { render } from "./render";
+import { resolveTools, type Tools } from "./toolchain";
+
+const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+let tools: Tools;
+let dir: string;
+let tone: string;
+let clip: string;
+const lines: string[] = [];
+const log = (line: string) => lines.push(line);
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
+const transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+const TONE = id(1);
+const CLIP = id(2);
+const SEQ = id(10);
+
+function project(tracks: Track[], width = 160, height = 90): Project {
+  return {
+    id: id(99),
+    name: "P",
+    assets: [
+      { id: TONE, name: "tone", path: tone, media: "audio" },
+      { id: CLIP, name: "clip", path: clip, media: "video" },
+    ],
+    sequences: [
+      {
+        id: SEQ,
+        name: "S",
+        rate: { numerator: 30, denominator: 1 },
+        width,
+        height,
+        audioSampleRate: 48_000,
+        tracks,
+      },
+    ],
+    activeSequenceId: SEQ,
+  };
+}
+const toneTrack: Track = {
+  id: id(21),
+  kind: "audio",
+  items: [
+    {
+      id: id(31),
+      kind: "audio",
+      range: range(0, 180),
+      source: { kind: "asset", assetId: TONE },
+      sourceIn: t(0),
+      gainMilliDecibels: 0,
+    },
+  ],
+};
+const clipTrack = (frames: number): Track => ({
+  id: id(20),
+  kind: "video",
+  items: [
+    {
+      id: id(30),
+      kind: "video",
+      range: range(0, frames),
+      source: { kind: "asset", assetId: CLIP },
+      sourceIn: t(0),
+      transform,
+      gainMilliDecibels: 0,
+    },
+  ],
+});
+const rect = (n: number, a: number, b: number, color = "#ffcc00"): Track["items"][number] => ({
+  id: id(n),
+  kind: "graphics",
+  range: range(a, b),
+  transform,
+  layers: [
+    {
+      kind: "rect",
+      box: { xPermille: 100, yPermille: 100, widthPermille: 300, heightPermille: 100 },
+      color,
+    },
+  ],
+});
+const graphicsTrack: Track = {
+  id: id(23),
+  kind: "graphics",
+  items: [rect(40, 0, 10), rect(41, 5, 20, "#ffcc0080")],
+};
+
+async function loudnessOf(path: string): Promise<number> {
+  let tail = "";
+  const args = ["-i", path, "-af", "loudnorm=print_format=json", "-f", "null", "-"];
+  await runFfmpeg(tools.ffmpeg, args, {
+    label: "check loudness",
+    logLevel: "info",
+    onStderr: (text) => (tail = (tail + text).slice(-65_536)),
+  });
+  return Number(parseLoudnorm(tail)!.inputI);
+}
+
+async function pixel(path: string, at: number, x: number, y: number): Promise<number[]> {
+  const proc = Bun.spawn(
+    [tools.ffmpeg, "-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1"].concat([
+      "-vf",
+      `crop=1:1:${x}:${y},format=rgb24`,
+      "-f",
+      "rawvideo",
+      "-",
+    ]),
+    { stdout: "pipe", stderr: "ignore" },
+  );
+  return [...new Uint8Array(await new Response(proc.stdout).arrayBuffer())];
+}
+
+beforeAll(async () => {
+  tools = await resolveTools("8.1.2", toolsDir);
+  dir = mkdtempSync(join(tmpdir(), "ummea-render-"));
+  tone = join(dir, "tone.wav");
+  clip = join(dir, "clip.mp4");
+  const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
+  await Promise.all([
+    runFfmpeg(
+      tools.ffmpeg,
+      [
+        ...lavfi("anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=6"),
+        ...lavfi("sine=frequency=330:sample_rate=48000:duration=6"),
+        "-filter_complex",
+        "[0][1]amix=inputs=2:normalize=0,volume=-6dB",
+        "-ac",
+        "2",
+        "-y",
+        tone,
+      ],
+      { label: "fixture tone" },
+    ),
+    runFfmpeg(
+      tools.ffmpeg,
+      [
+        ...lavfi("testsrc2=s=160x90:r=30:d=4"),
+        ...lavfi("sine=frequency=440:sample_rate=48000:duration=4"),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        "-y",
+        clip,
+      ],
+      { label: "fixture clip" },
+    ),
+  ]);
+}, 300_000);
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("render", () => {
+  test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {
+    for (const target of [-16, -23]) {
+      const out = join(dir, `loud${target}.mp4`);
+      await render(project([toneTrack]), SEQ, {
+        quality: "draft",
+        outPath: out,
+        toolsDir,
+        log,
+        loudness: { integratedLufs: target, truePeakDb: -1.5 },
+      });
+      expect(Math.abs((await loudnessOf(out)) - target)).toBeLessThanOrEqual(1);
+    }
+    expect(lines.some((l) => /^loudness measured I=-?[\d.]+ LUFS/.test(l))).toBe(true);
+  }, 30_000);
+
+  test("draft draws graphics at draft size, once per distinct set, with no stray files", async () => {
+    const before = new Set(readdirSync(tmpdir()));
+    const out = join(dir, "draft.mp4");
+    const priorities: number[] = [];
+    const result = await render(project([clipTrack(30), graphicsTrack], 1080, 1920), SEQ, {
+      quality: "draft",
+      outPath: out,
+      toolsDir,
+      log,
+      onSpawn: (pid) => priorities.push(os.getPriority(pid)),
+    });
+    expect(result).toMatchObject({ width: 540, height: 960, encoder: "libx264" });
+    expect(result.graphicsDraws).toBe(3); // {A}, {A,B}, {B}
+    const info = await probeMedia(tools.ffprobe, out);
+    expect(info.video).toMatchObject({ width: 540, height: 960 });
+    expect(info.audio).toHaveLength(1);
+    // Half-transparent yellow over black: straight alpha gives red ~128, double-darkened ~64.
+    expect((await pixel(out, 0.5, 100, 140))[0]).toBeWithin(116, 141);
+    expect(priorities).toEqual([os.constants.priority.PRIORITY_BELOW_NORMAL]);
+    expect(readdirSync(dir).sort()).toEqual(
+      ["clip.mp4", "draft.mp4", "loud-16.mp4", "loud-23.mp4", "tone.wav"].sort(),
+    );
+    const stray = readdirSync(tmpdir()).filter(
+      (f) => !before.has(f) && /ffmpeg|\.(mp4|mov|png|rgba|raw)$/i.test(f),
+    );
+    expect(stray).toEqual([]);
+    expect(lines.at(-1)).toMatch(
+      /^render draft done in \d+ ms, 540x960, encoder libx264, 3 graphics draws$/,
+    );
+  }, 30_000);
+
+  test("a second render waits for the first", async () => {
+    const order: string[] = [];
+    const tag = (name: string) => (line: string) => order.push(`${name}: ${line}`);
+    const a = render(project([clipTrack(15)]), SEQ, {
+      quality: "draft",
+      outPath: join(dir, "a.mp4"),
+      toolsDir,
+      log: tag("a"),
+    });
+    const b = render(project([clipTrack(15)]), SEQ, {
+      quality: "draft",
+      outPath: join(dir, "b.mp4"),
+      toolsDir,
+      log: tag("b"),
+    });
+    await Promise.all([a, b]);
+    const queued = order.indexOf("b: render queued behind 1");
+    const aDone = order.findIndex((l) => l.startsWith("a: render draft done"));
+    const bStart = order.findIndex((l) => l.startsWith("b: ") && !l.includes("queued"));
+    expect(queued).toBeGreaterThanOrEqual(0);
+    expect(aDone).toBeLessThan(bStart);
+  }, 30_000);
+
+  test("abort cancels a render and leaves no output", async () => {
+    const out = join(dir, "abort.mp4");
+    const controller = new AbortController();
+    const result = render(project([clipTrack(120), graphicsTrack], 1080, 1920), SEQ, {
+      quality: "draft",
+      outPath: out,
+      toolsDir,
+      log,
+      signal: controller.signal,
+      onProgress: () => controller.abort(),
+    });
+    const error = await result.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(FfmpegError);
+    expect((error as FfmpegError).code).toBe("cancelled");
+    expect(existsSync(out)).toBe(false);
+  }, 30_000);
+
+  test("a failed loudness pass does not demote the GPU encoder", async () => {
+    const spies = [
+      spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
+        encoder: "h264_nvenc",
+        build: "8.1.2",
+        tools,
+        results: [],
+      }),
+      spyOn(ffmpeg, "runFfmpeg").mockImplementation(async (_exe, _args, options) => {
+        if (options.label === "loudness measure") throw new FfmpegError("failed", "measure broke");
+      }),
+    ];
+    const demote = spyOn(ffmpeg, "demoteEncoder");
+    try {
+      const out = join(dir, "measure-fail.mp4");
+      const error = await render(project([toneTrack]), SEQ, {
+        quality: "export",
+        outPath: out,
+        toolsDir,
+        log,
+      }).catch((e: unknown) => e);
+      expect((error as FfmpegError).message).toBe("measure broke");
+      expect(demote).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of [...spies, demote]) spy.mockRestore();
+    }
+  });
+});
