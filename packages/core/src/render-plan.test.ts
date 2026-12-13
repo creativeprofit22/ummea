@@ -436,7 +436,7 @@ describe("keyed video and image items", () => {
       "[1:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,0\\,29)',scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,pad=544:964:2:2:color=black@0,format=gbrap,perspective=",
     );
     expect(chains[3]).toContain(
-      "x0='st(10\\,in-1)\\;272-(0+(if(lt(ld(10)\\,0)\\,1000\\,if(lt(ld(10)\\,30)\\,1000+1000*((ld(10)-0)/30)\\,2000)))*0.272)'",
+      "x0='272-(0+(if(lt((in-1)\\,0)\\,1000\\,if(lt((in-1)\\,30)\\,1000+1000*(((in-1)-0)/30)\\,2000)))*0.272)'",
     );
     expect(chains[3]).toMatch(
       /:sense=destination:eval=frame:interpolation=linear,setpts=PTS\+0\.000000\/TB\[v0k1\]$/,
@@ -458,6 +458,21 @@ describe("keyed video and image items", () => {
     expect(f).toContain("[base][v0]overlay=x=-2:y=-2:format=auto");
   });
 
+  test("a split rotated item maps its frame inline, never through register 10", () => {
+    const keys = [
+      { property: "rotationMilliDegrees" as const, frame: 10, value: 0, easing: "linear" },
+      { property: "rotationMilliDegrees" as const, frame: 12, value: 90_000 },
+      { property: "positionXPermille" as const, frame: 10, value: 0, easing: "linear" },
+      { property: "positionXPermille" as const, frame: 30, value: 100 },
+    ];
+    const f = plan([videoTrack(keyed(keys))]).videoFilter;
+    expect(f).toContain("select=");
+    expect(f).toContain("st(9\\,");
+    expect(f).toContain("(in-1+11)");
+    expect(f).not.toContain("st(10");
+    expect(f).not.toContain("ld(10)");
+  });
+
   test("punch-in pays eval=frame only on its ramp; no-zoom frames draw like an unkeyed item", () => {
     const item = clip(30, 0, 90);
     const sequence = project([videoTrack(item)]).sequences[0]!;
@@ -473,7 +488,7 @@ describe("keyed video and image items", () => {
     expect(chains[3]).toContain("pad=1188:2112:");
     expect(chains[4]).toContain("overlay=x=-54:y=-96:");
     expect(chains[5]).toContain("select='between(n\\,31\\,35)'");
-    expect(chains[5]).toContain("x0='st(10\\,in-1+31)\\;");
+    expect(chains[5]).toContain("x0='542-(0+(if(lt((in-1+31)\\,30)");
     expect(p.videoFilter.split("eval=frame").length - 1).toBe(1);
     expect(chains[5]).toContain(":eval=frame:interpolation=cubic,");
   });

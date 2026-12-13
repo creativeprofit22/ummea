@@ -240,9 +240,9 @@ function keyedBranches(
   }
 
   if (moving.length > 0) {
-    // perspective counts the frames it sees from 1; map that back to the item frame in register 10.
+    // perspective counts the frames it sees from 1; map that back to the item frame inline, since
+    // FFmpeg has only registers 0-9 (keyframeExpression uses 0-8, rotation uses 9).
     let n = "(in-1)";
-    let prefix = "";
     if (split) {
       let at = 0;
       let offset = 0;
@@ -253,8 +253,7 @@ function keyedBranches(
         offset += d;
         at += b - a + 1;
       }
-      prefix = `st(10,in-1${terms.map((x) => `+${x}`).join("")});`;
-      n = "ld(10)";
+      n = `(in-1${terms.map((x) => `+${x}`).join("")})`;
     }
     const value = (property: TransformProperty) =>
       keyframeExpression(keys, property, t[property], n);
@@ -278,7 +277,7 @@ function keyedBranches(
       ];
     };
     const corners = [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)]
-      .map(([x, y], i) => `x${i}=${quote(prefix + x)}:y${i}=${quote(prefix + y)}`)
+      .map(([x, y], i) => `x${i}=${quote(x)}:y${i}=${quote(y)}`)
       .join(":");
     const interpolation = quality === "draft" ? "linear" : "cubic";
     branches.push({

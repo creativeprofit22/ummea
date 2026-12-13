@@ -361,6 +361,45 @@ describe("render", () => {
     rmSync(out);
   }, 30_000);
 
+  test("a split item keeps its keyed scale under rotation", async () => {
+    // Identity hold to 10, quarter turn by 12, scale still moving at 20.
+    const keyframes: Keyframe[] = [
+      { property: "rotationMilliDegrees", frame: 10, value: 0, easing: "linear" },
+      { property: "scaleXPermille", frame: 10, value: 1_000, easing: "linear" },
+      { property: "scaleYPermille", frame: 10, value: 1_000, easing: "linear" },
+      { property: "rotationMilliDegrees", frame: 12, value: 90_000 },
+      { property: "scaleXPermille", frame: 30, value: 1_500 },
+      { property: "scaleYPermille", frame: 30, value: 1_500 },
+    ];
+    const track: Track = {
+      id: id(20),
+      kind: "video",
+      items: [
+        {
+          id: id(30),
+          kind: "video",
+          range: range(0, 34),
+          source: { kind: "asset", assetId: id(3) },
+          sourceIn: t(0),
+          transform,
+          gainMilliDecibels: 0,
+          keyframes,
+        },
+      ],
+    };
+    const p = project([track]);
+    p.assets.push({ id: id(3), name: "box", path: boxClip, media: "video" });
+    const out = join(dir, "turn.mp4");
+    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+    const edges = await boxEdges(out, 20);
+    // A quarter turn swaps the box's 40x20 extent. Size, not centre: the turn's centre sits ~1.1 px
+    // right on the unsplit path too.
+    const s = sampleKeyframes(keyframes, "scaleXPermille", 20)! / 1000;
+    expect(Math.abs(edges.right - edges.left - 20 * s)).toBeLessThanOrEqual(1);
+    expect(Math.abs(edges.bottom - edges.top - 40 * s)).toBeLessThanOrEqual(1);
+    rmSync(out);
+  }, 30_000);
+
   test("a second render waits for the first", async () => {
     const order: string[] = [];
     const tag = (name: string) => (line: string) => order.push(`${name}: ${line}`);
