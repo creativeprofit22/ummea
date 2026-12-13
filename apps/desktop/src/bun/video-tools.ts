@@ -10,6 +10,7 @@ import { defineTool, type AgentTool, type ToolImage, type ToolReturn } from "@um
 import {
   DEFAULT_STYLE_PRESET,
   commandSchema,
+  punchInCommands,
   renderSize,
   type Project,
   type ReadonlyStylePreset,
@@ -572,6 +573,26 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     toCommands: ({ commands }) => commands,
   });
 
+  const punchIn = journaledTool(target, {
+    name: "punch_in",
+    description:
+      "Zoom every other segment between jump cuts on a track, as one undo step. zoomPermille 1000-2000 (default 1100); rampFrames 0 = hard punch.",
+    parameters: z.object({
+      sequenceId: uuid,
+      trackId: uuid,
+      // Plain numbers keep the schema small; punchInCommands rounds, clamps and drops stray frames.
+      cutFrames: z.array(z.number()).min(1).max(500),
+      zoomPermille: z.number().optional(),
+      rampFrames: z.int().min(0).max(600).optional(),
+      easing: z.string().min(1).max(200).optional(),
+    }),
+    toCommands: ({ sequenceId, trackId, cutFrames, ...options }, project) => {
+      const sequence = project.sequences.find((s) => s.id === sequenceId);
+      if (!sequence) throw new Error(`No sequence ${sequenceId}. Check the ids in read_project.`);
+      return punchInCommands(sequence, trackId, cutFrames, options);
+    },
+  });
+
   const undo = defineTool({
     name: "undo",
     description:
@@ -628,6 +649,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     measure,
     viewFrames,
     editTimeline,
+    punchIn,
     undo,
     renderDraft,
   ];

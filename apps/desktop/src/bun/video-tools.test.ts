@@ -258,6 +258,7 @@ describe("video tools", () => {
       measure: "auto",
       view_frames: "auto",
       edit_timeline: "auto",
+      punch_in: "auto",
       undo: "auto",
       render_draft: "auto",
     });
@@ -391,6 +392,63 @@ describe("video tools", () => {
     expect(journal.load(PROJECT).project.name).toBe("B");
   });
 
+  test("a fake model punches in on a jump cut with zero asks, and undo restores it", async () => {
+    const { journal, tools } = setup();
+    const asked: AskRequest[] = [];
+    const policy = createPolicy({
+      tools,
+      projectId: PROJECT,
+      roots: [dir],
+      budget: { get: journal.budget, charge: journal.charge },
+      ask: async (request) => {
+        asked.push(request);
+        return false;
+      },
+    });
+    const call = (name: string, input: Record<string, unknown> = {}): FakeTurn => ({
+      tool: { name: `mcp__ummea__${name}`, input },
+    });
+    const fake = createFakeClaudeCode([
+      call("edit_timeline", { commands: placeClip() }),
+      {
+        text: "Punched in.",
+        ...call("punch_in", { sequenceId: SEQ, trackId: id(20), cutFrames: [10, 20] }),
+      },
+    ]);
+    const result = await runAgent({
+      query: fake.query,
+      executable: "C:/fake/claude.exe",
+      env: {},
+      cwd: dir,
+      system: VIDEO_AGENT_PROMPT,
+      prompt: "Punch in on the jump cuts.",
+      tools,
+      policy,
+      model: "claude-sonnet-4-5",
+    });
+    const run = fake.runs[0]!;
+    expect(result.ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(run.toolResults.filter((r) => r.isError)).toEqual([]);
+    const item = () => {
+      const placed = journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items[0]!;
+      if (placed.kind !== "video") throw new Error("expected the video item");
+      return placed;
+    };
+    const scaleX = item().keyframes!.filter((k) => k.property === "scaleXPermille");
+    expect(scaleX.map((k) => [k.frame, k.value])).toEqual([
+      [0, 1_000],
+      [10, 1_100],
+      [20, 1_000],
+    ]);
+    const undone = await tools
+      .find((tool) => tool.name === "undo")!
+      .execute({ steps: 1 }, { signal: new AbortController().signal, toolCallId: "t2" });
+    expect(String(undone)).toStartWith("Undid 1 step.");
+    expect(item().keyframes ?? []).toEqual([]);
+    journal.close();
+  });
+
   test("read_transcript prices itself from the probed length, and nothing once cached", async () => {
     const { tools } = setup();
     const transcript = tools.find((tool) => tool.name === "read_transcript")!;
@@ -401,8 +459,8 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(8);
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(16_000);
+    expect(listed.map((tool) => tool.name)).toHaveLength(9);
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(16_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

@@ -16,6 +16,7 @@ const WORK_ORDER = [
   "- Brief: read_project for the assets, sequences and recent edits.",
   "- Transcript: read_transcript for word timings, then cut on them with edit_timeline.",
   "- Cut: edit_timeline takes a list of commands applied as one undo step. Use exact frames from read_project, read_transcript and measure. undo reverts your own last steps.",
+  "- Punch-in: punch_in zooms alternate segments between jump cuts to hide them.",
   "- Look: view_frames shows the draft at given frames or an asset at given seconds; pass a region to zoom in. Images are limited per run, so pick the frames that matter.",
   "- Check: render_draft, then measure the draft (loudness, silences, cuts) and view_frames where it counts. Fix what is broken; weigh the notes.",
 ].join("\n");
