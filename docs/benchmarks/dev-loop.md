@@ -104,3 +104,69 @@ Stopped after 13 of 20 runs.
 37 runs re-done because the machine was busy. 2 runs skipped because the machine stayed busy.
 exit=0
 ```
+
+## AGENT-1: Claude Agent SDK added (2026-12-12)
+
+`@anthropic-ai/claude-agent-sdk` 0.3.329 in `apps/desktop`, plus `packages/agent`. `base` is a worktree of `648e964` (the commit before), `yours` is the AGENT-1 tree.
+
+- Size: `node_modules` went from 131M to 550M (`du -sh`). Most of it is the Claude Code binary (`@anthropic-ai/claude-agent-sdk-win32-x64`, 367M); Bun installs only this platform's. Bun also installs the SDK's peer dependencies (`@modelcontextprotocol/sdk`, `@anthropic-ai/sdk` and their dependencies), which the SDK does not load at run time.
+- Packages: `Checked 25 installs across 89 packages` before, `Checked 128 installs across 198 packages` after.
+- First install with the SDK (download, as Bun printed it): `101 packages installed [22.64s]`.
+- The test suite was already about 6 s before this change; the 204 ms reading above is out of date.
+- [`install.json`](../../.gg/bench/install.json): `bun install --frozen-lockfile` on a warm cache, wall time.
+
+### test
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**yours is 1.3–20% slower than base (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 6.72 s | 🔴 **1.3–20% more time** |
+| all | 6.72 s | ⚪ about even (base 6.01 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 9.39 s | 10 s |
+| Peak memory | 288 MB | 290 MB |
+
+Stopped after 19 of 30 runs.
+72 runs re-done because the machine was busy. 10 runs skipped because the machine stayed busy.
+```
+
+### install
+
+```text
+bench: comparing yours with base, up to 20 runs, seed 1
+**yours is 2.3–16% slower than base (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 117 ms | 🔴 **2.3–16% more time** |
+| all | 117 ms | ⚪ about even (base 106 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 102 ms | 109 ms |
+| Peak memory | 38 MB | 40 MB |
+
+Stopped after 14 of 20 runs.
+5 runs re-done because the machine was busy.
+```

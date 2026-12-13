@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "base", "command": "bash", "args": ["-c", "cd \"${UMMEA_BASE_DIR:-.}\" && bun install --minimum-release-age=172800 --frozen-lockfile"] },
+    { "name": "yours", "command": "bash", "args": ["-c", "bun install --frozen-lockfile"] }
+  ],
+  "items": ["all"],
+  "metric": "wallMs",
+  "direction": "lower",
+  "minEffect": 0.05,
+  "maxRuns": 20,
+  "timeoutFactor": 20,
+  "seed": 1
+}

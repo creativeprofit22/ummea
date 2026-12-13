@@ -6,6 +6,15 @@ Local sources: supa-video-produzah at `7de30c35` (cited as `7de30c35:<path>`, on
 
 Scope: port vs depend, licence, which engine modules to keep, how a Claude-only agent understands audio and video, tool consolidation, testing with a fake model. Gemini is out for now (owner decision); a later audio/video model gets only a seam, not a design.
 
+## Route change (AGENT-1)
+
+Owner decision, 2026-12-12: ummea reaches Claude through the owner's Claude plan, using the gg-framework-fork method. ummea runs its own pinned Claude Code (the binary that ships with `@anthropic-ai/claude-agent-sdk` 0.3.329, Claude Code 2.1.329) with its own login folder (`<app data>/claude-code/config`), driven through the Agent SDK's `query()`. Claude Code runs the agent loop, compaction and prompt caching.
+
+- Built: `packages/agent` holds the tool contract (from supa `tools/agent-tool.ts`, effects `read`/`write`), an in-process MCP tool server, the run driver and a cost estimate at API prices. The SDK `query` is injected, so the package never imports the SDK (dependency-ban test). `apps/desktop/src/bun/claude-code.ts` offers sign-in, status and sign-out; `agent-transport.ts` passes the real `query`. Provenance: `packages/agent/NOTICE.md`.
+- Superseded below: the "Decision" paragraph's `ModelTransport`, the module table's loop, compaction, Messages wire, session, children and approval-gate rows, the cache-breakpoint notes and "Testing with a fake model" (now a fake Claude Code that talks to our tool server, `packages/agent/src/testing`).
+- Still stands: tools and their consolidation, `inspect_media`, media understanding, permission tiers (AGENT-2) and the prompt notes.
+- Risk: Anthropic's Agent SDK terms say third-party products may not offer claude.ai login without approval. Fine for the owner's own use; check before any release (compliance-guard), and keep an API-key route in mind.
+
 ## Decision
 
 Port supa's MIT agent engine (`packages/video-agent`) into a new ummea package, `packages/agent`, trimmed. Do not depend on the published `@kenkaiiii/gg-agent` / `gg-ai`: they are AGPL-3.0-only. The engine runs in the Bun process, talks to Claude through one injected `ModelTransport`, and keeps zod as its only runtime dependency.
