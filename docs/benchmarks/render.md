@@ -164,7 +164,7 @@ vs export: Stopped after 10 of 10 runs.
 
 ## RENDER-DET rerun (same bytes on every machine)
 
-Decision: renders are byte-identical across machines for the software encoder. The libx264 `-threads` is fixed at 6 (`ENCODER_THREADS`) instead of cores / 2; `-filter_complex_threads` still follows the machine, which does not change filter output. Output adds `-fflags +bitexact -map_metadata -1`, so the MP4 has no FFmpeg version string and no input metadata. Hardware encoders (`h264_nvenc`, `h264_mf`) still differ by machine and driver. Check: two libx264 encodes with `-filter_complex_threads` 2 and 12 gave the same SHA-256.
+Decision: renders are byte-identical across machines for the software encoder. The libx264 `-threads` is fixed at 6 (`ENCODER_THREADS`) instead of cores / 2; `-filter_complex_threads` still follows the machine, which does not change filter output. Output adds `-fflags +bitexact -map_metadata -1`, so the MP4 has no muxer version tag and no input metadata (libx264 still writes its version into the stream); bytes match only with the same pinned FFmpeg build. Hardware encoders (`h264_nvenc`, `h264_mf`) still differ by machine and driver. Check: two libx264 encodes with `-filter_complex_threads` 2 and 12 gave the same SHA-256.
 
 This PC already ran libx264 at 6 threads, so no speed change was expected here; machines with more than 12 threads lose some draft speed. Same fixture as MOTION-4. The machine was busy (11 runs re-done), so the draft rise against MOTION-4 (14 s) is not a tested result.
 
