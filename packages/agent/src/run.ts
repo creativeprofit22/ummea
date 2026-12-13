@@ -2,6 +2,7 @@ import { addUsage, costMicroUsd, usageFromApi, ZERO_USAGE, type TokenUsage } fro
 import { createPolicy, type PermissionDecision, type Policy } from "./policy";
 import type { AgentTool } from "./tool";
 import { createToolServer, type ToolCallEvent, type ToolServer } from "./tool-server";
+import { asRecord, errorText } from "./util";
 
 // Drives one agent run through Claude Code via the Agent SDK's `query`, which the app injects.
 // These are the parts of the SDK's types this package uses, so it never imports the SDK.
@@ -85,12 +86,6 @@ export interface RunAgentOptions {
 
 export const DEFAULT_MAX_TURNS = 20;
 const VERSION = "0.0.0";
-
-const asRecord = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
   const started = performance.now();

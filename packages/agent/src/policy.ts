@@ -1,4 +1,5 @@
 import type { AgentTool } from "./tool";
+import { errorText, formatIssues } from "./util";
 
 // Decides every tool call by the tool's declared tier. Pure: storage and the user prompt are
 // injected, so the agent package stays free of app code.
@@ -45,8 +46,6 @@ export interface Policy {
 }
 
 const deny = (message: string): PermissionDecision => ({ behavior: "deny", message });
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 // String check only (no symlink resolution); fine while tools take paths the app built.
 export function normalisePath(path: string): string | null {
@@ -94,7 +93,7 @@ export function createPolicy(options: PolicyOptions): Policy {
       approved = await options.ask(request, signal);
     } catch (error) {
       return deny(
-        `Couldn't ask the user about ${request.tool}: ${errorMessage(error)}. Tell the user.`,
+        `Couldn't ask the user about ${request.tool}: ${errorText(error)}. Tell the user.`,
       );
     }
     return approved ? true : deny(`The user said no to ${request.tool}. Don't retry it as is.`);
@@ -108,9 +107,7 @@ export function createPolicy(options: PolicyOptions): Policy {
 
       const parsed = tool.parameters.safeParse(input);
       if (!parsed.success) {
-        const issues = parsed.error.issues
-          .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
-          .join("; ");
+        const issues = formatIssues(parsed.error.issues, "message").join("; ");
         return deny(`Bad arguments for ${tool.name}: ${issues}. Fix them and retry.`);
       }
       const args = parsed.data as Record<string, unknown>;
@@ -139,7 +136,7 @@ export function createPolicy(options: PolicyOptions): Policy {
         cost = (await tool.costMicroUsd?.(args)) ?? Number.NaN;
       } catch (error) {
         return deny(
-          `${tool.name} has no valid cost estimate (${errorMessage(error)}), so it can't run. Tell the user.`,
+          `${tool.name} has no valid cost estimate (${errorText(error)}), so it can't run. Tell the user.`,
         );
       }
       if (!Number.isFinite(cost) || cost < 0)

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { formatIssues } from "./util";
 
 export type Result<T, E> =
   | { readonly ok: true; readonly value: T }
@@ -22,9 +23,7 @@ export function checkToolOutput(
     return {
       ok: false,
       error: {
-        issues: parsed.error.issues.map(
-          (issue) => `${issue.path.map(String).join(".") || "(root)"}: ${issue.code}`,
-        ),
+        issues: formatIssues(parsed.error.issues, "code"),
       },
     };
   }

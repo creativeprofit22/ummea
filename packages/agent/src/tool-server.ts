@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { checkToolOutput, WITHHELD_OUTPUT_TEXT } from "./output-check";
 import { assertValidTools, type AgentTool, type ToolImage } from "./tool";
+import { asRecord, errorText, formatIssues } from "./util";
 
 // Serves AgentTools as an in-process MCP server: the Agent SDK calls `connect` with its own
 // transport and relays Claude Code's JSON-RPC messages through it.
@@ -49,9 +50,6 @@ const INTERNAL_ERROR = -32603;
 
 type RpcId = string | number;
 type Message = { readonly id?: unknown; readonly method?: unknown; readonly params?: unknown };
-
-const asRecord = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 
 const text = (body: string, isError = false): ToolCallResult =>
   isError
@@ -120,10 +118,8 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
     if (!tool) return text(`Unknown tool "${name}".`, true);
     const parsed = tool.parameters.safeParse(params.arguments ?? {});
     if (!parsed.success) {
-      const issues = parsed.error.issues.map(
-        (issue) => `${issue.path.map(String).join(".") || "(root)"}: ${issue.message}`,
-      );
-      return text(`Invalid arguments for "${name}": ${issues.join("; ")}`, true);
+      const issues = formatIssues(parsed.error.issues, "message").join("; ");
+      return text(`Invalid arguments for "${name}": ${issues}`, true);
     }
     const controller = new AbortController();
     running.set(id, controller);
@@ -150,7 +146,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
         .then((returned) => toResult(tool, returned));
       result = await Promise.race([ran, stopped]);
     } catch (error) {
-      result = text(error instanceof Error ? error.message : String(error), true);
+      result = text(errorText(error), true);
     } finally {
       clearTimeout(timer);
       running.delete(id);
@@ -217,7 +213,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
             ? { code: known.code, message: String(known.message) }
             : {
                 code: INTERNAL_ERROR,
-                message: error instanceof Error ? error.message : String(error),
+                message: errorText(error),
               },
       };
     }
@@ -230,7 +226,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
       next.onmessage = (message) => {
         handle(message).catch((error: unknown) => {
           const method = String(asRecord(message).method);
-          const reason = error instanceof Error ? error.message : String(error);
+          const reason = errorText(error);
           console.error(`tool server: reply to ${method} failed: ${reason}`);
         });
       };

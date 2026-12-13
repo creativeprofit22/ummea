@@ -1,5 +1,6 @@
 import type { QueryFn, QueryOptions } from "../run";
 import type { JsonRpcTransport } from "../tool-server";
+import { asRecord } from "../util";
 
 // Stands in for the Agent SDK's `query` and Claude Code: it connects to the in-process tool
 // servers the way the SDK does, plays scripted model turns, asks `canUseTool` before every tool
@@ -38,9 +39,6 @@ export interface FakeClaudeCode {
   readonly query: QueryFn;
   readonly runs: FakeRun[];
 }
-
-const asRecord = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 
 function rpcClient() {
   const pending = new Map<number, (reply: Record<string, unknown>) => void>();
