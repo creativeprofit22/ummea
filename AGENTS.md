@@ -53,7 +53,7 @@
   - What is missing, not how to build it. Then tell the owner the file name.
 - Keep the local workaround until the fix ships, marked `uimaxxxing gap: <short name>`.
 - When asked for gaps, give two lists: uimaxxxing gaps (request files) and app gaps (fixed here).
-- Enforcement hook (enable once the UI folder exists, in FOUND-1 or the first UI phase):
+- Enforcement hook (enabled in .gg/hooks.json):
   - Edit time: a `preEdit` rule in local `.gg/hooks.json` runs `node C:/ggcoder-projects/uimaxxxing/tools/preflight/preflight.mjs gate --path {path}`, with `paths` set to the UI folder (e.g. `^apps/desktop/src/views/`).
   - Commit time: the `commit-msg` hook runs `preflight.mjs verify --staged --msg <file>`; non-visual commits carry `Design-record: none <reason>`.
   - It is a local guard, not an extra approval step; its run folders live in git-ignored `.gg/runs/`.
@@ -174,47 +174,19 @@ verification floor for **ummea**. Invoke it for:
 - `/ref-ui --refs A=<url>#selector B=<url>#selector --mode remix --traits "..."` — capture one contract per label, gate each selected label, and aggregate the label gates.
 - `/ref-ui --contract .gg/reference-ui/<id>/contract.json --verify <dev-url> --selector <css>` — re-run the reference gate.
 
-For missing prerequisites or changed setup facts, read the existing
-`C:/ggcoder-projects/uimaxxxing/commands/setup-polish.md` workflow internally: inspect, reuse,
-propose missing preparation, approve consequential operations, configure, verify,
-and resume the original request. Use its internal-continuation input branch: carry
-the inspected project root and setup-relevant facts explicitly; retain the original
-request separately for resumption, not as setup arguments. `/setup-polish` remains the explicit setup/refresh
-shortcut; no mandatory command sequence. Discover supported host tools rather than
-assuming `/setup-eyes` exists. Distinguish configured instructions from render verified
-readiness. Setup does not authorize UI edits or adoption; curated refreshes require
-a narrow approved diff. Cancellation preserves existing files.
-
 ### When to use the polish loop (automatically, without being asked)
 
-Use the same `.gg/commands/polish.md` instructions for normal conversation;
-no slash syntax or synthetic argument section is required. Classify by primary outcome
-before triggers: blank or vague requests diagnose one bounded journey and recommend
-one-or-zero changes; no app or style-pack writes before approval. An explanation-only
-question stays inspection and explanation unless changes are requested. Narrow directed
-work stays narrow. Reuse valid same-scope approval, including identical journey scope;
-planning is not implementation approval. New scope and stricter specialist gates still
-need approval. Pass original request, surface, constraints, approval scope, and expected
-evidence internally; journey-plus-component work remains journey-led. Read canonical
-`C:/ggcoder-projects/uimaxxxing/commands/ref-ui.md` for source-backed components and
-`C:/ggcoder-projects/uimaxxxing/commands/asset.md` for ordinary scratch art using local recipes.
-Read `C:/ggcoder-projects/uimaxxxing/commands/perf-ui.md` for explicit performance plans and
-`C:/ggcoder-projects/uimaxxxing/commands/ingest-spec.md` for supplied-spec planning; neither authorizes
-product code. Read `C:/ggcoder-projects/uimaxxxing/commands/blueprint.md` for product-wide, whole-app,
-structure, or information-architecture requests; its recommendations are not
-implementation approval. Specialists return result, retained approval scope, artifacts, verification
-evidence, and unresolved gates internally. No unrelated source search for asset recipes;
-ordinary measured performance fixes requested as implementation stay scoped in polish.
-
-Use installed probes with `UIMAXXXING_EYES_NO_INSTALL=1`, inspect scripts before
-starting them, and verify the explicit local target serves the intended root. Missing
-browser or target support is a capability gap, not permission to install or claim readiness.
+Follow `.gg/commands/polish.md` for normal conversation too, no slash syntax
+needed; it covers scope, approval reuse, setup (`setup-polish.md`) and when to
+read the uimaxxxing specialist commands (`ref-ui`, `asset`, `perf-ui`,
+`ingest-spec`, `blueprint`). A missing browser or target is a capability gap,
+not permission to install or claim readiness.
 
 Within those boundaries, reach for the polish instructions or underlying eyes when:
 
 <!-- BEGIN: polish-triggers -->
 
-- `apps/desktop/src/views/main/styles/` is where CSS lives — the verification floor (`tsc`, `build`, `visual.mjs`, `measure-density.mjs`) runs after any edit here. uimaxxxing gap: desktop webview without dev server — until a served URL exists, the visual part of the floor is a drivah screenshot of the desktop window at 2560×1440, inspected.
+- `apps/desktop/src/views/main/styles/` (not created yet) is where CSS lives — the verification floor (`tsc`, `build`, `visual.mjs`, `measure-density.mjs`) runs after any edit here. uimaxxxing gap: desktop webview without dev server — until a served URL exists, the visual part of the floor is a drivah screenshot of the desktop window at 2560×1440, inspected.
 - Interactive surfaces live under `apps/desktop/src/views/main/` — touching a `button`, `[role]`, or form control triggers `affordance.mjs`. For touch surfaces add `--pointer coarse`. Every control needs a unique accessible name: drivah and the in-app agent are first-class users.
 - Data-bearing surfaces (card / list / table / panel) live under `apps/desktop/src/views/main/` — adding or removing one triggers `states.mjs --url <preview-url>` (read `verdicts`; grep `hints` never decide).
 - Tokens live in `apps/desktop/src/views/main/styles/tokens/` (not created yet) — adding or renaming a token triggers `design-system.mjs`.
@@ -263,7 +235,7 @@ asset manifest.
 
 ### Cascade contract
 
-The CSS cascade entry is **`apps/desktop/src/views/main/index.css`**. Read it before adding any new
+The CSS cascade entry is **`apps/desktop/src/views/main/index.css`** (not created yet; create it with the first stylesheet). Read it before adding any new
 rule — its `@layer` / `@import` order decides which layer your declaration
 belongs in.
 
@@ -300,3 +272,16 @@ If a polish pass needs a probe that doesn't exist, surface the tradeoff
 inline (same protocol as `## Eyes` escalation). Don't guess at visual
 fidelity — log a `wish` with `ggcoder eyes log wish "<gap>"` and either
 build the probe or fall back with the user's approval.
+
+<!-- gg:init:start -->
+
+ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@ummea/agent` packages).
+
+- FFmpeg: on Windows, tests and the app fetch a pinned, hash-checked build into git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`); elsewhere set `UMMEA_FFMPEG_DIR` to a folder with ffmpeg and ffprobe. Never rely on a system FFmpeg on Windows.
+- The desktop typecheck needs `electrobun prepare` first; use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
+- Timeline changes go through `@ummea/core` commands applied by the journal (`apps/desktop/src/bun/journal.ts`); mutating project state directly skips undo and history.
+- The AssemblyAI key lives in the OS keychain (`bun scripts/set-assemblyai-key.ts < key.txt`), not in `.env`.
+- The startup bench (`apps/desktop/scripts/startup.ts`) needs `bunx electrobun build --env=dev` in `apps/desktop` first.
+- The pre-commit hook rejects staged files that also have unstaged changes; stage or stash them first.
+
+<!-- gg:init:end -->
