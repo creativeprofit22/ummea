@@ -187,6 +187,18 @@ describe("video graph", () => {
     expect(p.measureArgs()).toBeNull();
   });
 
+  test("encoder threads and metadata stay fixed whatever threads is passed", () => {
+    const p = plan([{ id: id(20), kind: "video", items: [clip(30, 0, 60)] }]);
+    const encoderThreads = (args: string[]) => args[args.lastIndexOf("-threads") + 1];
+    const two = p.args({ threads: 2 });
+    const sixteen = p.args({ threads: 16 });
+    expect(two[two.indexOf("-filter_complex_threads") + 1]).toBe("2");
+    expect(sixteen[sixteen.indexOf("-filter_complex_threads") + 1]).toBe("16");
+    expect(encoderThreads(two)).toBe(encoderThreads(sixteen));
+    expect(encoderThreads(p.args())).toBe(encoderThreads(two));
+    expect(two.join(" ")).toContain("-fflags +bitexact -map_metadata -1");
+  });
+
   test("graphics input only when graphics or captions are visible", () => {
     const base: Track = { id: id(20), kind: "video", items: [clip(30, 0, 60)] };
     expect(plan([base]).graphics).toBeNull();

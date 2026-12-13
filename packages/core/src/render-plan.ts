@@ -39,6 +39,8 @@ export const LOUDNESS_RANGE_LU = 11;
 export const DRAFT_SHORT_SIDE = 540;
 export const AUDIO_BITRATE = "192k";
 export const OUTPUT_SAMPLE_RATE = 48_000;
+// libx264 output depends on its thread count, so it stays fixed for the same bytes on every machine.
+export const ENCODER_THREADS = 6;
 // Speech level the ducking depth is computed against, and the fixed ratio (supa ducking-intent.ts).
 const REFERENCE_SPEECH_DBFS = -18;
 const DUCK_RATIO = 8;
@@ -723,11 +725,16 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
         "[vout]",
         ...(a ? ["-map", "[amix]", "-c:a", "aac", "-b:a", AUDIO_BITRATE] : []),
         ...(quality === "draft" ? draftCodecArgs() : encoderCodecArgs(encoder)),
-        ...(threads ? ["-threads", String(threads)] : []),
+        "-threads",
+        String(ENCODER_THREADS),
         "-t",
         dur,
         "-movflags",
         "+faststart",
+        "-fflags",
+        "+bitexact",
+        "-map_metadata",
+        "-1",
         "-y",
         outPath,
       ];

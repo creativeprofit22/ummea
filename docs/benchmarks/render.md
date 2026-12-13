@@ -161,6 +161,31 @@ vs export: Stopped after 10 of 10 runs.
 4 runs re-done because the machine was busy.
 ```
 
+## RENDER-DET rerun (same bytes on every machine)
+
+Decision: renders are byte-identical across machines for the software encoder. The libx264 `-threads` is fixed at 6 (`ENCODER_THREADS`) instead of cores / 2; `-filter_complex_threads` still follows the machine, which does not change filter output. Output adds `-fflags +bitexact -map_metadata -1`, so the MP4 has no FFmpeg version string and no input metadata. Hardware encoders (`h264_nvenc`, `h264_mf`) still differ by machine and driver. Check: two libx264 encodes with `-filter_complex_threads` 2 and 12 gave the same SHA-256.
+
+This PC already ran libx264 at 6 threads, so no speed change was expected here; machines with more than 12 threads lose some draft speed. Same fixture as MOTION-4. The machine was busy (11 runs re-done), so the draft rise against MOTION-4 (14 s) is not a tested result.
+
+```text
+**No clear answer: blur is between 151% higher and 69% higher on renderMs than draft (not sure). blur and export score the same on renderMs: any difference is under 65% (sure).**
+
+| Item | blur | vs draft | vs export |
+|---|---|---|---|
+| All items (tested) | 37 s | ❔ not sure (−151 to −69%) | ⚪ about even |
+| timeline-60s-1080x1920 | 37 s | 🔴 **116% higher** (draft 17 s) | ⚪ about even (export 29 s) |
+
+| Reading | draft | export | blur |
+|---|---|---|---|
+| Wall time | 17 s | 29 s | 37 s |
+| CPU time | 86 s | 129 s | 140 s |
+| Peak memory | 620 MB | 1,864 MB | 2,023 MB |
+
+vs draft: Stopped after 9 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+11 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
+```
+
 ## Loudness
 
 Target -16 LUFS, true peak -1 dBTP (the style preset's `mix`). Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):
