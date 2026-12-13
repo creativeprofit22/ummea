@@ -75,6 +75,9 @@ export function createPolicy(options: PolicyOptions): Policy {
   for (const root of options.roots) {
     if (normalisePath(root) === null) throw new Error(`Policy root "${root}" is not absolute.`);
   }
+  const { budget, projectId } = options;
+  if (budget && projectId === undefined) throw new Error("Policy budget needs a projectId.");
+  const account = budget && projectId !== undefined ? { budget, projectId } : undefined;
 
   const askUser = async (
     request: AskRequest,
@@ -125,8 +128,7 @@ export function createPolicy(options: PolicyOptions): Policy {
       const cost = tool.costMicroUsd?.(args) ?? Number.NaN;
       if (!Number.isFinite(cost) || cost < 0)
         return deny(`${tool.name} has no valid cost estimate, so it can't run. Tell the user.`);
-      const projectId = options.projectId;
-      const state = projectId !== undefined ? options.budget?.get(projectId) : undefined;
+      const state = account?.budget.get(account.projectId);
       const limit = state?.limitMicroUsd ?? 0;
       const spent = state?.spentMicroUsd ?? 0;
       if (spent + cost > limit) {
@@ -136,7 +138,7 @@ export function createPolicy(options: PolicyOptions): Policy {
         );
         if (answer !== true) return answer;
       }
-      if (projectId !== undefined && cost > 0) options.budget?.charge(projectId, cost);
+      if (account && cost > 0) account.budget.charge(account.projectId, cost);
       return allow;
     },
   };

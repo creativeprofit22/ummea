@@ -201,6 +201,11 @@ describe("createPolicy", () => {
   it("rejects relative roots", () => {
     expect(() => createPolicy({ tools, roots: ["film"] })).toThrow("not absolute");
   });
+
+  it("rejects a budget without a projectId", () => {
+    const budget = memoryBudget(500_000);
+    expect(() => createPolicy({ tools, roots, budget })).toThrow("needs a projectId");
+  });
 });
 
 describe("isInside", () => {
