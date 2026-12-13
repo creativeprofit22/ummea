@@ -68,6 +68,11 @@ const craftNames = Object.keys(CRAFT_DOCS) as [keyof typeof CRAFT_DOCS, ...strin
 
 const uuid = z.uuid();
 const failed = (content: string): ToolReturn => ({ content, isError: true });
+
+const jpegImage = async (path: string): Promise<ToolImage> => ({
+  data: Buffer.from(await Bun.file(path).bytes()).toString("base64"),
+  mimeType: "image/jpeg",
+});
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const fps = (s: Sequence) => s.rate.numerator / s.rate.denominator;
 const endFrame = (s: Sequence) =>
@@ -218,10 +223,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         });
         if (!existsSync(out))
           throw new Error(`No frame at ${round2(tS)} s. Pick a time inside the media.`);
-        images.push({
-          data: Buffer.from(await Bun.file(out).bytes()).toString("base64"),
-          mimeType: "image/jpeg",
-        });
+        images.push(await jpegImage(out));
       }
       return images;
     } finally {
@@ -348,10 +350,9 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       }),
   });
 
-  const sourceSchema = z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() }),
-    z.object({ kind: z.literal("asset"), assetId: uuid }),
-  ]);
+  const draftSource = z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() });
+  const assetSource = z.object({ kind: z.literal("asset"), assetId: uuid });
+  const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
 
   function notesFor(result: MediaAnalysis, cutsS: number[], durationS: number | null): string[] {
     const notes: string[] = [];
@@ -451,23 +452,106 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const differs = (a: Region, b: Region) =>
     a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
 
+  const frameSourceSchema = z.discriminatedUnion("kind", [
+    draftSource.extend({
+      frames: z.array(z.int().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
+    }),
+    assetSource.extend({
+      seconds: z.array(z.number().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
+    }),
+    z.object({ kind: z.literal("sheet"), assetId: uuid }),
+  ]);
+  type FrameSource = z.infer<typeof frameSourceSchema>;
+  type SourceOf<K extends FrameSource["kind"]> = Extract<FrameSource, { kind: K }>;
+  type View = { images: ToolImage[]; label: string; clamped: boolean };
+
+  const requested = (source: FrameSource) =>
+    source.kind === "sheet" ? 1 : (source.kind === "draft" ? source.frames : source.seconds).length;
+
+  async function sheetImages(
+    source: SourceOf<"sheet">,
+    signal: AbortSignal,
+  ): Promise<View | ToolReturn> {
+    const asset = pickAsset(load().project, source.assetId);
+    const sheet = (await analyse(asset.path, ["contactSheet"], signal)).contactSheet;
+    if (!sheet || isPartError(sheet))
+      return failed(`No contact sheet (${sheet?.error ?? "unknown"}). Try seconds instead.`);
+    return {
+      images: [await jpegImage(sheet.path)],
+      label: "contact sheet, 4x4 frames evenly spaced",
+      clamped: false,
+    };
+  }
+
+  async function draftImages(
+    source: SourceOf<"draft">,
+    take: number,
+    region: Region | undefined,
+    signal: AbortSignal,
+  ): Promise<View | ToolReturn> {
+    const wanted = source.frames.slice(0, take);
+    const d = await draft(source.sequenceId, signal);
+    const end = endFrame(d.sequence);
+    const past = wanted.find((f) => f >= end);
+    if (past !== undefined)
+      return failed(`Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`);
+    const { width: sw, height: sh } = d.sequence;
+    const fit = region && clampRegion(region, sw, sh);
+    if (fit === null) return outside(sw, sh);
+    const scale = d.size.width / sw;
+    const scaled =
+      fit &&
+      clampRegion(
+        {
+          x: fit.x * scale,
+          y: fit.y * scale,
+          width: fit.width * scale,
+          height: fit.height * scale,
+        },
+        d.size.width,
+        d.size.height,
+      );
+    const rate = fps(d.sequence);
+    // Floor to the millisecond so the seek never lands past the frame's start.
+    const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
+    return {
+      images: await grabAll(d.path, times, scaled ?? undefined, signal),
+      label: `draft r${d.revision} frames ${wanted.join(", ")}`,
+      clamped: !!fit && differs(fit, region!),
+    };
+  }
+
+  async function assetImages(
+    source: SourceOf<"asset">,
+    take: number,
+    region: Region | undefined,
+    signal: AbortSignal,
+  ): Promise<View | ToolReturn> {
+    const asset = pickAsset(load().project, source.assetId);
+    const wanted = source.seconds.slice(0, take);
+    let fit = region;
+    let clamped = false;
+    if (region) {
+      const size = (await analyse(asset.path, [], signal)).size;
+      if (size) {
+        const c = clampRegion(region, size.width, size.height);
+        if (c === null) return outside(size.width, size.height);
+        clamped = differs(c, region);
+        fit = c;
+      }
+    }
+    return {
+      images: await grabAll(asset.path, wanted, fit, signal),
+      label: `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`,
+      clamped,
+    };
+  }
+
   const viewFrames = defineTool({
     name: "view_frames",
     description: `See images: the draft at timeline frames, an asset at seconds, or an asset contact sheet. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${MAX_IMAGES_PER_RUN} per run.`,
     parameters: z.object({
-      source: z.discriminatedUnion("kind", [
-        z.object({
-          kind: z.literal("draft"),
-          sequenceId: uuid.optional(),
-          frames: z.array(z.int().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
-        }),
-        z.object({
-          kind: z.literal("asset"),
-          assetId: uuid,
-          seconds: z.array(z.number().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
-        }),
-        z.object({ kind: z.literal("sheet"), assetId: uuid }),
-      ]),
+      source: frameSourceSchema,
       region: regionSchema.optional(),
     }),
     effect: "read",
@@ -480,82 +564,27 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
             `Image budget used (${imageLimit} per run). Use measure or read_transcript instead.`,
           );
         // Reserve before awaiting so concurrent calls can't overspend the budget.
-        const take =
-          source.kind === "sheet"
-            ? 1
-            : Math.min((source.kind === "draft" ? source.frames : source.seconds).length, left);
+        const take = Math.min(requested(source), left);
         imagesSent += take;
         let refund = take;
         try {
-          let images: ToolImage[];
-          let label: string;
-          let clamped = false;
-          if (source.kind === "sheet") {
-            const asset = pickAsset(load().project, source.assetId);
-            const sheet = (await analyse(asset.path, ["contactSheet"], signal)).contactSheet;
-            if (!sheet || isPartError(sheet))
-              return failed(
-                `No contact sheet (${sheet?.error ?? "unknown"}). Try seconds instead.`,
-              );
-            images = [
-              {
-                data: Buffer.from(await Bun.file(sheet.path).bytes()).toString("base64"),
-                mimeType: "image/jpeg",
-              },
-            ];
-            label = "contact sheet, 4x4 frames evenly spaced";
-          } else if (source.kind === "draft") {
-            const wanted = source.frames.slice(0, take);
-            const d = await draft(source.sequenceId, signal);
-            const end = endFrame(d.sequence);
-            const past = wanted.find((f) => f >= end);
-            if (past !== undefined)
-              return failed(
-                `Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`,
-              );
-            const { width: sw, height: sh } = d.sequence;
-            const fit = region && clampRegion(region, sw, sh);
-            if (fit === null) return outside(sw, sh);
-            clamped = !!fit && differs(fit, region!);
-            const scale = d.size.width / sw;
-            const scaled =
-              fit &&
-              clampRegion(
-                {
-                  x: fit.x * scale,
-                  y: fit.y * scale,
-                  width: fit.width * scale,
-                  height: fit.height * scale,
-                },
-                d.size.width,
-                d.size.height,
-              );
-            const rate = fps(d.sequence);
-            // Floor to the millisecond so the seek never lands past the frame's start.
-            const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
-            images = await grabAll(d.path, times, scaled ?? undefined, signal);
-            label = `draft r${d.revision} frames ${wanted.join(", ")}`;
-          } else {
-            const asset = pickAsset(load().project, source.assetId);
-            const wanted = source.seconds.slice(0, take);
-            let fit = region;
-            if (region) {
-              const size = (await analyse(asset.path, [], signal)).size;
-              if (size) {
-                const c = clampRegion(region, size.width, size.height);
-                if (c === null) return outside(size.width, size.height);
-                clamped = differs(c, region);
-                fit = c;
-              }
-            }
-            images = await grabAll(asset.path, wanted, fit, signal);
-            label = `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`;
+          let view: View | ToolReturn;
+          switch (source.kind) {
+            case "sheet":
+              view = await sheetImages(source, signal);
+              break;
+            case "draft":
+              view = await draftImages(source, take, region, signal);
+              break;
+            case "asset":
+              view = await assetImages(source, take, region, signal);
+              break;
           }
+          if (typeof view === "string" || !("label" in view)) return view;
+          const { images, label, clamped } = view;
           imagesSent -= take - images.length;
           refund = 0;
-          const dropped =
-            source.kind !== "sheet" &&
-            (source.kind === "draft" ? source.frames : source.seconds).length > images.length;
+          const dropped = requested(source) > images.length;
           const budget = `${imageLimit - imagesSent} images left this run`;
           return {
             content: `${label}${region ? ", zoomed" : ""}${clamped ? " (region clamped to the frame)" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
