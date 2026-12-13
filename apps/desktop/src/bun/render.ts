@@ -18,7 +18,6 @@ import {
   type MediaInfo,
   type MotionBlur,
   type OverlayItem,
-  type Progress,
   type Project,
   type RenderPlan,
   type ReadonlyStylePreset,
@@ -50,7 +49,6 @@ export type RenderOptions = {
   // Loudness and export blur come from it; unset uses the default preset.
   style?: ReadonlyStylePreset;
   signal?: AbortSignal;
-  onProgress?: (progress: Progress) => void;
   onSpawn?: (pid: number) => void;
   // Unset: drafts get none, exports get the style's blur.
   motionBlur?: MotionBlur;
@@ -335,7 +333,6 @@ async function encodeOnce(
     belowNormal: true,
     stallMs: STALL_MS,
     ...(source ? { input: source.frames } : {}),
-    ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}),
   });
   return { plan, draws: source?.draws() ?? 0 };
