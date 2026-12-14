@@ -9,17 +9,28 @@ const everything = (f: string) =>
   f === ".oxlintrc.json" ||
   f === ".oxfmtrc.json";
 
+// desktop imports @ummea/agent; scripts import apps/desktop/src/bun (toolchain, secrets).
+const dependents: Record<string, string[]> = {
+  "packages/agent": ["apps/desktop"],
+  "apps/desktop": ["scripts"],
+};
+
 export function selectWorkspaces(
   changed: string[],
   workspaces: string[],
   diffFailed: boolean,
 ): string[] {
   if (diffFailed || changed.some(everything)) return workspaces;
-  return workspaces.filter((dir) =>
-    changed.some(
-      (f) => f.startsWith(`${dir}/`) || (dir === "scripts" && f.startsWith(".githooks/")),
+  const hit = new Set(
+    workspaces.filter((dir) =>
+      changed.some(
+        (f) => f.startsWith(`${dir}/`) || (dir === "scripts" && f.startsWith(".githooks/")),
+      ),
     ),
   );
+  // Dependents of a changed workspace can break too; follow the edges transitively.
+  for (const dir of hit) for (const dep of dependents[dir] ?? []) hit.add(dep);
+  return workspaces.filter((dir) => hit.has(dir));
 }
 
 export function listWorkspaces(): string[] {

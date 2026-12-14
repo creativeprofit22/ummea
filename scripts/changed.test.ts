@@ -39,3 +39,14 @@ test("script or hook changes select scripts", () => {
   expect(selectWorkspaces(["scripts/changed.ts"], withScripts, false)).toEqual(["scripts"]);
   expect(selectWorkspaces([".githooks/pre-push"], withScripts, false)).toEqual(["scripts"]);
 });
+
+test("a change pulls in the workspaces that depend on it", () => {
+  const ws = ["apps/desktop", "packages/agent", "packages/core"];
+  expect(selectWorkspaces(["packages/agent/src/cost.ts"], ws, false)).toEqual([
+    "apps/desktop",
+    "packages/agent",
+  ]);
+  expect(
+    selectWorkspaces(["apps/desktop/src/bun/toolchain.ts"], [...ws, "scripts"], false),
+  ).toEqual(["apps/desktop", "scripts"]);
+});
