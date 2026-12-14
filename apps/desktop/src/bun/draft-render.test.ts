@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { DEFAULT_STYLE_PRESET, type Project, type Sequence } from "@ummea/core";
+import { DEFAULT_STYLE_PRESET, resolveStylePreset, type Project, type Sequence } from "@ummea/core";
 import { createDraftRenderer, draftName } from "./draft-render";
 import type { Snapshot } from "./journal";
 import * as renderModule from "./render";
@@ -102,4 +102,9 @@ test("the first draft sweeps part files older than an hour and keeps younger one
   expect(left).not.toContain("r0-seq-x.old.part.mp4");
   expect(left).toContain("r0-seq-x.live.part.mp4");
   expect(left).toContain(basename(drafted.path));
+});
+
+test("a type preset change gives a new draft name", () => {
+  const anton = resolveStylePreset({ type: { roles: { display: "Anton" } } });
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", anton));
 });

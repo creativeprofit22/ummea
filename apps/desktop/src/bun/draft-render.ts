@@ -25,7 +25,7 @@ interface DraftRendererDeps {
 
 // Drafts persist across launches, so the name carries everything besides the timeline that render() reads.
 export function draftName(revision: number, sequenceId: string, style: ReadonlyStylePreset) {
-  const key = JSON.stringify([RENDER_RECIPE_VERSION, DEFAULT_BUILD, style.mix]);
+  const key = JSON.stringify([RENDER_RECIPE_VERSION, DEFAULT_BUILD, style.mix, style.type]);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
   return `r${revision}-${sequenceId}-${hash}`;
 }
