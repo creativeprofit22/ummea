@@ -367,6 +367,7 @@ describe("keyframes", () => {
     ]);
     expect(firstPath(withKeys([key(0, 0, { easing: "wobbly" })]))).toEqual([...at, 0, "easing"]);
     expect(firstPath(withKeys([key(0, 0, { easing: "steps(0)" })]))).toEqual([...at, 0, "easing"]);
+    expect(issues(withKeys([key(0, 0, { easing: "wobbly" })]))[0]!.message).toContain("easeInOut");
   });
   const media = ["sequences", 0, "tracks", 0, "items"];
   test("accepts scale, position and rotation keys on video and image items", () => {

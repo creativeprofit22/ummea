@@ -25,6 +25,8 @@ export const EASINGS: Readonly<Record<EasingName, string>> = {
   strong: "spring(0.65,400)",
 };
 
+export const EASING_HELP = `${Object.keys(EASINGS).join(", ")}, or cubicBezier(x1,y1,x2,y2), spring(bounce,ms) or steps(n[,true])`;
+
 const isEasingName = (s: string): s is EasingName => Object.hasOwn(EASINGS, s);
 
 const clampTo = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);

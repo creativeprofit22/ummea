@@ -42,5 +42,6 @@ export {
   resolveStylePreset,
 } from "./style-preset";
 export { sampleKeyframes, transformAt } from "./keyframes";
+export { EASING_HELP } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";
 export { MOTION_PRESET_NAMES, motionChoiceSchema, motionPresetCommands } from "./motion-presets";

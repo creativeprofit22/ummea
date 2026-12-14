@@ -10,6 +10,7 @@ import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
+  EASING_HELP,
   PUNCH_IN,
   commandSchema,
   framesToSeconds,
@@ -346,7 +347,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       cutFrames: z.array(z.number()).min(1).max(500),
       zoomPermille: z.number().optional(),
       rampFrames: z.int().min(0).max(600).optional(),
-      easing: z.string().min(1).max(200).optional(),
+      easing: z.string().min(1).max(200).describe(EASING_HELP).optional(),
     }),
     toCommands: ({ sequenceId, trackId, cutFrames, ...options }, project) => {
       const sequence = resolveSequence(project, sequenceId);

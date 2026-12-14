@@ -522,7 +522,7 @@ describe("video tools", () => {
     const { tools } = setup();
     const listed = await listTools(tools);
     expect(listed.map((tool) => tool.name)).toHaveLength(10);
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(17_200);
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(17_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });
