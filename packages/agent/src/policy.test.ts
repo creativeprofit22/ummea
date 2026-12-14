@@ -256,6 +256,64 @@ describe("createPolicy", () => {
     });
   });
 
+  it("denies a negative cost estimate without asking or charging", async () => {
+    const refund = defineTool({
+      name: "refund",
+      description: "Bad estimate.",
+      parameters: z.object({}),
+      effect: "read",
+      tier: "budget",
+      costMicroUsd: () => -1,
+      execute: ok,
+    });
+    const budget = memoryBudget(100_000);
+    const { asked, ask } = recordingAsk(true);
+    const policy = createPolicy({ tools: [refund], projectId: "p", roots, budget, ask });
+    expect(await policy.decide("refund", {}, signal)).toEqual({
+      behavior: "deny",
+      message: "refund has no valid cost estimate, so it can't run. Tell the user.",
+    });
+    expect(asked).toHaveLength(0);
+    expect(budget.spent()).toBe(0);
+  });
+
+  it("allows a free budget job at a zero limit without asking or charging", async () => {
+    const free = defineTool({
+      name: "free",
+      description: "Free job.",
+      parameters: z.object({}),
+      effect: "read",
+      tier: "budget",
+      costMicroUsd: () => 0,
+      execute: ok,
+    });
+    const budget = memoryBudget(0);
+    const { asked, ask } = recordingAsk(false);
+    const policy = createPolicy({ tools: [free], projectId: "p", roots, budget, ask });
+    expect(await policy.decide("free", {}, signal)).toEqual({
+      behavior: "allow",
+      updatedInput: {},
+    });
+    expect(asked).toHaveLength(0);
+    expect(budget.spent()).toBe(0);
+  });
+
+  it("denies an over-budget job when no one can be asked", async () => {
+    const budget = memoryBudget(0);
+    const policy = createPolicy({ tools, projectId: "p", roots, budget });
+    const decision = await policy.decide("generate", { seconds: 1 }, signal);
+    expect(decision.behavior === "deny" && decision.message).toContain("needs the user's OK");
+    expect(budget.spent()).toBe(0);
+  });
+
+  it("names the first path outside the roots", async () => {
+    const policy = createPolicy({ tools, roots });
+    expect(await policy.decide("draft_render", { out: "D:/x.mp4" }, signal)).toEqual({
+      behavior: "deny",
+      message: "Path not allowed: D:/x.mp4. Use a path inside the project or app data folder.",
+    });
+  });
+
   it("rejects relative roots", () => {
     expect(() => createPolicy({ tools, roots: ["film"] })).toThrow("not absolute");
   });
