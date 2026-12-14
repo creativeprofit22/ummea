@@ -32,6 +32,7 @@ export function draftName(revision: number, sequenceId: string, style: ReadonlyS
     style.mix,
     style.type,
     style.colour.grade,
+    style.layout,
   ]);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
   return `r${revision}-${sequenceId}-${hash}`;

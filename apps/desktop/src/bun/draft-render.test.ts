@@ -117,6 +117,11 @@ test("a grade change gives a new draft name", () => {
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", warm));
 });
 
+test("a layout change gives a new draft name", () => {
+  const narrow = resolveStylePreset({ layout: { maxTextWidth: 0.5 } });
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", narrow));
+});
+
 test("the draft render gets the cache folder for grade LUTs", async () => {
   const seen: { cacheDir?: string } = {};
   await fakeRender("cache-dir", seen)(undefined, new AbortController().signal);
