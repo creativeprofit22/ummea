@@ -30,10 +30,20 @@ export async function timeEdit(file: string, steps: Step[]): Promise<string[]> {
     const loopStart = performance.now();
     for (const step of steps) {
       const start = performance.now();
-      const proc = Bun.spawn(step.cmd, { stdout: "ignore", stderr: "ignore" });
-      const code = await proc.exited;
-      if (code !== 0)
-        throw new Error(`edit-timing: step "${step.name}" failed with exit code ${code}`);
+      const proc = Bun.spawn(step.cmd, { stdout: "ignore", stderr: "pipe" });
+      // Drain stderr while waiting so a chatty step can't fill the pipe and hang.
+      const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+      if (code !== 0) {
+        const tail = stderr
+          .split(/\r?\n/)
+          .filter((l) => l.trim())
+          .slice(-5)
+          .join("\n")
+          .slice(-500);
+        throw new Error(
+          `edit-timing: step "${step.name}" failed with exit code ${code}${tail ? `\n${tail}` : ""}`,
+        );
+      }
       lines.push(`BENCH ${step.name}Ms=${Math.round(performance.now() - start)}`);
     }
     lines.push(`BENCH editLoopMs=${Math.round(performance.now() - loopStart)}`);
