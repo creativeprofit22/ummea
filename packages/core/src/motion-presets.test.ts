@@ -4,7 +4,6 @@ import {
   MOTION_PRESET_NAMES,
   applyCommands,
   compileRenderPlan,
-  createFrameRate,
   motionPresetCommands,
   punchInCommands,
   transformAt,
@@ -12,8 +11,9 @@ import {
   type MediaInfo,
   type Project,
   type Transform,
-  type TimelineItem,
 } from "./index";
+import { createFrameRate } from "./time";
+import type { TimelineItem } from "./timeline";
 import { parseEasing } from "./motion";
 import {
   MOTION_PRESETS,

@@ -140,7 +140,7 @@ function requireReducedRate(rate: FrameRate): void {
   }
 }
 
-export function rateOf(time: RationalTime): FrameRate {
+function rateOf(time: RationalTime): FrameRate {
   return { numerator: time.rateNumerator, denominator: time.rateDenominator };
 }
 

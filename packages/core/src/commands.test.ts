@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { CommandError, applyCommand, applyCommands, type Command, type Project } from "./index";
+import { CommandError, applyCommand } from "./commands";
+import { applyCommands, type Command, type Project } from "./index";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });

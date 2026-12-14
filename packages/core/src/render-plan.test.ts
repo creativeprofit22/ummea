@@ -9,8 +9,8 @@ import {
   type MediaInfo,
   type Project,
   type Track,
-  type TimelineItem,
 } from "./index";
+import type { TimelineItem } from "./timeline";
 import { punchInCommands } from "./punch-in";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
