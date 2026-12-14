@@ -67,7 +67,7 @@ export function claudeCodeEnv(base: Env, configDir: string): Record<string, stri
   return env;
 }
 
-async function readJson(path: string): Promise<Record<string, unknown>> {
+async function readPackageJson(path: string): Promise<Record<string, unknown>> {
   return (await Bun.file(path).json()) as Record<string, unknown>;
 }
 
@@ -79,7 +79,7 @@ export const SHIPPED_DIR = "claude";
 // The installed platform package folder, at the pinned versions; the build copies it from here.
 export async function claudeCodePackageDir(fromDir: string): Promise<string> {
   const sdkDir = dirname(Bun.resolveSync(SDK, fromDir));
-  const sdkVersion = (await readJson(join(sdkDir, "package.json"))).version;
+  const sdkVersion = (await readPackageJson(join(sdkDir, "package.json"))).version;
   if (sdkVersion !== CLAUDE_AGENT_SDK_VERSION) {
     throw new Error(`${SDK} is ${String(sdkVersion)}, expected ${CLAUDE_AGENT_SDK_VERSION}.`);
   }
@@ -93,7 +93,7 @@ export async function claudeCodePackageDir(fromDir: string): Promise<string> {
 }
 
 async function binaryIn(dir: string): Promise<string> {
-  const { name, version } = await readJson(join(dir, "package.json"));
+  const { name, version } = await readPackageJson(join(dir, "package.json"));
   if (name !== PLATFORM_PACKAGE || version !== CLAUDE_AGENT_SDK_VERSION) {
     throw new Error(
       `${dir} holds ${String(name)} ${String(version)}, expected ${PLATFORM_PACKAGE} ${CLAUDE_AGENT_SDK_VERSION}.`,
