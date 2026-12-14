@@ -195,6 +195,36 @@ function retryAfterMs(response: Response): number | null {
   return value && /^\d+$/.test(value) ? Number(value) * 1000 : null;
 }
 
+function retryWaitMs(response: Response, backoff: number, capMs: number): number {
+  const after = retryAfterMs(response);
+  return after === null ? backoff : Math.min(after, capMs);
+}
+
+const REJECTED_STATUSES: Record<number, TranscriptErrorCode> = {
+  401: "assemblyai_key_rejected",
+  403: "assemblyai_key_rejected",
+};
+
+// The error a non-2xx status ends with, or null when 429 and 5xx should be retried.
+function failureCode(status: number): TranscriptErrorCode | null {
+  const rejected = REJECTED_STATUSES[status];
+  if (rejected) return rejected;
+  return status === 429 || status >= 500 ? null : "assemblyai_failed";
+}
+
+async function readResponseJson(response: Response, maxBytes: number): Promise<unknown> {
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > maxBytes) throw new TranscriptError("assemblyai_failed");
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new TranscriptError("assemblyai_failed");
+  }
+}
+
+type RequestBody = { data: BodyInit; type: string };
+type Attempt = { done: true; value: unknown } | { done: false; wait: number };
+
 type ClientOptions = {
   base: string;
   authorization: string;
@@ -238,52 +268,61 @@ function createClient({
       signal?.addEventListener("abort", onAbort, { once: true });
     });
 
+  const throwIfStopped = () => {
+    const stop = stopReason();
+    if (stop) throw stop;
+  };
+
+  const fetchOnce = (method: string, path: string, body?: RequestBody) => {
+    const deadline = AbortSignal.timeout(Math.max(1, deadlineAt - performance.now()));
+    const headers: Record<string, string> = body
+      ? { authorization, "content-type": body.type }
+      : { authorization };
+    return doFetch(`${base}${path}`, {
+      method,
+      headers,
+      body: body?.data,
+      redirect: "manual",
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    });
+  };
+
+  // One try: the parsed body, or how long to wait before the next try.
+  async function attempt(
+    method: string,
+    path: string,
+    maxBytes: number,
+    body: RequestBody | undefined,
+    backoff: number,
+  ): Promise<Attempt> {
+    try {
+      const response = await fetchOnce(method, path, body);
+      if (response.ok) return { done: true, value: await readResponseJson(response, maxBytes) };
+      await response.body?.cancel().catch(() => {});
+      const code = failureCode(response.status);
+      if (code) throw new TranscriptError(code);
+      return { done: false, wait: retryWaitMs(response, backoff, timing.retryAfterCapMs) };
+    } catch (error) {
+      if (error instanceof TranscriptError) throw error;
+      throwIfStopped();
+      return { done: false, wait: backoff }; // network error
+    }
+  }
+
   // One request with retries for 429, 5xx and network errors.
   async function send(
     method: string,
     path: string,
     maxBytes: number,
-    body?: { data: BodyInit; type: string },
+    body?: RequestBody,
   ): Promise<unknown> {
     let backoff = timing.backoffBaseMs;
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const stop = stopReason();
-      if (stop) throw stop;
-      const deadline = AbortSignal.timeout(Math.max(1, deadlineAt - performance.now()));
-      const headers: Record<string, string> = { authorization };
-      if (body) headers["content-type"] = body.type;
-      let wait: number | null = null;
-      try {
-        const response = await doFetch(`${base}${path}`, {
-          method,
-          headers,
-          body: body?.data,
-          redirect: "manual",
-          signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-        });
-        const status = response.status;
-        if (status >= 200 && status < 300) {
-          const bytes = await response.arrayBuffer();
-          if (bytes.byteLength > maxBytes) throw new TranscriptError("assemblyai_failed");
-          try {
-            return JSON.parse(new TextDecoder().decode(bytes));
-          } catch {
-            throw new TranscriptError("assemblyai_failed");
-          }
-        }
-        await response.body?.cancel().catch(() => {});
-        if (status === 401 || status === 403) throw new TranscriptError("assemblyai_key_rejected");
-        if (status !== 429 && status < 500) throw new TranscriptError("assemblyai_failed");
-        const after = retryAfterMs(response);
-        wait = after === null ? backoff : Math.min(after, timing.retryAfterCapMs);
-      } catch (error) {
-        if (error instanceof TranscriptError) throw error;
-        const stop = stopReason();
-        if (stop) throw stop;
-        wait = backoff; // network error
-      }
-      if (attempt === MAX_ATTEMPTS) break;
-      await pause(wait);
+    for (let tries = 1; tries <= MAX_ATTEMPTS; tries++) {
+      throwIfStopped();
+      const result = await attempt(method, path, maxBytes, body, backoff);
+      if (result.done) return result.value;
+      if (tries === MAX_ATTEMPTS) break;
+      await pause(result.wait);
       backoff = Math.min(backoff * 2, timing.backoffCapMs);
     }
     throw new TranscriptError("assemblyai_unavailable");
@@ -309,39 +348,32 @@ function createClient({
   return { send, pause, remove };
 }
 
-export async function transcribe(options: TranscribeOptions): Promise<Transcript> {
-  const timing = { ...DEFAULT_TIMING, ...options.timing };
-  const doFetch = options.fetch ?? globalThis.fetch;
-  const { signal, log } = options;
-  const started = performance.now();
-  const deadlineAt = started + timing.deadlineMs;
+type Client = ReturnType<typeof createClient>;
 
+// Rejects bad input before any request; returns the key to send.
+function checkInput({ signal, audio, key }: TranscribeOptions): string {
   if (signal?.aborted) throw new TranscriptError("cancelled");
-  if (options.audio.byteLength === 0 || options.audio.byteLength > MAX_UPLOAD_BYTES)
+  if (audio.byteLength === 0 || audio.byteLength > MAX_UPLOAD_BYTES)
     throw new TranscriptError("assemblyai_failed");
-  const { key } = options;
   if (!key) throw new TranscriptError("assemblyai_key_missing");
   // A key fetch() can't put in a header would make it throw with the value; reject it first.
   if (!/^[\x21-\x7e]+$/.test(key)) throw new TranscriptError("assemblyai_key_rejected");
-  const { send, pause, remove } = createClient({
-    base: ASSEMBLYAI_BASE_URL,
-    authorization: key,
-    timing,
-    signal,
-    fetch: doFetch,
-    deadlineAt,
-  });
+  return key;
+}
 
+async function uploadAudio(send: Client["send"], audio: Uint8Array<ArrayBuffer>) {
   const upload = (await send("POST", "/v2/upload", MAX_SMALL_BODY_BYTES, {
-    data: options.audio,
+    data: audio,
     type: "application/octet-stream",
   })) as { upload_url?: unknown };
-  if (typeof upload?.upload_url !== "string" || !upload.upload_url)
-    throw new TranscriptError("assemblyai_failed");
-  const uploadedMs = elapsed(started);
+  const url = upload?.upload_url;
+  if (typeof url !== "string" || !url) throw new TranscriptError("assemblyai_failed");
+  return url;
+}
 
+async function submitTranscript(send: Client["send"], audioUrl: string) {
   const request = {
-    audio_url: upload.upload_url,
+    audio_url: audioUrl,
     speech_models: SPEECH_MODELS,
     language_detection: true,
     speaker_labels: true,
@@ -355,25 +387,55 @@ export async function transcribe(options: TranscribeOptions): Promise<Transcript
   const id = submitted?.id;
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id))
     throw new TranscriptError("assemblyai_failed");
+  return id;
+}
+
+const PENDING_STATUSES = new Set<unknown>(["queued", "processing"]);
+
+async function pollTranscript(
+  { send, pause }: Client,
+  id: string,
+  pollMs: number,
+  durationMs: number,
+): Promise<Transcript> {
+  for (;;) {
+    const response = (await send(
+      "GET",
+      `/v2/transcript/${id}`,
+      MAX_TRANSCRIPT_BYTES,
+    )) as RawTranscript;
+    if (response?.status === "completed") return mapWords(response, durationMs);
+    if (!PENDING_STATUSES.has(response?.status)) throw new TranscriptError("assemblyai_failed");
+    await pause(pollMs);
+  }
+}
+
+export async function transcribe(options: TranscribeOptions): Promise<Transcript> {
+  const timing = { ...DEFAULT_TIMING, ...options.timing };
+  const { signal, log } = options;
+  const started = performance.now();
+  const key = checkInput(options);
+  const client = createClient({
+    base: ASSEMBLYAI_BASE_URL,
+    authorization: key,
+    timing,
+    signal,
+    fetch: options.fetch ?? globalThis.fetch,
+    deadlineAt: started + timing.deadlineMs,
+  });
+
+  const audioUrl = await uploadAudio(client.send, options.audio);
+  const uploadedMs = elapsed(started);
+  const id = await submitTranscript(client.send, audioUrl);
 
   let outcome = "completed";
   try {
-    for (;;) {
-      const response = (await send(
-        "GET",
-        `/v2/transcript/${id}`,
-        MAX_TRANSCRIPT_BYTES,
-      )) as RawTranscript;
-      if (response?.status === "completed") return mapWords(response, options.durationMs);
-      if (response?.status !== "queued" && response?.status !== "processing")
-        throw new TranscriptError("assemblyai_failed");
-      await pause(timing.pollMs);
-    }
+    return await pollTranscript(client, id, timing.pollMs, options.durationMs);
   } catch (error) {
     outcome = error instanceof TranscriptError ? error.code : "assemblyai_failed";
     throw error;
   } finally {
-    const deleted = await remove(id);
+    const deleted = await client.remove(id);
     log?.(
       `assemblyai transcript ${id}: outcome ${outcome}, delete status ${deleted}, done in ${elapsed(started)} ms (upload ${uploadedMs} ms)`,
     );

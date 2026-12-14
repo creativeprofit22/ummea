@@ -25,7 +25,8 @@ const timing: Partial<Timing> = {
 type Call = { method: string; path: string; auth: string | null; body: string | null };
 type Step =
   | { status: number; file?: string; body?: string; headers?: Record<string, string> }
-  | "network";
+  | "network"
+  | "broken-body";
 
 // Plays scripted responses in order; DELETE is always answered and recorded apart.
 function fakeApi(steps: Step[], onCall?: (call: Call) => void) {
@@ -49,6 +50,10 @@ function fakeApi(steps: Step[], onCall?: (call: Call) => void) {
     const step = queue.shift();
     if (!step) throw new Error(`unexpected ${method} ${call.path}`);
     if (step === "network") throw new TypeError("fetch failed");
+    if (step === "broken-body") {
+      const stream = new ReadableStream({ start: (c) => c.error(new TypeError("reset")) });
+      return new Response(stream, { status: 200 });
+    }
     const text = step.body ?? (await fixture(step.file!));
     return new Response(text, { status: step.status, headers: step.headers });
   }) as typeof globalThis.fetch;
@@ -141,6 +146,34 @@ describe("transcribe", () => {
     expect(performance.now() - started).toBeLessThan(1_000); // Retry-After capped by timing
     expect(result?.words).toHaveLength(5);
     expect(calls.filter((c) => c.path === "/v2/upload")).toHaveLength(3);
+  });
+
+  test("a 2xx whose body fails to read is retried like a network error", async () => {
+    const { result, calls } = await run(["broken-body", ...happy]);
+    expect(result?.words).toHaveLength(5);
+    expect(calls.filter((c) => c.path === "/v2/upload")).toHaveLength(2);
+  });
+
+  test("four network errors give assemblyai_unavailable", async () => {
+    const { error, calls } = await run(["network", "network", "network", "network"]);
+    expect(codeOf(error)).toBe("assemblyai_unavailable");
+    expect(calls).toHaveLength(4);
+  });
+
+  test("a 500 then success is retried with the upload content type", async () => {
+    const types: (string | null)[] = [];
+    const api = fakeApi([{ status: 500, file: "rate-limited" }, ...happy]);
+    const fetch = ((url: string | URL | Request, init?: RequestInit) => {
+      types.push(new Headers(init?.headers).get("content-type"));
+      return api.fetch(url, init);
+    }) as typeof globalThis.fetch;
+    const result = await transcribe({ audio, durationMs: 3_000, key: KEY, fetch, timing });
+    expect(result.words).toHaveLength(5);
+    expect(types.slice(0, 3)).toEqual([
+      "application/octet-stream",
+      "application/octet-stream",
+      "application/json",
+    ]);
   });
 
   test("5xx four times gives assemblyai_unavailable", async () => {
@@ -273,6 +306,35 @@ describe("transcribe", () => {
       timing,
     }).catch((e) => e);
     expect(codeOf(error)).toBe("assemblyai_key_rejected");
+    expect(api.calls).toHaveLength(0);
+  });
+
+  test("an already-aborted signal is cancelled before any request", async () => {
+    const api = fakeApi([]);
+    const controller = new AbortController();
+    controller.abort();
+    const error = await transcribe({
+      audio,
+      durationMs: 1_000,
+      key: "",
+      fetch: api.fetch,
+      timing,
+      signal: controller.signal,
+    }).catch((e) => e);
+    expect(codeOf(error)).toBe("cancelled");
+    expect(api.calls).toHaveLength(0);
+  });
+
+  test("empty audio fails before the key check and any request", async () => {
+    const api = fakeApi([]);
+    const error = await transcribe({
+      audio: new Uint8Array(0),
+      durationMs: 1_000,
+      key: "",
+      fetch: api.fetch,
+      timing,
+    }).catch((e) => e);
+    expect(codeOf(error)).toBe("assemblyai_failed");
     expect(api.calls).toHaveLength(0);
   });
 
