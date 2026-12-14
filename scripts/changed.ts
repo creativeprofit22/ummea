@@ -33,7 +33,7 @@ export function selectWorkspaces(
   return workspaces.filter((dir) => hit.has(dir));
 }
 
-export function listWorkspaces(): string[] {
+function listWorkspaces(): string[] {
   return (
     ["apps", "packages"]
       .filter((root) => existsSync(root))

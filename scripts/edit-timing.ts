@@ -2,7 +2,7 @@
 // Prints BENCH <name>=<ms> lines for /bench. Usage: bun scripts/edit-timing.ts [file]
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
-export type Step = { name: string; cmd: string[] };
+type Step = { name: string; cmd: string[] };
 
 // Renames only, so a hard kill (bench's time limit) leaves the original or the edit, never a half file.
 export async function timeEdit(file: string, steps: Step[]): Promise<string[]> {

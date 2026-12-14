@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { bootstrap as bootstrapTools } from "../apps/desktop/src/bun/toolchain";
 import { DEFAULT_BUILD, type FfmpegBuild } from "../packages/core/src/index";
 
-export const TOOLS = resolve(import.meta.dir, "../.gg/tools");
+const TOOLS = resolve(import.meta.dir, "../.gg/tools");
 
 async function bootstrap(version: FfmpegBuild): Promise<string> {
   return (await bootstrapTools(version, TOOLS)).ffmpeg;
