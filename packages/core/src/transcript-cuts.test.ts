@@ -382,6 +382,29 @@ describe("planSpeechSnap", () => {
     ]);
   });
 
+  it("splits a mixed batch into moves and notes, keeping cut order", () => {
+    const plan = planSpeechSnap(
+      [cut("a", frame(1080)), cut("b", frame(2120)), cut("c", frame(1880))],
+      WORDS,
+      RATE_25,
+    );
+    expect(plan.moves.map((move) => move.cutId)).toEqual(["a", "c"]);
+    expect(plan.left).toEqual([{ cutId: "b", note: SNAP_NOTES.onVoice }]);
+    expect(planSpeechSnap([cut("a", 10), cut("b", 20)], [], RATE_25)).toEqual({
+      moves: [],
+      left: [
+        { cutId: "a", note: SNAP_NOTES.noWords },
+        { cutId: "b", note: SNAP_NOTES.noWords },
+      ],
+    });
+  });
+
+  it("honours a narrower search window", () => {
+    expect(
+      planSpeechSnap([cut("x", frame(1080))], WORDS, RATE_25, { windowUs: ms(40) }).left,
+    ).toEqual([{ cutId: "x", note: SNAP_NOTES.outOfReach }]);
+  });
+
   it("only rolls the way the handles allow", () => {
     const plan = planSpeechSnap(
       [{ id: "x", frame: 27, minFrame: 27, maxFrame: 60 }],

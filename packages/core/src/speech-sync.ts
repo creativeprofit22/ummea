@@ -199,6 +199,81 @@ const TARGET_RANK: Readonly<Record<SpeechTarget, number>> = {
   word_end: 2,
 };
 
+interface SnapContext {
+  readonly index: SpeechIndex;
+  readonly rate: SpeechRate;
+  readonly toleranceUs: number;
+  readonly windowUs: number;
+}
+
+interface SnapPick {
+  readonly frame: number;
+  readonly target: SpeechTarget;
+  readonly offsetUs: number;
+}
+
+type SnapNote = { readonly cutId: string; readonly note: string };
+
+function onVoice(boundary: SpeechBoundary, toleranceUs: number): boolean {
+  return !boundary.midWord && boundary.offsetUs <= toleranceUs;
+}
+
+// Closer frame wins, then word start over pause over word end, then the smaller offset.
+function isBetterPick(pick: SnapPick, best: SnapPick, fromFrame: number): boolean {
+  const distance = Math.abs(pick.frame - fromFrame) - Math.abs(best.frame - fromFrame);
+  if (distance !== 0) return distance < 0;
+  const rank = TARGET_RANK[pick.target] - TARGET_RANK[best.target];
+  if (rank !== 0) return rank < 0;
+  return pick.offsetUs < best.offsetUs;
+}
+
+// A frame other than the cut's own, inside the window, that sits on the voice.
+function voiceFrame(frame: number, cut: SnapCut, atUs: number, ctx: SnapContext): SnapPick | null {
+  if (frame === cut.frame) return null;
+  const frameAtUs = speechFrameToUs(frame, ctx.rate);
+  if (Math.abs(frameAtUs - atUs) > ctx.windowUs) return null;
+  const boundary = boundaryIn(ctx.index, frameAtUs);
+  if (!onVoice(boundary, ctx.toleranceUs)) return null;
+  return { frame, target: boundary.target, offsetUs: boundary.offsetUs };
+}
+
+function searchSnap(
+  cut: SnapCut,
+  atUs: number,
+  ctx: SnapContext,
+): { best: SnapPick | null; anyInWindow: boolean } {
+  const firstFrame = Math.max(0, speechUsToFrame(atUs - ctx.windowUs, ctx.rate) - 1);
+  const lastFrame = speechUsToFrame(atUs + ctx.windowUs, ctx.rate) + 1;
+  let best: SnapPick | null = null;
+  let anyInWindow = false;
+  for (let frame = firstFrame; frame <= lastFrame; frame += 1) {
+    const pick = voiceFrame(frame, cut, atUs, ctx);
+    if (pick === null) continue;
+    anyInWindow = true;
+    if (frame < cut.minFrame || frame > cut.maxFrame) continue;
+    if (best === null || isBetterPick(pick, best, cut.frame)) best = pick;
+  }
+  return { best, anyInWindow };
+}
+
+function snapCut(cut: SnapCut, ctx: SnapContext): SnapMove | SnapNote {
+  const atUs = speechFrameToUs(cut.frame, ctx.rate);
+  if (onVoice(boundaryIn(ctx.index, atUs), ctx.toleranceUs)) {
+    return { cutId: cut.id, note: SNAP_NOTES.onVoice };
+  }
+  const { best, anyInWindow } = searchSnap(cut, atUs, ctx);
+  if (best === null) {
+    return { cutId: cut.id, note: anyInWindow ? SNAP_NOTES.noRoom : SNAP_NOTES.outOfReach };
+  }
+  return {
+    cutId: cut.id,
+    fromFrame: cut.frame,
+    toFrame: best.frame,
+    offsetUs: speechFrameToUs(best.frame, ctx.rate) - atUs,
+    target: best.target,
+  };
+}
+
 // Moves each cut to the nearest frame on the voice (word start, word end or pause, never
 // mid-word) inside the search window and its handles. Word starts win ties.
 export function planSpeechSnap(
@@ -209,56 +284,21 @@ export function planSpeechSnap(
 ): SpeechSnapPlan {
   const withRate = { ...options, rate };
   const index = indexWords(words, withRate);
-  const toleranceUs = onVoiceToleranceUs(withRate);
-  const windowUs = options.windowUs ?? SPEECH_SNAP_WINDOW_US;
+  if (index.words.length === 0) {
+    return { moves: [], left: cuts.map((cut) => ({ cutId: cut.id, note: SNAP_NOTES.noWords })) };
+  }
+  const ctx: SnapContext = {
+    index,
+    rate,
+    toleranceUs: onVoiceToleranceUs(withRate),
+    windowUs: options.windowUs ?? SPEECH_SNAP_WINDOW_US,
+  };
   const moves: SnapMove[] = [];
-  const left: { cutId: string; note: string }[] = [];
+  const left: SnapNote[] = [];
   for (const cut of cuts) {
-    if (index.words.length === 0) {
-      left.push({ cutId: cut.id, note: SNAP_NOTES.noWords });
-      continue;
-    }
-    const atUs = speechFrameToUs(cut.frame, rate);
-    const here = boundaryIn(index, atUs);
-    if (!here.midWord && here.offsetUs <= toleranceUs) {
-      left.push({ cutId: cut.id, note: SNAP_NOTES.onVoice });
-      continue;
-    }
-    const firstFrame = Math.max(0, speechUsToFrame(atUs - windowUs, rate) - 1);
-    const lastFrame = speechUsToFrame(atUs + windowUs, rate) + 1;
-    let best: { frame: number; target: SpeechTarget; offsetUs: number } | null = null;
-    let anyInWindow = false;
-    for (let frame = firstFrame; frame <= lastFrame; frame += 1) {
-      const frameAtUs = speechFrameToUs(frame, rate);
-      if (frame === cut.frame || Math.abs(frameAtUs - atUs) > windowUs) continue;
-      const boundary = boundaryIn(index, frameAtUs);
-      if (boundary.midWord || boundary.offsetUs > toleranceUs) continue;
-      anyInWindow = true;
-      if (frame < cut.minFrame || frame > cut.maxFrame) continue;
-      if (best === null) {
-        best = { frame, target: boundary.target, offsetUs: boundary.offsetUs };
-        continue;
-      }
-      const distance = Math.abs(frame - cut.frame);
-      const bestDistance = Math.abs(best.frame - cut.frame);
-      const better =
-        distance < bestDistance ||
-        (distance === bestDistance &&
-          (TARGET_RANK[boundary.target] < TARGET_RANK[best.target] ||
-            (boundary.target === best.target && boundary.offsetUs < best.offsetUs)));
-      if (better) best = { frame, target: boundary.target, offsetUs: boundary.offsetUs };
-    }
-    if (best === null) {
-      left.push({ cutId: cut.id, note: anyInWindow ? SNAP_NOTES.noRoom : SNAP_NOTES.outOfReach });
-      continue;
-    }
-    moves.push({
-      cutId: cut.id,
-      fromFrame: cut.frame,
-      toFrame: best.frame,
-      offsetUs: speechFrameToUs(best.frame, rate) - atUs,
-      target: best.target,
-    });
+    const result = snapCut(cut, ctx);
+    if ("note" in result) left.push(result);
+    else moves.push(result);
   }
   return { moves, left };
 }
