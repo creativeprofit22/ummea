@@ -30,7 +30,7 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
-import { checkFonts, gradeLut, graphicsFrames, registerFonts, render } from "./render";
+import { checkFonts, forgetFonts, gradeLut, graphicsFrames, registerFonts, render } from "./render";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -238,8 +238,9 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// Must run before any successful render: a loaded font is cached for the process.
+// A loaded font is cached for the process, so forget it first.
 test("a font that fails to load rejects the render before FFmpeg starts", async () => {
+  forgetFonts();
   const register = spyOn(GlobalFonts, "registerFromPath").mockReturnValue(null);
   const spawn = spyOn(ffmpeg, "runFfmpeg");
   try {

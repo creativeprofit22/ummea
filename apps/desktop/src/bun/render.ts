@@ -132,6 +132,10 @@ export function checkFonts(dir: string): (FontEntry & { path: string })[] {
 }
 
 let fontsReady = false;
+// Tests only: other test files in the same process may have loaded the fonts already.
+export const forgetFonts = () => {
+  fontsReady = false;
+};
 export function registerFonts(log: Log): void {
   if (fontsReady) return;
   const started = performance.now();
