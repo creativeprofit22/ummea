@@ -484,6 +484,109 @@ function spread(
   }));
 }
 
+interface Cue {
+  readonly startUs: number;
+  readonly endUs: number;
+}
+
+function clampAnchor(old: SpeechWord | undefined, cue: Cue): Anchor | null {
+  if (old === undefined) return null;
+  const clamp = (us: number) => Math.max(cue.startUs, Math.min(us, cue.endUs));
+  const startUs = clamp(old.startUs);
+  const endUs = clamp(old.endUs);
+  return startUs < endUs ? { startUs, endUs } : null;
+}
+
+function matchAnchors(
+  texts: readonly string[],
+  oldWords: readonly SpeechWord[],
+  cue: Cue,
+): (Anchor | null)[] {
+  const alignment = alignScriptTokens(
+    texts,
+    oldWords.map(({ text }) => text),
+  );
+  if (!alignment.ok) return texts.map(() => null);
+  return texts.map((_, index) => {
+    const match = alignment.matches[index];
+    return clampAnchor(typeof match === "number" ? oldWords[match] : undefined, cue);
+  });
+}
+
+// Drops anchors that would run backwards, keeping the earlier one.
+function dropBackwardAnchors(anchors: (Anchor | null)[]): void {
+  let lastStart = Number.NEGATIVE_INFINITY;
+  for (const [index, anchor] of anchors.entries()) {
+    if (anchor === null) continue;
+    if (anchor.startUs < lastStart) anchors[index] = null;
+    else lastStart = anchor.startUs;
+  }
+}
+
+function emptyRunEnd(placed: readonly (Anchor | null)[], to: number): number {
+  let end = to;
+  while (end + 1 < placed.length && placed[end + 1] === null) end += 1;
+  return end;
+}
+
+function emptyRunStart(placed: readonly (Anchor | null)[], from: number): number {
+  let start = from;
+  while (start > 0 && placed[start - 1] === null) start -= 1;
+  return start;
+}
+
+function runStartUs(placed: readonly (Anchor | null)[], from: number, cue: Cue): number {
+  if (from === 0) return cue.startUs;
+  return placed[from - 1]?.endUs ?? cue.startUs;
+}
+
+function runEndUs(placed: readonly (Anchor | null)[], to: number, cue: Cue): number {
+  if (to === placed.length - 1) return cue.endUs;
+  return placed[to + 1]?.startUs ?? cue.endUs;
+}
+
+// Times the unplaced run starting at `first`, widening it over neighbouring anchors until there
+// is room for one microsecond a word. Returns the run's last index.
+function placeRun(
+  texts: readonly string[],
+  placed: (Anchor | null)[],
+  first: number,
+  cue: Cue,
+): number {
+  let from = first;
+  let to = emptyRunEnd(placed, first);
+  for (;;) {
+    const fromUs = runStartUs(placed, from, cue);
+    const toUs = runEndUs(placed, to, cue);
+    if (toUs - fromUs >= to - from + 1) {
+      const times = spread(texts.slice(from, to + 1), fromUs, toUs);
+      for (const [offset, time] of times.entries()) placed[from + offset] = time;
+      return to;
+    }
+    if (from > 0) {
+      placed[from - 1] = null;
+      from = emptyRunStart(placed, from - 1);
+    }
+    if (to < placed.length - 1) {
+      placed[to + 1] = null;
+      to = emptyRunEnd(placed, to + 1);
+    }
+  }
+}
+
+function placeWords(
+  texts: readonly string[],
+  anchors: readonly (Anchor | null)[],
+  cue: Cue,
+): (Anchor | null)[] {
+  const placed = [...anchors];
+  let index = 0;
+  while (index < texts.length) {
+    index = placed[index] === null ? placeRun(texts, placed, index, cue) + 1 : index + 1;
+  }
+  return placed;
+}
+
 // Times every word of newText inside [cueStartUs, cueEndUs]: words still matching oldWords keep
 // their timing, the rest spread by length between matched neighbours. Starts never go back.
 export function retimeCaptionWords(
@@ -497,62 +600,12 @@ export function retimeCaptionWords(
   if (cueEndUs - cueStartUs < texts.length) {
     throw new RangeError("the cue is too short to time its words");
   }
-  const alignment = alignScriptTokens(
-    texts,
-    oldWords.map(({ text }) => text),
-  );
-  const anchors: (Anchor | null)[] = texts.map((_, index) => {
-    const match = alignment.ok ? alignment.matches[index] : null;
-    const old = match === null || match === undefined ? undefined : oldWords[match];
-    if (old === undefined) return null;
-    const startUs = Math.max(cueStartUs, Math.min(old.startUs, cueEndUs));
-    const endUs = Math.max(cueStartUs, Math.min(old.endUs, cueEndUs));
-    return startUs < endUs ? { startUs, endUs } : null;
-  });
-
-  // Drop anchors that would run backwards, keeping the earlier one.
-  let lastStart = Number.NEGATIVE_INFINITY;
-  for (const [index, anchor] of anchors.entries()) {
-    if (anchor === null) continue;
-    if (anchor.startUs < lastStart) anchors[index] = null;
-    else lastStart = anchor.startUs;
-  }
-
-  const placed: (Anchor | null)[] = [...anchors];
-  let index = 0;
-  while (index < texts.length) {
-    if (placed[index] !== null) {
-      index += 1;
-      continue;
-    }
-    let from = index;
-    let to = index;
-    while (to + 1 < texts.length && placed[to + 1] === null) to += 1;
-    // Widen the run over neighbouring anchors until there is room for one microsecond a word.
-    for (;;) {
-      const fromUs = from === 0 ? cueStartUs : (placed[from - 1]?.endUs ?? cueStartUs);
-      const toUs = to === texts.length - 1 ? cueEndUs : (placed[to + 1]?.startUs ?? cueEndUs);
-      if (toUs - fromUs >= to - from + 1) {
-        const times = spread(texts.slice(from, to + 1), fromUs, toUs);
-        for (const [offset, time] of times.entries()) placed[from + offset] = time;
-        break;
-      }
-      if (from > 0) {
-        from -= 1;
-        placed[from] = null;
-        while (from > 0 && placed[from - 1] === null) from -= 1;
-      }
-      if (to < texts.length - 1) {
-        to += 1;
-        placed[to] = null;
-        while (to + 1 < texts.length && placed[to + 1] === null) to += 1;
-      }
-    }
-    index = to + 1;
-  }
-
-  return texts.map((text, wordIndex) => {
-    const time = placed[wordIndex] ?? { startUs: cueStartUs, endUs: cueEndUs };
+  const cue: Cue = { startUs: cueStartUs, endUs: cueEndUs };
+  const anchors = matchAnchors(texts, oldWords, cue);
+  dropBackwardAnchors(anchors);
+  const placed = placeWords(texts, anchors, cue);
+  return texts.map((text, index) => {
+    const time = placed[index] ?? cue;
     return { text, startUs: time.startUs, endUs: time.endUs };
   });
 }

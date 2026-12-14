@@ -555,6 +555,42 @@ describe("retimeCaptionWords", () => {
   it("refuses a cue too short to give every word a microsecond", () => {
     expect(() => retimeCaptionWords("a b c", [], 0, 2)).toThrow(RangeError);
   });
+
+  it("retimes a swapped word instead of letting starts run backwards", () => {
+    const swapped = [
+      { text: "a", startUs: 100, endUs: 200 },
+      { text: "b", startUs: 300, endUs: 400 },
+    ];
+    expect(retimeCaptionWords("b a", swapped, 0, 1_000)).toEqual([
+      { text: "b", startUs: 0, endUs: 100 },
+      { text: "a", startUs: 100, endUs: 200 },
+    ]);
+  });
+
+  it("re-spreads neighbouring kept words when inserted words have no room between them", () => {
+    const tight = [
+      { text: "a", startUs: 0, endUs: 10 },
+      { text: "b", startUs: 11, endUs: 20 },
+    ];
+    expect(retimeCaptionWords("a x y z b", tight, 0, 20)).toEqual([
+      { text: "a", startUs: 0, endUs: 4 },
+      { text: "x", startUs: 4, endUs: 8 },
+      { text: "y", startUs: 8, endUs: 12 },
+      { text: "z", startUs: 12, endUs: 16 },
+      { text: "b", startUs: 16, endUs: 20 },
+    ]);
+  });
+
+  it("retimes a kept word that falls outside the cue", () => {
+    const late = [
+      { text: "a", startUs: 0, endUs: 50 },
+      { text: "b", startUs: 600, endUs: 900 },
+    ];
+    expect(retimeCaptionWords("a b", late, 0, 500)).toEqual([
+      { text: "a", startUs: 0, endUs: 50 },
+      { text: "b", startUs: 50, endUs: 500 },
+    ]);
+  });
 });
 
 describe("captionCommands", () => {
