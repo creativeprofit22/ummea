@@ -125,3 +125,14 @@ test("no cuts, no commands", () => {
   const s: Sequence = sequence;
   expect(punchInCommands(s, TRACK, [])).toEqual([]);
 });
+
+test("a non-finite zoom or a fractional or negative ramp is rejected up front", () => {
+  for (const zoomPermille of [Number.NaN, Number.POSITIVE_INFINITY])
+    expect(() => punchInCommands(sequence, TRACK, [30, 60], { zoomPermille })).toThrow(
+      "zoomPermille must be a finite number",
+    );
+  for (const rampFrames of [2.5, -1])
+    expect(() => punchInCommands(sequence, TRACK, [30, 60], { rampFrames })).toThrow(
+      "rampFrames must be a whole number",
+    );
+});

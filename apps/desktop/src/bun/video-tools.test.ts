@@ -493,6 +493,15 @@ describe("video tools", () => {
     journal.close();
   });
 
+  test("a punch-in with nothing to zoom says why instead of a bare empty edit", async () => {
+    const { call, journal } = setup();
+    await call("edit_timeline", { commands: placeClip(30) });
+    const none = await call("punch_in", { sequenceId: SEQ, trackId: id(20), cutFrames: [10, 11] });
+    expect(none).toMatchObject({ isError: true });
+    expect(none.content).toStartWith("Nothing to zoom:");
+    journal.close();
+  });
+
   test("read_transcript prices itself from the probed length, and nothing once cached", async () => {
     const { tools } = setup();
     const transcript = tools.find((tool) => tool.name === "read_transcript")!;

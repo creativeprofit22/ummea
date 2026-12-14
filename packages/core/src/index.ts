@@ -59,5 +59,5 @@ export {
   stylePresetSchema,
 } from "./style-preset";
 export { IDENTITY_TRANSFORM, keyframeExpression, sampleKeyframes, transformAt } from "./keyframes";
-export { punchInCommands } from "./punch-in";
+export { PUNCH_IN, punchInCommands } from "./punch-in";
 export { MOTION_PRESET_NAMES, motionPresetCommands } from "./motion-presets";

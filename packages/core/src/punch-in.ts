@@ -6,6 +6,7 @@ import type { Keyframe, Sequence } from "./timeline";
 
 export type PunchInOptions = { zoomPermille?: number; rampFrames?: number; easing?: string };
 
+export const PUNCH_IN = { defaultZoom: 1100, minZoom: 1000, maxZoom: 2000 } as const;
 const MIN_SEGMENT_SECONDS = 0.1;
 const HOLD = "steps(1)";
 const SCALES = ["scaleXPermille", "scaleYPermille"] as const;
@@ -14,12 +15,22 @@ export function punchInCommands(
   sequence: Sequence,
   trackId: string,
   cutFrames: readonly number[],
-  { zoomPermille = 1100, rampFrames = 0, easing = "easeOut" }: PunchInOptions = {},
+  { zoomPermille = PUNCH_IN.defaultZoom, rampFrames = 0, easing = "easeOut" }: PunchInOptions = {},
 ): Command[] {
   const track = sequence.tracks.find((t) => t.id === trackId);
   if (!track) throw new CommandError("unknown_track", `Track ${trackId} does not exist`);
-  const zoom = Math.min(2000, Math.max(1000, Math.round(zoomPermille)));
-  if (zoom === 1000) return [];
+  if (!Number.isFinite(zoomPermille))
+    throw new CommandError(
+      "invalid_command",
+      `zoomPermille must be a finite number, got ${zoomPermille}`,
+    );
+  if (!Number.isInteger(rampFrames) || rampFrames < 0)
+    throw new CommandError(
+      "invalid_command",
+      `rampFrames must be a whole number 0 or more, got ${rampFrames}`,
+    );
+  const zoom = Math.min(PUNCH_IN.maxZoom, Math.max(PUNCH_IN.minZoom, Math.round(zoomPermille)));
+  if (zoom === PUNCH_IN.minZoom) return [];
   const end = Math.max(0, ...track.items.map((item) => item.range.out.value));
   const cuts = [...new Set(cutFrames.map(Math.round))]
     .filter((f) => f > 0 && f < end)

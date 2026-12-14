@@ -11,6 +11,7 @@ import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   MOTION_PRESET_NAMES,
+  PUNCH_IN,
   commandSchema,
   framesToSeconds,
   motionPresetCommands,
@@ -548,8 +549,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const punchIn = journaledTool(target, {
     name: "punch_in",
-    description:
-      "Zoom every other segment between jump cuts on a track, as one undo step. zoomPermille 1000-2000 (default 1100); rampFrames 0 = hard punch.",
+    description: `Zoom every other segment between jump cuts on a track, as one undo step. zoomPermille ${PUNCH_IN.minZoom}-${PUNCH_IN.maxZoom} (default ${PUNCH_IN.defaultZoom}); rampFrames 0 = hard punch.`,
     parameters: z.object({
       sequenceId: uuid,
       trackId: uuid,
@@ -561,7 +561,11 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     }),
     toCommands: ({ sequenceId, trackId, cutFrames, ...options }, project) => {
       const sequence = pickSequence(project, sequenceId);
-      return punchInCommands(sequence, trackId, cutFrames, options);
+      const commands = punchInCommands(sequence, trackId, cutFrames, options);
+      if (commands.length > 0) return commands;
+      throw new Error(
+        `Nothing to zoom: zoomPermille must be above ${PUNCH_IN.minZoom}, and at least one zoomed segment (every other one between cuts) must last 0.1 s or more and cover a video or image item on the track.`,
+      );
     },
   });
 
