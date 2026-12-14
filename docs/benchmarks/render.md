@@ -293,3 +293,37 @@ vs export: Stopped after 9 of 10 runs.
 vs blur: Stopped after 9 of 10 runs.
 23 runs re-done because the machine was busy. 2 runs skipped because the machine stayed busy.
 ```
+
+## CAPTION-2 rerun
+
+New `captioned` candidate: the export bench with the plain caption swapped for word-timed karaoke cues (`--captions`: 8 cues over frames 600–900 from `captionCommands`, two lifted keywords), drawn in the default `captionLook` (bold outlined Inter, accent highlight, eased word entrances). Graphics frames are cached by caption word state, so only frames where the highlight or an ease changes are redrawn. Output as printed:
+
+```text
+bench: comparing captioned with draft, export, blur, graded, up to 10 runs, seed 1
+**captioned is 110–148% higher on renderMs than draft (sure). captioned and export score the same on renderMs: any difference is under 7% (sure). captioned and blur score the same on renderMs: any difference is under 7% (sure). captioned is 22–29% lower on renderMs than graded (sure).**
+
+🟢 = captioned better · ⚪ = about even · 🔴 = captioned worse · ❔ = not sure. "67% less" means captioned needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | captioned | vs draft | vs export | vs blur | vs graded |
+|---|---|---|---|---|---|
+| All items (tested) | 47 s | 🔴 **110–148% higher** | ⚪ about even | ⚪ about even | 🟢 **22–29% lower** (1.3–1.4x faster) |
+| timeline-60s-1080x1920 | 47 s | 🔴 **130% higher** (draft 21 s) | ⚪ about even (export 46 s) | ⚪ about even (blur 48 s) | 🟢 **25% lower** (1.3x faster) (graded 63 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur | graded | captioned |
+|---|---|---|---|---|---|
+| Wall time | 21 s | 46 s | 49 s | 64 s | 48 s |
+| CPU time | 103 s | 200 s | 207 s | 291 s | 207 s |
+| Peak memory | 777 MB | 2,941 MB | 3,031 MB | 2,959 MB | 3,154 MB |
+
+vs draft: Stopped after 10 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+vs blur: Stopped after 10 of 10 runs.
+vs graded: Stopped after 10 of 10 runs.
+8 runs re-done because the machine was busy.
+```

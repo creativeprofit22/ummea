@@ -1,11 +1,13 @@
 // Render bench: a 60 s 1080x1920 timeline (punched-in video split at 30 s with a 15-frame dissolve,
 // voice, ducked music, two graphics, a caption)
 // rendered as draft or export; blur is forced off unless --blur (the product export default) is passed;
-// --grade adds a fixed colour grade (one lut3d per video chain). Prints BENCH renderMs=. Fixtures are built once, outside the timing.
+// --grade adds a fixed colour grade (one lut3d per video chain); --captions swaps the caption for
+// word-timed karaoke cues (two lifted keywords) over frames 600-900. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   applyCommands,
+  captionCommands,
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   motionBlurFrom,
@@ -13,6 +15,7 @@ import {
   punchInCommands,
   resolveStylePreset,
   settingsSchema,
+  type Command,
   type Project,
 } from "../packages/core/src/index";
 import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
@@ -30,6 +33,7 @@ const style = process.argv.includes("--grade")
       colour: { grade: { exposure: 0.3, contrast: 0.15, saturation: 0.1, temperature: 0.2 } },
     })
   : DEFAULT_STYLE_PRESET;
+const captions = process.argv.includes("--captions");
 const ROOT = resolve(import.meta.dir, "..");
 const toolsDir = join(ROOT, ".gg/tools");
 const dir = join(ROOT, ".gg/tmp/render-bench");
@@ -186,14 +190,16 @@ const unkeyed: Project = {
         {
           id: id(24),
           kind: "caption",
-          items: [
-            {
-              id: id(42),
-              kind: "caption",
-              range: range(600, 900),
-              text: "A caption drawn by the same canvas path",
-            },
-          ],
+          items: captions
+            ? []
+            : [
+                {
+                  id: id(42),
+                  kind: "caption",
+                  range: range(600, 900),
+                  text: "A caption drawn by the same canvas path",
+                },
+              ],
         },
       ],
     },
@@ -201,10 +207,33 @@ const unkeyed: Project = {
   activeSequenceId: id(10),
 };
 
+// Speech-paced synthetic words from 20 s to 30 s: 0.3 s each with 0.1 s gaps.
+const SCRIPT =
+  "Every word lights up as it is spoken so the viewer reads along and the keywords look designed and fast on the same canvas path";
+const LIFTS = new Set(["designed", "fast"]);
+const speech = SCRIPT.split(" ").map((text, i) => ({
+  text,
+  startUs: 20_000_000 + i * 400_000,
+  endUs: 20_000_000 + i * 400_000 + 300_000,
+}));
+const captionCues = (): Command[] =>
+  captionCommands(unkeyed.sequences[0]!, id(24), speech, {
+    fromUs: 20_000_000,
+    toUs: 30_000_000,
+    atFrame: 600,
+  }).map((command) => {
+    if (command.type !== "addItem" || command.item.kind !== "caption") return command;
+    const words = command.item.words?.map((w) =>
+      LIFTS.has(w.text) ? { ...w, lift: true as const } : w,
+    );
+    return { ...command, item: { ...command.item, ...(words ? { words } : {}) } };
+  });
+
 // Keyframed video: punch-in on a cut every 10 s, eased over 6 frames.
 const cuts = Array.from({ length: SECONDS / 10 - 1 }, (_, i) => (i + 1) * 300);
 const project = applyCommands(unkeyed, [
   ...punchInCommands(unkeyed.sequences[0]!, id(20), cuts, { rampFrames: 6 }),
+  ...(captions ? captionCues() : []),
   {
     type: "addTransition",
     sequenceId: id(10),
@@ -224,7 +253,7 @@ await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
 if (quality === "export")
   await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
-const outPath = join(dir, `out-${quality}.mp4`);
+const outPath = join(dir, `out-${quality}${captions ? "-captions" : ""}.mp4`);
 const result = await render(project, id(10), {
   quality,
   outPath,

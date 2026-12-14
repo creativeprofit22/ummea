@@ -3,7 +3,8 @@
     { "name": "draft", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality draft"] },
     { "name": "export", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export"] },
     { "name": "blur", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --blur"] },
-    { "name": "graded", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --grade"] }
+    { "name": "graded", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --grade"] },
+    { "name": "captioned", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --captions"] }
   ],
   "items": ["timeline-60s-1080x1920"],
   "metric": "renderMs",
