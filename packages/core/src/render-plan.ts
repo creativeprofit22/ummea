@@ -38,7 +38,7 @@ import {
 import type { Project, Sequence, TimelineItem, Track, Transition } from "./timeline";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 3;
+export const RENDER_RECIPE_VERSION = 4;
 
 export type RenderQuality = "draft" | "export";
 

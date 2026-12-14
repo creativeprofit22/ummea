@@ -24,6 +24,21 @@ describe("style preset", () => {
     expect(p.motion).toEqual(DEFAULT_STYLE_PRESET.motion);
   });
 
+  test("caption word, line and per-word caps are overridable", () => {
+    const p = resolveStylePreset({
+      caption: { maxWordsVertical: 6, maxLinesWide: 1, minOnScreenPerWordVerticalS: 0.4 },
+    });
+    expect(p.caption).toMatchObject({
+      maxWordsVertical: 6,
+      maxWordsWide: 12,
+      maxLinesVertical: 1,
+      maxLinesWide: 1,
+      minOnScreenPerWordVerticalS: 0.4,
+    });
+    expect(() => resolveStylePreset({ caption: { maxLinesWide: 3 } })).toThrow();
+    expect(() => resolveStylePreset({ caption: { maxWordsWide: 0 } })).toThrow();
+  });
+
   test("creative values outside the default range are accepted", () => {
     const p = resolveStylePreset({ pacing: { shotMaxS: 30 } });
     expect(p.pacing.shotMaxS).toBe(30);
@@ -206,5 +221,36 @@ describe("layout group", () => {
     expect(() => resolveStylePreset({ layout: { captionBand: { top: 0.95 } } })).toThrow(
       /captionBand/,
     );
+  });
+});
+
+describe("caption look", () => {
+  test("defaults to a bold outlined karaoke look in palette colours", () => {
+    expect(DEFAULT_STYLE_PRESET.captionLook).toMatchObject({
+      weight: 800,
+      fill: "ink",
+      activeFill: "accent",
+      highlight: "colour",
+      upcoming: "dim",
+      wordEasing: "snappy",
+    });
+  });
+
+  test("taste values are accepted, broken colours and easings are rejected", () => {
+    const p = resolveStylePreset({
+      captionLook: {
+        activeFill: "#00ff00",
+        box: "line",
+        liftScale: 3,
+        wordEasing: "spring(0.2,400)",
+      },
+    });
+    expect(p.captionLook).toMatchObject({ activeFill: "#00ff00", box: "line", liftScale: 3 });
+    expect(p.captionLook.fill).toBe("ink");
+    expect(() => resolveStylePreset({ captionLook: { fill: "red" } })).toThrow(/not a colour/);
+    expect(() => resolveStylePreset({ captionLook: { liftEasing: "wobbly" } })).toThrow(
+      /Unknown easing/,
+    );
+    expect(() => resolveStylePreset({ captionLook: { weight: 1000 } })).toThrow();
   });
 });

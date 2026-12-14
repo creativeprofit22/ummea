@@ -450,6 +450,37 @@ describe("splitItem and rippleDelete", () => {
     expect(right!.kind === "audio" && right!.fades).toEqual({ inFrames: 0, outFrames: 20 });
   });
 
+  test("split shares caption words (keyword marks kept) between the pieces and undo restores them", () => {
+    const original = project();
+    seqOf(original).tracks.push({
+      id: CAPS,
+      kind: "caption",
+      items: [
+        {
+          id: id(80),
+          kind: "caption",
+          range: range(0, 40),
+          text: "a b c",
+          words: [
+            { text: "a", startFrame: 0, endFrame: 10 },
+            { text: "b", startFrame: 10, endFrame: 25, lift: true },
+            { text: "c", startFrame: 25, endFrame: 40 },
+          ],
+        },
+      ],
+    });
+    const result = undoes(original, [split(id(80), 20)]);
+    const [left, right] = trackOf(result, CAPS).items;
+    expect(left!.kind === "caption" && left!.words).toEqual([
+      { text: "a", startFrame: 0, endFrame: 10 },
+      { text: "b", startFrame: 10, endFrame: 20, lift: true },
+    ]);
+    expect(right!.kind === "caption" && right!.words).toEqual([
+      { text: "b", startFrame: 0, endFrame: 5, lift: true },
+      { text: "c", startFrame: 5, endFrame: 20 },
+    ]);
+  });
+
   test("split moves the outgoing transition to the right piece", () => {
     const original = withCut();
     const result = undoes(original, [split(CLIP, 45), split(SECOND, 100)]);

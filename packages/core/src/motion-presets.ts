@@ -5,7 +5,8 @@
 // Advice and defaults only: callers may pick any preset or "none".
 import { z } from "zod";
 import { CommandError, type Command } from "./commands";
-import { captionBox } from "./draw";
+import { DEFAULT_CAPTION_LOOK } from "./caption-style";
+import { captionBox, captionLookFor } from "./draw";
 import { easeBetween } from "./motion";
 import { transformAt } from "./keyframes";
 import type { FrameRate } from "./time";
@@ -328,7 +329,7 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
 
 // The box the preset moves: the graphics layers' bounds, the caption band, or the whole frame.
 function pictureBox(item: TimelineItem, W: number, H: number): PixelBox {
-  if (item.kind === "caption") return captionBox(W, H);
+  if (item.kind === "caption") return captionBox(W, H, captionLookFor(item, DEFAULT_CAPTION_LOOK));
   if (item.kind !== "graphics" || item.layers.length === 0)
     return { x: 0, y: 0, width: W, height: H };
   const l = Math.min(...item.layers.map((g) => g.box.xPermille));

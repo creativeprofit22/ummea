@@ -308,6 +308,55 @@ describe("timeline project schema", () => {
     ).toEqual([...mix, 1, "tempoMap", 1, "tick"]);
   });
 
+  test("accepts caption word timings past the item end but not words going backwards", () => {
+    const words = ["sequences", 0, "tracks", 3, "items", 0, "words"];
+    const ok = mutate(
+      (p) =>
+        (p.sequences[0].tracks[3].items[0].words = [
+          { text: "Hi", startFrame: 0, endFrame: 10 },
+          { text: "there", startFrame: 10, endFrame: 45 },
+        ]),
+    );
+    expect(projectSchema.safeParse(ok).success).toBe(true);
+    expect(
+      issues(
+        mutate(
+          (p) =>
+            (p.sequences[0].tracks[3].items[0].words = [
+              { text: "Hi", startFrame: 10, endFrame: 20 },
+              { text: "there", startFrame: 5, endFrame: 25 },
+            ]),
+        ),
+      ),
+    ).toEqual([{ path: [...words, 1], message: "Caption word starts must not go backwards" }]);
+    expect(
+      firstPath(
+        mutate(
+          (p) =>
+            (p.sequences[0].tracks[3].items[0].words = [
+              { text: "Hi", startFrame: 5, endFrame: 5 },
+            ]),
+        ),
+      ),
+    ).toEqual([...words, 0]);
+  });
+
+  test("caption items take a partial look and lifted words; broken look values fail", () => {
+    const item = ["sequences", 0, "tracks", 3, "items", 0];
+    const ok = mutate((p) => {
+      const c = p.sequences[0].tracks[3].items[0];
+      c.look = { activeFill: "accent2", highlight: "pill" };
+      c.words = [{ text: "Big", startFrame: 0, endFrame: 10, lift: true }];
+    });
+    expect(projectSchema.safeParse(ok).success).toBe(true);
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[3].items[0].look = { fill: "nope" }))),
+    ).toEqual([...item, "look", "fill"]);
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[3].items[0].look = { colour: "#ffffff" }))),
+    ).toEqual([...item, "look"]);
+  });
+
   test("accepts a nested sequence", () => {
     const project = mutate((p) => {
       p.sequences.push(nestedSequence());

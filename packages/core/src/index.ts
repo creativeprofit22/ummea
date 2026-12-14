@@ -1,5 +1,5 @@
 export { framesToSeconds } from "./time";
-export type { Keyframe, Project, Sequence, Track } from "./timeline";
+export type { CaptionWord, Keyframe, Project, Sequence, Track } from "./timeline";
 export {
   TRANSITION_KINDS,
   itemAssetId,
@@ -9,6 +9,22 @@ export {
 } from "./timeline";
 export type { Command } from "./commands";
 export { applyCommands, commandSchema } from "./commands";
+export type {
+  CaptionChunk,
+  CaptionChunkPreset,
+  CaptionCommandOptions,
+  CaptionRules,
+  CaptionTimingRules,
+  FittedCaptionTiming,
+} from "./captions";
+export {
+  captionCommands,
+  captionRules,
+  chunkCaptionWords,
+  fitCaptionTiming,
+  retimeCaptionWords,
+  wrapCaptionText,
+} from "./captions";
 export type {
   Encoder,
   EncoderCandidate,
@@ -30,7 +46,15 @@ export {
   settingsSchema,
 } from "./media";
 export type { OverlayItem } from "./draw";
-export { drawGraphicsFrame } from "./draw";
+export { captionBox, captionLookFor, drawGraphicsFrame } from "./draw";
+export type { CaptionLook, CaptionLookOverride, CaptionWordState } from "./caption-style";
+export {
+  activeCaptionWord,
+  captionLookSchema,
+  captionStateKey,
+  captionWordStates,
+  DEFAULT_CAPTION_LOOK,
+} from "./caption-style";
 export type { RenderPlan, RenderQuality } from "./render-plan";
 export {
   RENDER_RECIPE_VERSION,

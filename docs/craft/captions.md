@@ -9,7 +9,7 @@ Defaults, not rules. The user's choice wins.
 | Short vertical (taller than wide) | 1–4           | 1     | 18                  |
 | Widescreen                        | up to 12      | 2     | 42                  |
 
-- Preset: `caption.maxCharsPerLineVertical`, `maxCharsPerLineWide`.
+- Preset: `caption.maxWordsVertical`, `maxWordsWide`, `maxLinesVertical`, `maxLinesWide`, `maxCharsPerLineVertical`, `maxCharsPerLineWide`.
 - **Override when** the style is kinetic word-by-word type (that is voice type, not captions) or the frame or font fits more.
 
 ## Reading speed
@@ -21,7 +21,7 @@ Defaults, not rules. The user's choice wins.
 
 ## Time on screen
 
-- **Default** at least 0.8 s (0.25 s a word for 1–3 word vertical cues; range 0.5–1.5 s). Preset: `caption.minOnScreenS`.
+- **Default** at least 0.8 s (0.25 s a word for 1–3 word vertical cues; range 0.5–1.5 s). Preset: `caption.minOnScreenS`, `minOnScreenPerWordVerticalS`.
 - **Default** at most 3 s for vertical, 6 s for widescreen (range 2–7 s). Preset: `caption.maxOnScreenVerticalS`, `maxOnScreenWideS`.
 - **Override when** a single word should hang for effect, or a long title card needs to stay.
 

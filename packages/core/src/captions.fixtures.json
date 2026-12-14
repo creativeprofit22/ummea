@@ -1,0 +1,988 @@
+{
+  "source": "sixty-one-days test project (14 Nov 2026): voiceover-jonah-v4.mp3 transcript words, recovered from the Generate captions artifact's per-word source links",
+  "sentenceCaptions": [
+    "I lost my job on a Tuesday",
+    "and I didn't tell my wife.",
+    "Next morning, I got up at 6:30.",
+    "Shirt, tie, coffee.",
+    "Kissed her goodbye and drove to a grocery store parking lot.",
+    "And I just sat there all day.",
+    "Ate lunch in the car, watched the clock till 5, then drove home and",
+    "lied to her about my day.",
+    "61 days, man.",
+    "I did that for 61 days.",
+    "'Cause in my head, a man doesn't walk in the door and say, \"I",
+    "failed.\" He just figures it out.",
+    "Alone.",
+    "Then one night, she sat down next to me, didn't say a word, just put her",
+    "hand on mine, and she goes, \"I know.",
+    "I've known for weeks.",
+    "I was just waiting for you to let me in.\"",
+    "I cried like a kid at that kitchen table.",
+    "So if you're sitting in some parking lot right now, go home.",
+    "Tell them.",
+    "You don't have to carry it by yourself."
+  ],
+  "words": [
+    {
+      "id": "chunk-0000:0",
+      "text": "I",
+      "startUs": 264000,
+      "endUs": 272000
+    },
+    {
+      "id": "chunk-0000:1",
+      "text": "lost",
+      "startUs": 272000,
+      "endUs": 593000
+    },
+    {
+      "id": "chunk-0000:2",
+      "text": "my",
+      "startUs": 593000,
+      "endUs": 754000
+    },
+    {
+      "id": "chunk-0000:3",
+      "text": "job",
+      "startUs": 754000,
+      "endUs": 1059000
+    },
+    {
+      "id": "chunk-0000:4",
+      "text": "on",
+      "startUs": 1139000,
+      "endUs": 1235000
+    },
+    {
+      "id": "chunk-0000:5",
+      "text": "a",
+      "startUs": 1235000,
+      "endUs": 1251000
+    },
+    {
+      "id": "chunk-0000:6",
+      "text": "Tuesday",
+      "startUs": 1251000,
+      "endUs": 1893000
+    },
+    {
+      "id": "chunk-0000:7",
+      "text": "and",
+      "startUs": 2984000,
+      "endUs": 3049000
+    },
+    {
+      "id": "chunk-0000:8",
+      "text": "I",
+      "startUs": 3065000,
+      "endUs": 3161000
+    },
+    {
+      "id": "chunk-0000:9",
+      "text": "didn't",
+      "startUs": 3161000,
+      "endUs": 3402000
+    },
+    {
+      "id": "chunk-0000:10",
+      "text": "tell",
+      "startUs": 3402000,
+      "endUs": 3562000
+    },
+    {
+      "id": "chunk-0000:11",
+      "text": "my",
+      "startUs": 3562000,
+      "endUs": 3787000
+    },
+    {
+      "id": "chunk-0000:12",
+      "text": "wife.",
+      "startUs": 3787000,
+      "endUs": 4012000
+    },
+    {
+      "id": "chunk-0000:13",
+      "text": "Next",
+      "startUs": 4830000,
+      "endUs": 5039000
+    },
+    {
+      "id": "chunk-0000:14",
+      "text": "morning,",
+      "startUs": 5071000,
+      "endUs": 5376000
+    },
+    {
+      "id": "chunk-0000:15",
+      "text": "I",
+      "startUs": 5713000,
+      "endUs": 5745000
+    },
+    {
+      "id": "chunk-0000:16",
+      "text": "got",
+      "startUs": 5809000,
+      "endUs": 5985000
+    },
+    {
+      "id": "chunk-0000:17",
+      "text": "up",
+      "startUs": 5985000,
+      "endUs": 6130000
+    },
+    {
+      "id": "chunk-0000:18",
+      "text": "at",
+      "startUs": 6130000,
+      "endUs": 6194000
+    },
+    {
+      "id": "chunk-0000:19",
+      "text": "6:30.",
+      "startUs": 6194000,
+      "endUs": 6820000
+    },
+    {
+      "id": "chunk-0000:20",
+      "text": "Shirt,",
+      "startUs": 7317000,
+      "endUs": 7654000
+    },
+    {
+      "id": "chunk-0000:21",
+      "text": "tie,",
+      "startUs": 8040000,
+      "endUs": 8216000
+    },
+    {
+      "id": "chunk-0000:22",
+      "text": "coffee.",
+      "startUs": 8842000,
+      "endUs": 9147000
+    },
+    {
+      "id": "chunk-0000:23",
+      "text": "Kissed",
+      "startUs": 9661000,
+      "endUs": 9901000
+    },
+    {
+      "id": "chunk-0000:24",
+      "text": "her",
+      "startUs": 9901000,
+      "endUs": 9981000
+    },
+    {
+      "id": "chunk-0000:25",
+      "text": "goodbye",
+      "startUs": 9981000,
+      "endUs": 10335000
+    },
+    {
+      "id": "chunk-0000:26",
+      "text": "and",
+      "startUs": 10944000,
+      "endUs": 11009000
+    },
+    {
+      "id": "chunk-0000:27",
+      "text": "drove",
+      "startUs": 11025000,
+      "endUs": 11330000
+    },
+    {
+      "id": "chunk-0000:28",
+      "text": "to",
+      "startUs": 11330000,
+      "endUs": 11426000
+    },
+    {
+      "id": "chunk-0000:29",
+      "text": "a",
+      "startUs": 11426000,
+      "endUs": 11506000
+    },
+    {
+      "id": "chunk-0000:30",
+      "text": "grocery",
+      "startUs": 11506000,
+      "endUs": 11875000
+    },
+    {
+      "id": "chunk-0000:31",
+      "text": "store",
+      "startUs": 11891000,
+      "endUs": 12100000
+    },
+    {
+      "id": "chunk-0000:32",
+      "text": "parking",
+      "startUs": 12148000,
+      "endUs": 12517000
+    },
+    {
+      "id": "chunk-0000:33",
+      "text": "lot.",
+      "startUs": 12533000,
+      "endUs": 12806000
+    },
+    {
+      "id": "chunk-0000:34",
+      "text": "And",
+      "startUs": 13336000,
+      "endUs": 13480000
+    },
+    {
+      "id": "chunk-0000:35",
+      "text": "I",
+      "startUs": 13657000,
+      "endUs": 13753000
+    },
+    {
+      "id": "chunk-0000:36",
+      "text": "just",
+      "startUs": 13753000,
+      "endUs": 13929000
+    },
+    {
+      "id": "chunk-0000:37",
+      "text": "sat",
+      "startUs": 13929000,
+      "endUs": 14298000
+    },
+    {
+      "id": "chunk-0000:38",
+      "text": "there",
+      "startUs": 14298000,
+      "endUs": 14507000
+    },
+    {
+      "id": "chunk-0000:39",
+      "text": "all",
+      "startUs": 15101000,
+      "endUs": 15149000
+    },
+    {
+      "id": "chunk-0000:40",
+      "text": "day.",
+      "startUs": 15261000,
+      "endUs": 15502000
+    },
+    {
+      "id": "chunk-0000:41",
+      "text": "Ate",
+      "startUs": 16144000,
+      "endUs": 16224000
+    },
+    {
+      "id": "chunk-0000:42",
+      "text": "lunch",
+      "startUs": 16240000,
+      "endUs": 16481000
+    },
+    {
+      "id": "chunk-0000:43",
+      "text": "in",
+      "startUs": 16481000,
+      "endUs": 16529000
+    },
+    {
+      "id": "chunk-0000:44",
+      "text": "the",
+      "startUs": 16561000,
+      "endUs": 16641000
+    },
+    {
+      "id": "chunk-0000:45",
+      "text": "car,",
+      "startUs": 16641000,
+      "endUs": 16834000
+    },
+    {
+      "id": "chunk-0000:46",
+      "text": "watched",
+      "startUs": 17444000,
+      "endUs": 17685000
+    },
+    {
+      "id": "chunk-0000:47",
+      "text": "the",
+      "startUs": 17685000,
+      "endUs": 17765000
+    },
+    {
+      "id": "chunk-0000:48",
+      "text": "clock",
+      "startUs": 17765000,
+      "endUs": 18070000
+    },
+    {
+      "id": "chunk-0000:49",
+      "text": "till",
+      "startUs": 18070000,
+      "endUs": 18182000
+    },
+    {
+      "id": "chunk-0000:50",
+      "text": "5,",
+      "startUs": 18182000,
+      "endUs": 18696000
+    },
+    {
+      "id": "chunk-0000:51",
+      "text": "then",
+      "startUs": 19129000,
+      "endUs": 19289000
+    },
+    {
+      "id": "chunk-0000:52",
+      "text": "drove",
+      "startUs": 19289000,
+      "endUs": 19530000
+    },
+    {
+      "id": "chunk-0000:53",
+      "text": "home",
+      "startUs": 19530000,
+      "endUs": 19819000
+    },
+    {
+      "id": "chunk-0000:54",
+      "text": "and",
+      "startUs": 20317000,
+      "endUs": 20381000
+    },
+    {
+      "id": "chunk-0000:55",
+      "text": "lied",
+      "startUs": 20477000,
+      "endUs": 20734000
+    },
+    {
+      "id": "chunk-0000:56",
+      "text": "to",
+      "startUs": 20734000,
+      "endUs": 20798000
+    },
+    {
+      "id": "chunk-0000:57",
+      "text": "her",
+      "startUs": 20798000,
+      "endUs": 20974000
+    },
+    {
+      "id": "chunk-0000:58",
+      "text": "about",
+      "startUs": 20974000,
+      "endUs": 21167000
+    },
+    {
+      "id": "chunk-0000:59",
+      "text": "my",
+      "startUs": 21215000,
+      "endUs": 21440000
+    },
+    {
+      "id": "chunk-0000:60",
+      "text": "day.",
+      "startUs": 21440000,
+      "endUs": 21697000
+    },
+    {
+      "id": "chunk-0000:61",
+      "text": "61",
+      "startUs": 22114000,
+      "endUs": 22948000
+    },
+    {
+      "id": "chunk-0000:62",
+      "text": "days,",
+      "startUs": 23061000,
+      "endUs": 23350000
+    },
+    {
+      "id": "chunk-0000:63",
+      "text": "man.",
+      "startUs": 23462000,
+      "endUs": 23671000
+    },
+    {
+      "id": "chunk-0000:64",
+      "text": "I",
+      "startUs": 24024000,
+      "endUs": 24056000
+    },
+    {
+      "id": "chunk-0000:65",
+      "text": "did",
+      "startUs": 24104000,
+      "endUs": 24280000
+    },
+    {
+      "id": "chunk-0000:66",
+      "text": "that",
+      "startUs": 24329000,
+      "endUs": 24489000
+    },
+    {
+      "id": "chunk-0000:67",
+      "text": "for",
+      "startUs": 24505000,
+      "endUs": 24650000
+    },
+    {
+      "id": "chunk-0000:68",
+      "text": "61",
+      "startUs": 24650000,
+      "endUs": 25677000
+    },
+    {
+      "id": "chunk-0000:69",
+      "text": "days.",
+      "startUs": 25869000,
+      "endUs": 26238000
+    },
+    {
+      "id": "chunk-0000:70",
+      "text": "'Cause",
+      "startUs": 26704000,
+      "endUs": 26768000
+    },
+    {
+      "id": "chunk-0000:71",
+      "text": "in",
+      "startUs": 26816000,
+      "endUs": 26912000
+    },
+    {
+      "id": "chunk-0000:72",
+      "text": "my",
+      "startUs": 26912000,
+      "endUs": 27024000
+    },
+    {
+      "id": "chunk-0000:73",
+      "text": "head,",
+      "startUs": 27136000,
+      "endUs": 27361000
+    },
+    {
+      "id": "chunk-0000:74",
+      "text": "a",
+      "startUs": 27649000,
+      "endUs": 27665000
+    },
+    {
+      "id": "chunk-0000:75",
+      "text": "man",
+      "startUs": 27713000,
+      "endUs": 27906000
+    },
+    {
+      "id": "chunk-0000:76",
+      "text": "doesn't",
+      "startUs": 27954000,
+      "endUs": 28259000
+    },
+    {
+      "id": "chunk-0000:77",
+      "text": "walk",
+      "startUs": 28275000,
+      "endUs": 28531000
+    },
+    {
+      "id": "chunk-0000:78",
+      "text": "in",
+      "startUs": 28531000,
+      "endUs": 28579000
+    },
+    {
+      "id": "chunk-0000:79",
+      "text": "the",
+      "startUs": 28595000,
+      "endUs": 28691000
+    },
+    {
+      "id": "chunk-0000:80",
+      "text": "door",
+      "startUs": 28755000,
+      "endUs": 28948000
+    },
+    {
+      "id": "chunk-0000:81",
+      "text": "and",
+      "startUs": 28996000,
+      "endUs": 29108000
+    },
+    {
+      "id": "chunk-0000:82",
+      "text": "say,",
+      "startUs": 29140000,
+      "endUs": 29349000
+    },
+    {
+      "id": "chunk-0000:83",
+      "text": "\"I",
+      "startUs": 29557000,
+      "endUs": 29605000
+    },
+    {
+      "id": "chunk-0000:84",
+      "text": "failed.\"",
+      "startUs": 29637000,
+      "endUs": 30214000
+    },
+    {
+      "id": "chunk-0000:85",
+      "text": "He",
+      "startUs": 30519000,
+      "endUs": 30599000
+    },
+    {
+      "id": "chunk-0000:86",
+      "text": "just",
+      "startUs": 30599000,
+      "endUs": 30791000
+    },
+    {
+      "id": "chunk-0000:87",
+      "text": "figures",
+      "startUs": 30984000,
+      "endUs": 31320000
+    },
+    {
+      "id": "chunk-0000:88",
+      "text": "it",
+      "startUs": 31320000,
+      "endUs": 31464000
+    },
+    {
+      "id": "chunk-0000:89",
+      "text": "out.",
+      "startUs": 31464000,
+      "endUs": 31737000
+    },
+    {
+      "id": "chunk-0000:90",
+      "text": "Alone.",
+      "startUs": 32106000,
+      "endUs": 32571000
+    },
+    {
+      "id": "chunk-0000:91",
+      "text": "Then",
+      "startUs": 33645000,
+      "endUs": 33773000
+    },
+    {
+      "id": "chunk-0000:92",
+      "text": "one",
+      "startUs": 33805000,
+      "endUs": 33933000
+    },
+    {
+      "id": "chunk-0000:93",
+      "text": "night,",
+      "startUs": 34029000,
+      "endUs": 34366000
+    },
+    {
+      "id": "chunk-0000:94",
+      "text": "she",
+      "startUs": 34526000,
+      "endUs": 34686000
+    },
+    {
+      "id": "chunk-0000:95",
+      "text": "sat",
+      "startUs": 34686000,
+      "endUs": 34943000
+    },
+    {
+      "id": "chunk-0000:96",
+      "text": "down",
+      "startUs": 34991000,
+      "endUs": 35215000
+    },
+    {
+      "id": "chunk-0000:97",
+      "text": "next",
+      "startUs": 35231000,
+      "endUs": 35408000
+    },
+    {
+      "id": "chunk-0000:98",
+      "text": "to",
+      "startUs": 35408000,
+      "endUs": 35504000
+    },
+    {
+      "id": "chunk-0000:99",
+      "text": "me,",
+      "startUs": 35504000,
+      "endUs": 35728000
+    },
+    {
+      "id": "chunk-0000:100",
+      "text": "didn't",
+      "startUs": 36113000,
+      "endUs": 36305000
+    },
+    {
+      "id": "chunk-0000:101",
+      "text": "say",
+      "startUs": 36305000,
+      "endUs": 36530000
+    },
+    {
+      "id": "chunk-0000:102",
+      "text": "a",
+      "startUs": 36530000,
+      "endUs": 36674000
+    },
+    {
+      "id": "chunk-0000:103",
+      "text": "word,",
+      "startUs": 36674000,
+      "endUs": 37011000
+    },
+    {
+      "id": "chunk-0000:104",
+      "text": "just",
+      "startUs": 37331000,
+      "endUs": 37556000
+    },
+    {
+      "id": "chunk-0000:105",
+      "text": "put",
+      "startUs": 37572000,
+      "endUs": 37716000
+    },
+    {
+      "id": "chunk-0000:106",
+      "text": "her",
+      "startUs": 37716000,
+      "endUs": 37812000
+    },
+    {
+      "id": "chunk-0000:107",
+      "text": "hand",
+      "startUs": 37812000,
+      "endUs": 38117000
+    },
+    {
+      "id": "chunk-0000:108",
+      "text": "on",
+      "startUs": 38117000,
+      "endUs": 38181000
+    },
+    {
+      "id": "chunk-0000:109",
+      "text": "mine,",
+      "startUs": 38277000,
+      "endUs": 38421000
+    },
+    {
+      "id": "chunk-0000:110",
+      "text": "and",
+      "startUs": 38950000,
+      "endUs": 39079000
+    },
+    {
+      "id": "chunk-0000:111",
+      "text": "she",
+      "startUs": 39079000,
+      "endUs": 39239000
+    },
+    {
+      "id": "chunk-0000:112",
+      "text": "goes,",
+      "startUs": 39239000,
+      "endUs": 39543000
+    },
+    {
+      "id": "chunk-0000:113",
+      "text": "\"I",
+      "startUs": 40121000,
+      "endUs": 40137000
+    },
+    {
+      "id": "chunk-0000:114",
+      "text": "know.",
+      "startUs": 40137000,
+      "endUs": 40457000
+    },
+    {
+      "id": "chunk-0000:115",
+      "text": "I've",
+      "startUs": 40858000,
+      "endUs": 41002000
+    },
+    {
+      "id": "chunk-0000:116",
+      "text": "known",
+      "startUs": 41018000,
+      "endUs": 41146000
+    },
+    {
+      "id": "chunk-0000:117",
+      "text": "for",
+      "startUs": 41243000,
+      "endUs": 41419000
+    },
+    {
+      "id": "chunk-0000:118",
+      "text": "weeks.",
+      "startUs": 41419000,
+      "endUs": 41772000
+    },
+    {
+      "id": "chunk-0000:119",
+      "text": "I",
+      "startUs": 42236000,
+      "endUs": 42285000
+    },
+    {
+      "id": "chunk-0000:120",
+      "text": "was",
+      "startUs": 42285000,
+      "endUs": 42349000
+    },
+    {
+      "id": "chunk-0000:121",
+      "text": "just",
+      "startUs": 42381000,
+      "endUs": 42685000
+    },
+    {
+      "id": "chunk-0000:122",
+      "text": "waiting",
+      "startUs": 42685000,
+      "endUs": 42910000
+    },
+    {
+      "id": "chunk-0000:123",
+      "text": "for",
+      "startUs": 43006000,
+      "endUs": 43118000
+    },
+    {
+      "id": "chunk-0000:124",
+      "text": "you",
+      "startUs": 43118000,
+      "endUs": 43198000
+    },
+    {
+      "id": "chunk-0000:125",
+      "text": "to",
+      "startUs": 43198000,
+      "endUs": 43262000
+    },
+    {
+      "id": "chunk-0000:126",
+      "text": "let",
+      "startUs": 43278000,
+      "endUs": 43503000
+    },
+    {
+      "id": "chunk-0000:127",
+      "text": "me",
+      "startUs": 43503000,
+      "endUs": 43663000
+    },
+    {
+      "id": "chunk-0000:128",
+      "text": "in.\"",
+      "startUs": 43663000,
+      "endUs": 43791000
+    },
+    {
+      "id": "chunk-0000:129",
+      "text": "I",
+      "startUs": 45026000,
+      "endUs": 45122000
+    },
+    {
+      "id": "chunk-0000:130",
+      "text": "cried",
+      "startUs": 45170000,
+      "endUs": 45491000
+    },
+    {
+      "id": "chunk-0000:131",
+      "text": "like",
+      "startUs": 45491000,
+      "endUs": 45603000
+    },
+    {
+      "id": "chunk-0000:132",
+      "text": "a",
+      "startUs": 45603000,
+      "endUs": 45619000
+    },
+    {
+      "id": "chunk-0000:133",
+      "text": "kid",
+      "startUs": 45811000,
+      "endUs": 46164000
+    },
+    {
+      "id": "chunk-0000:134",
+      "text": "at",
+      "startUs": 46164000,
+      "endUs": 46292000
+    },
+    {
+      "id": "chunk-0000:135",
+      "text": "that",
+      "startUs": 46292000,
+      "endUs": 46372000
+    },
+    {
+      "id": "chunk-0000:136",
+      "text": "kitchen",
+      "startUs": 46372000,
+      "endUs": 46757000
+    },
+    {
+      "id": "chunk-0000:137",
+      "text": "table.",
+      "startUs": 46789000,
+      "endUs": 47190000
+    },
+    {
+      "id": "chunk-0000:138",
+      "text": "So",
+      "startUs": 47590000,
+      "endUs": 47751000
+    },
+    {
+      "id": "chunk-0000:139",
+      "text": "if",
+      "startUs": 47751000,
+      "endUs": 47895000
+    },
+    {
+      "id": "chunk-0000:140",
+      "text": "you're",
+      "startUs": 47895000,
+      "endUs": 47991000
+    },
+    {
+      "id": "chunk-0000:141",
+      "text": "sitting",
+      "startUs": 47991000,
+      "endUs": 48280000
+    },
+    {
+      "id": "chunk-0000:142",
+      "text": "in",
+      "startUs": 48376000,
+      "endUs": 48440000
+    },
+    {
+      "id": "chunk-0000:143",
+      "text": "some",
+      "startUs": 48456000,
+      "endUs": 48696000
+    },
+    {
+      "id": "chunk-0000:144",
+      "text": "parking",
+      "startUs": 48713000,
+      "endUs": 49081000
+    },
+    {
+      "id": "chunk-0000:145",
+      "text": "lot",
+      "startUs": 49113000,
+      "endUs": 49338000
+    },
+    {
+      "id": "chunk-0000:146",
+      "text": "right",
+      "startUs": 49338000,
+      "endUs": 49466000
+    },
+    {
+      "id": "chunk-0000:147",
+      "text": "now,",
+      "startUs": 49514000,
+      "endUs": 49626000
+    },
+    {
+      "id": "chunk-0000:148",
+      "text": "go",
+      "startUs": 50155000,
+      "endUs": 50299000
+    },
+    {
+      "id": "chunk-0000:149",
+      "text": "home.",
+      "startUs": 50315000,
+      "endUs": 50716000
+    },
+    {
+      "id": "chunk-0000:150",
+      "text": "Tell",
+      "startUs": 51037000,
+      "endUs": 51261000
+    },
+    {
+      "id": "chunk-0000:151",
+      "text": "them.",
+      "startUs": 51357000,
+      "endUs": 51534000
+    },
+    {
+      "id": "chunk-0000:152",
+      "text": "You",
+      "startUs": 51918000,
+      "endUs": 52047000
+    },
+    {
+      "id": "chunk-0000:153",
+      "text": "don't",
+      "startUs": 52063000,
+      "endUs": 52271000
+    },
+    {
+      "id": "chunk-0000:154",
+      "text": "have",
+      "startUs": 52319000,
+      "endUs": 52447000
+    },
+    {
+      "id": "chunk-0000:155",
+      "text": "to",
+      "startUs": 52463000,
+      "endUs": 52560000
+    },
+    {
+      "id": "chunk-0000:156",
+      "text": "carry",
+      "startUs": 52560000,
+      "endUs": 52896000
+    },
+    {
+      "id": "chunk-0000:157",
+      "text": "it",
+      "startUs": 52896000,
+      "endUs": 53025000
+    },
+    {
+      "id": "chunk-0000:158",
+      "text": "by",
+      "startUs": 53025000,
+      "endUs": 53153000
+    },
+    {
+      "id": "chunk-0000:159",
+      "text": "yourself.",
+      "startUs": 53185000,
+      "endUs": 53666000
+    }
+  ]
+}

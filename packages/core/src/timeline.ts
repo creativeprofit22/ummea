@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { captionLookOverrideSchema } from "./caption-style";
 import { EASING_HELP, easingSpec } from "./motion";
 import { frameRangeSchema, frameRateSchema, rationalTimeSchema } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
@@ -96,6 +97,18 @@ const imageItemSchema = z
   })
   .strict();
 
+// Spoken word timing as frame offsets from the item start, for word highlighting.
+const captionWordSchema = z
+  .object({
+    text: z.string().min(1).max(200),
+    startFrame: nonNegativeInt,
+    endFrame: int.positive(),
+    // A keyword: drawn larger in the look's liftFill once spoken.
+    lift: z.literal(true).optional(),
+  })
+  .strict()
+  .refine((w) => w.endFrame > w.startFrame, { message: "Word endFrame must be after startFrame" });
+
 const captionItemSchema = z
   .object({
     ...itemBase,
@@ -103,6 +116,9 @@ const captionItemSchema = z
     text: z.string().min(1).max(10_000),
     language: z.string().min(2).max(35).optional(),
     keyframes: keyframesField,
+    words: z.array(captionWordSchema).max(10_000).optional(),
+    // Per-item overrides of the style preset's captionLook.
+    look: captionLookOverrideSchema.optional(),
   })
   .strict();
 
@@ -400,6 +416,14 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
       checkAsset("image", item.assetId, [...itemPath, "assetId"], ctx);
       break;
     case "caption":
+      checkVisualKeyframes(item, itemPath, ctx);
+      // No bounds rule: words past a trimmed edge just don't show, so trims never fail.
+      item.words?.forEach((word, w) => {
+        if (w > 0 && word.startFrame < item.words![w - 1]!.startFrame) {
+          ctx.issue("Caption word starts must not go backwards", [...itemPath, "words", w]);
+        }
+      });
+      break;
     case "graphics":
       checkVisualKeyframes(item, itemPath, ctx);
       break;
@@ -644,6 +668,7 @@ export type VideoItem = z.infer<typeof videoItemSchema>;
 type AudioItem = z.infer<typeof audioItemSchema>;
 export type ImageItem = z.infer<typeof imageItemSchema>;
 export type CaptionItem = z.infer<typeof captionItemSchema>;
+export type CaptionWord = z.infer<typeof captionWordSchema>;
 export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
 export type GraphicsItem = z.infer<typeof graphicsItemSchema>;
 type MidiItem = z.infer<typeof midiItemSchema>;

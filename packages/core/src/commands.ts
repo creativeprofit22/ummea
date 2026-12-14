@@ -192,7 +192,7 @@ function findTarget(
 }
 
 // cyrb128: a small pure-JS hash (core also runs in the view, so no node:crypto), shaped as a v4 UUID.
-function derivedItemId(seed: string): string {
+export function derivedItemId(seed: string): string {
   let h1 = 1779033703;
   let h2 = 3144134277;
   let h3 = 1013904242;
@@ -258,6 +258,15 @@ function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
     next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + from };
   }
   if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
+  if (next.kind === "caption" && next.words) {
+    next.words = next.words
+      .filter((w) => w.endFrame > from && w.startFrame < to)
+      .map((w) => ({
+        ...w,
+        startFrame: Math.max(w.startFrame, from) - from,
+        endFrame: Math.min(w.endFrame, to) - from,
+      }));
+  }
   if (next.kind === "audio" && next.fades) {
     const inFrames = from === 0 ? Math.min(next.fades.inFrames, to - from) : 0;
     const outFrames = to === length ? Math.min(next.fades.outFrames, to - from) : 0;
@@ -281,7 +290,7 @@ function reshape(step: Step, sequenceId: string, item: TimelineItem, next: Timel
   }
   const before = item as Record<string, unknown>;
   const after = next as Record<string, unknown>;
-  const changed = (["keyframes", "fades"] as const).filter(
+  const changed = (["keyframes", "fades", "words"] as const).filter(
     (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
   );
   step(trim);

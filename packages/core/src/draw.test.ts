@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
 import { DEFAULT_STYLE_PRESET, drawGraphicsFrame, type OverlayItem } from "./index";
 import type { CaptionItem, GraphicsItem } from "./timeline";
@@ -227,4 +227,80 @@ test("centred text sits on the box centre even when the box is wider than maxTex
   }
   expect(right).toBeGreaterThan(left);
   expect(Math.abs(left - (127 - right))).toBeLessThanOrEqual(2);
+});
+
+describe("styled captions", () => {
+  const W = 540;
+  const H = 960;
+  const words = [
+    { text: "one", startFrame: 0, endFrame: 8 },
+    { text: "two", startFrame: 10, endFrame: 18 },
+    { text: "three", startFrame: 20, endFrame: 28 },
+  ];
+  const caption = (extra: Partial<CaptionItem> = {}): CaptionItem => ({
+    id: "00000000-0000-4000-8000-000000000009",
+    kind: "caption",
+    range: { in: t(100), out: t(200) },
+    text: "one two three",
+    words,
+    ...extra,
+  });
+  const draw = (items: OverlayItem[], frame?: number) => {
+    const canvas = createCanvas(W, H);
+    drawGraphicsFrame(canvas.getContext("2d"), items, W, H, "Inter", frame);
+    return canvas.data();
+  };
+  // Mean x of pixels painted exactly in one colour, or NaN when none are.
+  const centreOf = (data: Uint8Array, [r, g, b]: number[]) => {
+    let sum = 0;
+    let n = 0;
+    for (let p = 0; p < data.length; p += 4)
+      if (data[p] === r && data[p + 1] === g && data[p + 2] === b && data[p + 3] === 255) {
+        sum += (p / 4) % W;
+        n++;
+      }
+    return n ? sum / n : Number.NaN;
+  };
+  const inkRows = (data: Uint8Array) => {
+    const rows = new Set<number>();
+    for (let p = 3; p < data.length; p += 4) if (data[p]! > 0) rows.add(Math.floor(p / 4 / W));
+    return rows.size;
+  };
+  const ACCENT = [0xff, 0x5a, 0x36];
+
+  test("the active word is drawn in activeFill and the highlight moves with speech", () => {
+    const first = centreOf(draw([caption()], 103), ACCENT);
+    const second = centreOf(draw([caption()], 113), ACCENT);
+    const third = centreOf(draw([caption()], 125), ACCENT);
+    expect(first).toBeLessThan(second);
+    expect(second).toBeLessThan(third);
+    expect(first).toBeLessThan(W / 2);
+    expect(third).toBeGreaterThan(W / 2);
+    // Past the last word's end and hold, nothing is highlighted.
+    expect(centreOf(draw([caption()], 160), ACCENT)).toBeNaN();
+  });
+
+  test("an item's own look overrides the preset", () => {
+    const data = draw([caption({ look: { activeFill: "#00ff00" } })], 113);
+    expect(centreOf(data, [0, 255, 0])).toBeGreaterThan(0);
+    expect(centreOf(data, ACCENT)).toBeNaN();
+  });
+
+  test("a lifted word draws taller ink once it has lifted", () => {
+    const one = (lift: boolean) =>
+      caption({
+        text: "Big",
+        words: [
+          { text: "Big", startFrame: 0, endFrame: 20, ...(lift ? { lift: true as const } : {}) },
+        ],
+      });
+    expect(inkRows(draw([one(true)], 150))).toBeGreaterThan(inkRows(draw([one(false)], 150)));
+  });
+
+  test("mid-ease drawing is byte-identical across two runs, and a no-frame still is stable", () => {
+    expect(draw([caption()], 112.5)).toEqual(draw([caption()], 112.5));
+    const still = draw([caption()]);
+    expect(still).toEqual(draw([caption()]));
+    expect(centreOf(still, ACCENT)).toBeNaN();
+  });
 });

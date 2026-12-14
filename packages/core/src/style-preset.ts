@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { captionLookSchema, DEFAULT_CAPTION_LOOK } from "./caption-style";
 import { motionChoiceSchema } from "./motion-presets";
 import { fontFamilySchema } from "./type-scale";
 
@@ -29,7 +30,13 @@ const captionSchema = z
     readingSpeedWide: charsPerSecond,
     maxCharsPerLineVertical: z.int().positive(),
     maxCharsPerLineWide: z.int().positive(),
+    maxWordsVertical: z.int().positive(),
+    maxWordsWide: z.int().positive(),
+    maxLinesVertical: z.int().min(1).max(2),
+    maxLinesWide: z.int().min(1).max(2),
     minOnScreenS: positiveSeconds,
+    // Short cues need only this per word (capped by minOnScreenS), so 1-3 word cues keep up with speech.
+    minOnScreenPerWordVerticalS: positiveSeconds,
     maxOnScreenVerticalS: positiveSeconds,
     maxOnScreenWideS: positiveSeconds,
     minGapFrames: frames,
@@ -151,6 +158,8 @@ export const stylePresetSchema = z
   .object({
     pacing: pacingSchema,
     caption: captionSchema,
+    // How captions draw (caption-style.ts); items can override any field with their own look.
+    captionLook: captionLookSchema,
     mix: mixSchema,
     motion: motionSchema,
     type: typeSchema,
@@ -206,12 +215,18 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
     readingSpeedWide: 17,
     maxCharsPerLineVertical: 18,
     maxCharsPerLineWide: 42,
+    maxWordsVertical: 4,
+    maxWordsWide: 12,
+    maxLinesVertical: 1,
+    maxLinesWide: 2,
     minOnScreenS: 0.8,
+    minOnScreenPerWordVerticalS: 0.25,
     maxOnScreenVerticalS: 3,
     maxOnScreenWideS: 6,
     minGapFrames: 2,
     cutClearanceFrames: 4,
   }),
+  captionLook: DEFAULT_CAPTION_LOOK,
   mix: Object.freeze({
     integratedLufs: -16,
     truePeakDbtp: -1,
@@ -298,6 +313,7 @@ export function resolveStylePreset(
   return stylePresetSchema.parse({
     pacing: { ...base.pacing, ...defined(overrides.pacing) },
     caption: { ...base.caption, ...defined(overrides.caption) },
+    captionLook: { ...base.captionLook, ...defined(overrides.captionLook) },
     mix: { ...base.mix, ...defined(overrides.mix) },
     motion: { ...base.motion, ...defined(overrides.motion) },
     type: {
