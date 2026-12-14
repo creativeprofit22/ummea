@@ -438,6 +438,32 @@ describe("fitCaptionTiming start moves", () => {
     expect(fitted[1]?.startUs).toBeLessThanOrEqual(Math.round(cut - 4 * FRAME));
     expect(fitted[1]?.unmetRules).toEqual([]);
   });
+
+  it("moves a start sitting just before a cut forward onto it when the cue fits", () => {
+    const cut = 1_000_000 + FRAME;
+    const [cue] = fitCaptionTiming(
+      [{ startUs: 1_000_000 - 2 * FRAME, endUs: 2_000_000, text: "after the cut" }],
+      vertical,
+      [cut],
+      FRAME,
+    );
+    expect(cue).toEqual({ startUs: Math.round(cut), endUs: 2_000_000, unmetRules: [] });
+  });
+
+  it("keeps a start off a cut that sits inside the gap after the previous cue", () => {
+    const cut = 1_000_000;
+    const fitted = fitCaptionTiming(
+      [
+        { startUs: 0, endUs: cut - FRAME, text: "first part here" },
+        { startUs: cut + 2 * FRAME, endUs: 2_000_000, text: "second part here" },
+      ],
+      vertical,
+      [cut],
+      FRAME,
+    );
+    expect(fitted[1]?.startUs).toBe(Math.round(cut + 2 * FRAME));
+    expect(fitted[1]?.unmetRules).toEqual(["shot_cut"]);
+  });
 });
 
 describe("joinShortCaptionChunks", () => {

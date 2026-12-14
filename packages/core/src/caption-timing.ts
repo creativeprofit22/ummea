@@ -85,6 +85,95 @@ export function captionTimingViolations(
   return cues.map((cue, index) => unmetFor(cue, cues[index + 1]?.startUs, rules, cutsUs, frameUs));
 }
 
+interface FitContext {
+  readonly rules: CaptionTimingRules;
+  readonly cutsUs: readonly number[];
+  readonly frameUs: number;
+  readonly gapUs: number;
+  readonly clearanceUs: number;
+}
+
+interface CueTimes {
+  startUs: number;
+  endUs: number;
+}
+
+// Snaps a start onto a cut just before it (if past the floor), else onto a cut just after it,
+// or clear before that cut when the cue would not fit after it.
+function snapStart(
+  startUs: number,
+  floorUs: number,
+  minUs: number,
+  latestEnd: number,
+  { cutsUs, clearanceUs }: FitContext,
+): number {
+  const cutBefore = cutsUs.find((cut) => cut < startUs && startUs - cut < clearanceUs);
+  if (cutBefore !== undefined && cutBefore >= floorUs) return cutBefore;
+  const cutAfter = cutsUs.find((cut) => cut - startUs >= 1 && cut - startUs < clearanceUs);
+  if (cutAfter === undefined) return startUs;
+  if (cutAfter + minUs <= latestEnd) return cutAfter;
+  return cutAfter - clearanceUs >= floorUs ? cutAfter - clearanceUs : startUs;
+}
+
+// Whole frames, so a cue rounded onto the frame grid never ends a fraction short.
+function neededDurationUs(text: string, minUs: number, { rules, frameUs }: FitContext): number {
+  const neededFrames = Math.ceil(Math.max(minUs, readingUs(text, rules)) / frameUs - 1e-6);
+  return Math.min(neededFrames * frameUs, rules.maxDurationUs);
+}
+
+// Snaps an end near a cut onto it when allowed, else pulls it back clear of the cut.
+function snapEnd(
+  endUs: number,
+  startUs: number,
+  latestEnd: number,
+  { rules, cutsUs, clearanceUs }: FitContext,
+): number {
+  const cut = cutsUs.find((candidate) => {
+    const distance = Math.abs(candidate - endUs);
+    return !(distance < 1 || distance >= clearanceUs);
+  });
+  if (cut === undefined) return endUs;
+  if (cut < endUs) return cut;
+  if (cut <= latestEnd && cut - startUs <= rules.maxDurationUs) return cut;
+  return cut - clearanceUs;
+}
+
+// Moves a start earlier into free time after the floor, never across a cut.
+function borrowStart(
+  times: CueTimes,
+  floorUs: number,
+  neededUs: number,
+  { cutsUs, clearanceUs }: FitContext,
+): number {
+  const { startUs, endUs } = times;
+  const lastCut = cutsUs.filter((cut) => cut <= startUs).reduce((a, b) => Math.max(a, b), -1);
+  const borrowed = Math.max(floorUs, lastCut, endUs - neededUs);
+  const cutNear = cutsUs.find((cut) => cut < borrowed && borrowed - cut < clearanceUs);
+  const earliest = cutNear === undefined ? borrowed : cutNear + clearanceUs;
+  return earliest < startUs ? earliest : startUs;
+}
+
+function fitCue(
+  cue: TimedCaptionText,
+  previousEnd: number | undefined,
+  nextStart: number | undefined,
+  ctx: FitContext,
+): CueTimes {
+  const { rules, frameUs, gapUs } = ctx;
+  const floorUs = previousEnd === undefined ? 0 : previousEnd + gapUs;
+  const latestEnd = nextStart === undefined ? Number.POSITIVE_INFINITY : nextStart - gapUs;
+  const minUs = captionMinDurationUs(cue.text, rules);
+
+  let startUs = snapStart(cue.startUs, floorUs, minUs, latestEnd, ctx);
+  const neededUs = neededDurationUs(cue.text, minUs, ctx);
+  const duration = Math.min(Math.max(cue.endUs - startUs, neededUs), rules.maxDurationUs);
+  const endUs = snapEnd(Math.min(startUs + duration, latestEnd), startUs, latestEnd, ctx);
+
+  if (endUs - startUs < neededUs) startUs = borrowStart({ startUs, endUs }, floorUs, neededUs, ctx);
+  const flooredEnd = Math.max(endUs, startUs + Math.max(1, Math.round(frameUs)));
+  return { startUs: Math.round(startUs), endUs: Math.round(flooredEnd) };
+}
+
 // Refits cue times: starts snap onto nearby cuts, length is the longer of spoken and reading
 // time clamped to min/max and the gap before the next cue, ends snap onto or clear of cuts,
 // and a cue still short borrows free time before it (never across a cut). At least one frame.
@@ -94,54 +183,16 @@ export function fitCaptionTiming(
   cutsUs: readonly number[],
   frameUs: number,
 ): FittedCaptionTiming[] {
-  const gapUs = rules.minGapFrames * frameUs;
-  const clearanceUs = rules.shotCutClearanceFrames * frameUs;
-  const fitted: { startUs: number; endUs: number }[] = [];
+  const ctx: FitContext = {
+    rules,
+    cutsUs,
+    frameUs,
+    gapUs: rules.minGapFrames * frameUs,
+    clearanceUs: rules.shotCutClearanceFrames * frameUs,
+  };
+  const fitted: CueTimes[] = [];
   for (const [index, cue] of cues.entries()) {
-    const previousEnd = fitted[index - 1]?.endUs;
-    const floorUs = previousEnd === undefined ? 0 : previousEnd + gapUs;
-    const minUs = captionMinDurationUs(cue.text, rules);
-    const nextStart = cues[index + 1]?.startUs;
-    const latestEnd = nextStart === undefined ? Number.POSITIVE_INFINITY : nextStart - gapUs;
-
-    let startUs = cue.startUs;
-    const cutBefore = cutsUs.find((cut) => cut < startUs && startUs - cut < clearanceUs);
-    const cutAfter = cutsUs.find((cut) => cut - startUs >= 1 && cut - startUs < clearanceUs);
-    if (cutBefore !== undefined && cutBefore >= floorUs) {
-      startUs = cutBefore;
-    } else if (cutAfter !== undefined) {
-      if (cutAfter + minUs <= latestEnd) startUs = cutAfter;
-      else if (cutAfter - clearanceUs >= floorUs) startUs = cutAfter - clearanceUs;
-    }
-
-    // Whole frames, so a cue rounded onto the frame grid never ends a fraction short.
-    const neededFrames = Math.ceil(Math.max(minUs, readingUs(cue.text, rules)) / frameUs - 1e-6);
-    const neededUs = Math.min(neededFrames * frameUs, rules.maxDurationUs);
-    const duration = Math.min(Math.max(cue.endUs - startUs, neededUs), rules.maxDurationUs);
-    let endUs = Math.min(startUs + duration, latestEnd);
-
-    for (const cut of cutsUs) {
-      const distance = cut - endUs;
-      if (Math.abs(distance) < 1 || Math.abs(distance) >= clearanceUs) continue;
-      if (distance > 0 && cut <= latestEnd && cut - startUs <= rules.maxDurationUs) {
-        endUs = cut;
-      } else if (distance < 0) {
-        endUs = cut;
-      } else {
-        endUs = cut - clearanceUs;
-      }
-      break;
-    }
-
-    if (endUs - startUs < neededUs) {
-      const lastCut = cutsUs.filter((cut) => cut <= startUs).reduce((a, b) => Math.max(a, b), -1);
-      let borrowed = Math.max(floorUs, lastCut, endUs - neededUs);
-      const cutNear = cutsUs.find((cut) => cut < borrowed && borrowed - cut < clearanceUs);
-      if (cutNear !== undefined) borrowed = cutNear + clearanceUs;
-      if (borrowed < startUs) startUs = borrowed;
-    }
-    endUs = Math.max(endUs, startUs + Math.max(1, Math.round(frameUs)));
-    fitted.push({ startUs: Math.round(startUs), endUs: Math.round(endUs) });
+    fitted.push(fitCue(cue, fitted[index - 1]?.endUs, cues[index + 1]?.startUs, ctx));
   }
   return fitted.map((times, index) => ({
     ...times,
