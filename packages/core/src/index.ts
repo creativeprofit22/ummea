@@ -60,4 +60,4 @@ export {
 } from "./style-preset";
 export { IDENTITY_TRANSFORM, keyframeExpression, sampleKeyframes, transformAt } from "./keyframes";
 export { PUNCH_IN, punchInCommands } from "./punch-in";
-export { MOTION_PRESET_NAMES, motionPresetCommands } from "./motion-presets";
+export { MOTION_PRESET_NAMES, motionChoiceSchema, motionPresetCommands } from "./motion-presets";

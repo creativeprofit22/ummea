@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MOTION_PRESET_NAMES } from "./motion-presets";
+import { motionChoiceSchema } from "./motion-presets";
 
 // Taste defaults, not rules: only broken input (wrong type, impossible range) is rejected.
 const seconds = z.number().nonnegative();
@@ -58,8 +58,8 @@ const motionSchema = z
     // "frame" opens the shutter at the frame, so a hit landing on it has no in-air samples.
     blurStart: z.enum(["centred", "frame"]),
     // Default entrance/exit for animated items (motion-presets.ts); items can pick another.
-    entrance: z.enum(["none", ...MOTION_PRESET_NAMES]),
-    exit: z.enum(["none", ...MOTION_PRESET_NAMES]),
+    entrance: motionChoiceSchema,
+    exit: motionChoiceSchema,
   })
   .strict();
 

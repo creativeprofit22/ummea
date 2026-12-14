@@ -3,6 +3,7 @@
 // no assets. Units: x/y = box offset in box widths/heights, scale/opacity multiply rest, rotation
 // degrees add to rest, times in seconds; keys without easing are linear; pivot is the box centre.
 // Advice and defaults only: callers may pick any preset or "none".
+import { z } from "zod";
 import { CommandError, type Command } from "./commands";
 import { captionBox } from "./draw";
 import { easeBetween } from "./motion";
@@ -184,6 +185,7 @@ export const MOTION_PRESET_NAMES = Object.keys(MOTION_PRESETS) as [
   MotionPresetName,
   ...MotionPresetName[],
 ];
+export const motionChoiceSchema = z.enum(["none", ...MOTION_PRESET_NAMES]);
 type MotionPresetChoice = MotionPresetName | "none";
 
 const REST: Readonly<Record<PresetProp, number>> = {

@@ -10,10 +10,10 @@ import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
-  MOTION_PRESET_NAMES,
   PUNCH_IN,
   commandSchema,
   framesToSeconds,
+  motionChoiceSchema,
   motionPresetCommands,
   punchInCommands,
   resolveSequence,
@@ -358,7 +358,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     },
   });
 
-  const motionChoice = z.enum(["none", ...MOTION_PRESET_NAMES]).optional();
+  const motionChoice = motionChoiceSchema.optional();
   const motionPreset = journaledTool(target, {
     name: "motion_preset",
     description:
