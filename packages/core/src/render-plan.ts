@@ -25,8 +25,8 @@ import { framesToMicroseconds, rationalTimeToMicroseconds } from "./time";
 import { itemAssetId, sequenceEndFrame } from "./timeline";
 import type { Project, Sequence, TimelineItem, Track } from "./timeline";
 
-// Part of the draft cache key: bump whenever a change here alters rendered output.
-export const RENDER_RECIPE_VERSION = 1;
+// Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
+export const RENDER_RECIPE_VERSION = 2;
 
 export type RenderQuality = "draft" | "export";
 
