@@ -108,7 +108,7 @@ function release(): void {
 
 // Shipped with the app (assets/fonts, OFL, pinned by manifest.json), so text renders the same on
 // every machine and never falls back to a system font.
-export const DEFAULT_FONT = "Inter";
+const DEFAULT_FONT = "Inter";
 // Bundled build copies them next to the main script; dev and tests read them from assets.
 const FONT_DIRS = [join(import.meta.dir, "fonts"), join(import.meta.dir, "../../assets/fonts")];
 
