@@ -239,6 +239,26 @@
       "say": "Turns a colour grade into a lookup table applied to every frame on export.",
       "files": ["packages/core/src/lut.ts"],
       "links": ["render-export", "style-presets"]
+    },
+    {
+      "id": "music-ducking",
+      "name": "Music Ducking",
+      "area": "Media & Render",
+      "say": "Turns music down under speech and measures the dip so it lands at the depth you asked for.",
+      "files": ["packages/core/src/ducking.ts"],
+      "links": ["render-export", "transcription"]
+    },
+    {
+      "id": "pitch-stretch",
+      "name": "Pitch & Stretch",
+      "area": "Media & Render",
+      "say": "Shifts audio pitch and changes its speed independently, with the same result every run.",
+      "files": [
+        "packages/core/src/stretch.ts",
+        "packages/core/vendor/signalsmith-stretch/",
+        "scripts/vendor-stretch.ts"
+      ],
+      "links": ["render-export", "timeline-edits"]
     }
   ],
   "hubs": [
@@ -258,6 +278,7 @@
     "scripts/changed.ts",
     "scripts/edit-timing.ts",
     "scripts/render-bench.ts",
+    "scripts/stretch-bench.ts",
     ".githooks/",
     ".github/",
     "apps/desktop/.hutch/",
