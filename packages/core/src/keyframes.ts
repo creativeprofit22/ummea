@@ -18,6 +18,18 @@ export const IDENTITY_TRANSFORM: Transform = {
   opacityPermille: 1000,
 };
 
+// Shared by the sampler, keyframeRuns and keyframeExpression so preview and export move the same.
+const ownKeys = (keys: readonly Keyframe[], property: TransformProperty): Keyframe[] =>
+  keys.filter((key) => key.property === property);
+const easingOf = (key: Keyframe): string => key.easing ?? DEFAULT_KEYFRAME_EASING;
+const segmentValue = (left: Keyframe, right: Keyframe, n: number): number =>
+  easeBetween(
+    left.value,
+    right.value,
+    (n - left.frame) / (right.frame - left.frame),
+    easingOf(left),
+  );
+
 // Value of one property at an item-relative frame; undefined when the property has no keys.
 export function sampleKeyframes(
   keys: readonly Keyframe[],
@@ -25,13 +37,8 @@ export function sampleKeyframes(
   offset: number,
 ): number | undefined {
   let left: Keyframe | undefined;
-  for (const key of keys) {
-    if (key.property !== property) continue;
-    if (key.frame > offset) {
-      if (!left) return key.value;
-      const k = (offset - left.frame) / (key.frame - left.frame);
-      return easeBetween(left.value, key.value, k, left.easing ?? DEFAULT_KEYFRAME_EASING);
-    }
+  for (const key of ownKeys(keys, property)) {
+    if (key.frame > offset) return left ? segmentValue(left, key, offset) : key.value;
     left = key;
   }
   return left?.value;
@@ -67,12 +74,11 @@ export function keyframeExpression(
   base: number,
   n: string,
 ): string {
-  const own = keys.filter((key) => key.property === property);
+  const own = ownKeys(keys, property);
   const first = own[0];
   const last = own.at(-1);
   if (!first || !last) return String(base);
   if (own.length === 1) return String(first.value);
-  const easing = (key: Keyframe) => key.easing ?? DEFAULT_KEYFRAME_EASING;
   const ease = (descriptor: string, k: string) => {
     const expr = easingExpression(descriptor, k);
     if (expr === undefined) throw new Error(`Unknown easing "${descriptor}"`);
@@ -83,13 +89,15 @@ export function keyframeExpression(
   const hold = (inner: string) =>
     `if(lt(${n},${first.frame}),${first.value},if(lt(${n},${last.frame}),${inner},${last.value}))`;
   if (own.length === 2) {
-    return hold(`${first.value}+${signed(last.value - first.value)}*${ease(easing(first), k(0))}`);
+    return hold(
+      `${first.value}+${signed(last.value - first.value)}*${ease(easingOf(first), k(0))}`,
+    );
   }
-  const easings = [...new Set(own.slice(0, -1).map(easing))];
+  const easings = [...new Set(own.slice(0, -1).map(easingOf))];
   let select = "";
   for (let i = own.length - 2; i >= 0; i--) {
     const a = own[i]!;
-    const which = easings.length > 1 ? `;st(5,${easings.indexOf(easing(a))})` : "";
+    const which = easings.length > 1 ? `;st(5,${easings.indexOf(easingOf(a))})` : "";
     const segment = `st(6,${a.value});st(7,${signed(own[i + 1]!.value - a.value)});st(8,${k(i)})${which}`;
     select = select ? `if(lt(${n},${own[i + 1]!.frame}),${segment},${select})` : segment;
   }
@@ -110,7 +118,7 @@ export function keyframeRuns(
   length: number,
 ): KeyframeRun[] {
   const tracks = properties.map((property) => ({
-    own: keys.filter((key) => key.property === property),
+    own: ownKeys(keys, property),
     at: -1,
     base: base[property],
   }));
@@ -123,9 +131,7 @@ export function keyframeRuns(
       if (track.at < 0) return own[0]!.value;
       const left = own[track.at]!;
       const right = own[track.at + 1];
-      if (!right) return left.value;
-      const k = (n - left.frame) / (right.frame - left.frame);
-      return easeBetween(left.value, right.value, k, left.easing ?? DEFAULT_KEYFRAME_EASING);
+      return right ? segmentValue(left, right, n) : left.value;
     });
     const prev = runs.at(-1);
     if (prev && prev.values.every((v, i) => v === values[i])) prev.end = n;
