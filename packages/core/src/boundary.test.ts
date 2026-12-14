@@ -51,7 +51,8 @@ function forbiddenImports(source: string, fileDir: string): string[] {
 }
 
 describe("packages/core import boundary", () => {
-  test("app workspace package names are discovered (none yet is fine)", () => {
+  test("app workspace package names are discovered", () => {
+    expect(appPackageNames).toContain("@ummea/desktop");
     for (const name of appPackageNames) expect(name).toStartWith("@ummea/");
   });
 
