@@ -1,6 +1,8 @@
 // Draws graphics and caption items onto any Canvas 2D context, at whatever size the canvas is.
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
+import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
+import { typeSize } from "./type-scale";
 
 // The few Canvas 2D members used here; @napi-rs/canvas and the browser both satisfy it.
 export interface Canvas2D {
@@ -9,6 +11,7 @@ export interface Canvas2D {
   font: string;
   textAlign: string;
   textBaseline: string;
+  letterSpacing?: string;
   save(): void;
   restore(): void;
   translate(x: number, y: number): void;
@@ -72,6 +75,7 @@ function drawLayer(
   width: number,
   height: number,
   font: string,
+  type: ReadonlyStylePreset["type"],
 ): void {
   const x = (layer.box.xPermille * width) / 1000;
   const y = (layer.box.yPermille * height) / 1000;
@@ -82,11 +86,35 @@ function drawLayer(
     ctx.fillRect(x, y, w, h);
     return;
   }
-  const size = (layer.fontSizePermille * height) / 1000;
-  ctx.font = `${size}px ${font}`;
+  if (layer.role === undefined && layer.step === undefined) {
+    const size = (layer.fontSizePermille! * height) / 1000;
+    ctx.font = `${size}px ${font}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    wrap(ctx, layer.text, w).forEach((line, i) =>
+      ctx.fillText(line, x, y + i * size * LINE_HEIGHT),
+    );
+    return;
+  }
+  const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
+  const size =
+    layer.step === undefined
+      ? (layer.fontSizePermille! * height) / 1000
+      : typeSize(layer.step, type, width, height);
+  const display = layer.role === "display";
+  const lineHeight = display ? type.displayLineHeight : LINE_HEIGHT;
+  const tracking = display
+    ? type.displayTrackingPercent
+    : (layer.step ?? 0) < 0
+      ? type.smallTrackingPercent
+      : 0;
+  ctx.save();
+  ctx.font = `${size}px ${family}`;
+  ctx.letterSpacing = `${(size * tracking) / 100}px`;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  wrap(ctx, layer.text, w).forEach((line, i) => ctx.fillText(line, x, y + i * size * LINE_HEIGHT));
+  wrap(ctx, layer.text, w).forEach((line, i) => ctx.fillText(line, x, y + i * size * lineHeight));
+  ctx.restore();
 }
 
 function drawCaption(
@@ -121,6 +149,7 @@ export function drawGraphicsFrame(
   height: number,
   font = "Inter",
   frame?: number,
+  type: ReadonlyStylePreset["type"] = DEFAULT_STYLE_PRESET.type,
 ): void {
   ctx.clearRect(0, 0, width, height);
   for (const item of items) {
@@ -128,7 +157,7 @@ export function drawGraphicsFrame(
     const base = item.kind === "caption" ? IDENTITY_TRANSFORM : item.transform;
     applyTransform(ctx, frame === undefined ? base : transformAt(item, frame), width, height);
     if (item.kind === "caption") drawCaption(ctx, item, width, height, font);
-    else for (const layer of item.layers) drawLayer(ctx, layer, width, height, font);
+    else for (const layer of item.layers) drawLayer(ctx, layer, width, height, font, type);
     ctx.restore();
   }
 }

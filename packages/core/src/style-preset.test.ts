@@ -80,3 +80,33 @@ describe("style preset", () => {
     ).toThrow();
   });
 });
+
+describe("type group", () => {
+  test("overriding one role keeps the other roles and the scale", () => {
+    const s = resolveStylePreset({ type: { roles: { display: "Anton" } } });
+    expect(s.type.roles).toEqual({ ...DEFAULT_STYLE_PRESET.type.roles, display: "Anton" });
+    expect(s.type.ratio).toBe(1.5);
+  });
+
+  test("an unknown family is rejected naming the bundled ones", () => {
+    const bad = { ...DEFAULT_STYLE_PRESET.type.roles, text: "Comic Sans" };
+    const result = stylePresetSchema.safeParse({
+      ...DEFAULT_STYLE_PRESET,
+      type: { ...DEFAULT_STYLE_PRESET.type, roles: bad },
+    });
+    expect(result.error?.issues[0]?.message).toMatch(
+      /^unknown font family "Comic Sans"; bundled: Inter, .*JetBrains Mono$/,
+    );
+  });
+
+  test("any bundled family works for any role", () => {
+    expect(resolveStylePreset({ type: { roles: { text: "Anton" } } }).type.roles.text).toBe(
+      "Anton",
+    );
+  });
+
+  test("non-positive scale numbers are rejected", () => {
+    expect(() => resolveStylePreset({ type: { ratio: 0 } })).toThrow();
+    expect(() => resolveStylePreset({ type: { baseWide: -1 } })).toThrow();
+  });
+});

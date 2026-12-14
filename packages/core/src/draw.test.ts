@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { drawGraphicsFrame, type OverlayItem } from "./index";
+import { DEFAULT_STYLE_PRESET, drawGraphicsFrame, type OverlayItem } from "./index";
 import type { CaptionItem, GraphicsItem } from "./timeline";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
@@ -106,4 +106,35 @@ test("a keyed caption fades with its key, an unkeyed one draws as before", () =>
 
 test("items without keyframes draw byte-identical pixels with and without a frame", () => {
   expect(renderAt([item], 12, 128, 72)).toEqual(renderAt([item], undefined, 128, 72));
+});
+
+const textItem = (layer: object): GraphicsItem => ({
+  ...item,
+  layers: [
+    {
+      kind: "text",
+      box: { xPermille: 50, yPermille: 50, widthPermille: 900, heightPermille: 900 },
+      text: "Type scale",
+      color: "#ffffff",
+      fontSizePermille: 120,
+      ...layer,
+    },
+  ],
+});
+
+test("a text layer without role or step draws byte-identically whatever the type group", () => {
+  const draw = (type?: Parameters<typeof drawGraphicsFrame>[6]) => {
+    const canvas = createCanvas(128, 72);
+    drawGraphicsFrame(canvas.getContext("2d"), [textItem({})], 128, 72, "Inter", undefined, type);
+    return canvas.data();
+  };
+  const other = { ...DEFAULT_STYLE_PRESET.type, ratio: 2, displayTrackingPercent: 20 };
+  expect(Buffer.compare(draw(), draw(other))).toBe(0);
+  expect(draw().some((v) => v > 0)).toBe(true);
+});
+
+test("a role and step layer draws differently from the plain one", () => {
+  const plain = renderAt([textItem({})], undefined, 128, 72);
+  const scaled = renderAt([textItem({ role: "display", step: 4 })], undefined, 128, 72);
+  expect(Buffer.compare(plain, scaled)).not.toBe(0);
 });

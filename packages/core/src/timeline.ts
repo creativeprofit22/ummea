@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EASING_HELP, easingSpec } from "./motion";
 import { frameRangeSchema, frameRateSchema, rationalTimeSchema } from "./time-schema";
+import { TYPE_ROLES } from "./type-scale";
 
 const int = z.int();
 const nonNegativeInt = z.int().nonnegative();
@@ -119,9 +120,15 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       box: boxSchema,
       text: z.string().min(1).max(10_000),
       color: colorSchema,
-      fontSizePermille: int.positive().max(1_000),
+      fontSizePermille: int.positive().max(1_000).optional(),
+      // Size from the style's type scale (type-scale.ts) and font from the role, instead of permille.
+      role: z.enum(TYPE_ROLES).optional(),
+      step: int.min(-4).max(8).optional(),
     })
-    .strict(),
+    .strict()
+    .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
+      message: "text layer needs fontSizePermille or step",
+    }),
   z.object({ kind: z.literal("rect"), box: boxSchema, color: colorSchema }).strict(),
 ]);
 

@@ -12,6 +12,7 @@ import os, { tmpdir } from "node:os";
 import { GlobalFonts } from "@napi-rs/canvas";
 import { join, resolve } from "node:path";
 import {
+  BUNDLED_FONT_FAMILIES,
   compileRenderPlan,
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
@@ -692,6 +693,11 @@ describe("bundled fonts", () => {
   test("the shipped manifest matches every font file", () => {
     const fonts = checkFonts(assets);
     expect(new Set(fonts.map((f) => f.family)).size).toBe(7);
+  });
+
+  test("core's bundled family list matches the manifest", () => {
+    const families = new Set(checkFonts(assets).map((f) => f.family));
+    expect(new Set<string>(BUNDLED_FONT_FAMILIES)).toEqual(families);
   });
 
   test("a wrong SHA-256 fails naming the file", () => {

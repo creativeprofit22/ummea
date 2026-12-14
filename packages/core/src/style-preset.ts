@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { motionChoiceSchema } from "./motion-presets";
+import { fontFamilySchema } from "./type-scale";
 
 // Taste defaults, not rules: only broken input (wrong type, impossible range) is rejected.
 const seconds = z.number().nonnegative();
@@ -63,19 +64,51 @@ const motionSchema = z
   })
   .strict();
 
+const typeRolesSchema = z
+  .object({
+    display: fontFamilySchema,
+    text: fontFamilySchema,
+    accent: fontFamilySchema,
+    mono: fontFamilySchema,
+  })
+  .strict();
+
+// Sizes are shares of the frame's short side: base × ratio^step (type-scale.ts).
+const typeSchema = z
+  .object({
+    roles: typeRolesSchema,
+    baseVertical: z.number().positive(),
+    baseWide: z.number().positive(),
+    ratio: z.number().positive(),
+    displayLineHeight: z.number().positive(),
+    displayTrackingPercent: z.number(),
+    smallTrackingPercent: z.number(),
+  })
+  .strict();
+
 export const stylePresetSchema = z
   .object({
     pacing: pacingSchema,
     caption: captionSchema,
     mix: mixSchema,
     motion: motionSchema,
+    type: typeSchema,
   })
   .strict();
 
 export type StylePreset = z.infer<typeof stylePresetSchema>;
-export type StylePresetOverrides = { [K in keyof StylePreset]?: Partial<StylePreset[K]> };
+export type TypeStyle = StylePreset["type"];
+export type StylePresetOverrides = {
+  [K in Exclude<keyof StylePreset, "type">]?: Partial<StylePreset[K]>;
+} & { type?: Partial<Omit<TypeStyle, "roles">> & { roles?: Partial<TypeStyle["roles"]> } };
 
-export type ReadonlyStylePreset = { readonly [K in keyof StylePreset]: Readonly<StylePreset[K]> };
+export type ReadonlyStylePreset = {
+  readonly [K in Exclude<keyof StylePreset, "type">]: Readonly<StylePreset[K]>;
+} & {
+  readonly type: Readonly<Omit<TypeStyle, "roles">> & {
+    readonly roles: Readonly<TypeStyle["roles"]>;
+  };
+};
 
 // Frozen at runtime; change values through resolveStylePreset instead.
 export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
@@ -113,6 +146,20 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
     entrance: "pop",
     exit: "none",
   }),
+  type: Object.freeze({
+    roles: Object.freeze({
+      display: "Inter",
+      text: "Inter",
+      accent: "JetBrains Mono",
+      mono: "JetBrains Mono",
+    }),
+    baseVertical: 0.04,
+    baseWide: 0.03,
+    ratio: 1.5,
+    displayLineHeight: 0.95,
+    displayTrackingPercent: -2,
+    smallTrackingPercent: 4,
+  }),
 });
 
 // Drops undefined entries so "not set" keeps the base value instead of failing the parse.
@@ -129,7 +176,7 @@ export function resolveStylePreset(
   const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
   if (unknown.length > 0) {
     throw new Error(
-      `unknown style preset group: ${unknown.join(", ")} (expected pacing, caption, mix or motion)`,
+      `unknown style preset group: ${unknown.join(", ")} (expected pacing, caption, mix, motion or type)`,
     );
   }
   return stylePresetSchema.parse({
@@ -137,6 +184,12 @@ export function resolveStylePreset(
     caption: { ...base.caption, ...defined(overrides.caption) },
     mix: { ...base.mix, ...defined(overrides.mix) },
     motion: { ...base.motion, ...defined(overrides.motion) },
+    type: {
+      ...base.type,
+      ...defined(overrides.type),
+      // One level deeper, so overriding one role keeps the others.
+      roles: { ...base.type.roles, ...defined(overrides.type?.roles) },
+    },
   });
 }
 

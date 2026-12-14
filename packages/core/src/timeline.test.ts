@@ -447,3 +447,32 @@ describe("resolveSequence", () => {
     expect(() => resolveSequence(empty)).toThrow("The project has no sequence yet.");
   });
 });
+
+describe("graphics text layers", () => {
+  const textLayer = (p: Loose): Loose => {
+    for (const track of p.sequences[0].tracks)
+      for (const item of track.items)
+        if (item.kind === "graphics") return item.layers.find((l: Loose) => l.kind === "text");
+    throw new Error("no text layer");
+  };
+
+  test("role and step are accepted, with or without fontSizePermille", () => {
+    const project = mutate((p) => {
+      const layer = textLayer(p);
+      delete layer.fontSizePermille;
+      Object.assign(layer, { role: "display", step: 3 });
+    });
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
+  test("a text layer without fontSizePermille or step is rejected", () => {
+    const project = mutate((p) => {
+      const layer = textLayer(p);
+      delete layer.fontSizePermille;
+      layer.role = "text";
+    });
+    expect(issues(project).map((i) => i.message)).toContain(
+      "text layer needs fontSizePermille or step",
+    );
+  });
+});
