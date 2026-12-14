@@ -2,7 +2,7 @@
 // clamp 1-2x, optional ramp, segments under 0.1 s skipped) from supa 7de30c35 analysis/punch-in.ts;
 // mechanics only. Returns undoable commands; nothing is applied here.
 import { CommandError, type Command } from "./commands";
-import type { Keyframe, Sequence } from "./timeline";
+import type { Keyframe, Sequence, TimelineItem } from "./timeline";
 
 export type PunchInOptions = { zoomPermille?: number; rampFrames?: number; easing?: string };
 
@@ -11,14 +11,13 @@ const MIN_SEGMENT_SECONDS = 0.1;
 const HOLD = "steps(1)";
 const SCALES = ["scaleXPermille", "scaleYPermille"] as const;
 
-export function punchInCommands(
-  sequence: Sequence,
-  trackId: string,
-  cutFrames: readonly number[],
-  { zoomPermille = PUNCH_IN.defaultZoom, rampFrames = 0, easing = "easeOut" }: PunchInOptions = {},
-): Command[] {
-  const track = sequence.tracks.find((t) => t.id === trackId);
-  if (!track) throw new CommandError("unknown_track", `Track ${trackId} does not exist`);
+type ZoomableItem = Extract<TimelineItem, { kind: "video" | "image" }>;
+type ScaleProperty = (typeof SCALES)[number];
+// Item-relative [from, to) plus the sequence frame of the cut that opens the zoom.
+type Span = [from: number, to: number, cut: number];
+type Ramp = { rampFrames: number; easing: string };
+
+function checkOptions(zoomPermille: number, rampFrames: number): void {
   if (!Number.isFinite(zoomPermille))
     throw new CommandError(
       "invalid_command",
@@ -29,9 +28,13 @@ export function punchInCommands(
       "invalid_command",
       `rampFrames must be a whole number 0 or more, got ${rampFrames}`,
     );
-  const zoom = Math.min(PUNCH_IN.maxZoom, Math.max(PUNCH_IN.minZoom, Math.round(zoomPermille)));
-  if (zoom === PUNCH_IN.minZoom) return [];
-  const end = Math.max(0, ...track.items.map((item) => item.range.out.value));
+}
+
+const clampZoom = (zoomPermille: number) =>
+  Math.min(PUNCH_IN.maxZoom, Math.max(PUNCH_IN.minZoom, Math.round(zoomPermille)));
+
+// Every other segment between cuts (the 2nd, 4th, ...), skipping ones under 0.1 s.
+function zoomedSegments(sequence: Sequence, cutFrames: readonly number[], end: number) {
   const cuts = [...new Set(cutFrames.map(Math.round))]
     .filter((f) => f > 0 && f < end)
     .sort((a, b) => a - b);
@@ -42,47 +45,85 @@ export function punchInCommands(
     const [a, b] = [bounds[i]!, bounds[i + 1]!];
     if (b - a >= minFrames) zoomed.push([a, b]);
   }
+  return zoomed;
+}
 
-  const commands: Command[] = [];
-  for (const item of track.items) {
-    if (item.kind !== "video" && item.kind !== "image") continue;
-    const start = item.range.in.value;
-    const length = item.range.out.value - start;
-    const spans = zoomed
-      .map(([a, b]) => [Math.max(a, start) - start, Math.min(b, item.range.out.value) - start, a])
-      .filter(([a, b]) => a! < b!) as [number, number, number][];
-    if (spans.length === 0) continue;
-    const keys: Keyframe[] = [];
-    for (const property of SCALES) {
-      const base = item.transform[property];
-      const up = Math.round((base * zoom) / 1000);
-      const own: Keyframe[] = [];
-      const key = (frame: number, value: number, e = HOLD) =>
-        own.push({ property, frame, value, easing: e });
-      for (const [a, b, cut] of spans) {
-        // Ramp only from a real cut inside the item, and leave at least one zoomed frame.
-        const ramp = cut >= start ? Math.min(rampFrames, b - a - 1) : 0;
-        if (ramp > 0) {
-          key(a, base, easing);
-          key(a + ramp, up);
-        } else {
-          if (a > 0 && own.length === 0) key(0, base);
-          key(a, up);
-        }
-        if (b < length) key(b, base);
-      }
-      keys.push(...own);
+function itemSpans(item: ZoomableItem, zoomed: readonly [number, number][]): Span[] {
+  const start = item.range.in.value;
+  const out = item.range.out.value;
+  return zoomed
+    .map(([a, b]): Span => [Math.max(a, start) - start, Math.min(b, out) - start, a])
+    .filter(([a, b]) => a < b);
+}
+
+function scaleKeys(
+  item: ZoomableItem,
+  property: ScaleProperty,
+  spans: readonly Span[],
+  zoom: number,
+  { rampFrames, easing }: Ramp,
+): Keyframe[] {
+  const start = item.range.in.value;
+  const length = item.range.out.value - start;
+  const base = item.transform[property];
+  const up = Math.round((base * zoom) / 1000);
+  const own: Keyframe[] = [];
+  const key = (frame: number, value: number, e = HOLD) =>
+    own.push({ property, frame, value, easing: e });
+  for (const [a, b, cut] of spans) {
+    // Ramp only from a real cut inside the item, and leave at least one zoomed frame.
+    const ramp = cut >= start ? Math.min(rampFrames, b - a - 1) : 0;
+    if (ramp > 0) {
+      key(a, base, easing);
+      key(a + ramp, up);
+    } else {
+      if (a > 0 && own.length === 0) key(0, base);
+      key(a, up);
     }
-    const kept = (item.keyframes ?? []).filter(
-      (k) => !(SCALES as readonly string[]).includes(k.property),
-    );
-    commands.push({
-      type: "setProperty",
-      target: "item",
-      id: item.id,
-      key: "keyframes",
-      value: [...kept, ...keys],
-    });
+    if (b < length) key(b, base);
   }
-  return commands;
+  return own;
+}
+
+function itemCommand(
+  item: ZoomableItem,
+  zoomed: readonly [number, number][],
+  zoom: number,
+  ramp: Ramp,
+): Command | undefined {
+  const spans = itemSpans(item, zoomed);
+  if (spans.length === 0) return undefined;
+  const keys = SCALES.flatMap((property) => scaleKeys(item, property, spans, zoom, ramp));
+  const kept = (item.keyframes ?? []).filter(
+    (k) => !(SCALES as readonly string[]).includes(k.property),
+  );
+  return {
+    type: "setProperty",
+    target: "item",
+    id: item.id,
+    key: "keyframes",
+    value: [...kept, ...keys],
+  };
+}
+
+const isZoomable = (item: TimelineItem): item is ZoomableItem =>
+  item.kind === "video" || item.kind === "image";
+
+export function punchInCommands(
+  sequence: Sequence,
+  trackId: string,
+  cutFrames: readonly number[],
+  { zoomPermille = PUNCH_IN.defaultZoom, rampFrames = 0, easing = "easeOut" }: PunchInOptions = {},
+): Command[] {
+  const track = sequence.tracks.find((t) => t.id === trackId);
+  if (!track) throw new CommandError("unknown_track", `Track ${trackId} does not exist`);
+  checkOptions(zoomPermille, rampFrames);
+  const zoom = clampZoom(zoomPermille);
+  if (zoom === PUNCH_IN.minZoom) return [];
+  const end = Math.max(0, ...track.items.map((item) => item.range.out.value));
+  const zoomed = zoomedSegments(sequence, cutFrames, end);
+  return track.items
+    .filter(isZoomable)
+    .map((item) => itemCommand(item, zoomed, zoom, { rampFrames, easing }))
+    .filter((command): command is Command => command !== undefined);
 }

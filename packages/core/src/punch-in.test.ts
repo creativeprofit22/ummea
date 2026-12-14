@@ -136,3 +136,38 @@ test("a non-finite zoom or a fractional or negative ramp is rejected up front", 
       "rampFrames must be a whole number",
     );
 });
+
+test("a zoom entering an item from an earlier cut holds instead of ramping there", () => {
+  const commands = punchInCommands(sequence, TRACK, [100], { rampFrames: 6 });
+  const scaleX = (n: number) => keysOf(commands, n).filter((k) => k.property === "scaleXPermille");
+  expect(scaleX(0)).toEqual([
+    { property: "scaleXPermille", frame: 100, value: 1_000, easing: "easeOut" },
+    { property: "scaleXPermille", frame: 106, value: 1_100, easing: "steps(1)" },
+  ]);
+  expect(scaleX(1)).toEqual([
+    { property: "scaleXPermille", frame: 0, value: 1_100, easing: "steps(1)" },
+  ]);
+});
+
+test("a ramp longer than its segment stops one frame short of the next cut", () => {
+  const commands = punchInCommands(sequence, TRACK, [30, 34], { rampFrames: 10 });
+  expect(keysOf(commands).filter((k) => k.property === "scaleXPermille")).toEqual([
+    { property: "scaleXPermille", frame: 30, value: 1_000, easing: "easeOut" },
+    { property: "scaleXPermille", frame: 33, value: 1_100, easing: "steps(1)" },
+    { property: "scaleXPermille", frame: 34, value: 1_000, easing: "steps(1)" },
+  ]);
+});
+
+test("items that are not video or images get no punch-in", () => {
+  const graphics: Sequence["tracks"][number]["items"][number] = {
+    id: id(32),
+    kind: "graphics",
+    range: { in: t(150), out: t(180) },
+    transform,
+    layers: [],
+  };
+  const track = sequence.tracks[0]!;
+  const s: Sequence = { ...sequence, tracks: [{ ...track, items: [...track.items, graphics] }] };
+  const ids = punchInCommands(s, TRACK, [100]).map((c) => (c as { id: string }).id);
+  expect(ids).toEqual([id(30), id(31)]);
+});
