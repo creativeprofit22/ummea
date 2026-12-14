@@ -282,6 +282,7 @@ ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@umm
 - CI runs the media tests on Ubuntu's distro FFmpeg, a different version from the pinned Windows build, so tests must not assert on version-specific FFmpeg output.
 - The desktop typecheck needs `electrobun prepare` first; use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
 - Timeline changes go through `@ummea/core` commands applied by the journal (`apps/desktop/src/bun/journal.ts`); mutating project state directly skips undo and history.
+- Drafts are cached on disk across launches: bump `RENDER_RECIPE_VERSION` (`packages/core/src/render-plan.ts`) when render or `draw.ts` output changes, and add any new style-preset group that render reads to `draftName` in `apps/desktop/src/bun/draft-render.ts`, or stale drafts are served silently.
 - Files the app reads at runtime (fonts for the bun process, sample media for the view) must be listed in `build.copy` in `apps/desktop/electrobun.config.ts`; tests read them from the source tree, so only the built app breaks.
 - Claude Code ships with the app: `build.copy` puts the pinned SDK platform binary in `bun/claude/` (about 380 MB); the bun process uses it first and falls back to node_modules in dev and tests.
 - The pre-commit hook rejects staged files it formats or lints that also have unstaged changes; stage or stash them first.
