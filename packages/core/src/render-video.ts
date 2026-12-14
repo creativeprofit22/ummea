@@ -41,6 +41,157 @@ type KeyedBranch = {
   xy: string;
 };
 
+type HeldPose = { values: number[]; frames: number[] };
+
+const isIdentityPose = (v: readonly number[]) =>
+  v[0] === 0 && v[1] === 0 && v[2] === 1000 && v[3] === 1000;
+
+// Rotated or degenerate holds are rare: they take the per-frame path.
+function holdsAsResize(frames: number, values: readonly number[], W: number, H: number): boolean {
+  const [, , sx, sy, rot] = values as [number, number, number, number, number];
+  return frames !== 1 && rot === 0 && sx * W >= 2000 && sy * H >= 2000;
+}
+
+// Frames that need per-frame corners, and held poses keyed by their values in first-seen order.
+function splitRuns(
+  keys: readonly Keyframe[],
+  t: Transform,
+  W: number,
+  H: number,
+  length: number,
+): { moving: number[]; held: Map<string, HeldPose> } {
+  const moving: number[] = [];
+  const held = new Map<string, HeldPose>();
+  for (const run of keyframeRuns(keys, GEOMETRY, t, length)) {
+    const frames = Array.from({ length: run.end - run.start + 1 }, (_, i) => run.start + i);
+    if (!holdsAsResize(frames.length, run.values, W, H)) {
+      moving.push(...frames);
+      continue;
+    }
+    const id = run.values.join(",");
+    const pose = held.get(id) ?? { values: run.values, frames: [] };
+    pose.frames.push(...frames);
+    held.set(id, pose);
+  }
+  return { moving, held };
+}
+
+// Identity plus the MAX_HELD longest zoom poses keep a branch; the rest move per frame.
+function keptPoses(
+  held: Map<string, HeldPose>,
+  moving: readonly number[],
+): { poses: HeldPose[]; moving: number[] } {
+  // Map order is first appearance; the sort is stable, so ties stay deterministic.
+  const ranked = [...held.values()]
+    .filter((pose) => !isIdentityPose(pose.values))
+    .sort((a, b) => b.frames.length - a.frames.length);
+  const kept = new Set(ranked.slice(0, MAX_HELD));
+  const overflow = ranked.slice(MAX_HELD).flatMap((pose) => pose.frames);
+  return {
+    poses: [...held.values()].filter((pose) => isIdentityPose(pose.values) || kept.has(pose)),
+    moving: [...moving, ...overflow].sort((a, b) => a - b),
+  };
+}
+
+// Even left/top edge (overlay rounds to the chroma grid), size chosen so the far edge lands true.
+function evenEdge(centre: number, half: number): [number, number] {
+  const lo = 2 * Math.round((centre - half) / 2);
+  return [lo, Math.round(centre + half) - lo];
+}
+
+function heldBranch(
+  values: readonly number[],
+  frames: number[] | null,
+  W: number,
+  H: number,
+): KeyedBranch {
+  if (isIdentityPose(values)) return { frames, zoom: null, size: null, filters: [], xy: "x=0:y=0" };
+  const [px, py, sxp, syp] = values as [number, number, number, number];
+  const [x, w] = evenEdge(W / 2 + (px * W) / 1000, (W * sxp) / 2000);
+  const [y, h] = evenEdge(H / 2 + (py * H) / 1000, (H * syp) / 2000);
+  return {
+    frames,
+    zoom: `scale=w='max(1\\,round(iw*${w}/${W}))':h='max(1\\,round(ih*${h}/${H}))':flags=lanczos`,
+    size: [w, h],
+    filters: [],
+    xy: `x=${x}:y=${y}`,
+  };
+}
+
+// perspective counts the frames it sees from 1; map that back to the item frame inline, since
+// FFmpeg has only registers 0-9 (keyframeExpression uses 0-8, rotation uses 9).
+function movingFrameIndex(moving: readonly number[], split: boolean): string {
+  if (!split) return "(in-1)";
+  let at = 0;
+  let offset = 0;
+  const terms: string[] = [];
+  for (const [a, b] of frameRanges(moving)) {
+    const d = a - at - offset;
+    if (d !== 0) terms.push(at === 0 ? String(d) : `gte(in-1,${at})*${d}`);
+    offset += d;
+    at += b - a + 1;
+  }
+  return `(in-1${terms.map((x) => `+${x}`).join("")})`;
+}
+
+const sign = (s: number, e: string) => (s < 0 ? `-(${e})` : `+(${e})`);
+
+// The four destination corners of a moving layer, as per-frame expressions of frame index `n`.
+function perspectiveCorners(
+  keys: readonly Keyframe[],
+  t: Transform,
+  W: number,
+  H: number,
+  n: string,
+): string {
+  const P = KEYED_PAD;
+  const value = (property: TransformProperty) => keyframeExpression(keys, property, t[property], n);
+  const keyed = (property: TransformProperty) => keys.some((k) => k.property === property);
+  const term = (property: TransformProperty, factor: number, add = 0): string =>
+    keyed(property)
+      ? `${add}+(${value(property)})*${factor / 1000}`
+      : String(add + (t[property] * factor) / 1000);
+  const offX = term("positionXPermille", W, W / 2 + P);
+  const offY = term("positionYPermille", H, H / 2 + P);
+  const sx = term("scaleXPermille", W / 2 + P);
+  const sy = term("scaleYPermille", H / 2 + P);
+  const rotated = keyed("rotationMilliDegrees") || t.rotationMilliDegrees !== 0;
+  const r = `st(9,(${value("rotationMilliDegrees")})*${Math.PI / 180_000});`;
+  const corner = (su: number, sv: number): [string, string] =>
+    rotated
+      ? [
+          `${r}${offX}${sign(su, `cos(ld(9))*(${sx})`)}${sign(-sv, `sin(ld(9))*(${sy})`)}`,
+          `${r}${offY}${sign(su, `sin(ld(9))*(${sx})`)}${sign(sv, `cos(ld(9))*(${sy})`)}`,
+        ]
+      : [`${offX}${sign(su, sx)}`, `${offY}${sign(sv, sy)}`];
+  return [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)]
+    .map(([x, y], i) => `x${i}=${quote(x)}:y${i}=${quote(y)}`)
+    .join(":");
+}
+
+const INTERPOLATION: Record<RenderQuality, string> = { draft: "linear", export: "cubic" };
+
+function movingBranch(
+  corners: string,
+  frames: number[] | null,
+  W: number,
+  H: number,
+  quality: RenderQuality,
+): KeyedBranch {
+  const P = KEYED_PAD;
+  return {
+    frames,
+    zoom: null,
+    size: null,
+    filters: [
+      `pad=${W + 2 * P}:${H + 2 * P}:${P}:${P}:color=black@0`,
+      "format=gbrap",
+      `perspective=${corners}:sense=destination:eval=frame:interpolation=${INTERPOLATION[quality]}`,
+    ],
+    xy: `x=-${P}:y=-${P}`,
+  };
+}
+
 // Keyed video/image layer, split by what each frame needs: held poses (identity included) are a
 // plain resize placed on even pixels, as FFmpeg's overlay rounds positions (within 1 px); only
 // moving frames run `perspective` with per-frame corners. With more than one branch, each reads its
@@ -53,113 +204,14 @@ function keyedBranches(
   length: number,
   quality: RenderQuality,
 ): KeyedBranch[] {
-  const P = KEYED_PAD;
-  const hw = W / 2 + P;
-  const hh = H / 2 + P;
-  const moving: number[] = [];
-  const held = new Map<string, { values: number[]; frames: number[] }>();
-  for (const run of keyframeRuns(keys, GEOMETRY, t, length)) {
-    const frames = Array.from({ length: run.end - run.start + 1 }, (_, i) => run.start + i);
-    const [, , sx, sy, rot] = run.values as [number, number, number, number, number];
-    // Rotated or degenerate holds are rare: they take the per-frame path.
-    if (frames.length === 1 || rot !== 0 || sx * W < 2000 || sy * H < 2000) {
-      moving.push(...frames);
-      continue;
-    }
-    const id = run.values.join(",");
-    const pose = held.get(id) ?? { values: run.values, frames: [] };
-    pose.frames.push(...frames);
-    held.set(id, pose);
-  }
-  const isIdentity = (v: number[]) => v[0] === 0 && v[1] === 0 && v[2] === 1000 && v[3] === 1000;
-  // Map order is first appearance; the sort is stable, so ties stay deterministic.
-  const ranked = [...held.values()]
-    .filter((pose) => !isIdentity(pose.values))
-    .sort((a, b) => b.frames.length - a.frames.length);
-  for (const pose of ranked.slice(MAX_HELD)) moving.push(...pose.frames);
-  moving.sort((a, b) => a - b);
-  const poses = [...held.values()].filter(
-    (pose) => isIdentity(pose.values) || ranked.indexOf(pose) < MAX_HELD,
-  );
+  const runs = splitRuns(keys, t, W, H, length);
+  const { poses, moving } = keptPoses(runs.held, runs.moving);
   const split = poses.length + (moving.length > 0 ? 1 : 0) > 1;
   const whole = (frames: number[]) => (split ? frames : null);
-  const branches: KeyedBranch[] = [];
-  for (const { values, frames } of poses) {
-    if (isIdentity(values)) {
-      branches.push({ frames: whole(frames), zoom: null, size: null, filters: [], xy: "x=0:y=0" });
-      continue;
-    }
-    const [px, py, sxp, syp] = values as [number, number, number, number];
-    // Even left/top edge (overlay rounds to the chroma grid), size chosen so the far edge lands true.
-    const edge = (centre: number, half: number) => {
-      const lo = 2 * Math.round((centre - half) / 2);
-      return [lo, Math.round(centre + half) - lo] as const;
-    };
-    const [x, w] = edge(W / 2 + (px * W) / 1000, (W * sxp) / 2000);
-    const [y, h] = edge(H / 2 + (py * H) / 1000, (H * syp) / 2000);
-    branches.push({
-      frames: whole(frames),
-      zoom: `scale=w='max(1\\,round(iw*${w}/${W}))':h='max(1\\,round(ih*${h}/${H}))':flags=lanczos`,
-      size: [w, h],
-      filters: [],
-      xy: `x=${x}:y=${y}`,
-    });
-  }
-
-  if (moving.length > 0) {
-    // perspective counts the frames it sees from 1; map that back to the item frame inline, since
-    // FFmpeg has only registers 0-9 (keyframeExpression uses 0-8, rotation uses 9).
-    let n = "(in-1)";
-    if (split) {
-      let at = 0;
-      let offset = 0;
-      const terms: string[] = [];
-      for (const [a, b] of frameRanges(moving)) {
-        const d = a - at - offset;
-        if (d !== 0) terms.push(at === 0 ? String(d) : `gte(in-1,${at})*${d}`);
-        offset += d;
-        at += b - a + 1;
-      }
-      n = `(in-1${terms.map((x) => `+${x}`).join("")})`;
-    }
-    const value = (property: TransformProperty) =>
-      keyframeExpression(keys, property, t[property], n);
-    const keyed = (property: TransformProperty) => keys.some((k) => k.property === property);
-    const term = (property: TransformProperty, factor: number, add = 0): string =>
-      keyed(property)
-        ? `${add}+(${value(property)})*${factor / 1000}`
-        : String(add + (t[property] * factor) / 1000);
-    const offX = term("positionXPermille", W, W / 2 + P);
-    const offY = term("positionYPermille", H, H / 2 + P);
-    const sx = term("scaleXPermille", hw);
-    const sy = term("scaleYPermille", hh);
-    const rotated = keyed("rotationMilliDegrees") || t.rotationMilliDegrees !== 0;
-    const sign = (s: number, e: string) => (s < 0 ? `-(${e})` : `+(${e})`);
-    const corner = (su: number, sv: number): [string, string] => {
-      if (!rotated) return [`${offX}${sign(su, sx)}`, `${offY}${sign(sv, sy)}`];
-      const r = `st(9,(${value("rotationMilliDegrees")})*${Math.PI / 180_000});`;
-      return [
-        `${r}${offX}${sign(su, `cos(ld(9))*(${sx})`)}${sign(-sv, `sin(ld(9))*(${sy})`)}`,
-        `${r}${offY}${sign(su, `sin(ld(9))*(${sx})`)}${sign(sv, `cos(ld(9))*(${sy})`)}`,
-      ];
-    };
-    const corners = [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)]
-      .map(([x, y], i) => `x${i}=${quote(x)}:y${i}=${quote(y)}`)
-      .join(":");
-    const interpolation = quality === "draft" ? "linear" : "cubic";
-    branches.push({
-      frames: whole(moving),
-      zoom: null,
-      size: null,
-      filters: [
-        `pad=${W + 2 * P}:${H + 2 * P}:${P}:${P}:color=black@0`,
-        "format=gbrap",
-        `perspective=${corners}:sense=destination:eval=frame:interpolation=${interpolation}`,
-      ],
-      xy: `x=-${P}:y=-${P}`,
-    });
-  }
-  return branches;
+  const branches = poses.map((pose) => heldBranch(pose.values, whole(pose.frames), W, H));
+  if (moving.length === 0) return branches;
+  const corners = perspectiveCorners(keys, t, W, H, movingFrameIndex(moving, split));
+  return [...branches, movingBranch(corners, whole(moving), W, H, quality)];
 }
 
 export type VideoContext = {

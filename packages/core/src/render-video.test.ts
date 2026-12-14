@@ -141,4 +141,63 @@ describe("videoItemChains, keyed", () => {
     expect(built.chains[0]).toContain("colorchannelmixer=aa=0.5");
     expect(built.chains[0]).not.toContain("rotate=");
   });
+
+  // Scale held at each value for frames 20i..20i+10, eased in between.
+  const holds = (values: number[]) =>
+    (["scaleXPermille", "scaleYPermille"] as const).flatMap((property) =>
+      values.flatMap((value, i) => [
+        { property, frame: i * 20, value },
+        { property, frame: i * 20 + 10, value },
+      ]),
+    );
+  const span = (frames: number) => ({ in: t(0), out: t(frames) });
+
+  test("only the four longest zoom holds keep a branch; the rest move per frame", () => {
+    const keys = holds([1_100, 1_200, 1_300, 1_400, 1_500]);
+    keys.push(
+      ...(["scaleXPermille", "scaleYPermille"] as const).map((property) => ({
+        property,
+        frame: 95,
+        value: 1_500,
+      })),
+    );
+    const built = videoItemChains(video({ keyframes: keys, range: span(100) }), 0, ctx);
+    const draws = built.chains.filter((c) => c.includes(":v:0]"));
+    expect(draws).toHaveLength(5);
+    // Equal-length holds keep the earliest, so 1.4x (frames 60-70) is drawn by the moving branch.
+    expect(draws.some((c) => c.includes("iw*2112/1920"))).toBe(true);
+    expect(draws.some((c) => c.includes("iw*2688/1920"))).toBe(false);
+    expect(draws[4]).toContain(
+      "select='between(n\\,11\\,19)+between(n\\,31\\,39)+between(n\\,51\\,79)'",
+    );
+    expect(draws[4]).toContain("perspective=");
+  });
+
+  test("separate moving stretches map perspective's frame count back to item frames", () => {
+    const built = videoItemChains(
+      video({ keyframes: holds([1_000, 1_200, 1_500]), range: span(60) }),
+      0,
+      ctx,
+    );
+    const moving = built.chains.find((c) => c.includes("perspective="));
+    expect(moving).toContain("select='between(n\\,11\\,19)+between(n\\,31\\,39)'");
+    expect(moving).toContain("(in-1+11+gte(in-1\\,9)*11)");
+  });
+
+  test("a rotated hold moves per frame, drawn in one branch over the whole span", () => {
+    const built = videoItemChains(
+      video({
+        keyframes: holds([1_200]),
+        transform: { ...transform, rotationMilliDegrees: 5_000 },
+      }),
+      0,
+      { ...ctx, quality: "draft" },
+    );
+    expect(built.chains).toHaveLength(2);
+    expect(built.chains[0]).not.toContain("select=");
+    expect(built.chains[0]).toContain("st(9\\,");
+    expect(built.chains[0]).toContain("(in-1)");
+    expect(built.chains[0]).toContain(":interpolation=linear,");
+    expect(built.chains[1]).toContain(SPAN);
+  });
 });
