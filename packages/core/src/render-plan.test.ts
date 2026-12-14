@@ -530,3 +530,67 @@ describe("keyed video and image items", () => {
     expect(f.length).toBeLessThan(6_144);
   });
 });
+
+describe("a video clip's own sound", () => {
+  const withSound = new Map(media).set(CLIP, { ...video, audio: [{ index: 0 }] });
+  const planWithSound = (tracks: Track[]) =>
+    compileRenderPlan({
+      project: project(tracks),
+      sequenceId: SEQ,
+      media: withSound,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+    });
+  const clipTrack = (extra: Partial<Extract<Track, { kind: "video" }>> = {}): Track => ({
+    id: id(20),
+    kind: "video",
+    items: [clip(30, 0, 60)],
+    ...extra,
+  });
+  const sources = (p: ReturnType<typeof planWithSound>) =>
+    p.audio?.inputs.map((i) => i.at(-1)) ?? [];
+
+  test("joins the mix from its source in point", () => {
+    const p = planWithSound([clipTrack()]);
+    expect(p.audio!.inputs[0]).toEqual([
+      "-vn",
+      "-ss",
+      "0.500000",
+      "-t",
+      "2.000000",
+      "-i",
+      "C:/m/clip.mp4",
+    ]);
+    expect(p.inputs).toHaveLength(1);
+  });
+
+  test("a hidden track still plays sound but draws nothing", () => {
+    const p = planWithSound([clipTrack({ hidden: true })]);
+    expect(sources(p)).toEqual(["C:/m/clip.mp4"]);
+    expect(p.inputs).toEqual([]);
+  });
+
+  test("a soloed audio track silences it", () => {
+    expect(sources(planWithSound([clipTrack(), voice({ solo: true })]))).toEqual([
+      "C:/m/voice.wav",
+    ]);
+  });
+
+  test("a clip without audio adds nothing to the mix", () => {
+    expect(plan([clipTrack()]).audio).toBeNull();
+  });
+});
+
+test("a nested audio item is loud only when its track is audible", () => {
+  const nested = {
+    ...sound(32, SONG, 0, 30),
+    source: { kind: "sequence", sequenceId: id(11) },
+  } as TimelineItem;
+  expect(codeOf(() => plan([{ id: id(21), kind: "audio", items: [nested] }]))).toBe(
+    "nested_sequence_unsupported",
+  );
+  expect(
+    codeOf(() => plan([{ id: id(21), kind: "audio", muted: true, items: [nested] }, voice()])),
+  ).toBeNull();
+});

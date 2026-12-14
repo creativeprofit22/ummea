@@ -25,14 +25,15 @@ export {
 } from "./media";
 export type { OverlayItem } from "./draw";
 export { drawGraphicsFrame } from "./draw";
-export type { LoudnessMeasured, RenderPlan, RenderQuality } from "./render-plan";
+export type { RenderPlan, RenderQuality } from "./render-plan";
 export {
   RENDER_RECIPE_VERSION,
   RenderPlanError,
   compileRenderPlan,
-  parseLoudnorm,
   renderSize,
 } from "./render-plan";
+export type { LoudnessMeasured } from "./render-audio";
+export { parseLoudnorm } from "./render-audio";
 export type { MotionBlur, ReadonlyStylePreset } from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
