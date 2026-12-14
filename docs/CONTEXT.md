@@ -5,10 +5,11 @@ One name per idea, in code, docs, tool text and the agent's prompt. Types live i
 | Term           | Meaning                                                                                                                        | Not               |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
 | Project        | Everything being edited: assets, sequences, the active sequence (`Project`).                                                   |                   |
-| Asset          | A source the project uses: a media file or another sequence.                                                                   | media, file       |
+| Asset          | A media file the project uses: video, audio or image (`assetSchema`, field `media`).                                           | file              |
 | Sequence       | One timeline with its own frame rate, size and audio rate (`Sequence`).                                                        | composition       |
 | Track          | A lane in a sequence: video, audio, caption or graphics (`Track`).                                                             |                   |
 | Item           | One thing placed on a track for a frame range: video, audio, image, caption, graphics or midi (`TimelineItem`).                | clip, segment     |
+| Item source    | What an item plays: an asset or another sequence (`itemSourceSchema`).                                                         |                   |
 | Graphics layer | A text or rect shape inside a graphics item (`GraphicsLayer`).                                                                 | layer for a track |
 | Keyframe       | A property value at a frame offset from the item start, eased into the next key (`Keyframe`).                                  |                   |
 | Command        | One undoable timeline change (`Command`, `packages/core/src/commands.ts`).                                                     |                   |
