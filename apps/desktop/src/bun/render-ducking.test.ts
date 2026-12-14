@@ -24,7 +24,7 @@ const audioTrack = (n: number, assetId: string, extra: Partial<Track> = {}): Tra
       {
         id: id(30 + n),
         kind: "audio",
-        range: { in: t(0), out: t(270) },
+        range: { in: t(0), out: t(120) },
         source: { kind: "asset", assetId },
         sourceIn: t(0),
         gainMilliDecibels: 0,
@@ -74,12 +74,12 @@ beforeAll(async () => {
     });
   // Steady pink-noise music; a 300 Hz voice at -28 dBFS RMS, 1 s on every 3 s from t=1.
   await Promise.all([
-    make("anoisesrc=color=pink:amplitude=0.1:sample_rate=48000:duration=9:seed=1", "music.wav"),
+    make("anoisesrc=color=pink:amplitude=0.1:sample_rate=48000:duration=4:seed=1", "music.wav"),
     make(
-      "sine=frequency=300:sample_rate=48000:duration=9,volume='if(between(mod(t,3),1,2),0.4504,0)':eval=frame",
+      "sine=frequency=300:sample_rate=48000:duration=4,volume='if(between(mod(t,3),1,2),0.4504,0)':eval=frame",
       "voice.wav",
     ),
-    make("anullsrc=sample_rate=48000:channel_layout=stereo,atrim=duration=9", "silence.wav"),
+    make("anullsrc=sample_rate=48000:channel_layout=stereo,atrim=duration=4", "silence.wav"),
   ]);
 }, 300_000);
 

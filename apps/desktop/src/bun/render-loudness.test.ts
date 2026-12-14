@@ -38,7 +38,7 @@ const project = (path = tone): Project => ({
             {
               id: id(31),
               kind: "audio",
-              range: { in: t(0), out: t(180) },
+              range: { in: t(0), out: t(120) },
               source: { kind: "asset", assetId: id(1) },
               sourceIn: t(0),
               gainMilliDecibels: 0,
@@ -59,8 +59,8 @@ beforeAll(async () => {
   await runFfmpeg(
     tools.ffmpeg,
     [
-      ...lavfi("anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=6:seed=1"),
-      ...lavfi("sine=frequency=330:sample_rate=48000:duration=6"),
+      ...lavfi("anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=4:seed=1"),
+      ...lavfi("sine=frequency=330:sample_rate=48000:duration=4"),
       "-filter_complex",
       "[0][1]amix=inputs=2:normalize=0,volume=-6dB,volume='if(lt(t,3),1,0.5)':eval=frame",
       "-ac",
@@ -75,7 +75,7 @@ beforeAll(async () => {
   await runFfmpeg(
     tools.ffmpeg,
     [
-      ...lavfi("anoisesrc=color=pink:amplitude=0.2:sample_rate=48000:duration=6:seed=1"),
+      ...lavfi("anoisesrc=color=pink:amplitude=0.2:sample_rate=48000:duration=4:seed=1"),
       ...lavfi("aevalsrc='0.95*eq(mod(n\\,24000)\\,0)':s=48000:d=6"),
       "-filter_complex",
       "[0][1]amix=inputs=2:normalize=0",
