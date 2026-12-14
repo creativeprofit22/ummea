@@ -260,3 +260,36 @@ Target -16 LUFS, true peak -1 dBTP (the style preset's `mix`). Measured on the o
 loudness draft I=-16.09 LUFS TP=-7.25 dBTP (libx264)
 loudness export I=-16.06 LUFS TP=-7.21 dBTP (h264_nvenc)
 ```
+
+## TRANS-1 rerun
+
+The bench video is now two items cut at frame 900, with a 15-frame `dissolve` between them (handles come from the 60 s source); the punch-in keys stay. Both items are now one transition chain: each is drawn on a full transparent canvas, converted to `gbrap` and joined with `xfade`, over the whole 60 s. The machine was busy for much of the run, so the tested row has no clear answer. The medians (export 65 s, up from 37 s) suggest the chain's full-canvas path costs a lot at 1080x1920. Output as printed:
+
+```text
+bench: comparing graded with draft, export, blur, up to 10 runs, seed 1
+**No clear answer: graded is between 436% higher and 117% higher on renderMs than draft (not sure). No clear answer: graded is between 103% higher and 8.4% lower on renderMs than export (not sure). No clear answer: graded is between 103% higher and 14% lower on renderMs than blur (not sure).**
+
+🟢 = graded better · ⚪ = about even · 🔴 = graded worse · ❔ = not sure. "67% less" means graded needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | graded | vs draft | vs export | vs blur |
+|---|---|---|---|---|
+| All items (tested) | 96 s | ❔ not sure (−436 to −117%) | ❔ not sure (−103 to 8.4%) | ❔ not sure (−103 to 14%) |
+| timeline-60s-1080x1920 | 96 s | 🔴 **289% higher** (draft 25 s) | 🔴 **48% higher** (export 65 s) | ⚪ about even (blur 69 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur | graded |
+|---|---|---|---|---|
+| Wall time | 25 s | 66 s | 69 s | 97 s |
+| CPU time | 114 s | 239 s | 244 s | 343 s |
+| Peak memory | 783 MB | 2,930 MB | 3,069 MB | 2,964 MB |
+
+vs draft: Stopped after 8 of 10 runs.
+vs export: Stopped after 9 of 10 runs.
+vs blur: Stopped after 9 of 10 runs.
+23 runs re-done because the machine was busy. 2 runs skipped because the machine stayed busy.
+```

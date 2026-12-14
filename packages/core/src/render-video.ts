@@ -2,7 +2,14 @@
 import { keyframeExpression, keyframeRuns } from "./keyframes";
 import { between, filterPath, frameRanges, permille, quote, seconds } from "./render-format";
 import type { RenderQuality } from "./render-plan";
-import type { ImageItem, Keyframe, Transform, TransformProperty, VideoItem } from "./timeline";
+import type {
+  ImageItem,
+  Keyframe,
+  Transform,
+  TransformProperty,
+  Transition,
+  VideoItem,
+} from "./timeline";
 
 const isDefaultGeometry = (t: Transform) =>
   t.positionXPermille === 0 &&
@@ -326,4 +333,72 @@ export function videoItemChains(
     last = out;
   }
   return { inputs, chains, last };
+}
+
+// One item of a transition chain: `head`/`tail` frames of source beyond its range, the transition
+// into it (null for the first), and where reading starts (sourceInUs, head included).
+export type ChainMember = {
+  item: VideoItem | ImageItem;
+  path: string;
+  sourceInUs: number;
+  head: number;
+  tail: number;
+  into: Transition | null;
+};
+
+// Items joined by transitions (from supa 7de30c35 placed-video.ts, mechanics only): each is drawn
+// stretched by its handles onto a transparent canvas, conformed, folded with xfade at offset
+// "length so far - d", shifted to the chain start and overlaid once, so nothing moves.
+export function transitionChains(
+  members: readonly ChainMember[],
+  index: number,
+  ctx: VideoContext,
+): { inputs: string[][]; chains: string[]; last: string } {
+  const { W, H, rateText, us } = ctx;
+  const [num, den] = rateText.split("/");
+  const conform = `format=gbrap,settb=${den}/${num},setsar=1`;
+  const inputs: string[][] = [];
+  const chains: string[] = [];
+  let current = "";
+  let length = 0;
+  for (const m of members) {
+    const { item, head } = m;
+    const ext = head + item.range.out.value - item.range.in.value + m.tail;
+    const extUs = us(ext);
+    const at = index + inputs.length;
+    const stretched = {
+      ...item,
+      range: { in: { ...item.range.in, value: 0 }, out: { ...item.range.out, value: ext } },
+      ...(item.keyframes
+        ? { keyframes: item.keyframes.map((k) => ({ ...k, frame: k.frame + head })) }
+        : {}),
+    };
+    const input =
+      item.kind === "image"
+        ? ["-loop", "1", "-t", seconds(extUs), "-i", m.path]
+        : ["-ss", seconds(m.sourceInUs), "-t", seconds(extUs), "-i", m.path];
+    chains.push(
+      `color=c=black@0:s=${W}x${H}:r=${rateText}:d=${seconds(extUs)},format=rgba[tk${at}]`,
+    );
+    const built = videoItemChains(stretched, at, { ...ctx, input, last: `tk${at}` });
+    inputs.push(...built.inputs);
+    chains.push(...built.chains, `[${built.last}]${conform}[tp${at}]`);
+    if (!m.into || !current) {
+      current = `tp${at}`;
+      length = ext;
+      continue;
+    }
+    const d = m.into.durationFrames;
+    chains.push(
+      `[${current}][tp${at}]xfade=transition=${m.into.kind}:duration=${seconds(us(d))}:offset=${seconds(us(length - d))}[tx${at}]`,
+    );
+    current = `tx${at}`;
+    length += ext - d;
+  }
+  const start = us(members[0]!.item.range.in.value - members[0]!.head);
+  chains.push(
+    `[${current}]setpts=PTS+${seconds(start)}/TB[tv${index}]`,
+    `[${ctx.last}][tv${index}]overlay=x=0:y=0:format=auto:eof_action=pass[tc${index}]`,
+  );
+  return { inputs, chains, last: `tc${index}` };
 }

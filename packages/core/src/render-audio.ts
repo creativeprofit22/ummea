@@ -66,12 +66,17 @@ export function parseLoudnorm(stderr: string): LoudnessMeasured | null {
   return Object.values(m).every(finite) ? (m as LoudnessMeasured) : null;
 }
 
+// sourceInUs is where reading starts, handle included. Handles (frames) stretch the source past its
+// range for a transition; crossfadeNext names the source it crossfades into over both handles.
 export type AudioSource = {
+  id?: string;
   path: string;
   sourceInUs: number;
   range: FrameRange;
   gain: number;
   fades?: { inFrames: number; outFrames: number };
+  handles?: { head: number; tail: number };
+  crossfadeNext?: string;
 };
 
 type AudioOptions = {
@@ -87,15 +92,23 @@ const mix = (labels: string[], tail: string[]) =>
     ? `[${labels[0]}]${tail.length ? tail.join(",") : "anull"}`
     : `${labels.map((l) => `[${l}]`).join("")}${[`amix=inputs=${labels.length}:duration=longest:normalize=0`, ...tail].join(",")}`;
 
-// One source: its FFmpeg input args and the chain that trims, fades and places it as [a<index>].
+const delay = (startUs: number, sr: number) =>
+  `adelay=delays=${(BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n}S:all=1`;
+
+// One source: its FFmpeg input args and the chain that trims, fades and (unless linked by a
+// crossfade) places it, labelled `label`.
 function sourceChain(
   source: AudioSource,
   index: number,
   sr: number,
   us: (frames: number) => number,
-): { input: string[]; part: string } {
-  const startUs = us(source.range.in.value);
-  const lenUs = us(source.range.out.value) - startUs;
+  label: string,
+  place: boolean,
+): { input: string[]; part: string; startUs: number } {
+  const { head, tail } = source.handles ?? { head: 0, tail: 0 };
+  const inUs = us(source.range.in.value);
+  const startUs = us(source.range.in.value - head);
+  const lenUs = us(source.range.out.value + tail) - startUs;
   const input = ["-vn", "-ss", seconds(source.sourceInUs), "-t", seconds(lenUs), "-i", source.path];
   const f = [
     `aresample=${sr}`,
@@ -107,16 +120,66 @@ function sourceChain(
   if (gain) f.push(gain);
   const fades = source.fades;
   if (fades && fades.inFrames > 0)
-    f.push(`afade=t=in:st=0.000000:d=${seconds(us(fades.inFrames))}:curve=tri`);
+    f.push(`afade=t=in:st=${seconds(inUs - startUs)}:d=${seconds(us(fades.inFrames))}:curve=tri`);
   if (fades && fades.outFrames > 0) {
     const outUs = us(source.range.out.value - fades.outFrames) - startUs;
-    f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(lenUs - outUs)}:curve=tri`);
+    const endUs = us(source.range.out.value) - startUs;
+    f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(endUs - outUs)}:curve=tri`);
   }
-  if (startUs > 0) {
-    const samples = (BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n;
-    f.push(`adelay=delays=${samples}S:all=1`);
-  }
-  return { input, part: `[${index}:a:0]${f.join(",")}[a${index}]` };
+  if (place && startUs > 0) f.push(delay(startUs, sr));
+  return { input, part: `[${index}:a:0]${f.join(",")}[${label}]`, startUs };
+}
+
+// Placed sources as [a<index>]; a crossfade chain becomes one [a<first index>], folded with
+// equal-power acrossfade over each window and then delayed to where the chain starts.
+function placeSources(
+  sources: readonly { trackId: string; source: AudioSource }[],
+  base: number,
+  sr: number,
+  us: (frames: number) => number,
+): { inputs: string[][]; parts: string[]; placed: { trackId: string; label: string }[] } {
+  const byId = new Map(sources.flatMap(({ source }, n) => (source.id ? [[source.id, n]] : [])));
+  const incoming = new Set(sources.map(({ source }) => source.crossfadeNext).filter((x) => !!x));
+  const next = (n: number) => {
+    const to = sources[n]!.source.crossfadeNext;
+    return to === undefined ? undefined : byId.get(to);
+  };
+  const linked = (n: number) => next(n) !== undefined || incoming.has(sources[n]!.source.id);
+  const chain = (n: number, label: string, place: boolean) =>
+    sourceChain(sources[n]!.source, base + n, sr, us, label, place);
+  const inputs: string[][] = [];
+  const parts: string[] = [];
+  const placed: { trackId: string; label: string }[] = [];
+  sources.forEach(({ trackId, source }, n) => {
+    const label = `a${base + n}`;
+    if (!linked(n)) {
+      const own = chain(n, label, true);
+      inputs.push(own.input);
+      parts.push(own.part);
+      placed.push({ trackId, label });
+      return;
+    }
+    inputs.push(chain(n, label, false).input);
+    if (incoming.has(source.id)) return;
+    const first = chain(n, `p${base + n}`, false);
+    parts.push(first.part);
+    let current = `p${base + n}`;
+    for (let from = n, to = next(n); to !== undefined; from = to, to = next(to)) {
+      parts.push(chain(to, `p${base + to}`, false).part);
+      const a = sources[from]!.source;
+      const b = sources[to]!.source;
+      const d = us((a.handles?.tail ?? 0) + (b.handles?.head ?? 0));
+      const last = next(to) === undefined;
+      const tail = last && first.startUs > 0 ? `,${delay(first.startUs, sr)}` : "";
+      const out = last ? label : `x${base + to}`;
+      parts.push(
+        `[${current}][p${base + to}]acrossfade=d=${seconds(d)}:c1=qsin:c2=qsin${tail}[${out}]`,
+      );
+      current = out;
+    }
+    placed.push({ trackId, label });
+  });
+  return { inputs, parts, placed };
 }
 
 type Bus = { trackId: string; label: string };
@@ -200,15 +263,10 @@ export function compileAudio(
   if (sources.length === 0) return null;
   const us = (frames: number) =>
     framesToMicroseconds(frames, sequence.rate, "nearestTiesAwayFromZero");
-  const inputs: string[][] = [];
-  const parts: string[] = [];
+  const { inputs, parts, placed } = placeSources(sources, base, sequence.audioSampleRate, us);
   const busItems = new Map<string, string[]>();
-  sources.forEach(({ trackId, source }, n) => {
-    const chain = sourceChain(source, base + n, sequence.audioSampleRate, us);
-    inputs.push(chain.input);
-    parts.push(chain.part);
-    busItems.set(trackId, [...(busItems.get(trackId) ?? []), `a${base + n}`]);
-  });
+  for (const { trackId, label } of placed)
+    busItems.set(trackId, [...(busItems.get(trackId) ?? []), label]);
   const { parts: busParts, buses } = trackBuses(sequence, busItems);
   const duck = duckGraph(sequence, buses, dur);
   parts.push(

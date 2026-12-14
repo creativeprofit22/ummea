@@ -22,6 +22,7 @@ import {
   projectSchema,
   resolveStylePreset,
   sampleKeyframes,
+  TRANSITION_KINDS,
   type Keyframe,
   type MotionBlur,
   type Project,
@@ -846,4 +847,165 @@ describe("colour grade", () => {
     const g = { ...style.colour.grade, cubePath: bad };
     expect(() => gradeLut(g, cache, log)).toThrow(/bad\.cube: \.cube line \d+/);
   });
+});
+
+describe("transitions", () => {
+  let root: string;
+  let red: string;
+  let blue: string;
+  const RED = id(5);
+  const BLUE = id(6);
+  const item = (n: number, asset: string, a: number, b: number): Track["items"][number] => ({
+    id: id(n),
+    kind: "video",
+    range: range(a, b),
+    source: { kind: "asset", assetId: asset },
+    sourceIn: t(15),
+    transform,
+    gainMilliDecibels: 0,
+  });
+  // Red 0..30, blue 30..60; a 10-frame fade covers frames 25..34.
+  const cutProject = (withTransition: boolean): Project => {
+    const p = project([
+      {
+        id: id(20),
+        kind: "video",
+        items: [item(30, RED, 0, 30), item(31, BLUE, 30, 60)],
+        ...(withTransition
+          ? {
+              transitions: [
+                {
+                  id: id(60),
+                  fromItemId: id(30),
+                  toItemId: id(31),
+                  kind: "fade",
+                  durationFrames: 10,
+                },
+              ],
+            }
+          : {}),
+      },
+    ]);
+    p.assets.push(
+      { id: RED, name: "red", path: red, media: "video" },
+      { id: BLUE, name: "blue", path: blue, media: "video" },
+    );
+    return projectSchema.parse(p);
+  };
+  async function frameRgb(path: string, frame: number): Promise<number[]> {
+    const rgb = await decodeRaw(
+      ["-v", "error", "-i", path, "-vf", `select=eq(n\\,${frame}),format=rgb24`].concat([
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-",
+      ]),
+    );
+    const at = (45 * 160 + 80) * 3;
+    return [rgb[at]!, rgb[at + 1]!, rgb[at + 2]!];
+  }
+  let faded: string;
+  let hard: string;
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "ummea-transition-"));
+    red = join(root, "red.mp4");
+    blue = join(root, "blue.mp4");
+    const fixture = (path: string, colour: string, hz: number) =>
+      runFfmpeg(
+        tools.ffmpeg,
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          `color=c=${colour}:s=160x90:r=30:d=2`,
+          "-f",
+          "lavfi",
+          "-i",
+          `sine=frequency=${hz}:sample_rate=48000:duration=2`,
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-shortest",
+          "-y",
+          path,
+        ],
+        { label: "fixture colour" },
+      );
+    await Promise.all([fixture(red, "red", 330), fixture(blue, "blue", 550)]);
+    faded = join(root, "faded.mp4");
+    hard = join(root, "hard.mp4");
+    await render(cutProject(true), SEQ, { quality: "draft", outPath: faded, toolsDir, log });
+    await render(cutProject(false), SEQ, { quality: "draft", outPath: hard, toolsDir, log });
+  }, 120_000);
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  test("the mid-window frame mixes both sources and the length is unchanged", async () => {
+    const [r, , b] = await frameRgb(faded, 30);
+    expect(r).toBeGreaterThan(60);
+    expect(r).toBeLessThan(200);
+    expect(b).toBeGreaterThan(60);
+    expect(b).toBeLessThan(200);
+    const [withFade, without] = await Promise.all([
+      probeMedia(tools.ffprobe, faded),
+      probeMedia(tools.ffprobe, hard),
+    ]);
+    expect(withFade.durationUs).toBe(without.durationUs);
+    expect(withFade.audio.length).toBe(1);
+  });
+
+  test("frames outside the window match the hard cut", async () => {
+    for (const frame of [10, 24, 35, 50]) {
+      const [a, b] = await Promise.all([frameRgb(faded, frame), frameRgb(hard, frame)]);
+      for (const c of [0, 1, 2]) expect(Math.abs(a[c]! - b[c]!)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  test("clip sound crossfades through acrossfade", () => {
+    const media = new Map(
+      [RED, BLUE].map((asset) => [
+        asset,
+        {
+          durationUs: 2_000_000,
+          video: { width: 160, height: 90, rate: { numerator: 30, denominator: 1 } },
+          audio: [{ index: 0 }],
+        },
+      ]),
+    );
+    const plan = compileRenderPlan({
+      project: cutProject(true),
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: faded,
+    });
+    expect(plan.audio!.filter).toContain("acrossfade=d=0.333333:c1=qsin:c2=qsin");
+  });
+
+  test("every curated xfade kind exists in this FFmpeg", async () => {
+    const parts = TRANSITION_KINDS.map(
+      (_, i) => `color=c=${i % 2 ? "blue" : "red"}:s=16x16:r=10:d=0.3,settb=1/10[s${i}]`,
+    );
+    parts.push(`color=c=white:s=16x16:r=10:d=0.3,settb=1/10[s${TRANSITION_KINDS.length}]`);
+    let current = "s0";
+    TRANSITION_KINDS.forEach((kind, i) => {
+      const offset = (0.3 + i * 0.2 - 0.1).toFixed(1);
+      parts.push(
+        `[${current}][s${i + 1}]xfade=transition=${kind}:duration=0.1:offset=${offset}[x${i}]`,
+      );
+      current = `x${i}`;
+    });
+    await runFfmpeg(
+      tools.ffmpeg,
+      ["-filter_complex", parts.join(";"), "-map", `[${current}]`, "-f", "null", "-"],
+      { label: "xfade kinds" },
+    );
+  }, 30_000);
 });

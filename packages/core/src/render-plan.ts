@@ -20,13 +20,25 @@ import {
   type LoudnessTarget,
 } from "./render-audio";
 import { seconds } from "./render-format";
-import { lut3d, videoItemChains, type VideoContext } from "./render-video";
+import {
+  lut3d,
+  transitionChains,
+  videoItemChains,
+  type ChainMember,
+  type VideoContext,
+} from "./render-video";
 import { framesToMicroseconds, rationalTimeToMicroseconds } from "./time";
-import { itemAssetId, sequenceEndFrame } from "./timeline";
-import type { Project, Sequence, TimelineItem, Track } from "./timeline";
+import {
+  itemAssetId,
+  sequenceEndFrame,
+  shortfall,
+  tailHandleFrames,
+  transitionWindow,
+} from "./timeline";
+import type { Project, Sequence, TimelineItem, Track, Transition } from "./timeline";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 2;
+export const RENDER_RECIPE_VERSION = 3;
 
 export type RenderQuality = "draft" | "export";
 
@@ -40,7 +52,8 @@ type RenderPlanErrorCode =
   | "midi_needs_stem"
   | "missing_media"
   | "empty_sequence"
-  | "unknown_sequence";
+  | "unknown_sequence"
+  | "not_enough_handle";
 
 export class RenderPlanError extends Error {
   constructor(
@@ -114,11 +127,23 @@ type AssetFor = (
   itemId: string,
 ) => { path: string; info: MediaInfo };
 
+// The transitions of the track being walked, by the item they leave and the item they enter.
+type Links = {
+  items: ReadonlyMap<string, TimelineItem>;
+  outgoing: ReadonlyMap<string, Transition>;
+  incoming: ReadonlyMap<string, Transition>;
+};
+
 type Walk = {
   ctx: ItemContext;
   assetFor: AssetFor;
   audible: (t: Track) => boolean;
   out: CollectedItems;
+  media: ReadonlyMap<string, MediaInfo>;
+  rate: Sequence["rate"];
+  links: Links;
+  // Items already drawn as part of a transition chain.
+  drawn: Set<string>;
 };
 
 type Collect<K extends TimelineItem["kind"]> = (walk: Walk, track: Track, item: ItemOf<K>) => void;
@@ -177,6 +202,60 @@ const checkMidi: Collect<"midi"> = (walk, track, item) => {
   );
 };
 
+function trackLinks(track: Track): Links {
+  const transitions = track.kind === "video" || track.kind === "audio" ? track.transitions : [];
+  return {
+    items: new Map(track.items.map((item) => [item.id, item])),
+    outgoing: new Map(transitions?.map((t) => [t.fromItemId, t])),
+    incoming: new Map(transitions?.map((t) => [t.toItemId, t])),
+  };
+}
+
+// Source after the out point that a transition reads, re-checked against the probed length.
+function tailFor(walk: Walk, item: TimelineItem, transition: Transition): number {
+  const { tail } = transitionWindow(transition.durationFrames);
+  const assetId = itemAssetId(item);
+  const info = assetId === null ? undefined : walk.media.get(assetId);
+  const have = tailHandleFrames(item, info?.durationUs, walk.rate);
+  if (item.kind !== "image" && have !== null && have < tail)
+    throw new RenderPlanError("not_enough_handle", shortfall(tail, have, "after", item.id));
+  return tail;
+}
+
+const sourceStartUs = (item: ItemOf<"video" | "audio">, head: number) =>
+  rationalTimeToMicroseconds(
+    { ...item.sourceIn, value: item.sourceIn.value - head },
+    "nearestTiesAwayFromZero",
+  );
+
+function hasSound(walk: Walk, track: Track, item: TimelineItem | undefined): boolean {
+  if (!item || !walk.audible(track)) return false;
+  if (item.kind === "audio") return true;
+  const assetId = item.kind === "video" ? itemAssetId(item) : null;
+  return assetId !== null && (walk.media.get(assetId)?.audio.length ?? 0) > 0;
+}
+
+// Crossfade handles for an item's sound: only where the neighbour across the cut has sound too,
+// otherwise that side is a hard cut.
+function soundLink(
+  walk: Walk,
+  track: Track,
+  item: ItemOf<"video" | "audio">,
+): Pick<AudioSource, "id" | "sourceInUs" | "handles" | "crossfadeNext"> {
+  const into = walk.links.incoming.get(item.id);
+  const outOf = walk.links.outgoing.get(item.id);
+  const fromSound = !!into && hasSound(walk, track, walk.links.items.get(into.fromItemId));
+  const toSound = !!outOf && hasSound(walk, track, walk.links.items.get(outOf.toItemId));
+  const head = fromSound ? transitionWindow(into.durationFrames).head : 0;
+  const tail = toSound ? tailFor(walk, item, outOf) : 0;
+  return {
+    id: item.id,
+    sourceInUs: sourceStartUs(item, head),
+    ...(head + tail > 0 ? { handles: { head, tail } } : {}),
+    ...(toSound ? { crossfadeNext: outOf.toItemId } : {}),
+  };
+}
+
 const collectAudio: Collect<"audio"> = (walk, track, item) => {
   if (!walk.audible(track)) return;
   const { path } = walk.assetFor(requireAssetId(item), "audio", item.id);
@@ -184,10 +263,10 @@ const collectAudio: Collect<"audio"> = (walk, track, item) => {
     trackId: track.id,
     source: {
       path,
-      sourceInUs: rationalTimeToMicroseconds(item.sourceIn, "nearestTiesAwayFromZero"),
       range: item.range,
       gain: item.gainMilliDecibels,
       ...(item.fades ? { fades: item.fades } : {}),
+      ...soundLink(walk, track, item),
     },
   });
 };
@@ -199,12 +278,16 @@ function collectClipAudio(
   item: ItemOf<"video">,
   path: string,
   info: MediaInfo,
-  sourceInUs: number,
 ): void {
   if (!walk.audible(track) || info.audio.length === 0) return;
   walk.out.audioSources.push({
     trackId: track.id,
-    source: { path, sourceInUs, range: item.range, gain: item.gainMilliDecibels },
+    source: {
+      path,
+      range: item.range,
+      gain: item.gainMilliDecibels,
+      ...soundLink(walk, track, item),
+    },
   });
 }
 
@@ -237,16 +320,59 @@ function drawVisual(
   out.last = built.last;
 }
 
+// A run of items joined by transitions, drawn once, where its first item in track order is met.
+function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
+  if (walk.drawn.has(item.id)) return;
+  const { links } = walk;
+  let first: TimelineItem = item;
+  for (let t = links.incoming.get(first.id); t; t = links.incoming.get(first.id))
+    first = links.items.get(t.fromItemId)!;
+  const members: ChainMember[] = [];
+  for (let m: TimelineItem | undefined = first; m;) {
+    if (m.kind !== "video" && m.kind !== "image") break;
+    const into = links.incoming.get(m.id);
+    const outOf = links.outgoing.get(m.id);
+    const head = into ? transitionWindow(into.durationFrames).head : 0;
+    const tail = outOf ? tailFor(walk, m, outOf) : 0;
+    const { path } = walk.assetFor(requireAssetId(m), "video", m.id);
+    const sourceInUs = m.kind === "video" ? sourceStartUs(m, head) : 0;
+    members.push({ item: m, path, sourceInUs, head, tail, into: into ?? null });
+    walk.drawn.add(m.id);
+    m = outOf ? links.items.get(outOf.toItemId) : undefined;
+  }
+  const { W, H, rateText, quality, us, lut } = walk.ctx;
+  const { out } = walk;
+  const built = transitionChains(members, out.inputs.length, {
+    W,
+    H,
+    rateText,
+    quality,
+    us,
+    input: [],
+    last: out.last,
+    lut,
+  });
+  out.inputs.push(...built.inputs);
+  out.chains.push(...built.chains);
+  out.last = built.last;
+}
+
+const linked = (walk: Walk, item: TimelineItem) =>
+  walk.links.incoming.has(item.id) || walk.links.outgoing.has(item.id);
+
 const collectVideo: Collect<"video"> = (walk, track, item) => {
   const { path, info } = walk.assetFor(requireAssetId(item), "video", item.id);
-  const sourceInUs = rationalTimeToMicroseconds(item.sourceIn, "nearestTiesAwayFromZero");
-  collectClipAudio(walk, track, item, path, info, sourceInUs);
-  if (!isHidden(track)) drawVisual(walk, item, path, sourceInUs);
+  collectClipAudio(walk, track, item, path, info);
+  if (isHidden(track)) return;
+  if (linked(walk, item)) drawChain(walk, item);
+  else drawVisual(walk, item, path, sourceStartUs(item, 0));
 };
 
 const collectImage: Collect<"image"> = (walk, track, item) => {
   const { path } = walk.assetFor(requireAssetId(item), "video", item.id);
-  if (!isHidden(track)) drawVisual(walk, item, path, 0);
+  if (isHidden(track)) return;
+  if (linked(walk, item)) drawChain(walk, item);
+  else drawVisual(walk, item, path, 0);
 };
 
 const COLLECTORS: { [K in TimelineItem["kind"]]: Collect<K> } = {
@@ -278,10 +404,16 @@ function collectItems(
     assetFor: assetLookup(project, media),
     audible: audibility(sequence),
     out,
+    media,
+    rate: sequence.rate,
+    links: trackLinks({ id: "", kind: "caption", items: [] }),
+    drawn: new Set(),
   };
-  for (const track of sequence.tracks)
+  for (const track of sequence.tracks) {
+    walk.links = trackLinks(track);
     for (const item of track.items)
       (COLLECTORS[item.kind] as Collect<TimelineItem["kind"]>)(walk, track, item);
+  }
   return out;
 }
 

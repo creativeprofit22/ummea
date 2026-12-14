@@ -1,4 +1,5 @@
-// Render bench: a 60 s 1080x1920 timeline (punched-in video, voice, ducked music, two graphics, a caption)
+// Render bench: a 60 s 1080x1920 timeline (punched-in video split at 30 s with a 15-frame dissolve,
+// voice, ducked music, two graphics, a caption)
 // rendered as draft or export; blur is forced off unless --blur (the product export default) is passed;
 // --grade adds a fixed colour grade (one lut3d per video chain). Prints BENCH renderMs=. Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
@@ -35,6 +36,7 @@ const dir = join(ROOT, ".gg/tmp/render-bench");
 const log = (line: string) => console.error(line);
 const SECONDS = 60;
 const FRAMES = SECONDS * 30;
+const HALF = FRAMES / 2;
 
 const files = {
   video: join(dir, "video.mp4"),
@@ -121,17 +123,16 @@ const unkeyed: Project = {
         {
           id: id(20),
           kind: "video",
-          items: [
-            {
-              id: id(30),
-              kind: "video",
-              range: range(0, FRAMES),
-              source: { kind: "asset", assetId: id(1) },
-              sourceIn: t(0),
-              transform,
-              gainMilliDecibels: 0,
-            },
-          ],
+          // Two items cut at 900; the dissolve's handles come from the 60 s source.
+          items: [0, 1].map((half) => ({
+            id: id(30 + half * 3),
+            kind: "video" as const,
+            range: range(half * HALF, (half + 1) * HALF),
+            source: { kind: "asset" as const, assetId: id(1) },
+            sourceIn: t(half * HALF),
+            transform,
+            gainMilliDecibels: 0,
+          })),
         },
         { id: id(21), kind: "audio", items: [audio(31, id(2))] },
         {
@@ -202,10 +203,21 @@ const unkeyed: Project = {
 
 // Keyframed video: punch-in on a cut every 10 s, eased over 6 frames.
 const cuts = Array.from({ length: SECONDS / 10 - 1 }, (_, i) => (i + 1) * 300);
-const project = applyCommands(
-  unkeyed,
-  punchInCommands(unkeyed.sequences[0]!, id(20), cuts, { rampFrames: 6 }),
-).project;
+const project = applyCommands(unkeyed, [
+  ...punchInCommands(unkeyed.sequences[0]!, id(20), cuts, { rampFrames: 6 }),
+  {
+    type: "addTransition",
+    sequenceId: id(10),
+    trackId: id(20),
+    transition: {
+      id: id(50),
+      fromItemId: id(30),
+      toItemId: id(33),
+      kind: "dissolve",
+      durationFrames: 15,
+    },
+  },
+]).project;
 
 const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 await fixtures(tools.ffmpeg);

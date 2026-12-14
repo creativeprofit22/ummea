@@ -658,3 +658,166 @@ describe("grade", () => {
     expect(on).toContain("[c0][gl]overlay=x=0:y=0:format=auto:eof_action=pass[g]");
   });
 });
+
+describe("transitions", () => {
+  const withSound = new Map(media).set(CLIP, { ...video, audio: [{ index: 0 }] });
+  const planOf = (tracks: Track[], m: ReadonlyMap<string, MediaInfo> = media) =>
+    compileRenderPlan({
+      project: project(tracks),
+      sequenceId: SEQ,
+      media: m,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+    });
+  const cut = (n: number, from: number, to: number, kind: "fade" | "wipeleft", d: number) => ({
+    id: id(n),
+    fromItemId: id(from),
+    toItemId: id(to),
+    kind,
+    durationFrames: d,
+  });
+  const chain3: Track = {
+    id: id(20),
+    kind: "video",
+    items: [clip(30, 0, 60), clip(31, 60, 120), clip(32, 120, 150)],
+    transitions: [cut(60, 30, 31, "fade", 10), cut(61, 31, 32, "wipeleft", 7)],
+  };
+  const chainsOf = (f: string) => f.split(/(?<!\\);/);
+
+  test("a 2-item chain: stretched inputs, conform, xfade at length minus d, one overlay", () => {
+    const p = planOf([
+      { ...chain3, items: chain3.items.slice(0, 2), transitions: [cut(60, 30, 31, "fade", 10)] },
+    ]);
+    // fade of 10: 5 frames of head into item 31, 5 frames of tail after item 30.
+    expect(p.inputs).toEqual([
+      ["-ss", "0.500000", "-t", "2.166667", "-i", "C:/m/clip.mp4"],
+      ["-ss", "0.333333", "-t", "2.166667", "-i", "C:/m/clip.mp4"],
+    ]);
+    const chains = chainsOf(p.videoFilter);
+    expect(chains).toContain("color=c=black@0:s=540x960:r=30/1:d=2.166667,format=rgba[tk0]");
+    expect(chains).toContain("[c0]format=gbrap,settb=1/30,setsar=1[tp0]");
+    expect(chains).toContain(
+      "[tp0][tp1]xfade=transition=fade:duration=0.333333:offset=1.833333[tx1]",
+    );
+    expect(chains).toContain("[tx1]setpts=PTS+0.000000/TB[tv0]");
+    expect(chains.filter((c) => c.startsWith("[base]"))).toEqual([
+      "[base][tv0]overlay=x=0:y=0:format=auto:eof_action=pass[tc0]",
+    ]);
+  });
+
+  test("a 3-item chain folds xfades with the running length", () => {
+    const chains = chainsOf(planOf([chain3]).videoFilter);
+    // Item 31 is 5 + 60 + 3 frames; the chain is 65 + 68 - 10 = 123 frames before the wipe.
+    expect(chains).toContain(
+      "[tx1][tp2]xfade=transition=wipeleft:duration=0.233333:offset=3.866667[tx2]",
+    );
+    expect(chains).toContain("[tx2]setpts=PTS+0.000000/TB[tv0]");
+  });
+
+  test("a chain that starts later is shifted to its first item", () => {
+    const late: Track = {
+      id: id(20),
+      kind: "video",
+      items: [clip(30, 30, 90), clip(31, 90, 150)],
+      transitions: [cut(60, 30, 31, "fade", 10)],
+    };
+    expect(chainsOf(planOf([late]).videoFilter)).toContain("[tx1]setpts=PTS+1.000000/TB[tv0]");
+  });
+
+  test("clip sound crossfades over the same window with equal-power acrossfade", () => {
+    const parts = planOf([chain3], withSound).audio!.filter.split(";");
+    expect(parts).toContain("[p3][p4]acrossfade=d=0.333333:c1=qsin:c2=qsin[x4]");
+    expect(parts).toContain("[x4][p5]acrossfade=d=0.233333:c1=qsin:c2=qsin[a3]");
+    const late: Track = {
+      ...chain3,
+      items: [clip(30, 30, 90), clip(31, 90, 150)],
+      transitions: [cut(60, 30, 31, "fade", 10)],
+    };
+    expect(planOf([late], withSound).audio!.filter).toContain(
+      "[p2][p3]acrossfade=d=0.333333:c1=qsin:c2=qsin,adelay=delays=48000S:all=1[a2]",
+    );
+  });
+
+  test("an audio-track crossfade reads both handles", () => {
+    const songs: Track = {
+      id: id(21),
+      kind: "audio",
+      items: [
+        { ...sound(32, SONG, 0, 60), sourceIn: t(30) } as TimelineItem,
+        { ...sound(33, SONG, 60, 90), sourceIn: t(30) } as TimelineItem,
+      ],
+      transitions: [cut(62, 32, 33, "fade", 6)],
+    };
+    const a = planOf([songs]).audio!;
+    expect(a.inputs).toEqual([
+      ["-vn", "-ss", "1.000000", "-t", "2.100000", "-i", "C:/m/song.wav"],
+      ["-vn", "-ss", "0.900000", "-t", "1.100000", "-i", "C:/m/song.wav"],
+    ]);
+    expect(a.filter).toContain("[p0][p1]acrossfade=d=0.200000:c1=qsin:c2=qsin[a0]");
+  });
+
+  test("items without a transition keep their graph", () => {
+    const plain: Track = { id: id(20), kind: "video", items: [clip(30, 0, 60)] };
+    const before = chainsOf(planOf([plain]).videoFilter).slice(0, 3);
+    const mixed: Track = {
+      ...chain3,
+      items: [clip(30, 0, 60), clip(31, 60, 120), clip(32, 120, 150)],
+      transitions: [cut(61, 31, 32, "wipeleft", 7)],
+    };
+    expect(chainsOf(planOf([mixed]).videoFilter).slice(0, 3)).toEqual(
+      before.map((c) => c.replace("d=2.000000", "d=5.000000")),
+    );
+  });
+
+  test("a tail past the probed source is not_enough_handle, naming the shortfall", () => {
+    const short = new Map(media).set(CLIP, { ...video, durationUs: 2_600_000 });
+    // 78 source frames: item 30 reads 15..75, so 3 remain after its out point; the fade needs 5.
+    const two: Track = {
+      ...chain3,
+      items: chain3.items.slice(0, 2),
+      transitions: [cut(60, 30, 31, "fade", 10)],
+    };
+    let error: unknown;
+    try {
+      planOf([two], short);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(RenderPlanError);
+    expect((error as RenderPlanError).code).toBe("not_enough_handle");
+    expect((error as Error).message).toBe(
+      `Transition needs 5 frames of source after item ${id(30)}'s out point; it has 3 (2 short)`,
+    );
+  });
+
+  test("a keyed item in a chain has its keys shifted by its head handle", () => {
+    const keys: Keyframe[] = [
+      { property: "positionXPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "positionXPermille", frame: 30, value: 100 },
+    ];
+    const keyed: Track = {
+      ...chain3,
+      items: [clip(30, 0, 60), { ...clip(31, 60, 120), keyframes: keys } as TimelineItem],
+      transitions: [cut(60, 30, 31, "fade", 10)],
+    };
+    const shifted: Track = {
+      id: id(20),
+      kind: "video",
+      items: [
+        {
+          ...clip(31, 0, 65),
+          keyframes: keys.map((k) => ({ ...k, frame: k.frame + 5 })),
+        } as TimelineItem,
+      ],
+    };
+    // Item 31's branch draws exactly like an unlinked 65-frame item keyed 5 frames later.
+    const branch = (f: string, input: number) =>
+      chainsOf(f)
+        .find((c) => c.startsWith(`[${input}:v:0]`))!
+        .replace(/^\[\d+:v:0\]/, "")
+        .replace(/\[v\d+\]$/, "");
+    expect(branch(planOf([keyed]).videoFilter, 1)).toBe(branch(planOf([shifted]).videoFilter, 0));
+    expect(planOf([keyed]).videoFilter).toContain("perspective");
+  });
+});
