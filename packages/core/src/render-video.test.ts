@@ -1,0 +1,144 @@
+import { describe, expect, test } from "bun:test";
+import { videoItemChains, type VideoContext } from "./render-video";
+import type { ImageItem, Transform, VideoItem } from "./timeline";
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const transform: Transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+const video = (extra: Partial<VideoItem> = {}): VideoItem =>
+  ({
+    id: id(1),
+    kind: "video",
+    range: { in: t(30), out: t(90) },
+    source: { kind: "asset", assetId: id(2) },
+    sourceIn: t(0),
+    transform,
+    ...extra,
+  }) as VideoItem;
+const ctx: VideoContext = {
+  W: 1920,
+  H: 1080,
+  rateText: "30",
+  quality: "export",
+  us: (f) => Math.round((f * 1_000_000) / 30),
+  input: ["-i", "clip.mp4"],
+  last: "base",
+};
+const HEAD =
+  "setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black@0";
+const SPAN = "enable='gte(t\\,1.000000)*lt(t\\,3.000000)'";
+const CENTRED = "x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'";
+
+describe("videoItemChains, unkeyed", () => {
+  test("a default item is one full-frame overlay for its span", () => {
+    expect(videoItemChains(video(), 1, ctx)).toEqual({
+      inputs: [ctx.input],
+      chains: [
+        `[1:v:0]${HEAD},fps=30,setpts=PTS+1.000000/TB[v1]`,
+        `[base][v1]overlay=x=0:y=0:format=auto:eof_action=pass:${SPAN}[c1]`,
+      ],
+      last: "c1",
+    });
+  });
+
+  test("an empty keyframe list draws like no keyframes", () => {
+    expect(videoItemChains(video({ keyframes: [] }), 1, ctx)).toEqual(
+      videoItemChains(video(), 1, ctx),
+    );
+  });
+
+  test("position, scale, rotation and opacity apply in order", () => {
+    const image = {
+      ...video(),
+      kind: "image",
+      assetId: id(3),
+      transform: {
+        positionXPermille: -250,
+        positionYPermille: 100,
+        scaleXPermille: 1_500,
+        scaleYPermille: 500,
+        rotationMilliDegrees: 12_500,
+        opacityPermille: 800,
+      },
+    } as unknown as ImageItem;
+    expect(videoItemChains(image, 2, ctx).chains).toEqual([
+      `[2:v:0]${HEAD},scale=w='max(1\\,round(iw*1.5))':h='max(1\\,round(ih*0.5))':flags=lanczos,rotate=angle=12.5*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0,colorchannelmixer=aa=0.8,fps=30,setpts=PTS+1.000000/TB[v2]`,
+      `[base][v2]overlay=x='(main_w-overlay_w)/2-main_w*0.25':y='(main_h-overlay_h)/2+main_h*0.1':format=auto:eof_action=pass:${SPAN}[c2]`,
+    ]);
+  });
+
+  test("scaling one axis scales, and rotation alone rotates", () => {
+    const scaled = videoItemChains(
+      video({ transform: { ...transform, scaleYPermille: 1_200 } }),
+      0,
+      ctx,
+    );
+    expect(scaled.chains).toEqual([
+      `[0:v:0]${HEAD},scale=w='max(1\\,round(iw*1))':h='max(1\\,round(ih*1.2))':flags=lanczos,fps=30,setpts=PTS+1.000000/TB[v0]`,
+      `[base][v0]overlay=${CENTRED}:format=auto:eof_action=pass:${SPAN}[c0]`,
+    ]);
+    const rotated = videoItemChains(
+      video({ transform: { ...transform, rotationMilliDegrees: -90_000 } }),
+      0,
+      ctx,
+    );
+    expect(rotated.chains[0]).toBe(
+      `[0:v:0]${HEAD},rotate=angle=-90*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0,fps=30,setpts=PTS+1.000000/TB[v0]`,
+    );
+  });
+});
+
+describe("videoItemChains, keyed", () => {
+  const zoomIn = (["scaleXPermille", "scaleYPermille"] as const).flatMap((property) => [
+    { property, frame: 0, value: 1_000 },
+    { property, frame: 10, value: 1_000 },
+    { property, frame: 20, value: 1_200 },
+  ]);
+
+  test("held and moving frames get their own branch, chained in order", () => {
+    const built = videoItemChains(video({ keyframes: zoomIn }), 4, { ...ctx, last: "c3" });
+    expect(built.inputs).toEqual([ctx.input, ctx.input, ctx.input]);
+    expect(built.last).toBe("c4");
+    const [identity, overIdentity, held, overHeld, moving, overMoving] = built.chains;
+    expect(identity).toBe(
+      "[4:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,0\\,10)',scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+1.000000/TB[v4]",
+    );
+    expect(overIdentity).toBe(
+      "[c3][v4]overlay=x=0:y=0:format=auto:eof_action=pass:enable='between(t\\,0.983334\\,1.350000)'[c4b0]",
+    );
+    expect(held).toBe(
+      "[5:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,20\\,59)',scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,scale=w='max(1\\,round(iw*2304/1920))':h='max(1\\,round(ih*1296/1080))':flags=lanczos,format=rgba,pad=2304:1296:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+1.000000/TB[v4k1]",
+    );
+    expect(overHeld).toBe(
+      "[c4b0][v4k1]overlay=x=-192:y=-108:format=auto:eof_action=pass:enable='between(t\\,1.650000\\,2.983334)'[c4b1]",
+    );
+    expect(moving).toStartWith(
+      `[6:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,11\\,19)',${HEAD.slice("setpts=PTS-STARTPTS,".length)},pad=1924:1084:2:2:color=black@0,format=gbrap,perspective=`,
+    );
+    expect(moving).toEndWith(":interpolation=cubic,setpts=PTS+1.000000/TB[v4k2]");
+    expect(overMoving).toBe(
+      "[c4b1][v4k2]overlay=x=-2:y=-2:format=auto:eof_action=pass:enable='between(t\\,1.350000\\,1.650000)'[c4]",
+    );
+  });
+
+  test("keyed items keep opacity but leave scale and rotation to their branches", () => {
+    const keys = [{ property: "positionXPermille" as const, frame: 0, value: 0 }];
+    const built = videoItemChains(
+      video({
+        keyframes: keys,
+        transform: { ...transform, rotationMilliDegrees: 5_000, opacityPermille: 500 },
+      }),
+      0,
+      ctx,
+    );
+    expect(built.chains[0]).toContain("colorchannelmixer=aa=0.5");
+    expect(built.chains[0]).not.toContain("rotate=");
+  });
+});

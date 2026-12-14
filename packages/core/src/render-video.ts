@@ -172,67 +172,97 @@ export type VideoContext = {
   last: string;
 };
 
+// Unkeyed layers sit centred, offset by their position.
+const unkeyedXy = (t: Transform) =>
+  isDefaultGeometry(t)
+    ? "x=0:y=0"
+    : `x='${overlayCoordinate("x", t.positionXPermille)}':y='${overlayCoordinate("y", t.positionYPermille)}'`;
+
+// Scale and rotation for an unkeyed layer; keyed layers carry them in their branches.
+function unkeyedGeometryFilters(t: Transform): string[] {
+  const filters: string[] = [];
+  if (t.scaleXPermille !== 1000 || t.scaleYPermille !== 1000)
+    filters.push(
+      `scale=w='max(1\\,round(iw*${permille(t.scaleXPermille)}))':h='max(1\\,round(ih*${permille(t.scaleYPermille)}))':flags=lanczos`,
+    );
+  if (t.rotationMilliDegrees !== 0)
+    filters.push(
+      `rotate=angle=${permille(t.rotationMilliDegrees)}*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0`,
+    );
+  return filters;
+}
+
+const opacityFilters = (t: Transform): string[] =>
+  t.opacityPermille === 1000 ? [] : [`colorchannelmixer=aa=${permille(t.opacityPermille)}`];
+
+function branchFilters(
+  branch: KeyedBranch,
+  tail: readonly string[],
+  ctx: VideoContext,
+  startUs: number,
+): string[] {
+  const { W, H, rateText } = ctx;
+  const [w, h] = branch.size ?? [W, H];
+  // Drop unused frames before scaling: fps first, so select's n is the item frame.
+  const select = branch.frames
+    ? [`fps=${rateText}`, `select=${quote(between(branch.frames))}`]
+    : [];
+  const everyFrame = branch.frames ? [] : [`fps=${rateText}`];
+  return [
+    "setpts=PTS-STARTPTS",
+    ...select,
+    `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
+    ...(branch.zoom ? [branch.zoom] : []),
+    "format=rgba",
+    `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
+    ...tail,
+    ...everyFrame,
+    ...branch.filters,
+    `setpts=PTS+${seconds(startUs)}/TB`,
+  ];
+}
+
+// When a branch shows: its own frames, or the item's whole span.
+function branchWindow(
+  frames: number[] | null,
+  startUs: number,
+  lenUs: number,
+  at: (frame: number) => string,
+): string {
+  if (!frames) return `enable='gte(t\\,${seconds(startUs)})*lt(t\\,${seconds(startUs + lenUs)})'`;
+  const ranges = frameRanges(frames).map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`);
+  return `enable=${quote(ranges.join("+"))}`;
+}
+
 // One video/image item as overlay chains on `ctx.last`; each extra branch re-reads `ctx.input`.
 export function videoItemChains(
   item: VideoItem | ImageItem,
   index: number,
   ctx: VideoContext,
 ): { inputs: string[][]; chains: string[]; last: string } {
-  const { W, H, rateText, quality, us } = ctx;
+  const { us } = ctx;
+  const t = item.transform;
+  const start = item.range.in.value;
+  const startUs = us(start);
+  const lenUs = us(item.range.out.value) - startUs;
+  const keys = item.keyframes?.length ? item.keyframes : null;
+  const branches: KeyedBranch[] = keys
+    ? keyedBranches(keys, t, ctx.W, ctx.H, item.range.out.value - start, ctx.quality)
+    : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
+  const tail = [...(keys ? [] : unkeyedGeometryFilters(t)), ...opacityFilters(t)];
+  // Half a frame either side, so float times never miss a boundary frame.
+  const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
   const inputs: string[][] = [];
   const chains: string[] = [];
   let last = ctx.last;
-  const startUs = us(item.range.in.value);
-  const lenUs = us(item.range.out.value) - startUs;
-  const t = item.transform;
-  const keys = item.keyframes?.length ? item.keyframes : null;
-  const length = item.range.out.value - item.range.in.value;
-  const unkeyedXy = isDefaultGeometry(t)
-    ? "x=0:y=0"
-    : `x='${overlayCoordinate("x", t.positionXPermille)}':y='${overlayCoordinate("y", t.positionYPermille)}'`;
-  const branches: KeyedBranch[] = keys
-    ? keyedBranches(keys, t, W, H, length, quality)
-    : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy }];
-  const tail: string[] = [];
-  if (!keys && (t.scaleXPermille !== 1000 || t.scaleYPermille !== 1000))
-    tail.push(
-      `scale=w='max(1\\,round(iw*${permille(t.scaleXPermille)}))':h='max(1\\,round(ih*${permille(t.scaleYPermille)}))':flags=lanczos`,
-    );
-  if (!keys && t.rotationMilliDegrees !== 0)
-    tail.push(
-      `rotate=angle=${permille(t.rotationMilliDegrees)}*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0`,
-    );
-  if (t.opacityPermille !== 1000) tail.push(`colorchannelmixer=aa=${permille(t.opacityPermille)}`);
-  const start = item.range.in.value;
-  // Half a frame either side, so float times never miss a boundary frame.
-  const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
   for (const [b, branch] of branches.entries()) {
-    const input = index + b;
     inputs.push(ctx.input);
     const label = b === 0 ? `${index}` : `${index}k${b}`;
-    const [w, h] = branch.size ?? [W, H];
-    const chain = [
-      "setpts=PTS-STARTPTS",
-      // Drop unused frames before scaling: fps first, so select's n is the item frame.
-      ...(branch.frames ? [`fps=${rateText}`, `select=${quote(between(branch.frames))}`] : []),
-      `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
-      ...(branch.zoom ? [branch.zoom] : []),
-      "format=rgba",
-      `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
-      ...tail,
-      ...(branch.frames ? [] : [`fps=${rateText}`]),
-      ...branch.filters,
-      `setpts=PTS+${seconds(startUs)}/TB`,
-    ];
-    chains.push(`[${input}:v:0]${chain.join(",")}[v${label}]`);
-    const window = branch.frames
-      ? `enable=${quote(
-          frameRanges(branch.frames)
-            .map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`)
-            .join("+"),
-        )}`
-      : `enable='gte(t\\,${seconds(startUs)})*lt(t\\,${seconds(startUs + lenUs)})'`;
     const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
+    const window = branchWindow(branch.frames, startUs, lenUs, at);
+    chains.push(
+      `[${index + b}:v:0]${branchFilters(branch, tail, ctx, startUs).join(",")}[v${label}]`,
+    );
     chains.push(
       `[${last}][v${label}]overlay=${branch.xy}:format=auto:eof_action=pass:${window}[${out}]`,
     );
