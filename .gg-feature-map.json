@@ -260,6 +260,8 @@
     "scripts/render-bench.ts",
     ".githooks/",
     ".github/",
-    "apps/desktop/.hutch/"
+    "apps/desktop/.hutch/",
+    "apps/desktop/build/",
+    "apps/desktop/.cottontail-tmp/"
   ]
 }
