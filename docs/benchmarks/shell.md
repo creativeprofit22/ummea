@@ -56,6 +56,37 @@ Stopped after 13 of 15 runs.
 
 The first launch after a fresh build is much slower: the startup script alone printed `BENCH startupMs=6881` (not a `/bench` result).
 
+## LOOK-1 rerun (bundled fonts)
+
+Base is a worktree of `b93edf1` (Liberation Sans only), built with `bunx electrobun build --env=dev`, passed in with `UMMEA_BASE_DIR`; yours ships the seven OFL families. Fonts load on the first render, not at startup, so no change was expected. Output as printed:
+
+```text
+bench: comparing yours with base, up to 15 runs, seed 1
+**yours and base score the same on startupMs: any difference is under 17% (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ startupMs
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 707 ms | ⚪ about even |
+| main-window | 707 ms | ⚪ about even (base 716 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| Wall time | 825 ms | 822 ms |
+| CPU time | 2.92 s | 2.91 s |
+| Peak memory | 458 MB | 458 MB |
+
+Stopped after 14 of 15 runs.
+22 runs re-done because the machine was busy.
+```
+
 ## Windows 10 vs Windows 11
 
 Nothing behaved differently from the docs. Electrobun's compatibility page lists Windows x64 with WebView2 without a version split, and its WebGPU page has no Windows-11-only step; everything above ran on Windows 10 as documented.

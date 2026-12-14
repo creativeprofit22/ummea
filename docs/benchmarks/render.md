@@ -187,6 +187,38 @@ vs export: Stopped after 10 of 10 runs.
 11 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
 ```
 
+## LOOK-1 rerun (bundled fonts)
+
+Export now registers the seven OFL families from `apps/desktop/assets/fonts/manifest.json` after checking each SHA-256, and draws text in Inter instead of Liberation Sans. Same fixture as above (its title and caption use the new font). The one-time font check and registration logged `render fonts loaded: 7 families, 12 files in 99 ms` on a draft run. Output as printed:
+
+```text
+bench: comparing blur with draft, export, up to 10 runs, seed 1
+**blur is 84–102% higher on renderMs than draft (sure). blur is 2.3–11% higher on renderMs than export (sure).**
+
+🟢 = blur better · ⚪ = about even · 🔴 = blur worse · ❔ = not sure. "67% less" means blur needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | blur | vs draft | vs export |
+|---|---|---|---|
+| All items (tested) | 31 s | 🔴 **84–102% higher** | 🔴 **2.3–11% higher** |
+| timeline-60s-1080x1920 | 31 s | 🔴 **95% higher** (draft 16 s) | ⚪ about even (export 29 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur |
+|---|---|---|---|
+| Wall time | 16 s | 30 s | 32 s |
+| CPU time | 89 s | 136 s | 140 s |
+| Peak memory | 621 MB | 1,856 MB | 2,052 MB |
+
+vs draft: Stopped after 10 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
 ## Loudness
 
 Target -16 LUFS, true peak -1 dBTP (the style preset's `mix`). Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):
