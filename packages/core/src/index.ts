@@ -1,12 +1,11 @@
 export { framesToSeconds } from "./time";
-export type { Keyframe, Project, Sequence, Track, Transition, TransitionKind } from "./timeline";
+export type { Keyframe, Project, Sequence, Track } from "./timeline";
 export {
   TRANSITION_KINDS,
   itemAssetId,
   projectSchema,
   resolveSequence,
   sequenceEndFrame,
-  transitionWindow,
 } from "./timeline";
 export type { Command } from "./commands";
 export { applyCommands, commandSchema } from "./commands";
