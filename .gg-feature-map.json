@@ -157,9 +157,29 @@
       "id": "style-presets",
       "name": "Style Presets",
       "area": "Editing",
-      "say": "Sets default looks for type, colour and motion that you can always override.",
-      "files": ["packages/core/src/style-preset.ts"],
-      "links": ["motion-graphics", "draft-renders"]
+      "say": "Sets default looks for type sizes, fonts, colour and motion that you can always override.",
+      "files": ["packages/core/src/style-preset.ts", "packages/core/src/type-scale.ts"],
+      "links": ["motion-graphics", "draft-renders", "captions", "colour-grade"]
+    },
+    {
+      "id": "captions",
+      "name": "Captions",
+      "area": "Editing",
+      "say": "Splits speech into readable caption lines and highlights each word as it is spoken.",
+      "files": [
+        "packages/core/src/captions.ts",
+        "packages/core/src/caption-style.ts",
+        "packages/core/src/captions.fixtures.json"
+      ],
+      "links": ["transcription", "motion-graphics", "style-presets", "render-export"]
+    },
+    {
+      "id": "transcript-cuts",
+      "name": "Transcript Cuts",
+      "area": "Editing",
+      "say": "Matches your script to what was said and finds filler words and retakes to cut.",
+      "files": ["packages/core/src/transcript-cuts.ts"],
+      "links": ["transcription", "timeline-edits", "agent-tools"]
     },
     {
       "id": "media-analysis",
@@ -198,6 +218,14 @@
       "say": "Makes quick preview renders of each project revision for review.",
       "files": ["apps/desktop/src/bun/draft-render.ts"],
       "links": ["render-export", "frame-viewer"]
+    },
+    {
+      "id": "colour-grade",
+      "name": "Colour Grade",
+      "area": "Media & Render",
+      "say": "Turns a colour grade into a lookup table applied to every frame on export.",
+      "files": ["packages/core/src/lut.ts"],
+      "links": ["render-export", "style-presets"]
     }
   ],
   "hubs": [
@@ -218,6 +246,7 @@
     "scripts/edit-timing.ts",
     "scripts/render-bench.ts",
     ".githooks/",
-    ".github/"
+    ".github/",
+    "apps/desktop/.hutch/"
   ]
 }
