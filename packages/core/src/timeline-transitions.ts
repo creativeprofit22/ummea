@@ -124,10 +124,10 @@ function checkHandles(
 ): void {
   const { head, tail } = window;
   if (isPlayable(to)) {
-    // Spare source before the in point, in timeline frames (stretched audio plays it longer).
-    const ratio = to.kind === "audio" ? (to.timeRatio ?? 1) : 1;
-    const have = Math.floor(to.sourceIn.value * ratio);
-    if (have < head) ctx.issue(shortfall(head, have, "before", to.id), ctx.path);
+    // Counted in source frames, exactly as render reads them before the in point.
+    const need = sourceFrames(to, head);
+    const have = to.sourceIn.value;
+    if (have < need) ctx.issue(shortfall(need, have, "before", to.id), ctx.path);
   }
   if (!isPlayable(from) || from.source.kind !== "asset") return;
   const have = tailHandleFrames(from, ctx.assets.get(from.source.assetId)?.durationUs, ctx.rate);

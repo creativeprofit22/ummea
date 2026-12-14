@@ -666,8 +666,8 @@ describe("transitions", () => {
     ]);
   });
 
-  test("counts a stretched audio item's head handle in timeline frames", () => {
-    const fadeOnAudio = (ratio: number) =>
+  test("counts a stretched audio item's head handle in source frames, as render reads it", () => {
+    const fadeOnAudio = (ratio: number, sourceIn = 10) =>
       withCut((p) => {
         const track = p.sequences[0].tracks[0];
         track.kind = "audio";
@@ -675,14 +675,20 @@ describe("transitions", () => {
           item.kind = "audio";
           delete item.transform;
         }
-        track.items[1].sourceIn = t(10);
+        track.items[1].sourceIn = t(sourceIn);
         track.items[1].timeRatio = ratio;
         track.transitions[0].kind = "fade";
       });
     expect(issues(fadeOnAudio(0.5)).map((i) => i.message)).toEqual([
-      `Transition needs 8 frames of source before item ${B}'s in point; it has 5 (3 short)`,
+      `Transition needs 16 frames of source before item ${B}'s in point; it has 10 (6 short)`,
+    ]);
+    expect(issues(fadeOnAudio(0.5, 8)).map((i) => i.message)).toEqual([
+      `Transition needs 16 frames of source before item ${B}'s in point; it has 8 (8 short)`,
     ]);
     expect(projectSchema.safeParse(fadeOnAudio(2)).success).toBe(true);
+    expect(projectSchema.safeParse(fadeOnAudio(2, 4)).success).toBe(true);
+    // Render reads round(8 / 1.5) = 5 source frames before the in point.
+    expect(projectSchema.safeParse(fadeOnAudio(1.5, 5)).success).toBe(true);
   });
 
   test("checks the tail handle when the asset knows its length", () => {
