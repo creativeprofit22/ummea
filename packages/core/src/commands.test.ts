@@ -124,7 +124,7 @@ describe("applyCommand", () => {
     const applied = applyCommand(original, command);
     expect(applied.project).not.toEqual(original);
     expect(original).toEqual(project());
-    expect(applyCommand(applied.project, applied.inverse).project).toEqual(original);
+    expect(applyCommands(applied.project, applied.inverse).project).toEqual(original);
   });
 
   test("moveItem keeps the length and shifts the range", () => {
@@ -154,7 +154,7 @@ describe("applyCommand", () => {
       key: "label",
     });
     expect(Object.hasOwn(cleared.project.sequences[0]!.tracks[0]!, "label")).toBe(false);
-    expect(applyCommand(cleared.project, cleared.inverse).project).toEqual(labelled);
+    expect(applyCommands(cleared.project, cleared.inverse).project).toEqual(labelled);
   });
 
   const refusals: [string, Command, string][] = [
@@ -280,7 +280,7 @@ describe("keyframes via setProperty", () => {
       value: keyframes,
     });
     expect(set.project.sequences[0]!.tracks[3]!.items[0]).toMatchObject({ keyframes });
-    const undone = applyCommand(set.project, set.inverse).project;
+    const undone = applyCommands(set.project, set.inverse).project;
     expect(Object.hasOwn(undone.sequences[0]!.tracks[3]!.items[0]!, "keyframes")).toBe(false);
     expect(undone).toEqual(original);
   });
@@ -325,7 +325,7 @@ describe("transitions", () => {
     const added = applyCommand(original, add);
     const track = added.project.sequences[0]!.tracks[0]!;
     expect(track.kind === "video" && track.transitions?.map((x) => x.id)).toEqual([TR]);
-    expect(applyCommand(added.project, added.inverse).project).toEqual(original);
+    expect(applyCommands(added.project, added.inverse).project).toEqual(original);
 
     const removed = applyCommand(added.project, {
       type: "removeTransition",
@@ -333,7 +333,7 @@ describe("transitions", () => {
       transitionId: TR,
     });
     expect(removed.project).toEqual(original);
-    expect(applyCommand(removed.project, removed.inverse).project).toEqual(added.project);
+    expect(applyCommands(removed.project, removed.inverse).project).toEqual(added.project);
   });
 
   test("refuses an unknown transition id and setting transitions directly", () => {
@@ -369,5 +369,246 @@ describe("transitions", () => {
     expect(error).toBeInstanceOf(CommandError);
     expect((error as CommandError).code).toBe("invalid_project");
     expect((error as Error).message).toContain("remove the transition first");
+  });
+});
+
+describe("splitItem and rippleDelete", () => {
+  const CAPS = id(24);
+  const TR = id(70);
+  const TR2 = id(71);
+  const THIRD = id(33);
+  const seqOf = (p: Project) => p.sequences[0]!;
+  const trackOf = (p: Project, trackId: string) => seqOf(p).tracks.find((x) => x.id === trackId)!;
+  const spans = (p: Project, trackId: string) =>
+    trackOf(p, trackId).items.map((i) => [i.range.in.value, i.range.out.value]);
+  const transitionIds = (p: Project, trackId: string) => {
+    const track = trackOf(p, trackId);
+    return track.kind === "video" || track.kind === "audio"
+      ? (track.transitions ?? []).map((x) => x.id)
+      : [];
+  };
+  const undoes = (original: Project, commands: Command[]) => {
+    const applied = applyCommands(original, commands);
+    expect(applyCommands(applied.project, applied.inverse).project).toEqual(original);
+    return applied.project;
+  };
+  const keyed = (): Project => {
+    const p = project();
+    const clip = trackOf(p, V1).items[0]!;
+    if (clip.kind === "video") {
+      clip.keyframes = [
+        { property: "positionXPermille", frame: 0, value: 0, easing: "linear" },
+        { property: "positionXPermille", frame: 90, value: 900 },
+      ];
+    }
+    return p;
+  };
+  const withCut = (): Project => {
+    const p = project();
+    const track = trackOf(p, V1);
+    if (track.kind !== "video") throw new Error("fixture");
+    const second = track.items[1]!;
+    if (second.kind !== "video") throw new Error("fixture");
+    second.sourceIn = t(30);
+    track.items.push({ ...second, id: THIRD, range: range(120, 150) });
+    track.transitions = [
+      { id: TR, fromItemId: CLIP, toItemId: SECOND, kind: "dissolve", durationFrames: 10 },
+      { id: TR2, fromItemId: SECOND, toItemId: THIRD, kind: "dissolve", durationFrames: 10 },
+    ];
+    return p;
+  };
+  const split = (itemId: string, frame: number): Command => ({
+    type: "splitItem",
+    sequenceId: SEQ,
+    itemId,
+    frame,
+  });
+
+  test("split cuts a keyframed video in two and undo restores it exactly", () => {
+    const original = keyed();
+    const result = undoes(original, [split(CLIP, 30)]);
+    const [left, right] = trackOf(result, V1).items;
+    expect(left).toMatchObject({ id: CLIP, range: range(0, 30), sourceIn: t(0) });
+    expect(right).toMatchObject({ range: range(30, 90), sourceIn: t(30) });
+    expect(left!.kind === "video" && left!.keyframes).toEqual([
+      { property: "positionXPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "positionXPermille", frame: 30, value: 300 },
+    ]);
+    expect(right!.kind === "video" && right!.keyframes).toEqual([
+      { property: "positionXPermille", frame: 0, value: 300, easing: "linear" },
+      { property: "positionXPermille", frame: 60, value: 900 },
+    ]);
+  });
+
+  test("split keeps each audio fade on its own end", () => {
+    const original = project();
+    const song = trackOf(original, A1).items[0]!;
+    if (song.kind === "audio") song.fades = { inFrames: 10, outFrames: 20 };
+    const result = undoes(original, [split(SONG, 15)]);
+    const [left, right] = trackOf(result, A1).items;
+    expect(left!.kind === "audio" && left!.fades).toEqual({ inFrames: 10, outFrames: 0 });
+    expect(right!.kind === "audio" && right!.fades).toEqual({ inFrames: 0, outFrames: 20 });
+  });
+
+  test("split moves the outgoing transition to the right piece", () => {
+    const original = withCut();
+    const result = undoes(original, [split(CLIP, 45), split(SECOND, 100)]);
+    const track = trackOf(result, V1);
+    const rightOfClip = track.items[1]!.id;
+    expect(track.kind === "video" && track.transitions).toEqual([
+      { id: TR, fromItemId: rightOfClip, toItemId: SECOND, kind: "dissolve", durationFrames: 10 },
+      {
+        id: TR2,
+        fromItemId: track.items[3]!.id,
+        toItemId: THIRD,
+        kind: "dissolve",
+        durationFrames: 10,
+      },
+    ]);
+  });
+
+  test("derived ids are deterministic and newItemId wins", () => {
+    const a = applyCommand(project(), split(CLIP, 30)).project;
+    const b = applyCommand(project(), split(CLIP, 30)).project;
+    const other = applyCommand(project(), split(CLIP, 31)).project;
+    const rightId = (p: Project) => trackOf(p, V1).items[1]!.id;
+    expect(rightId(a)).toBe(rightId(b));
+    expect(rightId(a)).not.toBe(rightId(other));
+    expect(rightId(a)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    const named = applyCommand(project(), { ...split(CLIP, 30), newItemId: id(60) } as Command);
+    expect(rightId(named.project)).toBe(id(60));
+  });
+
+  test("split refuses frames outside the item and MIDI items", () => {
+    const withMidi = project();
+    trackOf(withMidi, A1).items.push({
+      id: id(34),
+      kind: "midi",
+      range: range(60, 90),
+      ticksPerQuarter: 480,
+      lengthTicks: 1_920,
+      tempoMap: [{ tick: 0, microsecondsPerQuarter: 500_000 }],
+      instrumentId: "piano",
+      notes: [],
+      gainMilliDecibels: 0,
+    });
+    for (const [p, command] of [
+      [project(), split(CLIP, 90)],
+      [project(), split(SECOND, 90)],
+      [withMidi, split(id(34), 70)],
+    ] as const) {
+      expect(() => applyCommand(p, command)).toThrow(
+        expect.objectContaining({ code: "invalid_command" }),
+      );
+    }
+  });
+
+  test("ripple delete keeps video, audio and captions in sync and leaves other tracks", () => {
+    const original = keyed();
+    const caption = (n: number, a: number, b: number) => ({
+      id: id(n),
+      kind: "caption" as const,
+      range: range(a, b),
+      text: `line ${n}`,
+    });
+    seqOf(original).tracks.push({
+      id: CAPS,
+      kind: "caption",
+      items: [caption(80, 0, 40), caption(81, 40, 50), caption(82, 50, 80), caption(83, 80, 100)],
+    });
+    trackOf(original, V2).items.push({ ...trackOf(original, V1).items[1]!, id: id(84) });
+    const result = undoes(original, [
+      {
+        type: "rippleDelete",
+        sequenceId: SEQ,
+        trackIds: [V1, A1, CAPS],
+        startFrame: 30,
+        endFrame: 60,
+      },
+    ]);
+    expect(spans(result, V1)).toEqual([
+      [0, 30],
+      [30, 60],
+      [60, 90],
+    ]);
+    const [, right] = trackOf(result, V1).items;
+    expect(right).toMatchObject({ sourceIn: t(60) });
+    expect(right!.kind === "video" && right!.keyframes).toEqual([
+      { property: "positionXPermille", frame: 0, value: 600, easing: "linear" },
+      { property: "positionXPermille", frame: 30, value: 900 },
+    ]);
+    expect(spans(result, A1)).toEqual([[0, 30]]);
+    expect(spans(result, CAPS)).toEqual([
+      [0, 30],
+      [30, 50],
+      [50, 70],
+    ]);
+    expect(trackOf(result, CAPS).items.map((i) => i.id)).toEqual([id(80), id(82), id(83)]);
+    expect(trackOf(result, V2)).toEqual(trackOf(original, V2));
+  });
+
+  test("ripple delete drops transitions it cuts, keeps the rest, and undo restores them", () => {
+    const original = withCut();
+    const result = undoes(original, [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [V1], startFrame: 80, endFrame: 100 },
+    ]);
+    expect(spans(result, V1)).toEqual([
+      [0, 80],
+      [80, 100],
+      [100, 130],
+    ]);
+    expect(trackOf(result, V1).items[1]).toMatchObject({ id: SECOND, sourceIn: t(40) });
+    expect(transitionIds(result, V1)).toEqual([TR2]);
+  });
+
+  test("ripple delete inside one item keeps its outgoing transition on the right piece", () => {
+    const original = withCut();
+    const result = undoes(original, [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [V1], startFrame: 30, endFrame: 50 },
+    ]);
+    expect(spans(result, V1)).toEqual([
+      [0, 30],
+      [30, 70],
+      [70, 100],
+      [100, 130],
+    ]);
+    const track = trackOf(result, V1);
+    expect(track.kind === "video" && track.transitions).toEqual([
+      {
+        id: TR,
+        fromItemId: track.items[1]!.id,
+        toItemId: SECOND,
+        kind: "dissolve",
+        durationFrames: 10,
+      },
+      { id: TR2, fromItemId: SECOND, toItemId: THIRD, kind: "dissolve", durationFrames: 10 },
+    ]);
+  });
+
+  test("ripple delete removes a whole item and its transitions", () => {
+    const original = withCut();
+    const result = undoes(original, [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [V1], startFrame: 90, endFrame: 120 },
+    ]);
+    expect(trackOf(result, V1).items.map((i) => i.id)).toEqual([CLIP, THIRD]);
+    expect(spans(result, V1)).toEqual([
+      [0, 90],
+      [90, 120],
+    ]);
+    expect(transitionIds(result, V1)).toEqual([]);
+  });
+
+  test.each([
+    ["an empty range", { startFrame: 30, endFrame: 30, trackIds: [V1] }, "invalid_command"],
+    ["repeated tracks", { startFrame: 0, endFrame: 10, trackIds: [V1, V1] }, "invalid_command"],
+    ["an unknown track", { startFrame: 0, endFrame: 10, trackIds: [id(77)] }, "unknown_track"],
+  ])("ripple delete refuses %s", (_, fields, code) => {
+    const original = project();
+    expect(() =>
+      applyCommand(original, { type: "rippleDelete", sequenceId: SEQ, ...fields } as Command),
+    ).toThrow(expect.objectContaining({ code }));
+    expect(original).toEqual(project());
   });
 });

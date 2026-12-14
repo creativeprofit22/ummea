@@ -522,8 +522,8 @@ describe("video tools", () => {
     const { tools } = setup();
     const listed = await listTools(tools);
     expect(listed.map((tool) => tool.name)).toHaveLength(10);
-    // Raised from 18,000 for TRANS-1's transition commands (owner's call).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(20_000);
+    // Raised from 18,000 for TRANS-1 and to 21,000 for CORE-4's split and ripple (owner's calls).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(21_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { sampleKeyframes } from "./keyframes";
 import { frameRangeSchema, rationalTimeSchema } from "./time-schema";
 import {
   projectSchema,
   timelineItemSchema,
   trackSchema,
   transitionSchema,
+  type Keyframe,
   type Project,
   type Sequence,
   type TimelineItem,
@@ -69,6 +71,35 @@ export const commandSchema = z.discriminatedUnion("type", [
       value: z.unknown().optional(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("splitItem"),
+      sequenceId: z.uuid(),
+      itemId: z.uuid(),
+      frame: z.int().positive().describe("Sequence frame to cut at, inside the item"),
+      newItemId: z
+        .uuid()
+        .optional()
+        .describe("Id for the right piece; omitted, it is derived from itemId and frame"),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("rippleDelete"),
+      sequenceId: z.uuid(),
+      trackIds: z
+        .array(z.uuid())
+        .min(1)
+        .refine((ids) => new Set(ids).size === ids.length, "trackIds must not repeat")
+        .describe("Tracks to cut; later items on them move left, other tracks stay"),
+      startFrame: z.int().nonnegative().describe("First sequence frame removed"),
+      endFrame: z.int().positive().describe("First sequence frame kept (half-open range)"),
+    })
+    .strict()
+    .refine((c) => c.endFrame > c.startFrame, {
+      message: "endFrame must be after startFrame",
+      path: ["endFrame"],
+    }),
 ]);
 
 export type Command = z.infer<typeof commandSchema>;
@@ -160,40 +191,265 @@ function findTarget(
   throw new CommandError(code, `${target} ${id} does not exist`);
 }
 
-// Mutates the draft (a private clone) and returns the command that undoes it.
-function mutate(draft: Project, command: Command): Command {
+// cyrb128: a small pure-JS hash (core also runs in the view, so no node:crypto), shaped as a v4 UUID.
+function derivedItemId(seed: string): string {
+  let h1 = 1779033703;
+  let h2 = 3144134277;
+  let h3 = 1013904242;
+  let h4 = 2773480762;
+  for (let i = 0; i < seed.length; i++) {
+    const k = seed.charCodeAt(i);
+    h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+    h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+  }
+  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+  h1 ^= h2 ^ h3 ^ h4;
+  h2 ^= h1;
+  h3 ^= h1;
+  h4 ^= h1;
+  const hex = [h1, h2, h3, h4].map((h) => (h >>> 0).toString(16).padStart(8, "0")).join("");
+  const variant = ((parseInt(hex[16]!, 16) & 3) | 8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20)}`;
+}
+
+const withEasing = (key: Keyframe, easing: string | undefined): Keyframe =>
+  easing === undefined ? key : { ...key, easing };
+
+// Keys inside [from, to] shifted to start at 0, plus rounded boundary keys where keys were cut off.
+function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyframe[] {
+  const out: Keyframe[] = [];
+  for (const property of new Set(keys.map((key) => key.property))) {
+    const own = keys.filter((key) => key.property === property);
+    const inside = own.filter((key) => key.frame >= from && key.frame <= to);
+    const before = own.filter((key) => key.frame < from).at(-1);
+    const sample = (frame: number) => Math.round(sampleKeyframes(own, property, frame)!);
+    if (before && inside[0]?.frame !== from) {
+      out.push(withEasing({ property, frame: 0, value: sample(from) }, before.easing));
+    }
+    for (const key of inside) out.push({ ...key, frame: key.frame - from });
+    if (own.some((key) => key.frame > to) && inside.at(-1)?.frame !== to) {
+      out.push({ property, frame: to - from, value: sample(to) });
+    }
+  }
+  return out;
+}
+
+// The part of an item between two offsets from its start, as if it had been trimmed there.
+function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
+  if (item.kind === "midi") {
+    throw new CommandError(
+      "invalid_command",
+      `MIDI item ${item.id} can't be split or cut; move or remove it instead`,
+    );
+  }
+  const next = structuredClone(item);
+  const start = item.range.in.value;
+  const length = item.range.out.value - start;
+  next.range = {
+    in: { ...item.range.in, value: start + from },
+    out: { ...item.range.out, value: start + to },
+  };
+  if (next.kind === "video" || next.kind === "audio") {
+    next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + from };
+  }
+  if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
+  if (next.kind === "audio" && next.fades) {
+    const inFrames = from === 0 ? Math.min(next.fades.inFrames, to - from) : 0;
+    const outFrames = to === length ? Math.min(next.fades.outFrames, to - from) : 0;
+    if (inFrames === 0 && outFrames === 0) delete next.fades;
+    else next.fades = { inFrames, outFrames };
+  }
+  return next;
+}
+
+type Step = (command: Command) => void;
+
+// Turns an item into its slice with trim and setProperty steps, so each part undoes exactly.
+function reshape(step: Step, sequenceId: string, item: TimelineItem, next: TimelineItem): void {
+  const trim: Command = { type: "trimItem", sequenceId, itemId: item.id, range: next.range };
+  if (
+    (item.kind === "video" || item.kind === "audio") &&
+    (next.kind === "video" || next.kind === "audio") &&
+    item.sourceIn.value !== next.sourceIn.value
+  ) {
+    trim.sourceIn = next.sourceIn;
+  }
+  const before = item as Record<string, unknown>;
+  const after = next as Record<string, unknown>;
+  const changed = (["keyframes", "fades"] as const).filter(
+    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+  );
+  step(trim);
+  for (const key of changed) {
+    step({ type: "setProperty", target: "item", id: item.id, key, value: after[key] });
+  }
+}
+
+const transitionsOf = (track: Track): Transition[] =>
+  track.kind === "video" || track.kind === "audio" ? [...(track.transitions ?? [])] : [];
+
+function splitItem(
+  draft: Project,
+  step: Step,
+  command: Extract<Command, { type: "splitItem" }>,
+): void {
+  const { sequenceId, itemId, frame } = command;
+  const sequence = findSequence(draft, sequenceId);
+  const { track, index } = findItem(sequence, itemId);
+  const item = structuredClone(track.items[index]!);
+  const start = item.range.in.value;
+  const end = item.range.out.value;
+  if (frame <= start || frame >= end) {
+    throw new CommandError(
+      "invalid_command",
+      `Frame ${frame} is not inside item ${itemId} (${start}-${end}); use a frame from ${start + 1} to ${end - 1}`,
+    );
+  }
+  const left = sliceItem(item, 0, frame - start);
+  const right = sliceItem(item, frame - start, end - start);
+  right.id = command.newItemId ?? derivedItemId(`split:${itemId}:${frame}`);
+  // The cut out of the item now belongs to the right piece.
+  const all = transitionsOf(track);
+  const outgoing = all.find((tr) => tr.fromItemId === itemId);
+  const at = outgoing ? all.indexOf(outgoing) : -1;
+  if (outgoing) step({ type: "removeTransition", sequenceId, transitionId: outgoing.id });
+  reshape(step, sequenceId, item, left);
+  step({ type: "addItem", sequenceId, trackId: track.id, index: index + 1, item: right });
+  if (outgoing) {
+    step({
+      type: "addTransition",
+      sequenceId,
+      trackId: track.id,
+      index: at,
+      transition: { ...outgoing, fromItemId: right.id },
+    });
+  }
+}
+
+function rippleDelete(
+  draft: Project,
+  step: Step,
+  command: Extract<Command, { type: "rippleDelete" }>,
+): void {
+  const { sequenceId, startFrame: cutStart, endFrame: cutEnd } = command;
+  const sequence = findSequence(draft, sequenceId);
+  const tracks = command.trackIds.map((id) => findTrack(sequence, id));
+  const d = cutEnd - cutStart;
+  for (const track of tracks) {
+    const items = structuredClone(track.items) as TimelineItem[];
+    const removed = new Set<string>();
+    const tailCut = new Set<string>();
+    const headCut = new Set<string>();
+    const spanning = new Set<string>();
+    for (const item of items) {
+      const a = item.range.in.value;
+      const b = item.range.out.value;
+      if (a >= cutStart && b <= cutEnd) removed.add(item.id);
+      else if (a < cutStart && b > cutStart) tailCut.add(item.id);
+      else if (a >= cutStart && a < cutEnd) headCut.add(item.id);
+      if (a < cutStart && b > cutEnd) spanning.add(item.id);
+    }
+    for (const tr of transitionsOf(track)) {
+      // A spanning item's out point survives, so its outgoing transition moves to the right piece.
+      const touched =
+        removed.has(tr.fromItemId) ||
+        removed.has(tr.toItemId) ||
+        (tailCut.has(tr.fromItemId) && !spanning.has(tr.fromItemId)) ||
+        headCut.has(tr.toItemId);
+      if (touched) step({ type: "removeTransition", sequenceId, transitionId: tr.id });
+    }
+    for (const id of removed) step({ type: "removeItem", sequenceId, itemId: id });
+    for (const item of items) {
+      if (removed.has(item.id)) continue;
+      const a = item.range.in.value;
+      const b = item.range.out.value;
+      if (tailCut.has(item.id)) {
+        reshape(step, sequenceId, item, sliceItem(item, 0, cutStart - a));
+        if (b > cutEnd) {
+          const right = sliceItem(item, cutEnd - a, b - a);
+          right.id = derivedItemId(`ripple:${item.id}:${cutStart}:${cutEnd}`);
+          right.range = {
+            in: { ...right.range.in, value: cutStart },
+            out: { ...right.range.out, value: b - d },
+          };
+          const index = findItem(sequence, item.id).index + 1;
+          step({ type: "addItem", sequenceId, trackId: track.id, index, item: right });
+          const all = transitionsOf(track);
+          const outgoing = all.find((tr) => tr.fromItemId === item.id);
+          if (outgoing) {
+            step({ type: "removeTransition", sequenceId, transitionId: outgoing.id });
+            step({
+              type: "addTransition",
+              sequenceId,
+              trackId: track.id,
+              index: all.indexOf(outgoing),
+              transition: { ...outgoing, fromItemId: right.id },
+            });
+          }
+        }
+      } else if (headCut.has(item.id)) {
+        const next = sliceItem(item, cutEnd - a, b - a);
+        next.range = {
+          in: { ...next.range.in, value: cutStart },
+          out: { ...next.range.out, value: b - d },
+        };
+        reshape(step, sequenceId, item, next);
+      } else if (a >= cutEnd) {
+        const toIndex = findItem(sequence, item.id).index;
+        step({
+          type: "moveItem",
+          sequenceId,
+          itemId: item.id,
+          toTrackId: track.id,
+          toIndex,
+          start: a - d,
+        });
+      }
+    }
+  }
+}
+
+// Mutates the draft (a private clone) and returns the commands that undo it, in undo order.
+function mutate(draft: Project, command: Command): Command[] {
   switch (command.type) {
     case "addTrack": {
       const sequence = findSequence(draft, command.sequenceId);
       checkIndex(command.index, sequence.tracks.length);
       sequence.tracks.splice(command.index, 0, command.track);
-      return { type: "removeTrack", sequenceId: command.sequenceId, trackId: command.track.id };
+      return [{ type: "removeTrack", sequenceId: command.sequenceId, trackId: command.track.id }];
     }
     case "removeTrack": {
       const sequence = findSequence(draft, command.sequenceId);
       const track = findTrack(sequence, command.trackId);
       const index = sequence.tracks.indexOf(track);
       sequence.tracks.splice(index, 1);
-      return { type: "addTrack", sequenceId: command.sequenceId, index, track };
+      return [{ type: "addTrack", sequenceId: command.sequenceId, index, track }];
     }
     case "addItem": {
       const sequence = findSequence(draft, command.sequenceId);
       const track = findTrack(sequence, command.trackId);
       checkIndex(command.index, track.items.length);
       (track.items as TimelineItem[]).splice(command.index, 0, command.item);
-      return { type: "removeItem", sequenceId: command.sequenceId, itemId: command.item.id };
+      return [{ type: "removeItem", sequenceId: command.sequenceId, itemId: command.item.id }];
     }
     case "removeItem": {
       const sequence = findSequence(draft, command.sequenceId);
       const { track, index } = findItem(sequence, command.itemId);
       const [item] = track.items.splice(index, 1) as [TimelineItem];
-      return {
-        type: "addItem",
-        sequenceId: command.sequenceId,
-        trackId: track.id,
-        index,
-        item,
-      };
+      return [
+        {
+          type: "addItem",
+          sequenceId: command.sequenceId,
+          trackId: track.id,
+          index,
+          item,
+        },
+      ];
     }
     case "moveItem": {
       const sequence = findSequence(draft, command.sequenceId);
@@ -208,14 +464,16 @@ function mutate(draft: Project, command: Command): Command {
         out: { ...item.range.out, value: command.start + length },
       };
       (to.items as TimelineItem[]).splice(command.toIndex, 0, item);
-      return {
-        type: "moveItem",
-        sequenceId: command.sequenceId,
-        itemId: item.id,
-        toTrackId: from.track.id,
-        toIndex: from.index,
-        start: oldStart,
-      };
+      return [
+        {
+          type: "moveItem",
+          sequenceId: command.sequenceId,
+          itemId: item.id,
+          toTrackId: from.track.id,
+          toIndex: from.index,
+          start: oldStart,
+        },
+      ];
     }
     case "trimItem": {
       const sequence = findSequence(draft, command.sequenceId);
@@ -235,7 +493,7 @@ function mutate(draft: Project, command: Command): Command {
         inverse.sourceIn = item.sourceIn;
         item.sourceIn = command.sourceIn;
       }
-      return inverse;
+      return [inverse];
     }
     case "addTransition": {
       const sequence = findSequence(draft, command.sequenceId);
@@ -247,24 +505,36 @@ function mutate(draft: Project, command: Command): Command {
       const at = command.index ?? list.length;
       checkIndex(at, list.length);
       list.splice(at, 0, command.transition);
-      return {
-        type: "removeTransition",
-        sequenceId: command.sequenceId,
-        transitionId: command.transition.id,
-      };
+      return [
+        {
+          type: "removeTransition",
+          sequenceId: command.sequenceId,
+          transitionId: command.transition.id,
+        },
+      ];
     }
     case "removeTransition": {
       const sequence = findSequence(draft, command.sequenceId);
       const { track, index } = findTransition(sequence, command.transitionId);
       const [transition] = track.transitions!.splice(index, 1) as [Transition];
       if (track.transitions!.length === 0) delete track.transitions;
-      return {
-        type: "addTransition",
-        sequenceId: command.sequenceId,
-        trackId: track.id,
-        index,
-        transition,
-      };
+      return [
+        {
+          type: "addTransition",
+          sequenceId: command.sequenceId,
+          trackId: track.id,
+          index,
+          transition,
+        },
+      ];
+    }
+    case "splitItem":
+    case "rippleDelete": {
+      const inverse: Command[] = [];
+      const step: Step = (c) => inverse.unshift(...mutate(draft, c));
+      if (command.type === "splitItem") splitItem(draft, step, command);
+      else rippleDelete(draft, step, command);
+      return inverse;
     }
     case "setProperty": {
       if (structuralKeys.has(command.key)) {
@@ -278,21 +548,24 @@ function mutate(draft: Project, command: Command): Command {
       if (!Object.hasOwn(target, command.key)) delete inverse.value;
       if (command.value === undefined) delete target[command.key];
       else target[command.key] = command.value;
-      return inverse;
+      return [inverse];
     }
   }
 }
 
-export function applyCommand(
+// Validates once at the end, so a list may pass through invalid states (undoing a ripple does).
+export function applyCommands(
   project: Project,
-  command: Command,
-): { project: Project; inverse: Command } {
-  const parsedCommand = commandSchema.safeParse(command);
-  if (!parsedCommand.success) {
-    throw new CommandError("invalid_command", z.prettifyError(parsedCommand.error));
-  }
+  commands: readonly Command[],
+): { project: Project; inverse: Command[] } {
+  const parsedCommands = commands.map((command) => {
+    const parsed = commandSchema.safeParse(command);
+    if (!parsed.success) throw new CommandError("invalid_command", z.prettifyError(parsed.error));
+    return parsed.data;
+  });
   const draft = structuredClone(project);
-  const inverse = mutate(draft, structuredClone(parsedCommand.data));
+  const inverse: Command[] = [];
+  for (const command of parsedCommands) inverse.unshift(...mutate(draft, structuredClone(command)));
   const parsed = projectSchema.safeParse(draft);
   if (!parsed.success) {
     throw new CommandError("invalid_project", z.prettifyError(parsed.error));
@@ -300,16 +573,9 @@ export function applyCommand(
   return { project: parsed.data, inverse };
 }
 
-export function applyCommands(
+export function applyCommand(
   project: Project,
-  commands: readonly Command[],
+  command: Command,
 ): { project: Project; inverse: Command[] } {
-  const inverse: Command[] = [];
-  let current = project;
-  for (const command of commands) {
-    const result = applyCommand(current, command);
-    current = result.project;
-    inverse.push(result.inverse);
-  }
-  return { project: current, inverse: inverse.reverse() };
+  return applyCommands(project, [command]);
 }

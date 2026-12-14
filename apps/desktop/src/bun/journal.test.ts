@@ -238,3 +238,90 @@ describe("journal", () => {
     expect(() => second.setBudget(id(1), 1)).toThrow(JournalError);
   });
 });
+
+describe("journal with split and ripple delete", () => {
+  const ASSET = id(1);
+  const AUDIO = id(21);
+  const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
+  const media = { source: { kind: "asset" as const, assetId: ASSET }, gainMilliDecibels: 0 };
+  const transform = {
+    positionXPermille: 0,
+    positionYPermille: 0,
+    scaleXPermille: 1_000,
+    scaleYPermille: 1_000,
+    rotationMilliDegrees: 0,
+    opacityPermille: 1_000,
+  };
+  const cutProject = (): Project => {
+    const p = project();
+    p.assets.push({ id: ASSET, name: "clip", path: "clip.mp4", media: "video" });
+    const video = (n: number, a: number, b: number, sourceIn: number) => ({
+      ...media,
+      id: id(n),
+      kind: "video" as const,
+      range: range(a, b),
+      sourceIn: t(sourceIn),
+      transform,
+    });
+    p.sequences[0]!.tracks = [
+      {
+        id: TRACK,
+        kind: "video",
+        items: [video(30, 0, 90, 0), video(31, 90, 150, 30)],
+        transitions: [
+          {
+            id: id(40),
+            fromItemId: id(30),
+            toItemId: id(31),
+            kind: "dissolve",
+            durationFrames: 10,
+          },
+        ],
+      },
+      {
+        id: AUDIO,
+        kind: "audio",
+        items: [{ ...media, id: id(32), kind: "audio", range: range(0, 150), sourceIn: t(0) }],
+      },
+    ];
+    return p;
+  };
+  const cut: Command[] = [
+    { type: "splitItem", sequenceId: SEQ, itemId: id(30), frame: 30 },
+    {
+      type: "rippleDelete",
+      sequenceId: SEQ,
+      trackIds: [TRACK, AUDIO],
+      startFrame: 60,
+      endFrame: 100,
+    },
+  ];
+
+  test("a split and ripple list is one undo step that restores the exact project", () => {
+    const j = journal();
+    const original = j.createProject(cutProject()).project;
+    const applied = j.apply(PROJECT, {
+      baseRevision: 0,
+      commands: cut,
+      actor: "agent",
+      label: "Cut",
+    });
+    const ends = (p: Project) =>
+      p.sequences[0]!.tracks.map((track) => track.items.map((item) => item.range.out.value));
+    expect(ends(applied.project)).toEqual([
+      [30, 60, 110],
+      [60, 110],
+    ]);
+    expect(j.history(PROJECT)).toHaveLength(1);
+
+    expect(() => j.undo(PROJECT, 0)).toThrow(StaleRevisionError);
+    expect(() =>
+      j.apply(PROJECT, { baseRevision: 0, commands: cut, actor: "agent", label: "Again" }),
+    ).toThrow(StaleRevisionError);
+
+    expect(j.undo(PROJECT, 1)).toEqual({ project: original, revision: 2 });
+    expect(j.redo(PROJECT, 2)).toEqual({ project: applied.project, revision: 3 });
+    expect(j.history(PROJECT)).toHaveLength(1);
+  });
+});
