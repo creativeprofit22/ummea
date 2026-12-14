@@ -643,3 +643,87 @@ describe("splitItem and rippleDelete", () => {
     expect(original).toEqual(project());
   });
 });
+
+describe("command branches", () => {
+  const IMAGE = id(80);
+  const CAPTIONS = id(81);
+  const setup: Command[] = [
+    {
+      type: "addItem",
+      sequenceId: SEQ,
+      trackId: V2,
+      index: 0,
+      item: { id: IMAGE, kind: "image", range: range(0, 30), assetId: LOGO, transform },
+    },
+    {
+      type: "addTrack",
+      sequenceId: SEQ,
+      index: 3,
+      track: { id: CAPTIONS, kind: "caption", items: [] },
+    },
+  ];
+  const base = () => applyCommands(project(), setup).project;
+  const codeOf = (run: () => unknown) => {
+    try {
+      run();
+    } catch (e) {
+      return (e as CommandError).code;
+    }
+    return undefined;
+  };
+
+  test("trimItem without sourceIn works on an image and undoes", () => {
+    const original = base();
+    const trim: Command = { type: "trimItem", sequenceId: SEQ, itemId: IMAGE, range: range(5, 20) };
+    const applied = applyCommand(original, trim);
+    expect(applied.inverse).toEqual([
+      { type: "trimItem", sequenceId: SEQ, itemId: IMAGE, range: range(0, 30) },
+    ]);
+    expect(applyCommands(applied.project, applied.inverse).project).toEqual(original);
+  });
+
+  test("trimItem refuses sourceIn on an image", () => {
+    const trim: Command = {
+      type: "trimItem",
+      sequenceId: SEQ,
+      itemId: IMAGE,
+      range: range(5, 20),
+      sourceIn: t(5),
+    };
+    expect(codeOf(() => applyCommand(base(), trim))).toBe("invalid_command");
+  });
+
+  test("addTransition refuses a caption track", () => {
+    const add: Command = {
+      type: "addTransition",
+      sequenceId: SEQ,
+      trackId: CAPTIONS,
+      transition: {
+        id: id(82),
+        fromItemId: CLIP,
+        toItemId: SECOND,
+        kind: "dissolve",
+        durationFrames: 10,
+      },
+    };
+    expect(codeOf(() => applyCommand(base(), add))).toBe("invalid_command");
+  });
+
+  test("setProperty with no value removes the key and undo puts it back", () => {
+    const labelled = applyCommand(base(), {
+      type: "setProperty",
+      target: "track",
+      id: V1,
+      key: "label",
+      value: "A",
+    }).project;
+    const cleared = applyCommand(labelled, {
+      type: "setProperty",
+      target: "track",
+      id: V1,
+      key: "label",
+    });
+    expect(cleared.project).toEqual(base());
+    expect(applyCommands(cleared.project, cleared.inverse).project).toEqual(labelled);
+  });
+});
