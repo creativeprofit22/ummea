@@ -305,8 +305,10 @@ describe("render", () => {
     expect(readdirSync(dir).sort()).toEqual(
       ["box.mp4", "clip.mp4", "draft.mp4", "loud-16.mp4", "loud-23.mp4", "tone.wav"].sort(),
     );
+    // ummea-* folders belong to other test files running in parallel, not to this render.
     const stray = readdirSync(tmpdir()).filter(
-      (f) => !before.has(f) && /ffmpeg|\.(mp4|mov|png|rgba|raw)$/i.test(f),
+      (f) =>
+        !before.has(f) && !f.startsWith("ummea-") && /ffmpeg|\.(mp4|mov|png|rgba|raw)$/i.test(f),
     );
     expect(stray).toEqual([]);
     expect(lines.at(-1)).toMatch(

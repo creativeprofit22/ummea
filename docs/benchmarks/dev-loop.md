@@ -171,3 +171,13 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 14 of 20 runs.
 5 runs re-done because the machine was busy.
 ```
+
+## Parallel test files (2026-12-13)
+
+`bun run test` now runs `bun test --parallel` (one worker per core). `bench run` comparing `bun test` (serial) with `bun test --parallel`, 479 tests:
+
+```
+**parallel is 40–46% faster than serial (sure).**
+| All items (tested) | 5.92 s | 🟢 **40–46% less time** (1.7–1.8x faster) |
+| Peak memory | 341 MB | 1,080 MB |
+```
