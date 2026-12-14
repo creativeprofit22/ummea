@@ -91,10 +91,18 @@ const sequenceSchema = z
   })
   .strict();
 
+// Data lives in looks/<name>.json (style-preset.ts); names live here so the project can validate them.
+export const LOOK_NAMES = ["punch", "editorial", "tech", "warm", "playful"] as const;
+export type LookName = (typeof LOOK_NAMES)[number];
+export const unknownLookMessage = (name: unknown) =>
+  `unknown look ${JSON.stringify(name)}; looks: ${LOOK_NAMES.join(", ")}`;
+export const lookNameSchema = z.enum(LOOK_NAMES, { error: (iss) => unknownLookMessage(iss.input) });
+
 export const projectSchema = z
   .object({
     id: z.uuid(),
     name,
+    look: lookNameSchema.optional(),
     assets: z.array(assetSchema),
     sequences: z.array(sequenceSchema),
     activeSequenceId: z.uuid().nullable(),

@@ -1,0 +1,41 @@
+{
+  "type": {
+    "roles": {
+      "display": "Instrument Serif",
+      "text": "Inter",
+      "accent": "Instrument Serif",
+      "mono": "JetBrains Mono"
+    },
+    "ratio": 1.333,
+    "displayLineHeight": 1,
+    "displayTrackingPercent": -1,
+    "smallTrackingPercent": 6
+  },
+  "colour": {
+    "palette": {
+      "bg": "#f3efe6",
+      "surface": "#e6e0d3",
+      "ink": "#1c1b19",
+      "sub": "#6b665d",
+      "accent": "#a8412f",
+      "accent2": "#3e5a6b"
+    },
+    "grade": { "contrast": -0.05, "saturation": -0.12, "temperature": 0.04, "shadows": 0.04 }
+  },
+  "layout": { "align": "left", "maxTextWidth": 0.78 },
+  "captionLook": {
+    "role": "text",
+    "step": 1,
+    "weight": 500,
+    "case": "none",
+    "trackingPercent": -0.5,
+    "fill": "bg",
+    "outlineWidth": 0,
+    "box": "none",
+    "highlight": "none",
+    "upcoming": "show",
+    "wordEasing": "gentle",
+    "wordInFrames": 8
+  },
+  "motion": { "entrance": "rockSlide", "exit": "none" }
+}

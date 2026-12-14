@@ -1,0 +1,41 @@
+{
+  "type": {
+    "roles": {
+      "display": "Bricolage Grotesque",
+      "text": "Inter",
+      "accent": "Bricolage Grotesque",
+      "mono": "JetBrains Mono"
+    },
+    "ratio": 1.6,
+    "displayLineHeight": 0.95,
+    "displayTrackingPercent": -2.5
+  },
+  "colour": {
+    "palette": {
+      "bg": "#faf7f0",
+      "surface": "#ffffff",
+      "ink": "#1d1a24",
+      "sub": "#6d6878",
+      "accent": "#ff4f9a",
+      "accent2": "#21c99b"
+    },
+    "grade": { "contrast": 0.05, "saturation": 0.18 }
+  },
+  "layout": { "align": "centre", "maxTextWidth": 0.86 },
+  "captionLook": {
+    "role": "display",
+    "step": 1.75,
+    "weight": 800,
+    "case": "upper",
+    "trackingPercent": -1,
+    "fill": "bg",
+    "outlineFill": "ink",
+    "outlineWidth": 0.12,
+    "highlight": "colour",
+    "upcoming": "hide",
+    "position": "middle",
+    "wordEasing": "bouncy",
+    "wordInFrames": 6
+  },
+  "motion": { "entrance": "pop", "exit": "none" }
+}

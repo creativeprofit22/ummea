@@ -1,0 +1,39 @@
+{
+  "type": {
+    "roles": {
+      "display": "Anton",
+      "text": "Inter",
+      "accent": "JetBrains Mono",
+      "mono": "JetBrains Mono"
+    },
+    "ratio": 1.6,
+    "displayLineHeight": 0.9,
+    "displayTrackingPercent": 0
+  },
+  "colour": {
+    "palette": {
+      "bg": "#0d0d0d",
+      "surface": "#1c1b19",
+      "ink": "#f4ecdc",
+      "sub": "#a39d90",
+      "accent": "#ffd21f",
+      "accent2": "#ff3d2e"
+    },
+    "grade": { "contrast": 0.15, "saturation": 0.1 }
+  },
+  "layout": { "align": "centre", "maxTextWidth": 0.86 },
+  "captionLook": {
+    "role": "display",
+    "step": 2,
+    "weight": 400,
+    "case": "upper",
+    "trackingPercent": 0,
+    "outlineWidth": 0.1,
+    "highlight": "colour",
+    "upcoming": "hide",
+    "position": "middle",
+    "wordEasing": "bouncy",
+    "wordInFrames": 5
+  },
+  "motion": { "entrance": "slam", "exit": "none" }
+}

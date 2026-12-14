@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_STYLE_PRESET, motionBlurFrom, resolveStylePreset } from "./index";
-import { stylePresetSchema } from "./style-preset";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  DEFAULT_STYLE_PRESET,
+  LOOK_NAMES,
+  LOOKS,
+  lookPreset,
+  motionBlurFrom,
+  projectStyle,
+  resolveStylePreset,
+} from "./index";
+import { stylePresetSchema, type StylePresetOverrides } from "./style-preset";
 
 describe("style preset", () => {
   test("the default is frozen in type and at runtime", () => {
@@ -252,5 +262,86 @@ describe("caption look", () => {
       /Unknown easing/,
     );
     expect(() => resolveStylePreset({ captionLook: { weight: 1000 } })).toThrow();
+  });
+});
+
+describe("looks", () => {
+  test("every look file is listed and resolves through the strict schema", () => {
+    const files = readdirSync(join(import.meta.dir, "looks")).map((f) => f.replace(/\.json$/, ""));
+    expect(files.sort()).toEqual([...LOOK_NAMES].sort());
+    for (const name of LOOK_NAMES) {
+      const look = lookPreset(name);
+      expect(stylePresetSchema.parse(look)).toEqual(look);
+      // Each look sets every group the look.md table names.
+      expect(Object.keys(LOOKS[name]).sort()).toEqual([
+        "captionLook",
+        "colour",
+        "layout",
+        "motion",
+        "type",
+      ]);
+    }
+  });
+
+  test("layers go default → look → project → shot → item", () => {
+    const look = lookPreset("punch");
+    expect(look.type.roles.display).toBe("Anton");
+    expect(look.type.roles.text).toBe(DEFAULT_STYLE_PRESET.type.roles.text);
+    expect(look.pacing).toEqual(DEFAULT_STYLE_PRESET.pacing);
+
+    const project: StylePresetOverrides = {
+      colour: { palette: { accent: "#111111" } },
+      motion: { entrance: "pop" },
+    };
+    const shot: StylePresetOverrides = {
+      colour: { palette: { accent: "#222222", accent2: "#333333" } },
+    };
+    const item: StylePresetOverrides = {
+      colour: { palette: { accent: "#444444" } },
+      type: { roles: { display: "Inter" } },
+    };
+    const p = resolveStylePreset([project, shot, item], look);
+    expect(p.colour.palette.accent).toBe("#444444");
+    expect(p.colour.palette.accent2).toBe("#333333");
+    expect(p.motion.entrance).toBe("pop");
+    expect(p.type.roles.display).toBe("Inter");
+    expect(p.colour.palette.bg).toBe(look.colour.palette.bg);
+  });
+
+  test("every group a look sets can be overridden", () => {
+    for (const name of LOOK_NAMES) {
+      const p = resolveStylePreset(
+        [
+          {
+            type: { roles: { display: "Inter" }, ratio: 1.2 },
+            colour: { palette: { bg: "#123456" }, grade: { contrast: 0 } },
+            layout: { align: "left" },
+            captionLook: { highlight: "pill", role: "text" },
+            motion: { entrance: "none", exit: "none" },
+          },
+        ],
+        lookPreset(name),
+      );
+      expect(p.type.roles.display).toBe("Inter");
+      expect(p.type.ratio).toBe(1.2);
+      expect(p.colour.palette.bg).toBe("#123456");
+      expect(p.colour.grade.contrast).toBe(0);
+      expect(p.layout.align).toBe("left");
+      expect(p.captionLook.highlight).toBe("pill");
+      expect(p.motion.entrance).toBe("none");
+    }
+  });
+
+  test("no look and no layers is the default", () => {
+    expect(projectStyle({})).toBe(DEFAULT_STYLE_PRESET);
+    expect(resolveStylePreset([])).toEqual(DEFAULT_STYLE_PRESET);
+    expect(projectStyle({ look: "tech" })).toEqual(lookPreset("tech"));
+  });
+
+  test("an unknown look is a clear error", () => {
+    expect(() => lookPreset("neon")).toThrow(
+      'unknown look "neon"; looks: punch, editorial, tech, warm, playful',
+    );
+    expect(() => projectStyle({ look: "neon" })).toThrow('unknown look "neon"');
   });
 });

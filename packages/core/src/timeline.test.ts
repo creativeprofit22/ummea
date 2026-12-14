@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { projectSchema, resolveSequence, sequenceEndFrame, type Project } from "./index";
+import {
+  applyCommands,
+  projectSchema,
+  resolveSequence,
+  sequenceEndFrame,
+  type Project,
+} from "./index";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number, num = 30, den = 1) => ({
@@ -684,5 +690,34 @@ describe("transitions", () => {
       };
     });
     expect(projectSchema.safeParse(image).success).toBe(true);
+  });
+});
+
+describe("project look", () => {
+  test("is optional and takes a known look name", () => {
+    expect(projectSchema.safeParse(validProject()).success).toBe(true);
+    expect(projectSchema.parse({ ...validProject(), look: "warm" }).look).toBe("warm");
+  });
+
+  test("an unknown look fails with the list of looks", () => {
+    const result = projectSchema.safeParse({ ...validProject(), look: "neon" });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe(
+      'unknown look "neon"; looks: punch, editorial, tech, warm, playful',
+    );
+  });
+
+  test("setProperty on the project sets the look and undoes it", () => {
+    const project = validProject();
+    const set = applyCommands(project, [
+      { type: "setProperty", target: "project", id: project.id, key: "look", value: "punch" },
+    ]);
+    expect(set.project.look).toBe("punch");
+    expect(applyCommands(set.project, set.inverse).project).toEqual(project);
+    expect(() =>
+      applyCommands(project, [
+        { type: "setProperty", target: "project", id: project.id, key: "look", value: "neon" },
+      ]),
+    ).toThrow('unknown look "neon"');
   });
 });

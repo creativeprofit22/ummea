@@ -2,6 +2,12 @@ import { z } from "zod";
 import { captionLookSchema, DEFAULT_CAPTION_LOOK } from "./caption-style";
 import { motionChoiceSchema } from "./motion-presets";
 import { fontFamilySchema } from "./type-scale";
+import { lookNameSchema, unknownLookMessage, type LookName } from "./timeline";
+import editorial from "./looks/editorial.json";
+import playful from "./looks/playful.json";
+import punch from "./looks/punch.json";
+import tech from "./looks/tech.json";
+import warm from "./looks/warm.json";
 
 // Taste defaults, not rules: only broken input (wrong type, impossible range) is rejected.
 const seconds = z.number().nonnegative();
@@ -300,10 +306,18 @@ function defined<T extends object>(group: Partial<T> | undefined): Partial<T> {
   ) as Partial<T>;
 }
 
+// Layers apply in order on top of base, e.g. [project, shot, item] over lookPreset(look).
 export function resolveStylePreset(
-  overrides: StylePresetOverrides = {},
+  overrides: StylePresetOverrides | readonly StylePresetOverrides[] = {},
   base: ReadonlyStylePreset = DEFAULT_STYLE_PRESET,
 ): StylePreset {
+  if (!Array.isArray(overrides)) return resolveLayer(overrides as StylePresetOverrides, base);
+  let style: ReadonlyStylePreset = base;
+  for (const layer of overrides) style = resolveLayer(layer, style);
+  return resolveLayer({}, style);
+}
+
+function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset): StylePreset {
   const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
   if (unknown.length > 0) {
     throw new Error(
@@ -344,6 +358,26 @@ export function resolveStylePreset(
       captionBand: { ...base.layout.captionBand, ...defined(overrides.layout?.captionBand) },
     },
   });
+}
+
+// JSON widens strings, so these are only typed as overrides; resolving runs the strict schema.
+export const LOOKS: Readonly<Record<LookName, StylePresetOverrides>> = Object.freeze({
+  punch,
+  editorial,
+  tech,
+  warm,
+  playful,
+} as Record<LookName, StylePresetOverrides>);
+
+export function lookPreset(name: string): StylePreset {
+  const parsed = lookNameSchema.safeParse(name);
+  if (!parsed.success) throw new Error(unknownLookMessage(name));
+  return resolveStylePreset(LOOKS[parsed.data]);
+}
+
+// The style a project renders with when nothing more specific is passed.
+export function projectStyle(project: { look?: string | undefined }): ReadonlyStylePreset {
+  return project.look === undefined ? DEFAULT_STYLE_PRESET : lookPreset(project.look);
 }
 
 export type MotionBlur = { samples: number; shutter: number; start: "centred" | "frame" };

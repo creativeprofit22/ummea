@@ -1,7 +1,9 @@
 export { framesToSeconds } from "./time";
-export type { CaptionWord, Keyframe, Project, Sequence, Track } from "./timeline";
+export type { CaptionWord, Keyframe, LookName, Project, Sequence, Track } from "./timeline";
 export {
+  LOOK_NAMES,
   TRANSITION_KINDS,
+  lookNameSchema,
   itemAssetId,
   projectSchema,
   resolveSequence,
@@ -75,9 +77,12 @@ export type {
 } from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
+  LOOKS,
   NO_MOTION_BLUR,
   PLATFORMS,
+  lookPreset,
   motionBlurFrom,
+  projectStyle,
   resolveStylePreset,
 } from "./style-preset";
 export { sampleKeyframes, transformAt } from "./keyframes";

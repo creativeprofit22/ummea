@@ -1,0 +1,41 @@
+{
+  "type": {
+    "roles": {
+      "display": "Fraunces",
+      "text": "Inter",
+      "accent": "Fraunces",
+      "mono": "JetBrains Mono"
+    },
+    "ratio": 1.4,
+    "displayLineHeight": 1,
+    "displayTrackingPercent": -1.5
+  },
+  "colour": {
+    "palette": {
+      "bg": "#f6ecd9",
+      "surface": "#ead9bb",
+      "ink": "#3b2418",
+      "sub": "#8a6a52",
+      "accent": "#e39a2d",
+      "accent2": "#c0582b"
+    },
+    "grade": { "saturation": 0.05, "temperature": 0.15, "tint": 0.02, "shadows": 0.05 }
+  },
+  "layout": { "align": "left", "maxTextWidth": 0.82 },
+  "captionLook": {
+    "role": "display",
+    "step": 1.5,
+    "weight": 700,
+    "case": "none",
+    "trackingPercent": -1,
+    "fill": "bg",
+    "outlineFill": "ink",
+    "outlineWidth": 0.16,
+    "box": "none",
+    "highlight": "none",
+    "upcoming": "show",
+    "wordEasing": "gentle",
+    "wordInFrames": 8
+  },
+  "motion": { "entrance": "rockSlide", "exit": "none" }
+}
