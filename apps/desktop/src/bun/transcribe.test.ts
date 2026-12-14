@@ -220,7 +220,8 @@ describe("transcribe", () => {
       durationMs: 3_000,
       key: KEY,
       fetch: api.fetch,
-      timing: { ...timing, pollMs: 5, deadlineMs: 40 },
+      // Room to reach polling under a loaded parallel run; 500 polls at 5 ms outlast it.
+      timing: { ...timing, pollMs: 5, deadlineMs: 300 },
     }).catch((e) => e);
     expect(codeOf(error)).toBe("assemblyai_unavailable");
     expect(deletes(api.calls)).toHaveLength(1);
