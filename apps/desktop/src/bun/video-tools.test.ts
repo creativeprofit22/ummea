@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -20,6 +20,7 @@ import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, type Command, type Project } from 
 import type { Runner } from "./analyse";
 import { runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
+import { CACHE_FILES, sourceDigest } from "./media-cache";
 import { resolveTools } from "./toolchain";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 import { clampRegion, createVideoTools, notesFor, type VideoToolsContext } from "./video-tools";
@@ -517,6 +518,112 @@ describe("video tools", () => {
     );
     expect(await transcript.costMicroUsd!({ assetId: id(77) })).toBe(0);
   });
+
+  test("a fake model cuts a transcript filler candidate with zero asks, and undo restores it", async () => {
+    const { journal, tools, call: direct, work } = setup();
+    // A false start, an "Um," and a 1.2 s gap; cached, so the transcript costs nothing.
+    const w = (text: string, startMs: number, endMs: number) => ({ text, startMs, endMs });
+    const transcript = {
+      languageCode: "en",
+      speechModel: "universal-2",
+      text: "I went to the I went to the store. Um, it was closed.",
+      words: [
+        w("I", 0, 200),
+        w("went", 250, 500),
+        w("to", 550, 650),
+        w("the", 700, 850),
+        w("I", 1300, 1450),
+        w("went", 1500, 1750),
+        w("to", 1800, 1900),
+        w("the", 1950, 2050),
+        w("store.", 2100, 2600),
+        w("Um,", 2650, 2900),
+        w("it", 2950, 3050),
+        w("was", 3100, 3300),
+        w("closed.", 4500, 5000),
+      ],
+    };
+    const cache = join(work, "cache", await sourceDigest(clip));
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, CACHE_FILES.transcript), JSON.stringify(transcript));
+    const asked: AskRequest[] = [];
+    const policy = createPolicy({
+      tools,
+      projectId: PROJECT,
+      roots: [dir],
+      budget: { get: journal.budget, charge: journal.charge },
+      ask: async (request) => {
+        asked.push(request);
+        return false;
+      },
+    });
+    const turn = (name: string, input: Record<string, unknown> = {}): FakeTurn => ({
+      tool: { name: `mcp__ummea__${name}`, input },
+    });
+    const cut = { sequenceId: SEQ, trackIds: [id(20), id(21)], startFrame: 79, endFrame: 87 };
+    const fake = createFakeClaudeCode([
+      turn("edit_timeline", { commands: placeClip(150) }),
+      turn("read_transcript", { assetId: CLIP, candidates: true, itemId: id(30) }),
+      {
+        text: "Cut the um.",
+        ...turn("edit_timeline", { commands: [{ type: "rippleDelete", ...cut }] }),
+      },
+    ]);
+    const result = await runAgent({
+      query: fake.query,
+      executable: "C:/fake/claude.exe",
+      env: {},
+      cwd: dir,
+      system: VIDEO_AGENT_PROMPT,
+      prompt: "Cut the fillers.",
+      tools,
+      policy,
+      model: "claude-sonnet-4-5",
+    });
+    const run = fake.runs[0]!;
+    expect(result.ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(run.toolResults.filter((r) => r.isError)).toEqual([]);
+    const advice = run.toolResults[1]!.text;
+    expect(advice).toContain("Candidates (advice; nothing is cut)");
+    expect(advice).toContain('retake f0-f39 "I went to the"');
+    expect(advice).toContain('filler f79-f87 "um"');
+    expect(advice).toContain("pause f104-f130");
+    expect(advice).toContain("Fillers in the asset: 1, 0.3 s; um 1.");
+    expect(advice).not.toMatch(/score|reason/i);
+    const video = () => journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items;
+    expect(video().map((i) => [i.range.in.value, i.range.out.value])).toEqual([
+      [0, 79],
+      [79, 142],
+    ]);
+    expect((await direct("undo", { steps: 1 })).content).toStartWith("Undid 1 step.");
+    expect(video().map((i) => [i.range.in.value, i.range.out.value])).toEqual([[0, 150]]);
+
+    const snapped = await direct("read_transcript", {
+      assetId: CLIP,
+      itemId: id(30),
+      snapFrames: [80, 0],
+    });
+    expect(snapped.content).toContain("f80 → f79 word_start");
+    expect(snapped.content).toContain("f0 stays (already on a word edge)");
+    const noItem = await direct("read_transcript", { assetId: CLIP, snapFrames: [80] });
+    expect(noItem).toEqual({
+      content: "snapFrames needs itemId: pass the item placing this asset.",
+      isError: true,
+    });
+    const unknown = await direct("read_transcript", {
+      assetId: CLIP,
+      candidates: true,
+      itemId: id(77),
+    });
+    expect(unknown).toMatchObject({
+      isError: true,
+      content: `No item ${id(77)}. Check the ids in read_project.`,
+    });
+    const seconds = await direct("read_transcript", { assetId: CLIP, candidates: true });
+    expect(seconds.content).toContain('filler 2.65-2.90s "um"');
+    journal.close();
+  }, 30_000);
 
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();

@@ -13,15 +13,23 @@ import {
   EASING_HELP,
   PUNCH_IN,
   commandSchema,
+  cutCandidates,
+  detectFillerRanges,
+  findCandidates,
   framesToSeconds,
+  itemAssetId,
   motionChoiceSchema,
   motionPresetCommands,
+  planSpeechSnap,
   punchInCommands,
   resolveSequence,
   sequenceEndFrame,
+  summarizeFillers,
+  toSpeechWords,
   type Project,
   type ReadonlyStylePreset,
   type Sequence,
+  type TranscriptWord,
 } from "@ummea/core";
 import { z } from "zod";
 import captionsDoc from "../../../../docs/craft/captions.md" with { type: "text" };
@@ -40,6 +48,8 @@ import { analyseMedia, CACHE_FILES, type MediaAnalysis, type PartError } from ".
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 
 const MAX_TRANSCRIPT_WORDS = 400;
+const MAX_CANDIDATES = 200;
+const MAX_SNAP_FRAMES = 100;
 const HISTORY_SHOWN = 10;
 
 export interface VideoToolsContext {
@@ -247,11 +257,17 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const readTranscript = defineTool({
     name: "read_transcript",
-    description: `Word timings (source seconds) for an asset, at most ${MAX_TRANSCRIPT_WORDS} words per call. Paid once per asset ($${(ASSEMBLYAI_MICRO_USD_PER_HOUR / 1_000_000).toFixed(2)} an hour of audio), then cached.`,
+    description: `Word timings (source seconds) for an asset, at most ${MAX_TRANSCRIPT_WORDS} words per call. Paid once per asset ($${(ASSEMBLYAI_MICRO_USD_PER_HOUR / 1_000_000).toFixed(2)} an hour of audio), then cached. candidates: filler/retake/pause cuts; itemId gives frames.`,
     parameters: z.object({
       assetId: uuid,
       fromS: z.number().nonnegative().default(0),
       toS: z.number().positive().optional(),
+      // Own uuid, element-level refine, length checked in execute: each keeps $defs out of the schema.
+      itemId: z.uuid().optional(),
+      candidates: z.boolean().optional(),
+      snapFrames: z
+        .array(z.number().refine((n) => Number.isInteger(n) && n >= 0, "Use whole frames >= 0"))
+        .optional(),
     }),
     effect: "read",
     tier: "budget",
@@ -259,6 +275,11 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     execute: (args, { signal }) =>
       guarded(async () => {
         const asset = pickAsset(load().project, args.assetId);
+        if (args.snapFrames && !args.itemId)
+          return failed("snapFrames needs itemId: pass the item placing this asset.");
+        if ((args.snapFrames?.length ?? 0) > MAX_SNAP_FRAMES)
+          return failed(`snapFrames takes at most ${MAX_SNAP_FRAMES} frames; split the call.`);
+        const placed = args.itemId ? placedItem(args.assetId, args.itemId) : null;
         const result = await analyse(asset.path, ["transcript"], signal);
         const transcript = result.transcript;
         if (!transcript || isPartError(transcript))
@@ -279,9 +300,95 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
             ? `\nMore words: call again with fromS ${(words.at(-1)!.endMs / 1000).toFixed(2)}.`
             : "";
         const head = `Language ${transcript.languageCode ?? "unknown"}, ${inRange.length} words in range.`;
-        return `${head}\n${lines.join("\n")}${more}`;
+        const extra = cutAdvice(transcript.words, args, to, placed);
+        return `${head}\n${lines.join("\n")}${more}${extra}`;
       }),
   });
+
+  // Placement of the transcript's asset on a sequence, for candidates and snapping in its frames.
+  const placedItem = (assetId: string, itemId: string) => {
+    for (const sequence of load().project.sequences) {
+      for (const track of sequence.tracks) {
+        const item = track.items.find((i) => i.id === itemId);
+        if (!item) continue;
+        if ((item.kind !== "video" && item.kind !== "audio") || itemAssetId(item) !== assetId)
+          throw new Error(
+            `Item ${itemId} does not show asset ${assetId}. Pass a video or audio item placing it.`,
+          );
+        return { sequence, item };
+      }
+    }
+    throw new Error(notFound("item", itemId));
+  };
+
+  const cutAdvice = (
+    words: readonly TranscriptWord[],
+    args: { fromS: number; candidates?: boolean; snapFrames?: number[] },
+    toS: number,
+    placed: ReturnType<typeof placedItem> | null,
+  ) => {
+    if (!args.candidates && !args.snapFrames) return "";
+    const out: string[] = [];
+    if (args.candidates) {
+      const inWindow = (startS: number) => startS >= args.fromS && startS < toS;
+      let rows: string[];
+      if (placed) {
+        const { sequence, item } = placed;
+        const rate = sequence.rate;
+        const range = {
+          in: item.range.in.value,
+          out: item.range.out.value,
+          sourceIn: item.sourceIn.value,
+        };
+        const shift = (range.in - range.sourceIn) / (rate.numerator / rate.denominator);
+        rows = cutCandidates(words, { rate, item: range })
+          .filter((c) => inWindow(framesToSeconds(c.startFrame, rate) - shift))
+          .map((c) => `${c.kind} f${c.startFrame}-f${c.endFrame}${c.text ? ` "${c.text}"` : ""}`);
+        out.push(
+          `Candidates (advice; nothing is cut), sequence ${sequence.id} frames as rippleDelete startFrame-endFrame:`,
+        );
+      } else {
+        rows = findCandidates(words)
+          .filter((c) => inWindow(c.startUs / 1e6))
+          .map(
+            (c) =>
+              `${c.kind} ${(c.startUs / 1e6).toFixed(2)}-${(c.endUs / 1e6).toFixed(2)}s${c.text ? ` "${c.text}"` : ""}`,
+          );
+        out.push("Candidates (advice; nothing is cut), source seconds; pass itemId for frames:");
+      }
+      out.push(...(rows.length ? rows.slice(0, MAX_CANDIDATES) : ["none in range"]));
+      if (rows.length > MAX_CANDIDATES)
+        out.push(`${rows.length - MAX_CANDIDATES} more: narrow fromS/toS.`);
+      const stats = summarizeFillers(detectFillerRanges(toSpeechWords(words)));
+      out.push(
+        stats.count === 0
+          ? "Fillers in the asset: none."
+          : `Fillers in the asset: ${stats.count}, ${(stats.totalUs / 1e6).toFixed(1)} s; ${stats.topFillers.map((f) => `${f.text} ${f.count}`).join(", ")}.`,
+      );
+    }
+    if (args.snapFrames && placed) {
+      const { sequence, item } = placed;
+      const shift = item.range.in.value - item.sourceIn.value;
+      const cuts = args.snapFrames.map((frame) => ({
+        id: `f${frame}`,
+        frame: frame - shift,
+        minFrame: item.range.in.value - shift,
+        maxFrame: item.range.out.value - shift,
+      }));
+      const plan = planSpeechSnap(cuts, toSpeechWords(words), sequence.rate);
+      out.push("Snapped (sequence frames):");
+      for (const cut of cuts) {
+        const move = plan.moves.find((m) => m.cutId === cut.id);
+        const left = plan.left.find((l) => l.cutId === cut.id);
+        out.push(
+          move
+            ? `${cut.id} → f${move.toFrame + shift} ${move.target}`
+            : `${cut.id} stays (${left?.note ?? "unchanged"})`,
+        );
+      }
+    }
+    return `\n${out.join("\n")}`;
+  };
 
   const viewFrames = createViewFramesTool(ctx, { analyse, draft, load });
 

@@ -14,7 +14,7 @@ const WORK_ORDER = [
   "## Work order",
   "- Work in this order: brief, transcript, cut, punch-in, sound, captions, motion, look, check. Skip a stage the brief does not need.",
   "- Brief: read_project for the assets, sequences and recent edits.",
-  "- Transcript: read_transcript for word timings, then cut on them with edit_timeline.",
+  "- Transcript: read_transcript for word timings, then cut on them with edit_timeline. With candidates and itemId it lists filler, retake and pause ranges to remove with rippleDelete; snapFrames moves your own cut frames off words.",
   "- Cut: edit_timeline takes a list of commands applied as one undo step. Use exact frames from read_project, read_transcript and measure. undo reverts your own last steps.",
   "- Punch-in: punch_in zooms alternate segments between jump cuts to hide them.",
   "- Sound: edit_timeline adds audio tracks and items (addTrack, addItem); setProperty sets gain, fades, ducking and mute.",
