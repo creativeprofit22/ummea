@@ -25,6 +25,7 @@ export default {
       "src/views/main/index.html": "views/main/index.html",
       "assets/sample.mp4": "views/main/sample.mp4",
       "assets/fonts/LiberationSans-Regular.ttf": "bun/fonts/LiberationSans-Regular.ttf",
+      "assets/fonts/LiberationSans-OFL.txt": "bun/fonts/LiberationSans-OFL.txt",
       [`${claudeDir}/package.json`]: `bun/${SHIPPED_DIR}/package.json`,
       [`${claudeDir}/${claudeBinary}`]: `bun/${SHIPPED_DIR}/${claudeBinary}`,
     },
