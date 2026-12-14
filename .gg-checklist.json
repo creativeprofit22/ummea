@@ -15,6 +15,22 @@
         "Scope: root AGENTS.md and the repo's scripts, hooks, CI and desktop bun sources",
         "Not checked: uimaxxxing toolchain files outside this repo; the parent E:/Projects/AGENTS.md"
       ]
+    },
+    "docs": {
+      "checkedAt": "2026-12-14T02:52:58.878Z",
+      "commit": "b446642",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "README now covers what ummea is, install, setup, run, test and settings; LICENSE (all rights reserved) added. Re-check of the 3 earlier findings only.",
+      "findings": [],
+      "evidence": [
+        "README.md: added Setup (FFmpeg, AssemblyAI key, Claude sign-in) and Run sections",
+        "README.md Settings table of UMMEA_* variables matches grep of process.env in apps/desktop/src/bun",
+        "LICENSE created: proprietary, all rights reserved",
+        "bun run format:check: exit 0 after bunx oxfmt README.md",
+        "Scope: re-check of the 3 earlier docs findings (run/setup steps, settings list, licence)",
+        "Not checked: launching the dev app, clean-clone install, docs/ folder accuracy"
+      ]
     }
   }
 }
