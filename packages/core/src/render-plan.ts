@@ -190,7 +190,7 @@ const collectAudio: Collect<"audio"> = (walk, track, item) => {
   });
 };
 
-// A video clip's own sound joins the mix when its track is audible and the file has audio.
+// A video item's own sound joins the mix when its track is audible and the file has audio.
 function collectClipAudio(
   walk: Walk,
   track: Track,

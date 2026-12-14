@@ -3,7 +3,7 @@
 
 export type Ease = (x: number) => number;
 
-export type Preset =
+export type EasingName =
   | "linear"
   | "easeIn"
   | "easeOut"
@@ -13,8 +13,8 @@ export type Preset =
   | "bouncy"
   | "strong";
 
-// Preset → descriptor; linear is "".
-export const EASINGS: Readonly<Record<Preset, string>> = {
+// EasingName → descriptor; linear is "".
+export const EASINGS: Readonly<Record<EasingName, string>> = {
   linear: "",
   easeIn: "cubicBezier(0.42,0,1,1)",
   easeOut: "cubicBezier(0,0,0.58,1)",
@@ -25,7 +25,7 @@ export const EASINGS: Readonly<Record<Preset, string>> = {
   strong: "spring(0.65,400)",
 };
 
-const isPreset = (s: string): s is Preset => Object.hasOwn(EASINGS, s);
+const isEasingName = (s: string): s is EasingName => Object.hasOwn(EASINGS, s);
 
 const clampTo = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -141,7 +141,7 @@ const NUM = String.raw`-?(?:\d+(?:\.\d+)?|\.\d+)`;
 // Whitespace stripped, presets expanded, then animejs descriptor regexes; unknown → undefined.
 export function easingSpec(descriptor: string): EasingSpec | undefined {
   const raw = descriptor.replace(/\s+/g, "");
-  const d = isPreset(raw) ? EASINGS[raw] : raw;
+  const d = isEasingName(raw) ? EASINGS[raw] : raw;
   if (d === "") return { kind: "linear" };
 
   const st = d.match(/^steps\((\d+)(?:,(true|false))?\)$/);

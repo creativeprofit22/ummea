@@ -7,7 +7,7 @@ import {
   easingSpec,
   exprNumber,
   parseEasing,
-  type Preset,
+  type EasingName,
   spring,
   springParams,
   steps,
@@ -26,7 +26,7 @@ const resolve = (d: string): Ease => {
 };
 const grid = (n: number): number[] => Array.from({ length: n + 1 }, (_, i) => i / n);
 const peak = (e: Ease): number => Math.max(...grid(1000).map(e));
-const presets = Object.keys(EASINGS) as Preset[];
+const presets = Object.keys(EASINGS) as EasingName[];
 
 describe("easings", () => {
   test("match animejs 4.5.0 within 1e-3 on every fixture point (ports exact: worst < 1e-9)", () => {

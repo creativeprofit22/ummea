@@ -254,7 +254,7 @@ function checkKeyframes(
       issue(`Keyframe value is out of range for ${key.property}`, [...path, i, "value"]);
     }
     if (key.easing !== undefined && easingSpec(key.easing) === undefined) {
-      issue("Unknown easing: use a preset name or a cubicBezier/spring/steps descriptor", [
+      issue("Unknown easing: use an easing name or a cubicBezier/spring/steps descriptor", [
         ...path,
         i,
         "easing",
