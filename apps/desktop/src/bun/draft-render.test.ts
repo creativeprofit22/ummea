@@ -13,8 +13,9 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
 afterEach(() => mock.restore());
 
 // A fake render that writes its output, so no FFmpeg run is needed.
-function fakeRender(projectId: string) {
+function fakeRender(projectId: string, seen: { cacheDir?: string } = {}) {
   spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
+    seen.cacheDir = options.cacheDir;
     writeFileSync(options.outPath, "video");
     return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0 };
   });
@@ -41,6 +42,7 @@ function fakeRender(projectId: string) {
     appDataDir: work,
     projectId,
     toolsDir: work,
+    cacheDir: join(work, "cache"),
     log: () => {},
     style: DEFAULT_STYLE_PRESET,
   });
@@ -62,6 +64,7 @@ test("a style.mix change at the same revision names a different draft", async ()
       appDataDir: work,
       projectId: "p",
       toolsDir: work,
+      cacheDir: join(work, "cache"),
       log: () => {},
       style,
     });
@@ -107,4 +110,15 @@ test("the first draft sweeps part files older than an hour and keeps younger one
 test("a type preset change gives a new draft name", () => {
   const anton = resolveStylePreset({ type: { roles: { display: "Anton" } } });
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", anton));
+});
+
+test("a grade change gives a new draft name", () => {
+  const warm = resolveStylePreset({ colour: { grade: { temperature: 0.2 } } });
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", warm));
+});
+
+test("the draft render gets the cache folder for grade LUTs", async () => {
+  const seen: { cacheDir?: string } = {};
+  await fakeRender("cache-dir", seen)(undefined, new AbortController().signal);
+  expect(seen.cacheDir).toBe(join(work, "cache"));
 });

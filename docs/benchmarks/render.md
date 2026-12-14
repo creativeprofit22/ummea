@@ -219,6 +219,39 @@ vs export: Stopped after 10 of 10 runs.
 1 run re-done because the machine was busy.
 ```
 
+## LOOK-4 rerun (grade)
+
+New `graded` candidate: the export with a fixed grade (exposure 0.3, contrast 0.15, saturation 0.1, temperature 0.2), applied as one 33³ `lut3d` (tetrahedral) per video chain; graphics and captions stay ungraded. The LUT is written once into the bench's own cache folder and reused. Same fixture and machine as above. Output as printed:
+
+```text
+bench: comparing graded with draft, export, blur, up to 10 runs, seed 1
+**graded is 134–189% higher on renderMs than draft (sure). graded is 21–95% higher on renderMs than export (sure). graded is 26–57% higher on renderMs than blur (sure).**
+
+🟢 = graded better · ⚪ = about even · 🔴 = graded worse · ❔ = not sure. "67% less" means graded needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | graded | vs draft | vs export | vs blur |
+|---|---|---|---|---|
+| All items (tested) | 56 s | 🔴 **134–189% higher** | 🔴 **21–95% higher** | 🔴 **26–57% higher** |
+| timeline-60s-1080x1920 | 56 s | 🔴 **175% higher** (draft 20 s) | ⚪ about even (export 37 s) | ⚪ about even (blur 39 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur | graded |
+|---|---|---|---|---|
+| Wall time | 20 s | 38 s | 40 s | 56 s |
+| CPU time | 94 s | 146 s | 148 s | 237 s |
+| Peak memory | 621 MB | 1,859 MB | 2,078 MB | 1,886 MB |
+
+vs draft: Stopped after 10 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+vs blur: Stopped after 10 of 10 runs.
+18 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
+```
+
 ## Loudness
 
 Target -16 LUFS, true peak -1 dBTP (the style preset's `mix`). Measured on the outputs with `bun scripts/render-bench.ts --quality <q> --loudness` (loudnorm in measure mode):

@@ -158,6 +158,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     appDataDir: ctx.appDataDir,
     projectId: ctx.projectId,
     toolsDir: ctx.toolsDir,
+    cacheDir: ctx.cacheDir,
     log: ctx.log,
     style,
   });

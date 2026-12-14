@@ -16,7 +16,11 @@ import {
   compileRenderPlan,
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
+  applyCube,
+  gradeToCube,
+  parseCube,
   projectSchema,
+  resolveStylePreset,
   sampleKeyframes,
   type Keyframe,
   type MotionBlur,
@@ -25,7 +29,14 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
-import { checkFonts, graphicsFrames, measureLoudness, registerFonts, render } from "./render";
+import {
+  checkFonts,
+  gradeLut,
+  graphicsFrames,
+  measureLoudness,
+  registerFonts,
+  render,
+} from "./render";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -748,5 +759,91 @@ describe("bundled fonts", () => {
     expect(a.length).toBe(3);
     a.forEach((f, i) => expect(Buffer.compare(f, b[i]!)).toBe(0));
     expect(a[0]!.some((v, i) => i % 4 === 3 && v > 0)).toBe(true);
+  });
+});
+
+describe("colour grade", () => {
+  const grade = { exposure: 0.3, contrast: 0.15, saturation: 0.1, temperature: 0.2 };
+  const style = resolveStylePreset({ colour: { grade } });
+  let root: string;
+  let cache: string;
+  let flat: string;
+  // A flat colour clip under a graphics rect, so pixels are predictable.
+  const graded = (): Project => {
+    const p = project([
+      clipTrack(10),
+      { id: id(23), kind: "graphics", items: [rect(40, 0, 10, "#3d7bff")] },
+    ]);
+    return { ...p, assets: p.assets.map((a) => (a.id === CLIP ? { ...a, path: flat } : a)) };
+  };
+  const sha = async (path: string) =>
+    new Bun.CryptoHasher("sha256").update(await Bun.file(path).arrayBuffer()).digest("hex");
+  const run = (name: string, s = style) =>
+    render(graded(), SEQ, {
+      quality: "draft",
+      outPath: join(root, name),
+      toolsDir,
+      log,
+      style: s,
+      cacheDir: cache,
+    });
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "ummea-grade-"));
+    // Quote, brackets, comma, semicolon and space: every character the filter path must escape.
+    cache = join(root, "it's [a], b; c");
+    flat = join(root, "flat.mp4");
+    await runFfmpeg(
+      tools.ffmpeg,
+      ["-f", "lavfi", "-i", "color=c=0x8a6a5a:s=160x90:r=30:d=1"].concat([
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-y",
+        flat,
+      ]),
+      { label: "fixture flat" },
+    );
+  }, 60_000);
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  test("a graded frame matches the LUT, graphics stay exact, reruns are byte-identical", async () => {
+    await run("plain.mp4", DEFAULT_STYLE_PRESET);
+    expect(existsSync(join(cache, "luts"))).toBe(false);
+    await run("graded-1.mp4");
+    expect(lines.some((l) => /^grade lut [0-9a-f]{12} written in \d+ ms$/.test(l))).toBe(true);
+    await run("graded-2.mp4");
+    expect(lines.some((l) => /^grade lut [0-9a-f]{12} reused$/.test(l))).toBe(true);
+    expect(readdirSync(join(cache, "luts")).filter((f) => f.endsWith(".cube"))).toHaveLength(1);
+    expect(await sha(join(root, "graded-1.mp4"))).toBe(await sha(join(root, "graded-2.mp4")));
+
+    const cube = parseCube(gradeToCube(style.colour.grade).text);
+    const plain = await pixel(join(root, "plain.mp4"), 0.1, 120, 70);
+    const got = await pixel(join(root, "graded-1.mp4"), 0.1, 120, 70);
+    const want = applyCube(cube, plain.map((v) => v / 255) as [number, number, number]).map((v) =>
+      Math.round(v * 255),
+    );
+    for (let ch = 0; ch < 3; ch++) expect(Math.abs(got[ch]! - want[ch]!)).toBeLessThanOrEqual(3);
+    expect(Math.max(...got.map((v, ch) => Math.abs(v - plain[ch]!)))).toBeGreaterThan(10);
+
+    // Inside the rect (x 16-63, y 9-17): the palette colour, untouched by the grade.
+    const rectPlain = await pixel(join(root, "plain.mp4"), 0.1, 40, 13);
+    const rectGraded = await pixel(join(root, "graded-1.mp4"), 0.1, 40, 13);
+    for (let ch = 0; ch < 3; ch++)
+      expect(Math.abs(rectGraded[ch]! - rectPlain[ch]!)).toBeLessThanOrEqual(3);
+  }, 60_000);
+
+  test("a graded render without a cache folder fails before FFmpeg", () => {
+    expect(() => gradeLut(style.colour.grade, undefined, log)).toThrow(/cache folder/);
+  });
+
+  test("a broken imported cube fails naming the file and line", () => {
+    const bad = join(root, "bad.cube");
+    writeFileSync(bad, "LUT_3D_SIZE 2\n0 0 0\n");
+    const g = { ...style.colour.grade, cubePath: bad };
+    expect(() => gradeLut(g, cache, log)).toThrow(/bad\.cube: \.cube line \d+/);
   });
 });

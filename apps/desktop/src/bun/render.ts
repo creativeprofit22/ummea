@@ -1,6 +1,6 @@
 // Renders a sequence to MP4 in one FFmpeg pass: sources composited in the filter graph, graphics
 // drawn by CPU Skia at output size and piped in through stdin, audio loudness-normalised in two passes.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
@@ -9,13 +9,18 @@ import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   drawGraphicsFrame,
+  gradeToCube,
+  inputPath,
+  isNeutralGrade,
   itemAssetId,
   motionBlurFrom,
   NO_MOTION_BLUR,
+  parseCube,
   parseLoudnorm,
   RenderPlanError,
   transformAt,
   type Encoder,
+  type Grade,
   type LoudnessMeasured,
   type MediaInfo,
   type MotionBlur,
@@ -54,7 +59,11 @@ type RenderOptions = {
   onSpawn?: (pid: number) => void;
   // Unset: drafts get none, exports get the style's blur.
   motionBlur?: MotionBlur;
+  // Grade LUTs are cached under <cacheDir>/luts; required when the style's grade is not neutral.
+  cacheDir?: string;
 };
+
+type PlanGrade = { lutPath: string; graphics: boolean } | null;
 
 type RenderResult = {
   ms: number;
@@ -285,6 +294,47 @@ async function probeAll(
 
 const ms = (started: number) => Math.round(performance.now() - started);
 
+function importedCube(grade: Readonly<Grade>) {
+  if (grade.cubePath === undefined) return undefined;
+  const path = inputPath(grade.cubePath);
+  try {
+    return parseCube(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`grade cube ${path}: ${(error as Error).message}`);
+  }
+}
+
+// Writes the style's grade as a .cube named by its hash (reused when present); null when neutral.
+export function gradeLut(
+  grade: Readonly<Grade>,
+  cacheDir: string | undefined,
+  log: Log,
+): PlanGrade {
+  if (isNeutralGrade(grade)) return null;
+  if (!cacheDir) throw new Error("render needs a cache folder (cacheDir) for a colour grade LUT");
+  const started = performance.now();
+  const { text, hash } = gradeToCube(grade, importedCube(grade));
+  const dir = join(cacheDir, "luts");
+  const file = join(dir, `${hash}.cube`);
+  const short = hash.slice(0, 12);
+  if (existsSync(file)) {
+    log(`grade lut ${short} reused`);
+  } else {
+    mkdirSync(dir, { recursive: true });
+    // Unique part file, so two renders writing the same LUT never share one.
+    const part = `${file}.${crypto.randomUUID()}.part`;
+    writeFileSync(part, text);
+    try {
+      renameSync(part, file);
+    } catch (error) {
+      rmSync(part, { force: true });
+      if (!existsSync(file)) throw error;
+    }
+    log(`grade lut ${short} written in ${ms(started)} ms`);
+  }
+  return { lutPath: file, graphics: grade.gradeGraphics };
+}
+
 // Runs a loudnorm print_format=json pass and parses its result; null when silent or unparseable.
 export async function measureLoudness(
   ffmpeg: string,
@@ -324,6 +374,7 @@ const planFor = (
   media: Map<string, MediaInfo>,
   encoder: Encoder,
   options: RenderOptions,
+  grade: PlanGrade,
 ) =>
   compileRenderPlan({
     project,
@@ -333,6 +384,7 @@ const planFor = (
     encoder,
     outPath: options.outPath,
     loudness: (options.style ?? DEFAULT_STYLE_PRESET).mix,
+    grade,
   });
 
 async function encodeOnce(
@@ -374,6 +426,8 @@ export async function render(
   const started = performance.now();
   try {
     registerFonts(log);
+    const style = options.style ?? DEFAULT_STYLE_PRESET;
+    const grade = gradeLut(style.colour.grade, options.cacheDir, log);
     let encoder: Encoder = "libx264";
     let tools = await toolsFor(DEFAULT_BUILD, options.toolsDir);
     if (quality === "export") {
@@ -387,7 +441,7 @@ export async function render(
     }
     const media = await probeAll(project, sequenceId, tools.ffprobe, options);
     // Measured outside the fallback: a failed audio pass says nothing about the video encoder.
-    const plan = planFor(project, sequenceId, media, encoder, options);
+    const plan = planFor(project, sequenceId, media, encoder, options, grade);
     const measured = await measure(plan, tools, options);
     let result;
     try {
@@ -398,7 +452,7 @@ export async function render(
       rmSync(options.outPath, { force: true });
       const fallback = await demoteEncoder(`${encoder} render failed: ${error.message}`);
       encoder = fallback.encoder;
-      const fallbackPlan = planFor(project, sequenceId, media, encoder, options);
+      const fallbackPlan = planFor(project, sequenceId, media, encoder, options, grade);
       result = await encodeOnce(fallbackPlan, measured, fallback.tools, options);
     }
     const out = {

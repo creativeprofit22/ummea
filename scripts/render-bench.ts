@@ -1,5 +1,6 @@
 // Render bench: a 60 s 1080x1920 timeline (punched-in video, voice, ducked music, two graphics, a caption)
-// rendered as draft or export; blur is forced off unless --blur (the product export default) is passed. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
+// rendered as draft or export; blur is forced off unless --blur (the product export default) is passed;
+// --grade adds a fixed colour grade (one lut3d per video chain). Prints BENCH renderMs=. Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -9,6 +10,7 @@ import {
   motionBlurFrom,
   NO_MOTION_BLUR,
   punchInCommands,
+  resolveStylePreset,
   settingsSchema,
   type Project,
 } from "../packages/core/src/index";
@@ -22,6 +24,11 @@ if (quality !== "draft" && quality !== "export") throw new Error("--quality draf
 const motionBlur = process.argv.includes("--blur")
   ? motionBlurFrom(DEFAULT_STYLE_PRESET.motion)
   : NO_MOTION_BLUR;
+const style = process.argv.includes("--grade")
+  ? resolveStylePreset({
+      colour: { grade: { exposure: 0.3, contrast: 0.15, saturation: 0.1, temperature: 0.2 } },
+    })
+  : DEFAULT_STYLE_PRESET;
 const ROOT = resolve(import.meta.dir, "..");
 const toolsDir = join(ROOT, ".gg/tools");
 const dir = join(ROOT, ".gg/tmp/render-bench");
@@ -206,7 +213,15 @@ await fixtures(tools.ffmpeg);
 if (quality === "export")
   await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
 const outPath = join(dir, `out-${quality}.mp4`);
-const result = await render(project, id(10), { quality, outPath, toolsDir, log, motionBlur });
+const result = await render(project, id(10), {
+  quality,
+  outPath,
+  toolsDir,
+  log,
+  motionBlur,
+  style,
+  cacheDir: join(dir, "cache"),
+});
 console.log(`BENCH renderMs=${result.ms}`);
 
 if (process.argv.includes("--loudness")) {

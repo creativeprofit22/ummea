@@ -19,13 +19,20 @@ interface DraftRendererDeps {
   readonly appDataDir: string;
   readonly projectId: string;
   readonly toolsDir: string;
+  readonly cacheDir: string;
   readonly log: Log;
   readonly style: ReadonlyStylePreset;
 }
 
 // Drafts persist across launches, so the name carries everything besides the timeline that render() reads.
 export function draftName(revision: number, sequenceId: string, style: ReadonlyStylePreset) {
-  const key = JSON.stringify([RENDER_RECIPE_VERSION, DEFAULT_BUILD, style.mix, style.type]);
+  const key = JSON.stringify([
+    RENDER_RECIPE_VERSION,
+    DEFAULT_BUILD,
+    style.mix,
+    style.type,
+    style.colour.grade,
+  ]);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
   return `r${revision}-${sequenceId}-${hash}`;
 }
@@ -112,6 +119,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         quality: "draft",
         outPath: part,
         toolsDir: deps.toolsDir,
+        cacheDir: deps.cacheDir,
         log: deps.log,
         style: deps.style,
         signal: shared,
