@@ -122,6 +122,13 @@ test("a layout change gives a new draft name", () => {
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", narrow));
 });
 
+test("a caption look or palette change gives a new draft name", () => {
+  const pill = resolveStylePreset({ captionLook: { highlight: "pill" } });
+  const teal = resolveStylePreset({ colour: { palette: { accent: "#00b3a4" } } });
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", pill));
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET)).not.toBe(draftName(3, "seq", teal));
+});
+
 test("the draft render gets the cache folder for grade LUTs", async () => {
   const seen: { cacheDir?: string } = {};
   await fakeRender("cache-dir", seen)(undefined, new AbortController().signal);

@@ -5,6 +5,8 @@ import os from "node:os";
 import { join } from "node:path";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import {
+  captionLookFor,
+  captionStateKey,
   compileRenderPlan,
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
@@ -19,6 +21,7 @@ import {
   parseLoudnorm,
   RenderPlanError,
   transformAt,
+  type CaptionLook,
   type Encoder,
   type Grade,
   type LoudnessMeasured,
@@ -156,16 +159,24 @@ function blurOffsets(blur: MotionBlur): number[] {
   );
 }
 
-const keyOf = (shown: readonly OverlayItem[], frame: number) =>
+const timedCaption = (i: OverlayItem) => i.kind === "caption" && !!i.words?.length;
+
+// Equal keys draw equal pixels: keyed transforms and caption word state (highlight, eases).
+const keyOf = (shown: readonly OverlayItem[], frame: number, look: Readonly<CaptionLook>) =>
   shown
-    .map((i) =>
-      i.keyframes?.length ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}` : i.id,
-    )
+    .map((i) => {
+      let key = i.keyframes?.length
+        ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
+        : i.id;
+      if (i.kind === "caption" && i.words?.length)
+        key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
+      return key;
+    })
     .join(",");
 
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
-// items at the same keyframed values reuse one buffer, so a still title is drawn once, not once
-// per frame, and a fade redraws only while it moves. With motion blur, only frames whose keyed
+// items at the same keyframed values and caption word state reuse one buffer, so a still title is
+// drawn once, not once per frame, and a fade or highlight redraws only while it changes. With motion blur, only frames whose keyed
 // values change inside the shutter are sub-sampled; which items show is still the output frame's.
 export function graphicsFrames(
   items: readonly OverlayItem[],
@@ -176,6 +187,8 @@ export function graphicsFrames(
   blur: MotionBlur = NO_MOTION_BLUR,
   type: ReadonlyStylePreset["type"] = DEFAULT_STYLE_PRESET.type,
   layout: ReadonlyStylePreset["layout"] = DEFAULT_STYLE_PRESET.layout,
+  captionLook: Readonly<CaptionLook> = DEFAULT_STYLE_PRESET.captionLook,
+  palette: ReadonlyStylePreset["colour"]["palette"] = DEFAULT_STYLE_PRESET.colour.palette,
 ): FrameSource {
   let draws = 0;
   const offsets = blur.samples > 1 ? blurOffsets(blur) : [];
@@ -188,7 +201,18 @@ export function graphicsFrames(
     // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's rgba
     // input would darken twice.
     const draw = (shown: readonly OverlayItem[], at: number) => {
-      drawGraphicsFrame(ctx, shown, width, height, DEFAULT_FONT, at, type, layout);
+      drawGraphicsFrame(
+        ctx,
+        shown,
+        width,
+        height,
+        DEFAULT_FONT,
+        at,
+        type,
+        layout,
+        captionLook,
+        palette,
+      );
       draws++;
       const data = ctx.getImageData(0, 0, width, height).data;
       return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -237,11 +261,11 @@ export function graphicsFrames(
         yield empty;
         continue;
       }
-      let key = keyOf(shown, frame);
+      let key = keyOf(shown, frame, captionLook);
       let at = frame;
       let subKeys: string[] | null = null;
-      if (offsets.length > 0 && shown.some((i) => i.keyframes?.length)) {
-        const keys = offsets.map((o) => keyOf(shown, frame + o));
+      if (offsets.length > 0 && shown.some((i) => i.keyframes?.length || timedCaption(i))) {
+        const keys = offsets.map((o) => keyOf(shown, frame + o, captionLook));
         if (keys.every((k) => k === keys[0])) {
           // Still across the shutter: one plain draw, sharing the cache with unblurred frames.
           key = keys[0]!;
@@ -412,6 +436,8 @@ async function encodeOnce(
         blur,
         style.type,
         style.layout,
+        style.captionLook,
+        style.colour.palette,
       )
     : null;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads }), {

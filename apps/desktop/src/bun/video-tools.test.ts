@@ -629,8 +629,9 @@ describe("video tools", () => {
     const { tools } = setup();
     const listed = await listTools(tools);
     expect(listed.map((tool) => tool.name)).toHaveLength(10);
-    // Raised from 18,000 for TRANS-1 and to 21,000 for CORE-4's split and ripple (owner's calls).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(21_000);
+    // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
+    // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look (owner's calls).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(23_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

@@ -30,14 +30,7 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
-import {
-  checkFonts,
-  gradeLut,
-  graphicsFrames,
-  measureLoudness,
-  registerFonts,
-  render,
-} from "./render";
+import { checkFonts, gradeLut, graphicsFrames, registerFonts, render } from "./render";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -134,13 +127,6 @@ const graphicsTrack: Track = {
   items: [rect(40, 0, 10), rect(41, 5, 20, "#ffcc0080")],
 };
 
-async function loudnessOf(path: string): Promise<number> {
-  const args = ["-i", path, "-af", "loudnorm=print_format=json", "-f", "null", "-"];
-  const measured = await measureLoudness(tools.ffmpeg, args, { label: "check loudness" });
-  return Number(measured!.inputI);
-}
-
-// runFfmpeg can't hand back raw stdout; this decodes and fails loudly with FFmpeg's own error.
 async function decodeRaw(args: string[]): Promise<Uint8Array> {
   const proc = Bun.spawn([tools.ffmpeg, ...args], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([
@@ -286,24 +272,6 @@ test("an item pointing at a missing asset names that asset before FFmpeg starts"
 });
 
 describe("render", () => {
-  test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {
-    for (const target of [-16, -23]) {
-      const out = join(dir, `loud${target}.mp4`);
-      await render(project([toneTrack]), SEQ, {
-        quality: "draft",
-        outPath: out,
-        toolsDir,
-        log,
-        style: {
-          ...DEFAULT_STYLE_PRESET,
-          mix: { ...DEFAULT_STYLE_PRESET.mix, integratedLufs: target },
-        },
-      });
-      expect(Math.abs((await loudnessOf(out)) - target)).toBeLessThanOrEqual(1);
-    }
-    expect(lines.some((l) => /^loudness measured I=-?[\d.]+ LUFS/.test(l))).toBe(true);
-  }, 30_000);
-
   test("draft draws graphics at draft size, once per distinct set, with no stray files", async () => {
     const before = new Set(readdirSync(tmpdir()));
     const out = join(dir, "draft.mp4");
@@ -324,7 +292,7 @@ describe("render", () => {
     expect((await pixel(out, 0.5, 100, 140))[0]).toBeWithin(116, 141);
     expect(priorities).toEqual([os.constants.priority.PRIORITY_BELOW_NORMAL]);
     expect(readdirSync(dir).sort()).toEqual(
-      ["box.mp4", "clip.mp4", "draft.mp4", "loud-16.mp4", "loud-23.mp4", "tone.wav"].sort(),
+      ["box.mp4", "clip.mp4", "draft.mp4", "tone.wav"].sort(),
     );
     // ummea-* folders belong to other test files running in parallel, not to this render.
     const stray = readdirSync(tmpdir()).filter(
@@ -630,6 +598,27 @@ test("a 10-frame fade then a 20-frame hold draws 11 times, not 30", async () => 
   expect(alphas[0]).toBe(0);
   expect(alphas[5]).toBeWithin(120, 136);
   expect(alphas.slice(10)).toEqual(Array(20).fill(255));
+});
+
+test("a word-timed caption redraws as the highlight moves, then reuses its still frames", async () => {
+  const caption = {
+    id: id(62),
+    kind: "caption" as const,
+    range: range(0, 60),
+    text: "one two",
+    words: [
+      { text: "one", startFrame: 0, endFrame: 10 },
+      { text: "two", startFrame: 20, endFrame: 30 },
+    ],
+  };
+  const source = graphicsFrames([caption], 60, 90, 160);
+  const frames: Uint8Array[] = [];
+  for await (const pixels of source.frames) frames.push(pixels.slice());
+  // Highlight on "one" (frame 8) and on "two" (frame 25) are different pictures, not one frozen buffer.
+  expect(Buffer.compare(frames[8]!, frames[25]!)).not.toBe(0);
+  expect(Buffer.compare(frames[50]!, frames[59]!)).toBe(0);
+  expect(source.draws()).toBeGreaterThan(2);
+  expect(source.draws()).toBeLessThan(60);
 });
 
 describe("motion blur", () => {

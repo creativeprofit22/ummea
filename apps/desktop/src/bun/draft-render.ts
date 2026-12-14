@@ -31,6 +31,8 @@ export function draftName(revision: number, sequenceId: string, style: ReadonlyS
     DEFAULT_BUILD,
     style.mix,
     style.type,
+    style.captionLook,
+    style.colour.palette,
     style.colour.grade,
     style.layout,
   ]);
