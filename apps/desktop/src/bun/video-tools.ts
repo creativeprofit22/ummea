@@ -16,6 +16,7 @@ import {
   framesToSeconds,
   motionPresetCommands,
   punchInCommands,
+  resolveSequence,
   sequenceEndFrame,
   type Project,
   type ReadonlyStylePreset,
@@ -87,18 +88,6 @@ export const partReason = (p: PartError | undefined) => {
 
 const notFound = (what: string, id: string) => `No ${what} ${id}. Check the ids in read_project.`;
 
-function pickSequence(project: Project, sequenceId: string | undefined): Sequence {
-  const id = sequenceId ?? project.activeSequenceId ?? project.sequences[0]?.id;
-  const sequence = project.sequences.find((s) => s.id === id);
-  if (!sequence)
-    throw new Error(
-      sequenceId
-        ? notFound("sequence", sequenceId)
-        : "The project has no sequence yet. Add one with edit_timeline.",
-    );
-  return sequence;
-}
-
 export function pickAsset(project: Project, assetId: string) {
   const asset = project.assets.find((a) => a.id === assetId);
   if (!asset) throw new Error(notFound("asset", assetId));
@@ -165,7 +154,6 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const draft = createDraftRenderer({
     load,
-    pickSequence,
     appDataDir: ctx.appDataDir,
     projectId: ctx.projectId,
     toolsDir: ctx.toolsDir,
@@ -188,7 +176,9 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     execute: (args) =>
       guarded(async () => {
         const { project, revision } = load();
-        const sequence = project.sequences.length ? pickSequence(project, args.sequenceId) : null;
+        const sequence = project.sequences.length
+          ? resolveSequence(project, args.sequenceId)
+          : null;
         const from = args.fromFrame ?? 0;
         const to = args.toFrame ?? Number.POSITIVE_INFINITY;
         const items = (sequence?.tracks ?? []).flatMap((track) =>
@@ -359,7 +349,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       easing: z.string().min(1).max(200).optional(),
     }),
     toCommands: ({ sequenceId, trackId, cutFrames, ...options }, project) => {
-      const sequence = pickSequence(project, sequenceId);
+      const sequence = resolveSequence(project, sequenceId);
       const commands = punchInCommands(sequence, trackId, cutFrames, options);
       if (commands.length > 0) return commands;
       throw new Error(
@@ -380,7 +370,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       exit: motionChoice,
     }),
     toCommands: ({ sequenceId, itemId, entrance, exit }, project) => {
-      const sequence = pickSequence(project, sequenceId);
+      const sequence = resolveSequence(project, sequenceId);
       if (!sequence.tracks.some((t) => t.items.some((i) => i.id === itemId)))
         throw new Error(notFound("item", `${itemId} in sequence ${sequenceId}`));
       return motionPresetCommands(sequence, itemId, { entrance, exit }, style.motion);

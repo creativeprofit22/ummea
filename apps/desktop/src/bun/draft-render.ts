@@ -6,10 +6,9 @@ import {
   DEFAULT_BUILD,
   RENDER_RECIPE_VERSION,
   renderSize,
+  resolveSequence,
   sequenceEndFrame,
-  type Project,
   type ReadonlyStylePreset,
-  type Sequence,
 } from "@ummea/core";
 import { FfmpegError, type Log } from "./ffmpeg";
 import type { Snapshot } from "./journal";
@@ -17,7 +16,6 @@ import { render } from "./render";
 
 interface DraftRendererDeps {
   readonly load: () => Snapshot;
-  readonly pickSequence: (project: Project, sequenceId: string | undefined) => Sequence;
   readonly appDataDir: string;
   readonly projectId: string;
   readonly toolsDir: string;
@@ -94,7 +92,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
   // Renders once per revision, sequence and render inputs; later calls reuse the file.
   async function draft(sequenceId: string | undefined, signal: AbortSignal) {
     const { project, revision } = deps.load();
-    const sequence = deps.pickSequence(project, sequenceId);
+    const sequence = resolveSequence(project, sequenceId);
     const dir = join(deps.appDataDir, "drafts", deps.projectId);
     const name = draftName(revision, sequence.id, deps.style);
     const path = join(dir, `${name}.mp4`);

@@ -501,6 +501,17 @@ export function itemAssetId(item: TimelineItem): string | null {
 }
 
 // Where a sequence ends: the latest item out point across all tracks (0 when empty).
+export function resolveSequence(project: Project, sequenceId?: string): Sequence {
+  const id = sequenceId ?? project.activeSequenceId;
+  const sequence = project.sequences.find((s) => s.id === id);
+  if (sequence) return sequence;
+  throw new Error(
+    sequenceId
+      ? `No sequence ${sequenceId}. Check the ids in read_project.`
+      : "The project has no sequence yet. Add one with edit_timeline.",
+  );
+}
+
 export function sequenceEndFrame(sequence: Sequence): number {
   return Math.max(0, ...sequence.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)));
 }

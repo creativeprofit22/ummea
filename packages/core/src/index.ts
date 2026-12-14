@@ -17,7 +17,7 @@ export type {
   Track,
   Transform,
 } from "./timeline";
-export { itemAssetId, projectSchema, sequenceEndFrame } from "./timeline";
+export { itemAssetId, projectSchema, resolveSequence, sequenceEndFrame } from "./timeline";
 export type { Command } from "./commands";
 export { CommandError, applyCommand, applyCommands, commandSchema } from "./commands";
 export type {

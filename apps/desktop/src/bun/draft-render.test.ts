@@ -19,16 +19,25 @@ function fakeRender(projectId: string) {
     return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0 };
   });
   return createDraftRenderer({
-    load: () => ({ project: {} as Project, revision: 1 }) as Snapshot,
-    pickSequence: () =>
+    load: () =>
       ({
-        id: "seq",
-        width: 160,
-        height: 90,
-        tracks: [
-          { items: [{ range: { out: { value: 30, rateNumerator: 30, rateDenominator: 1 } } }] },
-        ],
-      }) as unknown as Sequence,
+        project: {
+          activeSequenceId: "seq",
+          sequences: [
+            {
+              id: "seq",
+              width: 160,
+              height: 90,
+              tracks: [
+                {
+                  items: [{ range: { out: { value: 30, rateNumerator: 30, rateDenominator: 1 } } }],
+                },
+              ],
+            },
+          ],
+        } as unknown as Project,
+        revision: 1,
+      }) as Snapshot,
     appDataDir: work,
     projectId,
     toolsDir: work,
@@ -45,8 +54,11 @@ test("a style.mix change at the same revision names a different draft", async ()
   };
   const renderer = (style: typeof DEFAULT_STYLE_PRESET) =>
     createDraftRenderer({
-      load: () => ({ project: {} as Project, revision: 3 }) as Snapshot,
-      pickSequence: () => sequence,
+      load: () =>
+        ({
+          project: { activeSequenceId: "seq", sequences: [sequence] } as unknown as Project,
+          revision: 3,
+        }) as Snapshot,
       appDataDir: work,
       projectId: "p",
       toolsDir: work,

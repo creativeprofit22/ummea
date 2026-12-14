@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { projectSchema, sequenceEndFrame, type Project } from "./index";
+import { projectSchema, resolveSequence, sequenceEndFrame, type Project } from "./index";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number, num = 30, den = 1) => ({
@@ -425,5 +425,24 @@ describe("sequenceEndFrame", () => {
       { ...mix!, items: mix!.items.slice(0, 1).map((i) => ({ ...i, range: range(10, 120) })) },
     ] as typeof seq.tracks;
     expect(sequenceEndFrame({ ...seq, tracks })).toBe(140);
+  });
+});
+
+describe("resolveSequence", () => {
+  const seq = (n: number) => ({ id: id(n) }) as Project["sequences"][number];
+  const project = { activeSequenceId: id(51), sequences: [seq(50), seq(51)] } as Project;
+
+  test("returns the requested sequence, else the active one", () => {
+    expect(resolveSequence(project, id(50)).id).toBe(id(50));
+    expect(resolveSequence(project).id).toBe(id(51));
+  });
+
+  test("names an unknown id", () => {
+    expect(() => resolveSequence(project, id(99))).toThrow(`No sequence ${id(99)}.`);
+  });
+
+  test("says when the project has no sequence", () => {
+    const empty = { activeSequenceId: null, sequences: [] } as unknown as Project;
+    expect(() => resolveSequence(empty)).toThrow("The project has no sequence yet.");
   });
 });
