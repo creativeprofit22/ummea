@@ -1,0 +1,221 @@
+import { z } from "zod";
+import { captionLookOverrideSchema } from "./caption-style";
+import { EASING_HELP } from "./motion";
+import { frameRangeSchema, rationalTimeSchema } from "./time-schema";
+import { TYPE_ROLES } from "./type-scale";
+
+export const int = z.int();
+export const nonNegativeInt = z.int().nonnegative();
+export const name = z.string().trim().min(1).max(200);
+const colorSchema = z
+  .string()
+  .regex(/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i, "Colour must be #rrggbb or #rrggbbaa");
+
+export const assetSchema = z
+  .object({
+    id: z.uuid(),
+    name,
+    path: z.string().min(1),
+    media: z.enum(["video", "audio", "image"]),
+    // Probed source length; when set, transitions check the tail handle against it.
+    durationUs: z.int().positive().optional(),
+  })
+  .strict();
+
+export const transformSchema = z
+  .object({
+    positionXPermille: int.min(-1_000_000).max(1_000_000),
+    positionYPermille: int.min(-1_000_000).max(1_000_000),
+    scaleXPermille: int.positive().max(1_000_000),
+    scaleYPermille: int.positive().max(1_000_000),
+    rotationMilliDegrees: int.min(-360_000_000).max(360_000_000),
+    opacityPermille: int.min(0).max(1_000),
+  })
+  .strict();
+
+export const TRANSFORM_PROPERTIES = [
+  "positionXPermille",
+  "positionYPermille",
+  "scaleXPermille",
+  "scaleYPermille",
+  "rotationMilliDegrees",
+  "opacityPermille",
+] as const satisfies readonly (keyof Transform)[];
+
+// frame is an offset from the item start in sequence frames; easing eases into the next key.
+const keyframeSchema = z
+  .object({
+    property: z.enum(TRANSFORM_PROPERTIES),
+    frame: nonNegativeInt,
+    value: int,
+    easing: z.string().min(1).max(200).describe(EASING_HELP).optional(),
+  })
+  .strict();
+
+const keyframesField = z.array(keyframeSchema).max(1000).optional();
+
+const itemGainMilliDecibelsSchema = int.min(-96_000).max(24_000);
+
+const itemSourceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("asset"), assetId: z.uuid() }).strict(),
+  z.object({ kind: z.literal("sequence"), sequenceId: z.uuid() }).strict(),
+]);
+
+const itemBase = { id: z.uuid(), range: frameRangeSchema };
+
+const videoItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("video"),
+    source: itemSourceSchema,
+    sourceIn: rationalTimeSchema,
+    transform: transformSchema,
+    gainMilliDecibels: itemGainMilliDecibelsSchema,
+    keyframes: keyframesField,
+  })
+  .strict();
+
+const audioItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("audio"),
+    source: itemSourceSchema,
+    sourceIn: rationalTimeSchema,
+    gainMilliDecibels: itemGainMilliDecibelsSchema,
+    fades: z.object({ inFrames: nonNegativeInt, outFrames: nonNegativeInt }).strict().optional(),
+  })
+  .strict();
+
+const imageItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("image"),
+    assetId: z.uuid(),
+    transform: transformSchema,
+    keyframes: keyframesField,
+  })
+  .strict();
+
+// Spoken word timing as frame offsets from the item start, for word highlighting.
+const captionWordSchema = z
+  .object({
+    text: z.string().min(1).max(200),
+    startFrame: nonNegativeInt,
+    endFrame: int.positive(),
+    // A keyword: drawn larger in the look's liftFill once spoken.
+    lift: z.literal(true).optional(),
+  })
+  .strict()
+  .refine((w) => w.endFrame > w.startFrame, { message: "Word endFrame must be after startFrame" });
+
+const captionItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("caption"),
+    text: z.string().min(1).max(10_000),
+    language: z.string().min(2).max(35).optional(),
+    keyframes: keyframesField,
+    words: z.array(captionWordSchema).max(10_000).optional(),
+    // Per-item overrides of the style preset's captionLook.
+    look: captionLookOverrideSchema.optional(),
+  })
+  .strict();
+
+const boxSchema = z
+  .object({
+    xPermille: int.min(0).max(1_000),
+    yPermille: int.min(0).max(1_000),
+    widthPermille: int.positive().max(1_000),
+    heightPermille: int.positive().max(1_000),
+  })
+  .strict();
+
+const graphicsLayerSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("text"),
+      box: boxSchema,
+      text: z.string().min(1).max(10_000),
+      color: colorSchema,
+      fontSizePermille: int.positive().max(1_000).optional(),
+      // Size from the style's type scale (type-scale.ts) and font from the role, instead of permille.
+      role: z.enum(TYPE_ROLES).optional(),
+      step: int.min(-4).max(8).optional(),
+      // Overrides the style's layout.align for this layer.
+      align: z.enum(["left", "centre"]).optional(),
+    })
+    .strict()
+    .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
+      message: "text layer needs fontSizePermille or step",
+    }),
+  z.object({ kind: z.literal("rect"), box: boxSchema, color: colorSchema }).strict(),
+]);
+
+const graphicsItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("graphics"),
+    transform: transformSchema,
+    layers: z.array(graphicsLayerSchema),
+    keyframes: keyframesField,
+  })
+  .strict();
+
+const midiNoteSchema = z
+  .object({
+    startTick: nonNegativeInt,
+    durationTicks: int.positive(),
+    pitch: int.min(0).max(127),
+    velocity: int.min(1).max(127),
+  })
+  .strict();
+
+const tempoPointSchema = z
+  .object({ tick: nonNegativeInt, microsecondsPerQuarter: int.positive().max(60_000_000) })
+  .strict();
+
+const midiItemSchema = z
+  .object({
+    ...itemBase,
+    kind: z.literal("midi"),
+    ticksPerQuarter: int.positive().max(32_767),
+    lengthTicks: int.positive(),
+    tempoMap: z.array(tempoPointSchema).min(1),
+    instrumentId: z.string().min(1).max(200),
+    notes: z.array(midiNoteSchema),
+    gainMilliDecibels: itemGainMilliDecibelsSchema,
+  })
+  .strict();
+
+export const timelineItemSchema = z.discriminatedUnion("kind", [
+  videoItemSchema,
+  audioItemSchema,
+  imageItemSchema,
+  captionItemSchema,
+  graphicsItemSchema,
+  midiItemSchema,
+]);
+
+export type Asset = z.infer<typeof assetSchema>;
+export type Transform = z.infer<typeof transformSchema>;
+export type Keyframe = z.infer<typeof keyframeSchema>;
+export type TransformProperty = (typeof TRANSFORM_PROPERTIES)[number];
+export type VideoItem = z.infer<typeof videoItemSchema>;
+export type AudioItem = z.infer<typeof audioItemSchema>;
+export type ImageItem = z.infer<typeof imageItemSchema>;
+export type CaptionItem = z.infer<typeof captionItemSchema>;
+export type CaptionWord = z.infer<typeof captionWordSchema>;
+export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
+export type GraphicsItem = z.infer<typeof graphicsItemSchema>;
+export type MidiItem = z.infer<typeof midiItemSchema>;
+export type TimelineItem = z.infer<typeof timelineItemSchema>;
+
+export const itemLength = (item: TimelineItem) => item.range.out.value - item.range.in.value;
+
+// The asset an item plays, or null for items without media and nested-sequence sources.
+export function itemAssetId(item: TimelineItem): string | null {
+  if (item.kind === "image") return item.assetId;
+  if ((item.kind === "video" || item.kind === "audio") && item.source.kind === "asset")
+    return item.source.assetId;
+  return null;
+}

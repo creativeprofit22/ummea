@@ -115,6 +115,9 @@
       "say": "Holds the project's sequences and clips and applies edits as commands.",
       "files": [
         "packages/core/src/timeline.ts",
+        "packages/core/src/timeline-items.ts",
+        "packages/core/src/timeline-transitions.ts",
+        "packages/core/src/timeline-check.ts",
         "packages/core/src/commands.ts",
         "packages/core/src/time.ts",
         "packages/core/src/time-schema.ts",

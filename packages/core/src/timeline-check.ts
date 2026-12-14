@@ -1,0 +1,234 @@
+import { EASING_HELP, easingSpec } from "./motion";
+import type { Sequence, Track } from "./timeline";
+import {
+  type Asset,
+  type AudioItem,
+  type CaptionItem,
+  type GraphicsItem,
+  type ImageItem,
+  itemLength,
+  type Keyframe,
+  type MidiItem,
+  type TimelineItem,
+  transformSchema,
+  type VideoItem,
+} from "./timeline-items";
+import { checkTransitions } from "./timeline-transitions";
+
+const allowedItemKinds = {
+  video: ["video", "image"],
+  audio: ["audio", "midi"],
+  caption: ["caption"],
+  graphics: ["graphics"],
+} as const satisfies Record<Track["kind"], readonly TimelineItem["kind"][]>;
+
+const assetMediaForItem = {
+  video: ["video"],
+  audio: ["audio", "video"],
+  image: ["image"],
+} as const;
+
+export type Path = (string | number)[];
+
+function checkKeyframes(
+  keys: readonly Keyframe[],
+  length: number,
+  path: Path,
+  issue: (message: string, path: Path) => void,
+): void {
+  const last = new Map<string, number>();
+  keys.forEach((key, i) => {
+    const prev = last.get(key.property);
+    if (prev !== undefined && key.frame <= prev) {
+      issue("Keyframe frames must strictly increase per property, in array order", [
+        ...path,
+        i,
+        "frame",
+      ]);
+    }
+    last.set(key.property, key.frame);
+    if (key.frame > length) issue("Keyframe must be within the item", [...path, i, "frame"]);
+    if (!transformSchema.shape[key.property].safeParse(key.value).success) {
+      issue(`Keyframe value is out of range for ${key.property}`, [...path, i, "value"]);
+    }
+    if (key.easing !== undefined && easingSpec(key.easing) === undefined) {
+      issue(`Unknown easing: use one of ${EASING_HELP}`, [...path, i, "easing"]);
+    }
+  });
+}
+
+type ItemContext = {
+  sequenceId: string;
+  sameRate: (time: { rateNumerator: number; rateDenominator: number }) => boolean;
+  assets: ReadonlyMap<string, Asset>;
+  sequenceIds: ReadonlySet<string>;
+  edges: Set<string>;
+  issue: (message: string, path: Path) => void;
+};
+
+function checkAsset(
+  kind: keyof typeof assetMediaForItem,
+  assetId: string,
+  path: Path,
+  ctx: ItemContext,
+): void {
+  const asset = ctx.assets.get(assetId);
+  if (!asset) ctx.issue("Asset does not exist", path);
+  else if (!(assetMediaForItem[kind] as readonly string[]).includes(asset.media)) {
+    ctx.issue(`A ${kind} item cannot use a ${asset.media} asset`, path);
+  }
+}
+
+function checkMediaSource(item: VideoItem | AudioItem, itemPath: Path, ctx: ItemContext): void {
+  if (!ctx.sameRate(item.sourceIn)) {
+    ctx.issue("Item sourceIn must use the sequence rate", [...itemPath, "sourceIn"]);
+  }
+  if (item.source.kind === "asset") {
+    checkAsset(item.kind, item.source.assetId, [...itemPath, "source", "assetId"], ctx);
+  } else if (!ctx.sequenceIds.has(item.source.sequenceId)) {
+    ctx.issue("Nested sequence does not exist", [...itemPath, "source", "sequenceId"]);
+  } else {
+    ctx.edges.add(`${ctx.sequenceId}>${item.source.sequenceId}`);
+  }
+}
+
+function checkVisualKeyframes(
+  item: VideoItem | ImageItem | CaptionItem | GraphicsItem,
+  itemPath: Path,
+  ctx: ItemContext,
+): void {
+  if (!item.keyframes) return;
+  if (item.kind === "video" || item.kind === "image") {
+    item.keyframes.forEach((key, i) => {
+      if (key.property === "opacityPermille") {
+        ctx.issue(
+          "Video and image items can key position, scale and rotation; opacity stays on the transform",
+          [...itemPath, "keyframes", i, "property"],
+        );
+      }
+    });
+  }
+  checkKeyframes(item.keyframes, itemLength(item), [...itemPath, "keyframes"], ctx.issue);
+}
+
+function checkMidi(item: MidiItem, itemPath: Path, issue: ItemContext["issue"]): void {
+  if (item.tempoMap[0]?.tick !== 0) {
+    issue("Tempo map must start at tick 0", [...itemPath, "tempoMap", 0, "tick"]);
+  }
+  for (let p = 1; p < item.tempoMap.length; p++) {
+    if (item.tempoMap[p]!.tick <= item.tempoMap[p - 1]!.tick) {
+      issue("Tempo map ticks must strictly increase", [...itemPath, "tempoMap", p, "tick"]);
+    }
+  }
+  item.notes.forEach((note, n) => {
+    if (note.startTick + note.durationTicks > item.lengthTicks) {
+      issue("MIDI note must end within the item", [...itemPath, "notes", n]);
+    }
+  });
+}
+
+// Per-kind rules; order within each case matches the order issues are reported.
+function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
+  switch (item.kind) {
+    case "video":
+      checkMediaSource(item, itemPath, ctx);
+      checkVisualKeyframes(item, itemPath, ctx);
+      break;
+    case "audio":
+      checkMediaSource(item, itemPath, ctx);
+      if (item.fades && item.fades.inFrames + item.fades.outFrames > itemLength(item)) {
+        ctx.issue("Fades cannot be longer than the item", [...itemPath, "fades"]);
+      }
+      break;
+    case "image":
+      checkVisualKeyframes(item, itemPath, ctx);
+      checkAsset("image", item.assetId, [...itemPath, "assetId"], ctx);
+      break;
+    case "caption":
+      checkVisualKeyframes(item, itemPath, ctx);
+      // No bounds rule: words past a trimmed edge just don't show, so trims never fail.
+      item.words?.forEach((word, w) => {
+        if (w > 0 && word.startFrame < item.words![w - 1]!.startFrame) {
+          ctx.issue("Caption word starts must not go backwards", [...itemPath, "words", w]);
+        }
+      });
+      break;
+    case "graphics":
+      checkVisualKeyframes(item, itemPath, ctx);
+      break;
+    case "midi":
+      checkMidi(item, itemPath, ctx.issue);
+      break;
+  }
+}
+
+export function checkSequence(
+  sequence: Sequence,
+  sequencePath: Path,
+  assets: ReadonlyMap<string, Asset>,
+  sequenceIds: ReadonlySet<string>,
+  edges: Set<string>,
+  issue: (message: string, path: Path) => void,
+): void {
+  const rate = sequence.rate;
+  const sameRate = (time: { rateNumerator: number; rateDenominator: number }) =>
+    time.rateNumerator === rate.numerator && time.rateDenominator === rate.denominator;
+  const audioTrackIds = new Set(sequence.tracks.filter((t) => t.kind === "audio").map((t) => t.id));
+  const ctx: ItemContext = {
+    sequenceId: sequence.id,
+    sameRate,
+    assets,
+    sequenceIds,
+    edges,
+    issue,
+  };
+
+  sequence.tracks.forEach((track, j) => {
+    const trackPath = [...sequencePath, "tracks", j];
+    if (track.kind === "audio" && track.ducking) {
+      track.ducking.sidechainTrackIds.forEach((id, d) => {
+        if (id === track.id || !audioTrackIds.has(id)) {
+          issue("Ducking sidechain must name another audio track in this sequence", [
+            ...trackPath,
+            "ducking",
+            "sidechainTrackIds",
+            d,
+          ]);
+        }
+      });
+    }
+
+    track.items.forEach((item, k) => {
+      const itemPath = [...trackPath, "items", k];
+      const allowed: readonly string[] = allowedItemKinds[track.kind];
+      if (!allowed.includes(item.kind)) {
+        issue(`A ${track.kind} track cannot hold a ${item.kind} item`, [...itemPath, "kind"]);
+      }
+      if (!sameRate(item.range.in)) {
+        issue("Item range must use the sequence rate", [...itemPath, "range"]);
+      }
+
+      checkItem(item, itemPath, ctx);
+    });
+    checkTransitions(track, trackPath, rate, assets, issue);
+  });
+}
+
+export function findCycle(sequences: readonly Sequence[], edges: ReadonlySet<string>): number {
+  const children = new Map<string, string[]>();
+  for (const edge of edges) {
+    const [from, to] = edge.split(">") as [string, string];
+    children.set(from, [...(children.get(from) ?? []), to]);
+  }
+  const state = new Map<string, "visiting" | "done">();
+  const visit = (id: string): boolean => {
+    const seen = state.get(id);
+    if (seen === "visiting") return true;
+    if (seen === "done") return false;
+    state.set(id, "visiting");
+    const cyclic = (children.get(id) ?? []).some(visit);
+    state.set(id, "done");
+    return cyclic;
+  };
+  return sequences.findIndex((sequence) => visit(sequence.id));
+}
