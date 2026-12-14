@@ -927,3 +927,52 @@ describe("transitions", () => {
     expect(planOf([keyed]).videoFilter).toContain("perspective");
   });
 });
+
+describe("pitch and time stretch", () => {
+  const stretched = (extra: Record<string, unknown>): Track => ({
+    id: id(21),
+    kind: "audio",
+    items: [{ ...sound(32, SONG, 30, 90), sourceIn: t(15), ...extra } as TimelineItem],
+  });
+  const compile = (tracks: Track[], prepared?: Map<string, string>) =>
+    compileRenderPlan({
+      project: project(tracks),
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+      ...(prepared ? { stretched: prepared } : {}),
+    });
+
+  test("a stretched item is listed as a job over its source window and blocks the mix until prepared", () => {
+    const p = compile([stretched({ timeRatio: 2, pitchSemitones: 3 })]);
+    expect(p.stretchJobs).toEqual([
+      {
+        itemId: id(32),
+        path: "C:/m/song.wav",
+        sourceInUs: 500_000,
+        sourceLenUs: 1_000_000,
+        outLenUs: 2_000_000,
+        sampleRate: 48_000,
+        params: { pitchSemitones: 3, timeRatio: 2 },
+      },
+    ]);
+    expect(codeOf(() => p.args())).toBe("stretch_not_prepared");
+    expect(codeOf(() => p.measureArgs())).toBe("stretch_not_prepared");
+  });
+
+  test("a prepared stretch is read from 0 for the item's played length", () => {
+    const p = compile([stretched({ pitchSemitones: -2 })], new Map([[id(32), "C:/c/s.wav"]]));
+    expect(p.audio!.inputs).toEqual([
+      ["-vn", "-ss", "0.000000", "-t", "2.000000", "-i", "C:/c/s.wav"],
+    ]);
+    expect(p.args()).toContain("C:/c/s.wav");
+  });
+
+  test("neutral settings add no job", () => {
+    const p = compile([stretched({ pitchSemitones: 0, timeRatio: 1 })]);
+    expect(p.stretchJobs).toEqual([]);
+    expect(p.audio!.inputs[0]).toContain("C:/m/song.wav");
+  });
+});

@@ -21,6 +21,7 @@ import {
   type LoudnessTarget,
 } from "./render-audio";
 import { seconds } from "./render-format";
+import type { StretchParams } from "./stretch";
 import {
   lut3d,
   transitionChains,
@@ -33,13 +34,14 @@ import {
   itemAssetId,
   sequenceEndFrame,
   shortfall,
+  sourceFrames,
   tailHandleFrames,
   transitionWindow,
 } from "./timeline";
 import type { Project, Sequence, TimelineItem, Track, Transition } from "./timeline";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 5;
+export const RENDER_RECIPE_VERSION = 6;
 
 export type RenderQuality = "draft" | "export";
 
@@ -54,7 +56,8 @@ type RenderPlanErrorCode =
   | "missing_media"
   | "empty_sequence"
   | "unknown_sequence"
-  | "not_enough_handle";
+  | "not_enough_handle"
+  | "stretch_not_prepared";
 
 export class RenderPlanError extends Error {
   constructor(
@@ -80,6 +83,17 @@ type ArgsOptions = {
 };
 type MeasureOptions = { keyGainsDb?: readonly number[]; tapPath?: string };
 
+// One stretched audio item: its source window (handles included) and the length it plays over.
+export type StretchJob = {
+  itemId: string;
+  path: string;
+  sourceInUs: number;
+  sourceLenUs: number;
+  outLenUs: number;
+  sampleRate: number;
+  params: StretchParams;
+};
+
 export type RenderPlan = {
   width: number;
   height: number;
@@ -88,6 +102,7 @@ export type RenderPlan = {
   videoFilter: string;
   audio: { inputs: string[][]; filter: string } | null;
   ducks: Duck[];
+  stretchJobs: StretchJob[];
   args(options?: ArgsOptions): string[];
   // Loudness measure run; with tapPath and ducks, also writes the ducking tap there as f32le.
   measureArgs(options?: MeasureOptions): string[] | null;
@@ -103,6 +118,8 @@ type CompileOptions = {
   loudness?: LoudnessTarget;
   // A non-neutral grade as a .cube file; graphics true also grades graphics and captions.
   grade?: { lutPath: string; graphics: boolean } | null;
+  // Prepared stretch output by item id: a WAV of the job's played length, read from 0.
+  stretched?: ReadonlyMap<string, string>;
 };
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
@@ -127,6 +144,7 @@ type CollectedItems = {
   last: string;
   overlays: OverlayItem[];
   audioSources: { trackId: string; source: AudioSource }[];
+  stretchJobs: Omit<StretchJob, "sampleRate">[];
 };
 
 type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
@@ -151,6 +169,7 @@ type Walk = {
   media: ReadonlyMap<string, MediaInfo>;
   rate: Sequence["rate"];
   links: Links;
+  stretched: ReadonlyMap<string, string>;
   // Items already drawn as part of a transition chain.
   drawn: Set<string>;
 };
@@ -233,7 +252,7 @@ function tailFor(walk: Walk, item: TimelineItem, transition: Transition): number
 
 const sourceStartUs = (item: ItemOf<"video" | "audio">, head: number) =>
   rationalTimeToMicroseconds(
-    { ...item.sourceIn, value: item.sourceIn.value - head },
+    { ...item.sourceIn, value: item.sourceIn.value - sourceFrames(item, head) },
     "nearestTiesAwayFromZero",
   );
 
@@ -265,20 +284,47 @@ function soundLink(
   };
 }
 
+function stretchParams(item: ItemOf<"audio">): StretchParams | null {
+  const { pitchSemitones = 0, formant, timeRatio = 1 } = item;
+  if (pitchSemitones === 0 && timeRatio === 1 && (formant?.semitones ?? 0) === 0) return null;
+  return {
+    ...(pitchSemitones !== 0 ? { pitchSemitones } : {}),
+    ...(formant ? { formant } : {}),
+    ...(timeRatio !== 1 ? { timeRatio } : {}),
+  };
+}
+
+// A stretched item plays its prepared file from 0; until then it carries the params and the job.
+function stretchSource(walk: Walk, item: ItemOf<"audio">, source: AudioSource): AudioSource {
+  const params = stretchParams(item);
+  if (!params) return source;
+  const { us } = walk.ctx;
+  const { head, tail } = source.handles ?? { head: 0, tail: 0 };
+  const played = head + item.range.out.value - item.range.in.value + tail;
+  walk.out.stretchJobs.push({
+    itemId: item.id,
+    path: source.path,
+    sourceInUs: source.sourceInUs,
+    sourceLenUs: us(sourceFrames(item, played)),
+    outLenUs: us(item.range.out.value + tail) - us(item.range.in.value - head),
+    params,
+  });
+  const prepared = walk.stretched.get(item.id);
+  return prepared ? { ...source, path: prepared, sourceInUs: 0 } : { ...source, stretch: params };
+}
+
 const collectAudio: Collect<"audio"> = (walk, track, item) => {
   if (!walk.audible(track)) return;
   const { path } = walk.assetFor(requireAssetId(item), "audio", item.id);
-  walk.out.audioSources.push({
-    trackId: track.id,
-    source: {
-      path,
-      range: item.range,
-      gain: item.gainMilliDecibels,
-      ...(item.fades ? { fades: item.fades } : {}),
-      ...(item.voiceCleanup ? { cleanup: true } : {}),
-      ...soundLink(walk, track, item),
-    },
-  });
+  const source: AudioSource = {
+    path,
+    range: item.range,
+    gain: item.gainMilliDecibels,
+    ...(item.fades ? { fades: item.fades } : {}),
+    ...(item.voiceCleanup ? { cleanup: true } : {}),
+    ...soundLink(walk, track, item),
+  };
+  walk.out.audioSources.push({ trackId: track.id, source: stretchSource(walk, item, source) });
 };
 
 // A video item's own sound joins the mix when its track is audible and the file has audio.
@@ -401,6 +447,7 @@ function collectItems(
   project: Project,
   media: ReadonlyMap<string, MediaInfo>,
   ctx: ItemContext,
+  stretched: ReadonlyMap<string, string>,
 ): CollectedItems {
   const { W, H, rateText, dur } = ctx;
   const out: CollectedItems = {
@@ -409,6 +456,7 @@ function collectItems(
     last: "base",
     overlays: [],
     audioSources: [],
+    stretchJobs: [],
   };
   const walk: Walk = {
     ctx,
@@ -418,6 +466,7 @@ function collectItems(
     media,
     rate: sequence.rate,
     links: trackLinks({ id: "", kind: "caption", items: [] }),
+    stretched,
     drawn: new Set(),
   };
   for (const track of sequence.tracks) {
@@ -482,7 +531,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
 
   const lut = options.grade?.lutPath ?? null;
   const ctx = { W, H, rateText, quality, us, dur, lut };
-  const collected = collectItems(sequence, project, media, ctx);
+  const collected = collectItems(sequence, project, media, ctx, options.stretched ?? new Map());
   const { inputs, chains, overlays, audioSources } = collected;
   let last = collected.last;
   let graphics: GraphicsInput | null = null;
@@ -501,6 +550,18 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const audioBase = inputs.length;
   const audioOptions = { base: audioBase, json: false, loudness, dur };
   const audio = compileAudio(audioSources, sequence, audioOptions);
+  const stretchJobs = collected.stretchJobs.map((job) => ({
+    ...job,
+    sampleRate: sequence.audioSampleRate,
+  }));
+  const requirePrepared = () => {
+    const pending = audioSources.find(({ source }) => source.stretch);
+    if (pending)
+      throw new RenderPlanError(
+        "stretch_not_prepared",
+        `audio item ${pending.source.id} needs its pitch/time stretch prepared before mixing`,
+      );
+  };
 
   return {
     width: W,
@@ -510,7 +571,9 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     videoFilter,
     audio,
     ducks: audio?.ducks ?? [],
+    stretchJobs,
     args({ measured, threads, keyGainsDb } = {}) {
+      requirePrepared();
       const a =
         measured || keyGainsDb?.some((g) => g !== 0)
           ? compileAudio(audioSources, sequence, { ...audioOptions, measured, keyGainsDb })
@@ -542,6 +605,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
       ];
     },
     measureArgs({ keyGainsDb, tapPath } = {}) {
+      requirePrepared();
       const tap = !!tapPath && (audio?.ducks.length ?? 0) > 0;
       const a = compileAudio(audioSources, sequence, {
         ...audioOptions,

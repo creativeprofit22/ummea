@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Sequence, Track } from "./timeline";
 import type { Path } from "./timeline-check";
-import { type Asset, int, itemLength, type TimelineItem } from "./timeline-items";
+import { type Asset, int, itemLength, sourceFrames, type TimelineItem } from "./timeline-items";
 
 // FFmpeg xfade names present in 6.1 too (CI runs Ubuntu's FFmpeg); directions are in the name.
 export const TRANSITION_KINDS = [
@@ -55,7 +55,9 @@ export function tailHandleFrames(
   const frames = Number(
     (BigInt(durationUs) * BigInt(rate.numerator)) / (BigInt(rate.denominator) * 1_000_000n),
   );
-  return Math.max(0, frames - item.sourceIn.value - itemLength(item));
+  const spare = frames - item.sourceIn.value - sourceFrames(item, itemLength(item));
+  const ratio = item.kind === "audio" ? (item.timeRatio ?? 1) : 1;
+  return Math.max(0, Math.floor(spare * ratio));
 }
 
 export const shortfall = (need: number, have: number, side: "before" | "after", itemId: string) =>
@@ -121,8 +123,11 @@ function checkHandles(
   ctx: { rate: Sequence["rate"]; assets: ReadonlyMap<string, Asset>; path: Path; issue: Report },
 ): void {
   const { head, tail } = window;
-  if (isPlayable(to) && to.sourceIn.value < head) {
-    ctx.issue(shortfall(head, to.sourceIn.value, "before", to.id), ctx.path);
+  if (isPlayable(to)) {
+    // Spare source before the in point, in timeline frames (stretched audio plays it longer).
+    const ratio = to.kind === "audio" ? (to.timeRatio ?? 1) : 1;
+    const have = Math.floor(to.sourceIn.value * ratio);
+    if (have < head) ctx.issue(shortfall(head, have, "before", to.id), ctx.path);
   }
   if (!isPlayable(from) || from.source.kind !== "asset") return;
   const have = tailHandleFrames(from, ctx.assets.get(from.source.assetId)?.durationUs, ctx.rate);

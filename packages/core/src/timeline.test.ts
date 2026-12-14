@@ -6,6 +6,7 @@ import {
   sequenceEndFrame,
   type Project,
 } from "./index";
+import { tailHandleFrames } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number, num = 30, den = 1) => ({
@@ -233,6 +234,43 @@ describe("timeline project schema", () => {
     expect(
       firstPath(mutate((p) => (p.sequences[0].tracks[1].items[0].voiceCleanup = "on"))),
     ).toEqual(["sequences", 0, "tracks", 1, "items", 0, "voiceCleanup"]);
+  });
+
+  test("audio items take pitchSemitones, formant and timeRatio within finite bounds", () => {
+    const at = ["sequences", 0, "tracks", 1, "items", 0];
+    const set = (key: string, value: unknown) =>
+      mutate((p) => (p.sequences[0].tracks[1].items[0][key] = value));
+    const ok = mutate((p) =>
+      Object.assign(p.sequences[0].tracks[1].items[0], {
+        pitchSemitones: -24,
+        formant: { semitones: 3, compensate: true },
+        timeRatio: 2.5,
+      }),
+    );
+    expect(projectSchema.safeParse(ok).success).toBe(true);
+    expect(firstPath(set("pitchSemitones", 49))).toEqual([...at, "pitchSemitones"]);
+    expect(firstPath(set("timeRatio", 0))).toEqual([...at, "timeRatio"]);
+    expect(firstPath(set("formant", { semitones: 2 }))).toEqual([...at, "formant", "compensate"]);
+    expect(firstPath(mutate((p) => (p.sequences[0].tracks[0].items[0].timeRatio = 2)))).toEqual([
+      "sequences",
+      0,
+      "tracks",
+      0,
+      "items",
+      0,
+    ]);
+  });
+
+  test("a stretched audio item's tail handle is counted in timeline frames", () => {
+    const item = projectSchema.parse(
+      mutate((p) => (p.sequences[0].tracks[1].items[0].timeRatio = 2)),
+    ).sequences[0]!.tracks[1]!.items[0]!;
+    if (item.kind !== "audio") throw new Error("fixture");
+    const length = item.range.out.value - item.range.in.value;
+    const sourceUs = ((item.sourceIn.value + length / 2 + 30) / 30) * 1_000_000;
+    expect(tailHandleFrames(item, sourceUs, { numerator: 30, denominator: 1 })).toBe(60);
+    delete item.timeRatio;
+    expect(tailHandleFrames(item, sourceUs, { numerator: 30, denominator: 1 })).toBe(0);
   });
 
   test("rejects unknown fields, including any audio role", () => {
@@ -626,6 +664,25 @@ describe("transitions", () => {
         message: `Transition needs 8 frames of source before item ${B}'s in point; it has 3 (5 short)`,
       },
     ]);
+  });
+
+  test("counts a stretched audio item's head handle in timeline frames", () => {
+    const fadeOnAudio = (ratio: number) =>
+      withCut((p) => {
+        const track = p.sequences[0].tracks[0];
+        track.kind = "audio";
+        for (const item of track.items) {
+          item.kind = "audio";
+          delete item.transform;
+        }
+        track.items[1].sourceIn = t(10);
+        track.items[1].timeRatio = ratio;
+        track.transitions[0].kind = "fade";
+      });
+    expect(issues(fadeOnAudio(0.5)).map((i) => i.message)).toEqual([
+      `Transition needs 8 frames of source before item ${B}'s in point; it has 5 (3 short)`,
+    ]);
+    expect(projectSchema.safeParse(fadeOnAudio(2)).success).toBe(true);
   });
 
   test("checks the tail handle when the asset knows its length", () => {

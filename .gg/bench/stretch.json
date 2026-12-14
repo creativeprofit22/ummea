@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "ffmpeg-asetrate-atempo", "command": "bash", "args": ["-c", "bun scripts/stretch-bench.ts --ffmpeg"] },
+    { "name": "signalsmith-wasm", "command": "bash", "args": ["-c", "bun scripts/stretch-bench.ts"] }
+  ],
+  "items": ["song-180s-stereo-48k-+3st-x1.1"],
+  "metric": "stretchMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

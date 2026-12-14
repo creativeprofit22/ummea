@@ -50,6 +50,11 @@ describe("video agent prompt", () => {
     );
   });
 
+  it("names the pitch and time stretch properties", () => {
+    for (const key of ["pitchSemitones", "formant", "timeRatio"])
+      expect(VIDEO_AGENT_PROMPT).toContain(key);
+  });
+
   it("names the voiceCleanup property so the agent can reach it", () => {
     expect(VIDEO_AGENT_PROMPT).toContain("voiceCleanup");
   });

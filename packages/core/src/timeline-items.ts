@@ -86,6 +86,14 @@ const audioItemSchema = z
     gainMilliDecibels: itemGainMilliDecibelsSchema,
     fades: z.object({ inFrames: nonNegativeInt, outFrames: nonNegativeInt }).strict().optional(),
     voiceCleanup: z.boolean().optional(),
+    // Signalsmith Stretch: pitch and length change independently; bounds only keep the maths finite.
+    pitchSemitones: z.number().min(-48).max(48).optional(),
+    formant: z
+      .object({ semitones: z.number().min(-48).max(48), compensate: z.boolean() })
+      .strict()
+      .optional(),
+    // Played length / source length: 2 plays the source over twice as many frames.
+    timeRatio: z.number().min(0.1).max(10).optional(),
   })
   .strict();
 
@@ -214,6 +222,12 @@ export type MidiItem = z.infer<typeof midiItemSchema>;
 export type TimelineItem = z.infer<typeof timelineItemSchema>;
 
 export const itemLength = (item: TimelineItem) => item.range.out.value - item.range.in.value;
+
+// Source frames played over `frames` timeline frames (differs only for time-stretched audio).
+export const sourceFrames = (item: TimelineItem, frames: number) =>
+  item.kind === "audio" && item.timeRatio !== undefined
+    ? Math.round(frames / item.timeRatio)
+    : frames;
 
 // The asset an item plays, or null for items without media and nested-sequence sources.
 export function itemAssetId(item: TimelineItem): string | null {

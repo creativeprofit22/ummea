@@ -3,6 +3,7 @@ import { sampleKeyframes } from "./keyframes";
 import { frameRangeSchema, rationalTimeSchema } from "./time-schema";
 import {
   projectSchema,
+  sourceFrames,
   timelineItemSchema,
   trackSchema,
   transitionSchema,
@@ -255,7 +256,7 @@ function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
     out: { ...item.range.out, value: start + to },
   };
   if (next.kind === "video" || next.kind === "audio") {
-    next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + from };
+    next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + sourceFrames(item, from) };
   }
   if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
   if (next.kind === "caption" && next.words) {

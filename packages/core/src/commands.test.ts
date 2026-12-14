@@ -440,6 +440,16 @@ describe("splitItem and rippleDelete", () => {
     ]);
   });
 
+  test("split of a time-stretched sound moves sourceIn by source frames", () => {
+    const original = project();
+    const song = trackOf(original, A1).items[0]!;
+    if (song.kind === "audio") song.timeRatio = 2;
+    const result = undoes(original, [split(SONG, 30)]);
+    const [left, right] = trackOf(result, A1).items;
+    expect(left).toMatchObject({ range: range(0, 30), sourceIn: t(0), timeRatio: 2 });
+    expect(right).toMatchObject({ range: range(30, 60), sourceIn: t(15), timeRatio: 2 });
+  });
+
   test("split keeps each audio fade on its own end", () => {
     const original = project();
     const song = trackOf(original, A1).items[0]!;

@@ -57,7 +57,7 @@ export {
   captionWordStates,
   DEFAULT_CAPTION_LOOK,
 } from "./caption-style";
-export type { RenderPlan, RenderQuality } from "./render-plan";
+export type { RenderPlan, RenderQuality, StretchJob } from "./render-plan";
 export {
   RENDER_RECIPE_VERSION,
   RenderPlanError,
@@ -127,3 +127,5 @@ export {
   summarizeFillers,
   toSpeechWords,
 } from "./transcript-cuts";
+export type { StretchParams } from "./stretch";
+export { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote, stretchedLength } from "./stretch";

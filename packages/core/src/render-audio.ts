@@ -2,6 +2,7 @@
 // from supa 7de30c35 packages/video-render/src/audio-mix.ts and ducking-intent.ts.
 import { DUCK_RATIO, REFERENCE_SPEECH_DBFS, TAP_SAMPLE_RATE, TAP_WINDOW_SAMPLES } from "./ducking";
 import { seconds, volume } from "./render-format";
+import type { StretchParams } from "./stretch";
 import type { StylePreset } from "./style-preset";
 import { framesToMicroseconds, type FrameRange } from "./time";
 import type { Sequence } from "./timeline";
@@ -108,6 +109,8 @@ export type AudioSource = {
   handles?: { head: number; tail: number };
   crossfadeNext?: string;
   cleanup?: boolean;
+  // Pitch/time still to apply: set until the render prepares the stretched file.
+  stretch?: StretchParams;
 };
 
 type AudioOptions = {

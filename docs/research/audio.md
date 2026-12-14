@@ -4,7 +4,7 @@ Researched 2026-12-13 with /steroids, then /research2 in decision mode. Research
 
 Local source: supa-video-produzah at `7de30c35` (cited as `7de30c35:<path>`; the commit is on `origin/main`). At research time ummea had no audio code.
 
-Status 2026-12-13: ducking (a `ducking` setting on audio tracks; `sidechaincompress`, depth becomes compressor settings) and two-pass loudness (`loudnorm` measure, then apply, or a fixed gain plus `alimiter` when `loudnorm` can't reach the target) are built in `packages/core/src/render-audio.ts`, with the measure passes in `apps/desktop/src/bun/render.ts`. Key calibration is built too: up to 3 measure passes step each duck's key gain until the measured dip matches the asked depth (`packages/core/src/ducking.ts`); a missed dip only adds an advice note. An optional `voiceCleanup` item setting adds `highpass` plus `afftdn`. Loudness and silence analysis (`ebur128`, `silencedetect`) is in `apps/desktop/src/bun/analyse.ts`. Not started: pitch and time (Signalsmith), stems, tone score, SFX cues, key/tempo/onset analysis, Beat This!, music join.
+Status 2026-12-13: ducking (a `ducking` setting on audio tracks; `sidechaincompress`, depth becomes compressor settings) and two-pass loudness (`loudnorm` measure, then apply, or a fixed gain plus `alimiter` when `loudnorm` can't reach the target) are built in `packages/core/src/render-audio.ts`, with the measure passes in `apps/desktop/src/bun/render.ts`. Key calibration is built too: up to 3 measure passes step each duck's key gain until the measured dip matches the asked depth (`packages/core/src/ducking.ts`); a missed dip only adds an advice note. An optional `voiceCleanup` item setting adds `highpass` plus `afftdn`. Loudness and silence analysis (`ebur128`, `silencedetect`) is in `apps/desktop/src/bun/analyse.ts`. Pitch and time are built (AUDIO-2, 2026-12-14): audio items take `pitchSemitones`, `formant` and `timeRatio`, and render runs each such item through Signalsmith Stretch before mixing (`packages/core/src/stretch.ts`, `prepareStretch` in `apps/desktop/src/bun/render.ts`), cached as float WAVs. Not started: stems, tone score, SFX cues, key/tempo/onset analysis, Beat This!, music join.
 
 ## Decision
 
@@ -169,9 +169,10 @@ Save with /unbox2 learn.
 
 ## Open items (need a local test in a later phase)
 
-- Signalsmith WASM module loading and running under Bun on Windows; if not, build and pin the command-line tool.
-- Signalsmith output identical byte for byte across runs and between the webview and Bun.
-- Signalsmith quality on percussive hits at large shifts (±12) versus supa's resample; speed on 3-minute stereo songs, measured with `/bench`.
+- Answered (AUDIO-2): the WASM route was chosen and runs under Bun on Windows. The pinned release file `web/release/SignalsmithStretch.mjs` (88061fd4) loads in Bun once the AudioWorklet wrapper is dropped; `scripts/vendor-stretch.ts` keeps only the Emscripten factory, hash-checks it and writes `packages/core/vendor/signalsmith-stretch/`. Why WASM over the command-line tool: no C++ compiler or hosted binary needed, the seed can be fixed in JS, the same module can later run in the webview preview, and WASM float maths is the same on every machine.
+- Answered (AUDIO-2), Bun side: output is byte-identical across runs. The library seeds random phases from `std::random_device` (used when a block's time factor goes above 2); the vendored module swaps its `crypto.getRandomValues` source for a fixed-seed generator and each call gets a fresh instance. Long files are processed in about 1 s chunks of one continuous stream, so there are no tile seams. Still open: byte equality between the webview and Bun (needs the preview phase).
+- Answered (AUDIO-2), speed: a 3-minute stereo song at +3 st and x1.1 takes 5.12 s (`docs/benchmarks/audio.md`). Still open: quality on percussive hits at large shifts (±12) versus supa's resample.
+- FFmpeg `atempo` is not used for stretch; it stays reserved as the speech-speed fallback. No GPL or LGPL code is linked or bundled: Signalsmith is MIT, and FFmpeg still runs as a separate program.
 - ElevenLabs stem-separation API price, stem names in the ZIP, and length limits; kie.ai price per `type` and whether `audio_url` needs a public upload.
 - Licence of the Spleeter, vocal-remover and HTDemucs ONNX weight files actually downloaded.
 - Beat This! speed on this PC through the ported binary (CPU and CUDA).
