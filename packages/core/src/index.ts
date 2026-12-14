@@ -71,3 +71,28 @@ export {
   parseCube,
   writeCube,
 } from "./lut";
+export type {
+  Candidate,
+  CutCandidate,
+  CutItem,
+  FillerRange,
+  SpeechSnapPlan,
+  SpeechWord,
+  TranscriptWord,
+} from "./transcript-cuts";
+export {
+  LONG_PAUSE_US,
+  alignScript,
+  alignScriptTokens,
+  cutCandidates,
+  detectFillerRanges,
+  findCandidates,
+  findPauses,
+  findRetakes,
+  frameForSpeechTime,
+  normalizeToken,
+  planSpeechSnap,
+  speechBoundaryAt,
+  summarizeFillers,
+  toSpeechWords,
+} from "./transcript-cuts";
