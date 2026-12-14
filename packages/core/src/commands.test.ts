@@ -631,6 +631,29 @@ describe("splitItem and rippleDelete", () => {
     expect(transitionIds(result, V1)).toEqual([]);
   });
 
+  test("ripple delete leaves items before the cut alone and drops only the transition into a trimmed head", () => {
+    const original = withCut();
+    const result = undoes(original, [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [V1], startFrame: 120, endFrame: 130 },
+    ]);
+    expect(spans(result, V1)).toEqual([
+      [0, 90],
+      [90, 120],
+      [120, 140],
+    ]);
+    expect(trackOf(result, V1).items.slice(0, 2)).toEqual(trackOf(original, V1).items.slice(0, 2));
+    expect(trackOf(result, V1).items[2]).toMatchObject({ id: THIRD, sourceIn: t(40) });
+    expect(transitionIds(result, V1)).toEqual([TR]);
+  });
+
+  test("ripple delete past the last item changes nothing", () => {
+    const original = withCut();
+    const result = undoes(original, [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [V1, A1], startFrame: 200, endFrame: 210 },
+    ]);
+    expect(result).toEqual(original);
+  });
+
   test.each([
     ["an empty range", { startFrame: 30, endFrame: 30, trackIds: [V1] }, "invalid_command"],
     ["repeated tracks", { startFrame: 0, endFrame: 10, trackIds: [V1, V1] }, "invalid_command"],
