@@ -504,6 +504,49 @@ describe("video tools", () => {
     journal.close();
   });
 
+  // Regression: the tool once forwarded a hand-picked slice of the preset and dropped the caption look.
+  test("motion_preset moves a caption in the box of the run's style preset", async () => {
+    const captionMoves = async (style: typeof DEFAULT_STYLE_PRESET) => {
+      const { call, journal } = setup({ style });
+      await call("edit_timeline", {
+        commands: [
+          {
+            type: "addTrack",
+            sequenceId: SEQ,
+            index: 0,
+            track: { id: id(22), kind: "caption", items: [] },
+          },
+          {
+            type: "addItem",
+            sequenceId: SEQ,
+            trackId: id(22),
+            index: 0,
+            item: { id: id(32), kind: "caption", range: { in: t(0), out: t(60) }, text: "Hello" },
+          },
+        ],
+      });
+      const done = await call("motion_preset", {
+        sequenceId: SEQ,
+        itemId: id(32),
+        entrance: "cursorDrag",
+        exit: "none",
+      });
+      expect(done.content).toStartWith("Done.");
+      const item = journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items[0]!;
+      journal.close();
+      return ((item as { keyframes?: { property: string }[] }).keyframes ?? []).filter(
+        (k) => k.property === "positionYPermille",
+      );
+    };
+    const top = {
+      ...DEFAULT_STYLE_PRESET,
+      captionLook: { ...DEFAULT_STYLE_PRESET.captionLook, position: "top" as const },
+    };
+    const bottom = await captionMoves(DEFAULT_STYLE_PRESET);
+    expect(bottom.length).toBeGreaterThan(0);
+    expect(await captionMoves(top)).not.toEqual(bottom);
+  });
+
   test("a punch-in with nothing to zoom says why instead of a bare empty edit", async () => {
     const { call, journal } = setup();
     await call("edit_timeline", { commands: placeClip(30) });

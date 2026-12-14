@@ -270,7 +270,7 @@ const clip = (length: number): TimelineItem => ({
   transform: identity,
   gainMilliDecibels: 0,
 });
-const style = DEFAULT_STYLE_PRESET.motion;
+const style = DEFAULT_STYLE_PRESET;
 const keysOf = (p: Project, n = 0) =>
   (p.sequences[0]!.tracks[0]!.items[n] as { keyframes?: Keyframe[] }).keyframes ?? [];
 

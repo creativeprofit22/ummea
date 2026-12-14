@@ -5,7 +5,6 @@
 // Advice and defaults only: callers may pick any preset or "none".
 import { z } from "zod";
 import { CommandError, type Command } from "./commands";
-import { DEFAULT_CAPTION_LOOK } from "./caption-style";
 import { captionBox, captionLookFor } from "./draw";
 import { easeBetween } from "./motion";
 import { transformAt } from "./keyframes";
@@ -329,15 +328,14 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
 }
 
 // The box the preset moves: the graphics layers' bounds, the caption band, or the whole frame.
-function pictureBox(item: TimelineItem, W: number, H: number, style: MotionPresetStyle): PixelBox {
+function pictureBox(
+  item: TimelineItem,
+  W: number,
+  H: number,
+  style: ReadonlyStylePreset,
+): PixelBox {
   if (item.kind === "caption")
-    return captionBox(
-      W,
-      H,
-      captionLookFor(item, style.captionLook ?? DEFAULT_CAPTION_LOOK),
-      style.type,
-      style.layout,
-    );
+    return captionBox(W, H, captionLookFor(item, style.captionLook), style.type, style.layout);
   if (item.kind !== "graphics" || item.layers.length === 0)
     return { x: 0, y: 0, width: W, height: H };
   const l = Math.min(...item.layers.map((g) => g.box.xPermille));
@@ -395,15 +393,6 @@ function mergeKeys(
   return keys;
 }
 
-type MotionPresetStyle = {
-  readonly entrance: MotionPresetChoice;
-  readonly exit: MotionPresetChoice;
-  // Render draws captions with these; without them the caption box uses the defaults.
-  readonly captionLook?: ReadonlyStylePreset["captionLook"] | undefined;
-  readonly type?: ReadonlyStylePreset["type"] | undefined;
-  readonly layout?: ReadonlyStylePreset["layout"] | undefined;
-};
-
 // One setProperty command giving the item an entrance and/or exit. Unset choices come from the
 // style preset; "none" skips one. Existing keys outside the entrance/exit windows stay, and each
 // preset settles onto the existing animation at its window edge.
@@ -411,7 +400,8 @@ export function motionPresetCommands(
   sequence: Sequence,
   itemId: string,
   choice: { entrance?: MotionPresetChoice | undefined; exit?: MotionPresetChoice | undefined },
-  style: MotionPresetStyle,
+  // The whole preset, so the box always matches what render draws (no hand-picked groups).
+  style: ReadonlyStylePreset,
 ): Command[] {
   const item = sequence.tracks.flatMap((t) => t.items).find((i) => i.id === itemId);
   if (!item) throw new CommandError("unknown_item", `Item ${itemId} does not exist`);
@@ -426,8 +416,8 @@ export function motionPresetCommands(
   const W = sequence.width;
   const H = sequence.height;
   const box = pictureBox(item, W, H, style);
-  const entrance = choice.entrance ?? style.entrance;
-  const exit = choice.exit ?? style.exit;
+  const entrance = choice.entrance ?? style.motion.entrance;
+  const exit = choice.exit ?? style.motion.exit;
   const length = item.range.out.value - item.range.in.value;
   const base = { box, frame: { width: W, height: H }, rate: sequence.rate, length };
   const inFrames = entrance === "none" ? -1 : motionPresetFrames(entrance, sequence.rate);

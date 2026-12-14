@@ -6,8 +6,12 @@ import type { Keyframe, Sequence, TimelineItem } from "./timeline";
 
 export type PunchInOptions = { zoomPermille?: number; rampFrames?: number; easing?: string };
 
-export const PUNCH_IN = { defaultZoom: 1100, minZoom: 1000, maxZoom: 2000 } as const;
-const MIN_SEGMENT_SECONDS = 0.1;
+export const PUNCH_IN = {
+  defaultZoom: 1100,
+  minZoom: 1000,
+  maxZoom: 2000,
+  minSegmentS: 0.1,
+} as const;
 const HOLD = "steps(1)";
 const SCALES = ["scaleXPermille", "scaleYPermille"] as const;
 
@@ -39,7 +43,7 @@ function zoomedSegments(sequence: Sequence, cutFrames: readonly number[], end: n
     .filter((f) => f > 0 && f < end)
     .sort((a, b) => a - b);
   const bounds = [0, ...cuts, end];
-  const minFrames = (MIN_SEGMENT_SECONDS * sequence.rate.numerator) / sequence.rate.denominator;
+  const minFrames = (PUNCH_IN.minSegmentS * sequence.rate.numerator) / sequence.rate.denominator;
   const zoomed: [number, number][] = [];
   for (let i = 1; i < bounds.length - 1; i += 2) {
     const [a, b] = [bounds[i]!, bounds[i + 1]!];

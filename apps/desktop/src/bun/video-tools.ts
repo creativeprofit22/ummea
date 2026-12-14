@@ -465,7 +465,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       const commands = punchInCommands(sequence, trackId, cutFrames, options);
       if (commands.length > 0) return commands;
       throw new Error(
-        `Nothing to zoom: zoomPermille must be above ${PUNCH_IN.minZoom}, and at least one zoomed segment (every other one between cuts) must last 0.1 s or more and cover a video or image item on the track.`,
+        `Nothing to zoom: zoomPermille must be above ${PUNCH_IN.minZoom}, and at least one zoomed segment (every other one between cuts) must last ${PUNCH_IN.minSegmentS} s or more and cover a video or image item on the track.`,
       );
     },
   });
@@ -485,17 +485,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       const sequence = resolveSequence(project, sequenceId);
       if (!sequence.tracks.some((t) => t.items.some((i) => i.id === itemId)))
         throw new Error(notFound("item", `${itemId} in sequence ${sequenceId}`));
-      return motionPresetCommands(
-        sequence,
-        itemId,
-        { entrance, exit },
-        {
-          ...style.motion,
-          captionLook: style.captionLook,
-          type: style.type,
-          layout: style.layout,
-        },
-      );
+      return motionPresetCommands(sequence, itemId, { entrance, exit }, style);
     },
   });
 
