@@ -2,12 +2,17 @@
 # Type-check and test only the workspaces touched by this push.
 dirs=$(bun scripts/changed.ts) || {
   echo "pre-push: changed.ts failed; checking all workspaces." >&2
-  dirs=$(ls -d apps/*/ packages/*/ 2>/dev/null | sed 's:/$::'; echo scripts)
+  # Same rule as changed.ts: only folders with a package.json are workspaces.
+  dirs=$(for d in apps/*/ packages/*/; do [ -f "${d}package.json" ] && echo "${d%/}"; done; echo scripts)
 }
 [ -z "$dirs" ] && { echo "pre-push: no package changes."; exit 0; }
 for dir in $dirs; do
   echo "pre-push: $dir"
-  # scripts/ has no package.json, so no typecheck task.
-  [ "$dir" = scripts ] || bun run --cwd "$dir" typecheck || exit 1
+  # scripts/ has no package.json, so typecheck it with its own tsconfig.
+  if [ "$dir" = scripts ]; then
+    bunx --minimum-release-age=172800 tsc --noEmit -p scripts || exit 1
+  else
+    bun run --cwd "$dir" typecheck || exit 1
+  fi
   bun test "$dir" || exit 1
 done
