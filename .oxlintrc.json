@@ -3,5 +3,11 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/build/**", ".gg/**"]
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    ".gg/**",
+    "packages/core/vendor/**"
+  ]
 }

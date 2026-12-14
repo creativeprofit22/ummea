@@ -1,4 +1,4 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [".gg/**", "bun.lock"]
+  "ignorePatterns": [".gg/**", "bun.lock", "packages/core/vendor/**"]
 }
