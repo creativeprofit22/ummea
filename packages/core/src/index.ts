@@ -34,7 +34,7 @@ export {
 } from "./render-plan";
 export type { LoudnessMeasured } from "./render-audio";
 export { parseLoudnorm } from "./render-audio";
-export type { MotionBlur, ReadonlyStylePreset } from "./style-preset";
+export type { Grade, MotionBlur, Palette, ReadonlyStylePreset } from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
   NO_MOTION_BLUR,
@@ -47,3 +47,5 @@ export { PUNCH_IN, punchInCommands } from "./punch-in";
 export { MOTION_PRESET_NAMES, motionChoiceSchema, motionPresetCommands } from "./motion-presets";
 export type { FontFamily, TypeRole, TypeScale } from "./type-scale";
 export { BUNDLED_FONT_FAMILIES, TYPE_ROLES, fontFamilySchema, typeSize } from "./type-scale";
+export type { Cube } from "./lut";
+export { GRADE_LUT_SIZE, gradeToCube, parseCube, writeCube } from "./lut";

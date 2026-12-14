@@ -110,3 +110,55 @@ describe("type group", () => {
     expect(() => resolveStylePreset({ type: { baseWide: -1 } })).toThrow();
   });
 });
+
+describe("colour group", () => {
+  test("the default grade is neutral and parses", () => {
+    expect(resolveStylePreset().colour.grade).toEqual({
+      exposure: 0,
+      contrast: 0,
+      saturation: 0,
+      temperature: 0,
+      tint: 0,
+      shadows: 0,
+      highlights: 0,
+      cubeIntensity: 1,
+    });
+  });
+
+  test("overriding one colour or one grade field keeps the rest", () => {
+    const s = resolveStylePreset({
+      colour: { palette: { accent: "#00FF88" }, grade: { exposure: 0.5 } },
+    });
+    expect(s.colour.palette).toEqual({ ...DEFAULT_STYLE_PRESET.colour.palette, accent: "#00FF88" });
+    expect(s.colour.grade).toEqual({ ...DEFAULT_STYLE_PRESET.colour.grade, exposure: 0.5 });
+  });
+
+  test("a value that is not a colour is rejected naming it", () => {
+    const message = (palette: Record<string, string>) =>
+      stylePresetSchema.safeParse({
+        ...DEFAULT_STYLE_PRESET,
+        colour: { ...DEFAULT_STYLE_PRESET.colour, palette },
+      }).error?.issues[0]?.message;
+    const palette = DEFAULT_STYLE_PRESET.colour.palette;
+    expect(message({ ...palette, ink: "red" })).toBe('not a colour: "red" (expected #rrggbb)');
+    expect(message({ ...palette, bg: "#12345" })).toBe('not a colour: "#12345" (expected #rrggbb)');
+    expect(() => resolveStylePreset({ colour: { palette: { ink: "red" } } })).toThrow();
+  });
+
+  test("an unknown key inside colour is rejected, not dropped", () => {
+    const typo = { colour: { pallete: { ink: "#000000" } } } as unknown as Parameters<
+      typeof resolveStylePreset
+    >[0];
+    expect(() => resolveStylePreset(typo)).toThrow(/pallete/);
+  });
+
+  test("impossible grade values are rejected", () => {
+    expect(() => resolveStylePreset({ colour: { grade: { cubeIntensity: 1.5 } } })).toThrow();
+    expect(() => resolveStylePreset({ colour: { grade: { saturation: -2 } } })).toThrow();
+  });
+
+  test("an extreme but valid grade is accepted", () => {
+    const g = resolveStylePreset({ colour: { grade: { exposure: 6, contrast: 3 } } }).colour.grade;
+    expect(g).toMatchObject({ exposure: 6, contrast: 3 });
+  });
+});

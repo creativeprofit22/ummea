@@ -86,6 +86,32 @@ const typeSchema = z
   })
   .strict();
 
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, {
+  error: (iss) => `not a colour: ${JSON.stringify(iss.input)} (expected #rrggbb)`,
+});
+
+const paletteSchema = z
+  .object({ bg: hex, surface: hex, ink: hex, sub: hex, accent: hex, accent2: hex })
+  .strict();
+
+// Only impossible values are rejected; extreme grades are a creative choice and just clamp (lut.ts).
+const gradeSchema = z
+  .object({
+    exposure: z.number(), // stops
+    // -1 is flat (contrast) or grey (saturation); below that the maths inverts.
+    contrast: z.number().min(-1),
+    saturation: z.number().min(-1),
+    temperature: z.number(),
+    tint: z.number(),
+    shadows: z.number(),
+    highlights: z.number(),
+    cubePath: z.string().min(1).optional(),
+    cubeIntensity: z.number().min(0).max(1),
+  })
+  .strict();
+
+const colourSchema = z.object({ palette: paletteSchema, grade: gradeSchema }).strict();
+
 export const stylePresetSchema = z
   .object({
     pacing: pacingSchema,
@@ -93,21 +119,29 @@ export const stylePresetSchema = z
     mix: mixSchema,
     motion: motionSchema,
     type: typeSchema,
+    colour: colourSchema,
   })
   .strict();
 
 export type StylePreset = z.infer<typeof stylePresetSchema>;
 export type TypeStyle = StylePreset["type"];
+export type Palette = StylePreset["colour"]["palette"];
+export type Grade = StylePreset["colour"]["grade"];
+type Nested = "type" | "colour";
 export type StylePresetOverrides = {
-  [K in Exclude<keyof StylePreset, "type">]?: Partial<StylePreset[K]>;
-} & { type?: Partial<Omit<TypeStyle, "roles">> & { roles?: Partial<TypeStyle["roles"]> } };
+  [K in Exclude<keyof StylePreset, Nested>]?: Partial<StylePreset[K]>;
+} & {
+  type?: Partial<Omit<TypeStyle, "roles">> & { roles?: Partial<TypeStyle["roles"]> };
+  colour?: { palette?: Partial<Palette>; grade?: Partial<Grade> };
+};
 
 export type ReadonlyStylePreset = {
-  readonly [K in Exclude<keyof StylePreset, "type">]: Readonly<StylePreset[K]>;
+  readonly [K in Exclude<keyof StylePreset, Nested>]: Readonly<StylePreset[K]>;
 } & {
   readonly type: Readonly<Omit<TypeStyle, "roles">> & {
     readonly roles: Readonly<TypeStyle["roles"]>;
   };
+  readonly colour: { readonly palette: Readonly<Palette>; readonly grade: Readonly<Grade> };
 };
 
 // Frozen at runtime; change values through resolveStylePreset instead.
@@ -160,6 +194,27 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
     displayTrackingPercent: -2,
     smallTrackingPercent: 4,
   }),
+  colour: Object.freeze({
+    palette: Object.freeze({
+      bg: "#0b0b0c",
+      surface: "#1a1a1d",
+      ink: "#f5f5f2",
+      sub: "#a1a1a6",
+      accent: "#ff5a36",
+      accent2: "#3d7bff",
+    }),
+    // Neutral: gradeToCube gives an identity LUT.
+    grade: Object.freeze({
+      exposure: 0,
+      contrast: 0,
+      saturation: 0,
+      temperature: 0,
+      tint: 0,
+      shadows: 0,
+      highlights: 0,
+      cubeIntensity: 1,
+    }),
+  }),
 });
 
 // Drops undefined entries so "not set" keeps the base value instead of failing the parse.
@@ -176,7 +231,7 @@ export function resolveStylePreset(
   const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
   if (unknown.length > 0) {
     throw new Error(
-      `unknown style preset group: ${unknown.join(", ")} (expected pacing, caption, mix, motion or type)`,
+      `unknown style preset group: ${unknown.join(", ")} (expected ${Object.keys(DEFAULT_STYLE_PRESET).join(", ")})`,
     );
   }
   return stylePresetSchema.parse({
@@ -189,6 +244,12 @@ export function resolveStylePreset(
       ...defined(overrides.type),
       // One level deeper, so overriding one role keeps the others.
       roles: { ...base.type.roles, ...defined(overrides.type?.roles) },
+    },
+    colour: {
+      // Spread first so unknown colour keys reach the strict schema instead of vanishing.
+      ...defined(overrides.colour),
+      palette: { ...base.colour.palette, ...defined(overrides.colour?.palette) },
+      grade: { ...base.colour.grade, ...defined(overrides.colour?.grade) },
     },
   });
 }
