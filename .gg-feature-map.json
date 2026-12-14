@@ -47,7 +47,6 @@
       "files": ["apps/desktop/src/bun/secrets.ts", "scripts/set-assemblyai-key.ts"],
       "links": ["transcription"]
     },
-
     {
       "id": "agent-runs",
       "name": "Video Agent",
@@ -108,7 +107,6 @@
       "files": ["docs/craft/"],
       "links": ["agent-tools"]
     },
-
     {
       "id": "timeline-edits",
       "name": "Timeline Editing",
@@ -162,7 +160,6 @@
       "files": ["packages/core/src/style-preset.ts"],
       "links": ["motion-graphics", "draft-renders"]
     },
-
     {
       "id": "media-analysis",
       "name": "Media Analysis",
@@ -207,12 +204,12 @@
     "docs/benchmarks/",
     "docs/research/",
     "apps/desktop/src/bun/fixtures/",
+    "packages/agent/src/testing/",
     "apps/desktop/scripts/",
     "scripts/budget.ts",
     "scripts/changed.ts",
     "scripts/edit-timing.ts",
     "scripts/render-bench.ts",
-    "scripts/spike-export.ts",
     ".githooks/",
     ".github/"
   ]
