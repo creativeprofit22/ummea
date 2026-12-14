@@ -137,6 +137,7 @@ export interface Journal {
   ): Snapshot & { seq: number };
   undo(projectId: string, baseRevision: number): Snapshot;
   redo(projectId: string, baseRevision: number): Snapshot;
+  /** Restores the whole project to before the run, user edits after it included (they stay redoable). */
   restoreBeforeRun(projectId: string, runId: string, baseRevision: number): Snapshot;
   history(projectId: string): HistoryEntry[];
   setBudget(projectId: string, limitMicroUsd: number): Budget;

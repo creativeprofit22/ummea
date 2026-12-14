@@ -157,6 +157,27 @@ describe("journal", () => {
     expect(j.load(PROJECT)).toEqual({ project: afterRun, revision: 8 });
   });
 
+  test("restoreBeforeRun also undoes user edits made after the run started", () => {
+    const j = fresh();
+    j.apply(PROJECT, {
+      baseRevision: 0,
+      commands: addTrack(30),
+      actor: "agent",
+      runId: "r1",
+      label: "a1",
+    });
+    j.apply(PROJECT, { baseRevision: 1, commands: rename("Mine"), actor: "user", label: "u1" });
+    const withUserEdit = j.load(PROJECT).project;
+
+    expect(j.restoreBeforeRun(PROJECT, "r1", 2)).toEqual({ project: project(), revision: 3 });
+    expect(j.history(PROJECT).map((e) => [e.actor, e.undone])).toEqual([
+      ["agent", true],
+      ["user", true],
+    ]);
+    j.redo(PROJECT, 3);
+    expect(j.redo(PROJECT, 4).project).toEqual(withUserEdit);
+  });
+
   test("an unknown run errors", () => {
     const j = fresh();
     let error: unknown;
