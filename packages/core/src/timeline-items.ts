@@ -72,6 +72,8 @@ const videoItemSchema = z
     transform: transformSchema,
     gainMilliDecibels: itemGainMilliDecibelsSchema,
     keyframes: keyframesField,
+    // Built-in FFmpeg denoise on the item's sound (talking-head voice).
+    voiceCleanup: z.boolean().optional(),
   })
   .strict();
 
@@ -83,6 +85,7 @@ const audioItemSchema = z
     sourceIn: rationalTimeSchema,
     gainMilliDecibels: itemGainMilliDecibelsSchema,
     fades: z.object({ inFrames: nonNegativeInt, outFrames: nonNegativeInt }).strict().optional(),
+    voiceCleanup: z.boolean().optional(),
   })
   .strict();
 

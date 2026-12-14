@@ -224,6 +224,17 @@ describe("timeline project schema", () => {
     expect(mix.items.map((item) => item.kind)).toEqual(["audio", "midi", "audio"]);
   });
 
+  test("audio and video items take an optional boolean voiceCleanup", () => {
+    const on = mutate((p) => {
+      p.sequences[0].tracks[0].items[0].voiceCleanup = true;
+      p.sequences[0].tracks[1].items[0].voiceCleanup = false;
+    });
+    expect(projectSchema.safeParse(on).success).toBe(true);
+    expect(
+      firstPath(mutate((p) => (p.sequences[0].tracks[1].items[0].voiceCleanup = "on"))),
+    ).toEqual(["sequences", 0, "tracks", 1, "items", 0, "voiceCleanup"]);
+  });
+
   test("rejects unknown fields, including any audio role", () => {
     expect(firstPath(mutate((p) => (p.extra = 1)))).toEqual([]);
     for (const field of ["audioRole", "role"]) {

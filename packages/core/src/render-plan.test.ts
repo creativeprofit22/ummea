@@ -3,6 +3,7 @@ import {
   RenderPlanError,
   compileRenderPlan,
   encoderArgs,
+  loudnessPath,
   parseLoudnorm,
   renderSize,
   type Keyframe,
@@ -265,6 +266,16 @@ describe("audio mix", () => {
     ).toBeNull();
   });
 
+  test("voice cleanup adds highpass and afftdn right after aformat, only where asked", () => {
+    const track = voice();
+    (track.items[0] as Extract<TimelineItem, { kind: "audio" }>).voiceCleanup = true;
+    const parts = plan([music(), track]).audio!.filter.split(";");
+    expect(parts[0]).not.toContain("afftdn");
+    expect(parts[1]).toContain(
+      "aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=80,afftdn=nr=12:nf=-40,atrim=",
+    );
+  });
+
   test("fades become tri afades", () => {
     const track = music();
     (track.items[0] as Extract<TimelineItem, { kind: "audio" }>).fades = {
@@ -296,6 +307,55 @@ describe("audio mix", () => {
     expect(plan([music({ ducking }), voice({ muted: true })]).audio!.filter).not.toContain(
       "sidechaincompress",
     );
+  });
+
+  const duckedPlan = () =>
+    plan([
+      music({
+        ducking: {
+          sidechainTrackIds: [id(22)],
+          depthMilliDecibels: -9_000,
+          attackMs: 20,
+          releaseMs: 250,
+        },
+      }),
+      voice(),
+    ]);
+  const graphOf = (args: string[]) => args[args.indexOf("-filter_complex") + 1]!;
+
+  test("ducks are listed with the asked depth; a zero key gain leaves the graph alone", () => {
+    const p = duckedPlan();
+    expect(p.ducks).toEqual([{ trackId: id(21), askedDb: 9 }]);
+    expect(p.args({ keyGainsDb: [0] })).toEqual(p.args());
+    expect(p.measureArgs({ keyGainsDb: [0] })).toEqual(p.measureArgs());
+  });
+
+  test("a key gain goes on the sidechain key only", () => {
+    const parts = graphOf(duckedPlan().args({ keyGainsDb: [9.44] })).split(";");
+    expect(parts).toContain("[t1s0]volume=9.4dB,apad=whole_dur=3.000000[k0]");
+    expect(parts.filter((x) => x.includes("volume=9.4dB"))).toHaveLength(1);
+  });
+
+  test("the tap streams music before and after ducking and the raw key", () => {
+    const args = duckedPlan().measureArgs({ keyGainsDb: [6], tapPath: "C:/o/tap.f32" })!;
+    const fmt = "aformat=sample_fmts=flt:sample_rates=8000:channel_layouts=mono";
+    expect(graphOf(args).split(";").slice(5, -1)).toEqual([
+      "[t1s0]apad=whole_dur=3.000000,asplit=2[kt0][kg0]",
+      "[kg0]volume=6.0dB[k0]",
+      "[t0]asplit=2[mp0][mc0]",
+      "[mc0][k0]sidechaincompress=threshold=0.038522:ratio=8:attack=20:release=250,asplit=2[d0][dt0]",
+      `[mp0]${fmt},apad=whole_dur=3.000000[tm0]`,
+      `[dt0]${fmt},apad=whole_dur=3.000000[td0]`,
+      `[kt0]${fmt},apad=whole_dur=3.000000[tk0]`,
+      "[tm0][td0][tk0]amerge=inputs=3,asetnsamples=n=400:p=1[tap]",
+    ]);
+    expect(args.slice(-13).join(" ")).toBe(
+      "-map [amix] -f null - -map [tap] -t 3.000000 -f f32le -y C:/o/tap.f32",
+    );
+    // Without ducks there is nothing to tap.
+    expect(
+      plan([music(), voice()]).measureArgs({ tapPath: "C:/o/tap.f32" })!.join(" "),
+    ).not.toContain("[tap]");
   });
 
   test("threshold from depth, clamped to FFmpeg's range", () => {
@@ -368,6 +428,44 @@ describe("errors are loud", () => {
         }),
       ),
     ).toBe("missing_media");
+  });
+});
+
+describe("loudness pass 2", () => {
+  const measured = (inputI: string, inputTp: string, inputLra: string) => ({
+    inputI,
+    inputTp,
+    inputLra,
+    inputThresh: "-30.00",
+    targetOffset: "0.10",
+  });
+  const tail = (m: ReturnType<typeof measured>) => {
+    const args = plan([music()]).args({ measured: m });
+    const graph = args[args.indexOf("-filter_complex") + 1]!;
+    return /atrim=duration=3\.000000,([^;]*),aresample=48000\[amix\]$/.exec(graph)![1];
+  };
+  const target = { integratedLufs: -16, truePeakDbtp: -1 };
+
+  test("in range: loudnorm linear with the measurement", () => {
+    const m = measured("-20.00", "-8.00", "6.00");
+    expect(loudnessPath(m, target)).toBe("loudnorm_linear");
+    expect(tail(m)).toBe(
+      "loudnorm=I=-16.0:TP=-1.0:LRA=11.0:measured_I=-20.00:measured_TP=-8.00:measured_LRA=6.00:measured_thresh=-30.00:offset=0.10:linear=true",
+    );
+  });
+
+  test("peaks past the ceiling: fixed gain plus limiter", () => {
+    const m = measured("-30.00", "-3.00", "6.00");
+    expect(loudnessPath(m, target)).toBe("true_peak_limited");
+    expect(tail(m)).toBe("volume=14.00dB,alimiter=limit=0.7943:level=0:latency=1");
+  });
+
+  test("zero or wide loudness range: fixed gain only", () => {
+    expect(loudnessPath(measured("-20.00", "-10.00", "0.00"), target)).toBe("zero_loudness_range");
+    expect(tail(measured("-20.00", "-10.00", "0.00"))).toBe("volume=4.00dB");
+    const wide = measured("-18.50", "-10.00", "14.20");
+    expect(loudnessPath(wide, target)).toBe("loudness_range_above_target");
+    expect(tail(wide)).toBe("volume=2.50dB");
   });
 });
 
@@ -551,6 +649,14 @@ describe("a video clip's own sound", () => {
   });
   const sources = (p: ReturnType<typeof planWithSound>) =>
     p.audio?.inputs.map((i) => i.at(-1)) ?? [];
+
+  test("voice cleanup on a clip cleans its own sound", () => {
+    const item = { ...clip(30, 0, 60), voiceCleanup: true } as TimelineItem;
+    expect(planWithSound([clipTrack({ items: [item] })]).audio!.filter).toContain(
+      "highpass=f=80,afftdn=nr=12:nf=-40",
+    );
+    expect(planWithSound([clipTrack()]).audio!.filter).not.toContain("afftdn");
+  });
 
   test("joins the mix from its source in point", () => {
     const p = planWithSound([clipTrack()]);

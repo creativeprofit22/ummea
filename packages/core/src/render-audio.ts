@@ -1,5 +1,6 @@
 // Audio mix for a render: one bus per track, ducking and two-pass loudnorm. Ported (cut down)
 // from supa 7de30c35 packages/video-render/src/audio-mix.ts and ducking-intent.ts.
+import { DUCK_RATIO, REFERENCE_SPEECH_DBFS, TAP_SAMPLE_RATE, TAP_WINDOW_SAMPLES } from "./ducking";
 import { seconds, volume } from "./render-format";
 import type { StylePreset } from "./style-preset";
 import { framesToMicroseconds, type FrameRange } from "./time";
@@ -15,10 +16,9 @@ export type LoudnessMeasured = {
 };
 
 const LOUDNESS_RANGE_LU = 11;
+// Rumble cut plus FFT denoise; no model download (supa docs/features/voice-cleanup.md).
+const VOICE_CLEANUP = "highpass=f=80,afftdn=nr=12:nf=-40";
 const OUTPUT_SAMPLE_RATE = 48_000;
-// Speech level the ducking depth is computed against, and the fixed ratio (supa ducking-intent.ts).
-const REFERENCE_SPEECH_DBFS = -18;
-const DUCK_RATIO = 8;
 const THRESHOLD_MIN = 0.000976563;
 
 // sidechaincompress threshold that pulls speech-level music down by `depth` at ratio 8.
@@ -30,6 +30,29 @@ function duckingThreshold(depthMilliDb: number): number {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+// Headroom under the true-peak ceiling loudnorm's linear mode needs, and the limiter's margin
+// (sample peak, so true peak and AAC overshoot still fit). supa audio_mix.rs fixed_gain_reason.
+const TRUE_PEAK_HEADROOM_DB = 0.5;
+const LIMITER_HEADROOM_DB = 1;
+
+export type LoudnessPath =
+  | "loudnorm_linear"
+  | "true_peak_limited"
+  | "zero_loudness_range"
+  | "loudness_range_above_target";
+
+// Where loudnorm's linear mode would refuse (and silently go dynamic, missing the target), the
+// export applies the measured gain itself instead.
+export function loudnessPath(measured: LoudnessMeasured, target: LoudnessTarget): LoudnessPath {
+  const gain = target.integratedLufs - Number(measured.inputI);
+  const lra = Number(measured.inputLra);
+  if (Number(measured.inputTp) + gain > target.truePeakDbtp - TRUE_PEAK_HEADROOM_DB)
+    return "true_peak_limited";
+  if (lra === 0) return "zero_loudness_range";
+  if (lra > LOUDNESS_RANGE_LU) return "loudness_range_above_target";
+  return "loudnorm_linear";
+}
+
 function loudnormFilter(
   target: LoudnessTarget,
   measured?: LoudnessMeasured | null,
@@ -37,6 +60,13 @@ function loudnormFilter(
 ): string {
   let f = `loudnorm=I=${target.integratedLufs.toFixed(1)}:TP=${target.truePeakDbtp.toFixed(1)}:LRA=${LOUDNESS_RANGE_LU.toFixed(1)}`;
   if (measured) {
+    const path = loudnessPath(measured, target);
+    if (path !== "loudnorm_linear") {
+      const gain = `volume=${(target.integratedLufs - Number(measured.inputI)).toFixed(2)}dB`;
+      if (path !== "true_peak_limited") return gain;
+      const limit = 10 ** ((target.truePeakDbtp - LIMITER_HEADROOM_DB) / 20);
+      return `${gain},alimiter=limit=${limit.toFixed(4)}:level=0:latency=1`;
+    }
     f += `:measured_I=${measured.inputI}:measured_TP=${measured.inputTp}:measured_LRA=${measured.inputLra}:measured_thresh=${measured.inputThresh}:offset=${measured.targetOffset}:linear=true`;
   }
   return json ? `${f}:print_format=json` : f;
@@ -77,6 +107,7 @@ export type AudioSource = {
   fades?: { inFrames: number; outFrames: number };
   handles?: { head: number; tail: number };
   crossfadeNext?: string;
+  cleanup?: boolean;
 };
 
 type AudioOptions = {
@@ -85,7 +116,13 @@ type AudioOptions = {
   measured?: LoudnessMeasured | null;
   loudness: LoudnessTarget;
   dur: string;
+  // Sidechain key gain per duck, in duck order; heard only by the compressor.
+  keyGainsDb?: readonly number[];
+  // Adds [tap]: per duck, music before and after ducking and the key, 8 kHz, 50 ms frames.
+  tap?: boolean;
 };
+
+export type Duck = { trackId: string; askedDb: number };
 
 const mix = (labels: string[], tail: string[]) =>
   labels.length === 1
@@ -113,6 +150,7 @@ function sourceChain(
   const f = [
     `aresample=${sr}`,
     "aformat=sample_fmts=fltp:channel_layouts=stereo",
+    ...(source.cleanup ? [VOICE_CLEANUP] : []),
     `atrim=duration=${seconds(lenUs)}`,
     "asetpts=PTS-STARTPTS",
   ];
@@ -202,15 +240,18 @@ function trackBuses(
   return { parts, buses };
 }
 
+const TAP_FORMAT = `aformat=sample_fmts=flt:sample_rates=${TAP_SAMPLE_RATE}:channel_layouts=mono`;
+
 // Ducking: key = mix of audible sidechain buses, padded to the sequence length. Returns the
-// graph parts and, per bus, the label to feed the master mix.
+// graph parts, per bus the label to feed the master mix, and the ducks in order.
 function duckGraph(
   sequence: Sequence,
   buses: readonly Bus[],
-  dur: string,
-): { parts: string[]; final: string[] } {
+  { dur, keyGainsDb = [], tap = false }: Pick<AudioOptions, "dur" | "keyGainsDb" | "tap">,
+): { parts: string[]; final: string[]; ducks: Duck[] } {
   const busOf = new Map(buses.map((b) => [b.trackId, b.label]));
-  const ducks: { bus: string; keys: string[]; filter: string }[] = [];
+  const ducks: { trackId: string; askedDb: number; bus: string; keys: string[]; filter: string }[] =
+    [];
   for (const track of sequence.tracks) {
     if (track.kind !== "audio" || !track.ducking || track.ducking.depthMilliDecibels === 0)
       continue;
@@ -221,7 +262,13 @@ function duckGraph(
     if (!bus || keys.length === 0) continue;
     const d = track.ducking;
     const filter = `sidechaincompress=threshold=${duckingThreshold(d.depthMilliDecibels).toFixed(6)}:ratio=${DUCK_RATIO}:attack=${clamp(d.attackMs, 0.01, 2000)}:release=${clamp(d.releaseMs, 0.01, 9000)}`;
-    ducks.push({ bus, keys, filter });
+    ducks.push({
+      trackId: track.id,
+      askedDb: Math.abs(d.depthMilliDecibels) / 1000,
+      bus,
+      keys,
+      filter,
+    });
   }
   // A label is consumable once: asplit every bus used more than once.
   const parts: string[] = [];
@@ -241,25 +288,58 @@ function duckGraph(
         `[${label}]asplit=${n}${Array.from({ length: n }, (_, i) => `[${label}s${i}]`).join("")}`,
       );
   const finalLabels = new Map(buses.map((b) => [b.label, b.label]));
+  const gainOf = (i: number) => {
+    const g = keyGainsDb[i] ?? 0;
+    return g === 0 ? null : `volume=${g.toFixed(1)}dB`;
+  };
   ducks.forEach((duck, i) => {
     const keyLabels = duck.keys.map(take);
-    parts.push(`${mix(keyLabels, [`apad=whole_dur=${dur}`])}[k${i}]`);
+    const gain = gainOf(i);
+    if (tap) {
+      parts.push(`${mix(keyLabels, [`apad=whole_dur=${dur}`, "asplit=2"])}[kt${i}][kg${i}]`);
+      parts.push(`[kg${i}]${gain ?? "anull"}[k${i}]`);
+    } else
+      parts.push(`${mix(keyLabels, [...(gain ? [gain] : []), `apad=whole_dur=${dur}`])}[k${i}]`);
     finalLabels.set(duck.bus, `d${i}`);
   });
   // Bus inputs to the compressors are taken after the keys so asplit names stay ordered.
-  ducks.forEach((duck, i) => parts.push(`[${take(duck.bus)}][k${i}]${duck.filter}[d${i}]`));
+  ducks.forEach((duck, i) => {
+    const bus = take(duck.bus);
+    if (tap)
+      parts.push(
+        `[${bus}]asplit=2[mp${i}][mc${i}]`,
+        `[mc${i}][k${i}]${duck.filter},asplit=2[d${i}][dt${i}]`,
+      );
+    else parts.push(`[${bus}][k${i}]${duck.filter}[d${i}]`);
+  });
+  if (tap && ducks.length > 0) {
+    const taps: string[] = [];
+    ducks.forEach((_, i) => {
+      for (const [from, to] of [
+        [`mp${i}`, `tm${i}`],
+        [`dt${i}`, `td${i}`],
+        [`kt${i}`, `tk${i}`],
+      ]) {
+        parts.push(`[${from}]${TAP_FORMAT},apad=whole_dur=${dur}[${to}]`);
+        taps.push(`[${to}]`);
+      }
+    });
+    parts.push(
+      `${taps.join("")}amerge=inputs=${taps.length},asetnsamples=n=${TAP_WINDOW_SAMPLES}:p=1[tap]`,
+    );
+  }
   const final = buses.map((b) =>
     finalLabels.get(b.label) === b.label ? take(b.label) : finalLabels.get(b.label)!,
   );
-  return { parts, final };
+  return { parts, final, ducks: ducks.map(({ trackId, askedDb }) => ({ trackId, askedDb })) };
 }
 
 // Audio mix: one bus per track, ducking, loudnorm. `base` is the first audio input index.
 export function compileAudio(
   sources: readonly { trackId: string; source: AudioSource }[],
   sequence: Sequence,
-  { base, json, measured, loudness, dur }: AudioOptions,
-): { inputs: string[][]; filter: string } | null {
+  { base, json, measured, loudness, dur, keyGainsDb, tap }: AudioOptions,
+): { inputs: string[][]; filter: string; ducks: Duck[] } | null {
   if (sources.length === 0) return null;
   const us = (frames: number) =>
     framesToMicroseconds(frames, sequence.rate, "nearestTiesAwayFromZero");
@@ -268,11 +348,11 @@ export function compileAudio(
   for (const { trackId, label } of placed)
     busItems.set(trackId, [...(busItems.get(trackId) ?? []), label]);
   const { parts: busParts, buses } = trackBuses(sequence, busItems);
-  const duck = duckGraph(sequence, buses, dur);
+  const duck = duckGraph(sequence, buses, { dur, keyGainsDb, tap });
   parts.push(
     ...busParts,
     ...duck.parts,
     `${mix(duck.final, [`apad=whole_dur=${dur}`, `atrim=duration=${dur}`, loudnormFilter(loudness, measured, json), `aresample=${OUTPUT_SAMPLE_RATE}`])}[amix]`,
   );
-  return { inputs, filter: parts.join(";") };
+  return { inputs, filter: parts.join(";"), ducks: duck.ducks };
 }

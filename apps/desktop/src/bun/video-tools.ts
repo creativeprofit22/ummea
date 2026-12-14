@@ -536,7 +536,8 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const d = await draft(sequenceId, signal);
         const frames = sequenceEndFrame(d.sequence);
         const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
-        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${frames} frames (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.`;
+        const notes = d.notes.length ? ` Notes: ${d.notes.join(" ")}` : "";
+        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${frames} frames (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.${notes}`;
       }),
   });
 

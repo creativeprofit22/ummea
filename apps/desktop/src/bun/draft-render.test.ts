@@ -24,7 +24,7 @@ function fakeRender(projectId: string, seen: { cacheDir?: string } = {}) {
   spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
     seen.cacheDir = options.cacheDir;
     writeFileSync(options.outPath, "video");
-    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0 };
+    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0, notes: [] };
   });
   return createDraftRenderer({
     load: () =>
@@ -147,7 +147,7 @@ test("with no explicit style, the project's look names the draft and styles the 
   spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
     styles.push(options.style);
     writeFileSync(options.outPath, "video");
-    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0 };
+    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0, notes: [] };
   });
   const sequence = {
     id: "seq",

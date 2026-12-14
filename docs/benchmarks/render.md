@@ -327,3 +327,37 @@ vs blur: Stopped after 10 of 10 runs.
 vs graded: Stopped after 10 of 10 runs.
 8 runs re-done because the machine was busy.
 ```
+
+## AUDIO-1 rerun (calibrated ducking, loudness fallback)
+
+Each render now runs 1–3 measure passes: every pass also taps the ducked music and steps the sidechain key gain until the dip is within 1 dB of the asked depth. On this fixture that takes 2 passes (single draft run log: `ffmpeg loudness measure done in 2772 ms`, `ffmpeg loudness measure 2 done in 2358 ms`, `ducking … dip 8.2 dB (asked 9) key gain +9.1 dB, 2 passes`), so ducked renders pay about one extra audio-only pass. The rows below are slower than CAPTION-2 (draft 27 s against 21 s). That is more than the 10% the plan allowed, reported here rather than hidden; part of it may be machine load (13 runs re-done as busy). Output as printed:
+
+```text
+bench: comparing captioned with draft, export, blur, graded, up to 10 runs, seed 1
+**captioned is 51–171% higher on renderMs than draft (sure). No clear answer: captioned is between 26% higher and 28% lower on renderMs than export (not sure). No clear answer: captioned is between 26% higher and 35% lower on renderMs than blur (not sure). captioned is 7.1–34% lower on renderMs than graded (sure).**
+
+🟢 = captioned better · ⚪ = about even · 🔴 = captioned worse · ❔ = not sure. "67% less" means captioned needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | captioned | vs draft | vs export | vs blur | vs graded |
+|---|---|---|---|---|---|
+| All items (tested) | 56 s | 🔴 **51–171% higher** | ❔ not sure (−26 to 28%) | ❔ not sure (−26 to 35%) | 🟢 **7.1–34% lower** (1.1–1.5x faster) |
+| timeline-60s-1080x1920 | 56 s | 🔴 **110% higher** (draft 27 s) | ⚪ about even (export 59 s) | ⚪ about even (blur 56 s) | 🟢 **18% lower** (1.2x faster) (graded 69 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur | graded | captioned |
+|---|---|---|---|---|---|
+| Wall time | 27 s | 59 s | 57 s | 69 s | 57 s |
+| CPU time | 110 s | 220 s | 218 s | 296 s | 221 s |
+| Peak memory | 783 MB | 2,932 MB | 3,074 MB | 2,961 MB | 3,212 MB |
+
+vs draft: Stopped after 10 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+vs blur: Stopped after 10 of 10 runs.
+vs graded: Stopped after 10 of 10 runs.
+13 runs re-done because the machine was busy.
+```

@@ -16,6 +16,7 @@ import { DEFAULT_STYLE_PRESET } from "./style-preset";
 import {
   compileAudio,
   type AudioSource,
+  type Duck,
   type LoudnessMeasured,
   type LoudnessTarget,
 } from "./render-audio";
@@ -38,7 +39,7 @@ import {
 import type { Project, Sequence, TimelineItem, Track, Transition } from "./timeline";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 4;
+export const RENDER_RECIPE_VERSION = 5;
 
 export type RenderQuality = "draft" | "export";
 
@@ -71,7 +72,13 @@ type GraphicsInput = {
   items: OverlayItem[];
 };
 
-type ArgsOptions = { measured?: LoudnessMeasured | null; threads?: number };
+type ArgsOptions = {
+  measured?: LoudnessMeasured | null;
+  threads?: number;
+  // Sidechain key gain per duck, in `ducks` order (from the measure passes).
+  keyGainsDb?: readonly number[];
+};
+type MeasureOptions = { keyGainsDb?: readonly number[]; tapPath?: string };
 
 export type RenderPlan = {
   width: number;
@@ -80,8 +87,10 @@ export type RenderPlan = {
   graphics: GraphicsInput | null;
   videoFilter: string;
   audio: { inputs: string[][]; filter: string } | null;
+  ducks: Duck[];
   args(options?: ArgsOptions): string[];
-  measureArgs(): string[] | null;
+  // Loudness measure run; with tapPath and ducks, also writes the ducking tap there as f32le.
+  measureArgs(options?: MeasureOptions): string[] | null;
 };
 
 type CompileOptions = {
@@ -266,6 +275,7 @@ const collectAudio: Collect<"audio"> = (walk, track, item) => {
       range: item.range,
       gain: item.gainMilliDecibels,
       ...(item.fades ? { fades: item.fades } : {}),
+      ...(item.voiceCleanup ? { cleanup: true } : {}),
       ...soundLink(walk, track, item),
     },
   });
@@ -286,6 +296,7 @@ function collectClipAudio(
       path,
       range: item.range,
       gain: item.gainMilliDecibels,
+      ...(item.voiceCleanup ? { cleanup: true } : {}),
       ...soundLink(walk, track, item),
     },
   });
@@ -498,10 +509,12 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     graphics,
     videoFilter,
     audio,
-    args({ measured, threads } = {}) {
-      const a = measured
-        ? compileAudio(audioSources, sequence, { ...audioOptions, measured })
-        : audio;
+    ducks: audio?.ducks ?? [],
+    args({ measured, threads, keyGainsDb } = {}) {
+      const a =
+        measured || keyGainsDb?.some((g) => g !== 0)
+          ? compileAudio(audioSources, sequence, { ...audioOptions, measured, keyGainsDb })
+          : audio;
       const graph = a ? `${videoFilter};${a.filter}` : videoFilter;
       const threadArgs = threads ? ["-filter_complex_threads", String(threads)] : [];
       return [
@@ -528,10 +541,28 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
         outPath,
       ];
     },
-    measureArgs() {
-      const a = compileAudio(audioSources, sequence, { ...audioOptions, base: 0, json: true });
+    measureArgs({ keyGainsDb, tapPath } = {}) {
+      const tap = !!tapPath && (audio?.ducks.length ?? 0) > 0;
+      const a = compileAudio(audioSources, sequence, {
+        ...audioOptions,
+        base: 0,
+        json: true,
+        keyGainsDb,
+        tap,
+      });
       if (!a) return null;
-      return [...a.inputs.flat(), "-filter_complex", a.filter, "-map", "[amix]", "-f", "null", "-"];
+      const tapOut = tap ? ["-map", "[tap]", "-t", dur, "-f", "f32le", "-y", tapPath] : [];
+      return [
+        ...a.inputs.flat(),
+        "-filter_complex",
+        a.filter,
+        "-map",
+        "[amix]",
+        "-f",
+        "null",
+        "-",
+        ...tapOut,
+      ];
     },
   };
 }

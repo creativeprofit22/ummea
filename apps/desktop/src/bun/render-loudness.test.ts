@@ -12,15 +12,16 @@ const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 let tools: Tools;
 let dir: string;
 let tone: string;
+let peaky: string;
 const lines: string[] = [];
 const log = (line: string) => lines.push(line);
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 
-const project = (): Project => ({
+const project = (path = tone): Project => ({
   id: id(99),
   name: "P",
-  assets: [{ id: id(1), name: "tone", path: tone, media: "audio" }],
+  assets: [{ id: id(1), name: "tone", path, media: "audio" }],
   sequences: [
     {
       id: id(10),
@@ -37,7 +38,7 @@ const project = (): Project => ({
             {
               id: id(31),
               kind: "audio",
-              range: { in: t(0), out: t(90) },
+              range: { in: t(0), out: t(180) },
               source: { kind: "asset", assetId: id(1) },
               sourceIn: t(0),
               gainMilliDecibels: 0,
@@ -58,10 +59,10 @@ beforeAll(async () => {
   await runFfmpeg(
     tools.ffmpeg,
     [
-      ...lavfi("anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=3"),
-      ...lavfi("sine=frequency=330:sample_rate=48000:duration=3"),
+      ...lavfi("anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=6:seed=1"),
+      ...lavfi("sine=frequency=330:sample_rate=48000:duration=6"),
       "-filter_complex",
-      "[0][1]amix=inputs=2:normalize=0,volume=-6dB",
+      "[0][1]amix=inputs=2:normalize=0,volume=-6dB,volume='if(lt(t,3),1,0.5)':eval=frame",
       "-ac",
       "2",
       "-y",
@@ -69,9 +70,30 @@ beforeAll(async () => {
     ],
     { label: "fixture tone" },
   );
+  // A bed with near-0 dBFS one-sample clicks (no loudness of their own): linear loudnorm refuses it.
+  peaky = join(dir, "peaky.wav");
+  await runFfmpeg(
+    tools.ffmpeg,
+    [
+      ...lavfi("anoisesrc=color=pink:amplitude=0.2:sample_rate=48000:duration=6:seed=1"),
+      ...lavfi("aevalsrc='0.95*eq(mod(n\\,24000)\\,0)':s=48000:d=6"),
+      "-filter_complex",
+      "[0][1]amix=inputs=2:normalize=0",
+      "-ac",
+      "2",
+      "-y",
+      peaky,
+    ],
+    { label: "fixture peaky" },
+  );
 }, 300_000);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const loudnessOf = async (path: string) => {
+  const args = ["-i", path, "-af", "loudnorm=print_format=json", "-f", "null", "-"];
+  return Number((await measureLoudness(tools.ffmpeg, args, { label: "check loudness" }))!.inputI);
+};
 
 test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {
   for (const target of [-16, -23]) {
@@ -86,9 +108,21 @@ test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {
         mix: { ...DEFAULT_STYLE_PRESET.mix, integratedLufs: target },
       },
     });
-    const args = ["-i", out, "-af", "loudnorm=print_format=json", "-f", "null", "-"];
-    const measured = await measureLoudness(tools.ffmpeg, args, { label: "check loudness" });
-    expect(Math.abs(Number(measured!.inputI) - target)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await loudnessOf(out)) - target)).toBeLessThanOrEqual(1);
   }
   expect(lines.some((l) => /^loudness measured I=-?[\d.]+ LUFS/.test(l))).toBe(true);
+  expect(lines).toContain("loudness pass 2: loudnorm linear");
+}, 30_000);
+
+test("peaks past the ceiling take a fixed gain plus limiter and still hit -16 within 1 LU", async () => {
+  const own: string[] = [];
+  const out = join(dir, "peaky.mp4");
+  await render(project(peaky), id(10), {
+    quality: "draft",
+    outPath: out,
+    toolsDir,
+    log: (l) => own.push(l),
+  });
+  expect(own).toContain("loudness pass 2: fixed gain (true_peak_limited)");
+  expect(Math.abs((await loudnessOf(out)) + 16)).toBeLessThanOrEqual(1);
 }, 30_000);

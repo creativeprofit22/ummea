@@ -64,8 +64,10 @@ export {
   compileRenderPlan,
   renderSize,
 } from "./render-plan";
-export type { LoudnessMeasured } from "./render-audio";
-export { parseLoudnorm } from "./render-audio";
+export type { LoudnessMeasured, LoudnessPath } from "./render-audio";
+export type { DuckingWindow } from "./ducking";
+export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
+export { loudnessPath, parseLoudnorm } from "./render-audio";
 export type {
   Grade,
   Layout,
