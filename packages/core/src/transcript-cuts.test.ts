@@ -3,6 +3,7 @@ import {
   SCRIPT_ALIGNMENT_MAX_TOKENS,
   SNAP_NOTES,
   alignScript,
+  alignScriptTokens,
   cutCandidates,
   detectFillerRanges,
   findPauses,
@@ -147,6 +148,56 @@ describe("alignScript", () => {
     const lines = Array.from({ length: 300 }, (_, line) => lineWords(line).join(" "));
     const read = lines.flatMap((line, i) => (i === 150 ? [line, line] : [line])).join(" ");
     expect(ranges(alignScript(lines.join("\n"), spoken(read)))).toEqual([[1_200, 1_207]]);
+  });
+});
+
+describe("alignScriptTokens", () => {
+  const matches = (script: string[], said: string[]) => {
+    const result = alignScriptTokens(script, said);
+    if (!result.ok) throw new Error(result.message);
+    return result.matches;
+  };
+
+  it("matches an exact read regardless of case and punctuation", () => {
+    expect(matches(["We", "sail!"], ["we", "sail"])).toEqual([0, 1]);
+  });
+
+  it("leaves a substituted word unmatched but keeps its neighbours", () => {
+    expect(matches(["we", "sail", "at", "dawn"], ["we", "sale", "at", "dawn"])).toEqual([
+      0,
+      null,
+      2,
+      3,
+    ]);
+  });
+
+  it("skips extra spoken words and missing script words", () => {
+    expect(matches(["a", "b"], ["a", "um", "b"])).toEqual([0, 2]);
+    expect(matches(["a", "b", "c"], ["a", "c"])).toEqual([0, null, 1]);
+  });
+
+  it("pairs a repeated phrase with its later take", () => {
+    expect(matches(["go", "now"], ["go", "now", "go", "now"])).toEqual([2, 3]);
+  });
+
+  it("handles punctuation-only tokens and empty sides", () => {
+    expect(matches(["—", "a"], ["a"])).toEqual([null, 0]);
+    expect(matches([], ["a"])).toEqual([]);
+    expect(matches(["a"], [])).toEqual([null]);
+  });
+
+  it("names which cap a too-large input hit", () => {
+    const tooMany = alignScriptTokens(
+      Array.from({ length: SCRIPT_ALIGNMENT_MAX_TOKENS + 1 }, () => "w"),
+      ["w"],
+    );
+    expect(tooMany).toMatchObject({ ok: false, error: "too_large" });
+    expect(!tooMany.ok && tooMany.message).toContain("the limit is");
+    const tooWide = alignScriptTokens(
+      Array.from({ length: 19_000 }, () => "w"),
+      Array.from({ length: 2_000 }, () => "w"),
+    );
+    expect(!tooWide.ok && tooWide.message).toContain("cells");
   });
 });
 
