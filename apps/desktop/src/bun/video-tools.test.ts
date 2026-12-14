@@ -346,7 +346,8 @@ describe("video tools", () => {
       calls.push(args);
       writeFileSync(args.at(-1)!, new Uint8Array([0xff, 0xd8, 0xff]));
     };
-    const { call } = setup({ run, maxImagesPerRun: 2 });
+    const { call, tools } = setup({ run, maxImagesPerRun: 2 });
+    expect(tools.find((tool) => tool.name === "view_frames")!.description).toContain("2 per run");
     const first = await call("view_frames", {
       source: { kind: "asset", assetId: CLIP, seconds: [0, 0.5, 0.9] },
       region: { x: 40, y: 20, width: 80, height: 45 },
