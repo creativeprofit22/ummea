@@ -1,0 +1,22 @@
+# Glossary
+
+One name per idea, in code, docs, tool text and the agent's prompt. Types live in `packages/core/src/timeline.ts` unless noted.
+
+| Term           | Meaning                                                                                                                        | Not               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| Project        | Everything being edited: assets, sequences, the active sequence (`Project`).                                                   |                   |
+| Asset          | A source the project uses: a media file or another sequence.                                                                   | media, file       |
+| Sequence       | One timeline with its own frame rate, size and audio rate (`Sequence`).                                                        | composition       |
+| Track          | A lane in a sequence: video, audio, caption or graphics (`Track`).                                                             |                   |
+| Item           | One thing placed on a track for a frame range: video, audio, image, caption, graphics or midi (`TimelineItem`).                | clip, segment     |
+| Graphics layer | A text or rect shape inside a graphics item (`GraphicsLayer`).                                                                 | layer for a track |
+| Keyframe       | A property value at a frame offset from the item start, eased into the next key (`Keyframe`).                                  |                   |
+| Command        | One undoable timeline change (`Command`, `packages/core/src/commands.ts`).                                                     |                   |
+| Journal        | The undo history: every command applied, by the user or the agent (`apps/desktop/src/bun/journal.ts`).                         | log               |
+| Easing         | How a value moves between keys: a name (`EasingName`, `packages/core/src/motion.ts`) or a cubicBezier/spring/steps descriptor. | preset            |
+| Motion preset  | A named entrance or exit motion keyed onto an item, e.g. `slam` (`packages/core/src/motion-presets.ts`).                       |                   |
+| Style preset   | The look and mix defaults for a video: type, colour, motion, loudness (`StylePreset`).                                         |                   |
+| Draft          | A fast, small render for checking (short side 540).                                                                            | preview           |
+| Export         | The final full-quality render.                                                                                                 |                   |
+
+Decisions and their dates live in `docs/research/`.

@@ -148,7 +148,7 @@ Deferred from the first 10: `import_media` (core has no add-asset command yet), 
 
 | Tool            | Tier     | What it does                                                                                                                |
 | --------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `read_project`  | auto     | Timeline, tracks, clips, captions, markers, settings, with paging.                                                          |
+| `read_project`  | auto     | Timeline, tracks, items, captions, markers, settings, with paging.                                                          |
 | `inspect_media` | auto     | The media tool above.                                                                                                       |
 | `import_media`  | auto     | Adds files to the project and probes them.                                                                                  |
 | `edit_timeline` | auto     | A batch of `@ummea/core` commands, applied at once through the journal as one undo step.                                    |

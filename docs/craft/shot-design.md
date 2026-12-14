@@ -34,7 +34,7 @@ Defaults, not rules. The user's choice wins.
 
 ## Finding footage
 
-- For a still or clip the project lacks, look in the user's own library first, then stock, then generation.
+- For a still or video the project lacks, look in the user's own library first, then stock, then generation.
 - Generate first when that clearly fits better, such as a shot no stock source would have.
 - Don't settle for a placeholder or skip the moment because one place had nothing; try the next.
 

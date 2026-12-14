@@ -31,6 +31,22 @@
         "Scope: re-check of the 3 earlier docs findings (run/setup steps, settings list, licence)",
         "Not checked: launching the dev app, clean-clone install, docs/ folder accuracy"
       ]
+    },
+    "naming": {
+      "checkedAt": "2026-12-14T02:57:03.815Z",
+      "commit": "6c7c068",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "All 4 naming findings fixed: glossary added at docs/CONTEXT.md, agent-read docs say \"item\" not \"clip\", easing type renamed to EasingName with clearer error text.",
+      "findings": [],
+      "evidence": [
+        "Added docs/CONTEXT.md glossary (project, asset, sequence, track, item, graphics layer, keyframe, command, journal, easing, motion/style preset, draft, export)",
+        "Reworded clip->item/video in docs/craft/{motion-and-graphics,shot-design,sound-and-music}.md, docs/research/agent.md:151, render-plan.ts:193; re-grep finds only 'clip glow' (verb) and a cited path",
+        "Renamed type Preset->EasingName in packages/core/src/motion.ts and motion.test.ts; timeline.ts:257 error now says 'easing name'",
+        "bun run check: exit 0 on two consecutive runs (506 tests, 0 fail); one earlier run had 1 intermittent test failure that did not repeat",
+        "Scope: re-check of the 4 findings recorded earlier today only",
+        "Not checked: no new full naming review; the one intermittent test failure was not identified"
+      ]
     }
   }
 }

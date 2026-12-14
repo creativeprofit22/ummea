@@ -17,7 +17,7 @@ Defaults, not rules. The user's choice wins.
 
 ## Looks
 
-- One look per clip; neighbouring clips don't share one, unless the brief wants one look throughout.
+- One look per item; neighbouring items don't share one, unless the brief wants one look throughout.
 - Keep the look in a style layer and the story (layout, timing) in the scene, so a shot can be redrawn in another style by swapping the look.
 - Clip glow, bleed and texture to the shape they belong to.
 - Keep the brief's fonts; a style may distress the glyphs but not swap the face.

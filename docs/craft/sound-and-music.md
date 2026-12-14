@@ -30,6 +30,6 @@ Defaults, not rules. The user's choice wins.
 - **Default** true peak -1 dBTP (range -2 to -1 dBTP). Preset: `mix.truePeakDbtp`. Exports peaking over 0 dB was a real defect in DS2, so a limiter pass on export is worth keeping.
 - **Default** music ducks 12 dB under the voice (range 3–20 dB; 14 dB or more under sung lyrics). Preset: `mix.duckUnderVoDb`. The 12 is ummea's starting point inside supa's range.
 - **Override when** the music is the lead (a music video, a montage with no voice) or the voice should fight the music on purpose.
-- Mute a stock clip's own audio under dialogue unless it's the scene's sound.
+- Mute a stock video item's own audio under dialogue unless it's the scene's sound.
 
 Sources: diffusion-studio-2 @ 9186df4 `supah-teaser/v4-vertical/RESEARCH-craft.md`, `SCRIPT.md`, `modplanet/TEMPLATE.md` (-15.6 LUFS, -1 dBTP); supa-video-produzah @ 7de30c35 `docs/features/music-plan.md`, `sound-effects.md`, `craft-checks.md`.
