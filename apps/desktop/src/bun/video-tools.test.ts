@@ -13,11 +13,12 @@ import {
   type JsonRpcTransport,
 } from "@ummea/agent";
 import { createFakeClaudeCode, type FakeTurn } from "@ummea/agent/testing";
-import { DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
+import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { resolveTools } from "./toolchain";
+import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 import { clampRegion, createVideoTools, notesFor, type VideoToolsContext } from "./video-tools";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -139,7 +140,7 @@ async function listTools(tools: readonly AgentTool[]) {
 }
 
 beforeAll(async () => {
-  const { ffmpeg } = await resolveTools("8.1.2", toolsDir);
+  const { ffmpeg } = await resolveTools(DEFAULT_BUILD, toolsDir);
   dir = mkdtempSync(join(tmpdir(), "ummea-video-tools-"));
   clip = join(dir, "clip.mp4");
   await runFfmpeg(
@@ -221,7 +222,9 @@ describe("video tools", () => {
       loudness: { integratedLufs: number };
     };
     expect(measured.loudness.integratedLufs).toBeNumber();
-    expect(Math.abs(measured.loudness.integratedLufs - -16)).toBeLessThan(2);
+    expect(
+      Math.abs(measured.loudness.integratedLufs - DEFAULT_STYLE_PRESET.mix.integratedLufs),
+    ).toBeLessThan(2);
     expect(run.toolResults[4]!.images).toHaveLength(1);
     expect(run.toolResults[4]!.images[0]!.mimeType).toBe("image/jpeg");
     journal.close();
@@ -506,7 +509,9 @@ describe("video tools", () => {
   test("read_transcript prices itself from the probed length, and nothing once cached", async () => {
     const { tools } = setup();
     const transcript = tools.find((tool) => tool.name === "read_transcript")!;
-    expect(await transcript.costMicroUsd!({ assetId: CLIP })).toBe(Math.ceil((1 / 3600) * 230_000));
+    expect(await transcript.costMicroUsd!({ assetId: CLIP })).toBe(
+      Math.ceil((1 / 3600) * ASSEMBLYAI_MICRO_USD_PER_HOUR),
+    );
     expect(await transcript.costMicroUsd!({ assetId: id(77) })).toBe(0);
   });
 
