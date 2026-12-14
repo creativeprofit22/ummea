@@ -278,12 +278,13 @@ build the probe or fall back with the user's approval.
 
 ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@ummea/agent` packages).
 
-- FFmpeg: on Windows, tests and scripts fetch a pinned, hash-checked build into git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`); the app fetches it into its userData `tools` folder (override with `UMMEA_TOOLS_DIR`); elsewhere set `UMMEA_FFMPEG_DIR` to a folder with ffmpeg and ffprobe. Never rely on a system FFmpeg on Windows.
+- FFmpeg: on Windows, tests and scripts use a pinned, hash-checked build in git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`); the app fetches it into userData `tools` (override with `UMMEA_TOOLS_DIR`); elsewhere set `UMMEA_FFMPEG_DIR` to a folder with ffmpeg and ffprobe. Never rely on a system FFmpeg on Windows.
 - CI runs the media tests on Ubuntu's distro FFmpeg, a different version from the pinned Windows build, so tests must not assert on version-specific FFmpeg output.
 - The desktop typecheck needs `electrobun prepare` first; use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
 - Timeline changes go through `@ummea/core` commands applied by the journal (`apps/desktop/src/bun/journal.ts`); mutating project state directly skips undo and history.
 - Drafts are cached on disk across launches: bump `RENDER_RECIPE_VERSION` (`packages/core/src/render-plan.ts`) when render or `draw.ts` output changes, and add any new style-preset group that render reads to `draftName` in `apps/desktop/src/bun/draft-render.ts`, or stale drafts are served silently.
-- Files the app reads at runtime (fonts for the bun process, sample media for the view) must be listed in `build.copy` in `apps/desktop/electrobun.config.ts`; tests read them from the source tree, so only the built app breaks.
+- Files the app reads at runtime must reach the built app: fonts via `apps/desktop/assets/fonts/manifest.json`, anything else via `build.copy` in `apps/desktop/electrobun.config.ts`; tests read the source tree, so only the built app breaks.
+- The app identifier in `electrobun.config.ts` is also the keychain service name in `secrets.ts`; changing one alone loses saved keys.
 - Claude Code ships with the app: `build.copy` puts the pinned SDK platform binary in `bun/claude/` (about 380 MB); the bun process uses it first and falls back to node_modules in dev and tests.
 - The pre-commit hook rejects staged files it formats or lints that also have unstaged changes; stage or stash them first.
 - The AssemblyAI key lives in the OS keychain (`bun scripts/set-assemblyai-key.ts < key.txt`), not in `.env`.

@@ -2,18 +2,18 @@
   "version": 1,
   "items": {
     "agent-setup": {
-      "checkedAt": "2026-12-14T05:49:59.641Z",
-      "commit": "a9296d7",
+      "checkedAt": "2026-12-14T20:45:13.445Z",
+      "commit": "9c9bb8b",
       "uncommittedChanges": true,
       "result": "pass",
-      "summary": "AGENTS.md is current: the generated block matches the code, and the project has the commands and skills its recurring work needs.",
+      "summary": "AGENTS.md is current: the generated block was re-checked against the code, and the project has its own commands and skills for its recurring UI work.",
       "findings": [],
       "evidence": [
-        "Read package.json, apps/desktop/package.json, .githooks/*, ci.yml, electrobun.config.ts, draft-render.ts, render-plan.ts, toolchain.ts, secrets.ts, startup.ts",
-        "Checked every path and command named in the gg:init block exists; added draft cache key rule (commits a9296d7, 6c46ec5)",
-        "Hand-written paths checked: .gg/bench/*, .gg/hooks.json preEdit, .gg/style-pack.md, .gg/commands/polish.md, .githooks/*",
-        "Scope: AGENTS.md generated block and hand-written path references",
-        "Not checked: contents of uimaxxxing toolchain and its methodology files"
+        "Read package.json, apps/desktop/package.json, ci.yml, pre-commit, pre-push, electrobun.config.ts, draft-render.ts draftName, render-plan.ts RENDER_RECIPE_VERSION, toolchain.ts, secrets.ts, startup.ts",
+        "Every path, env var and script named in the AGENTS.md generated block exists; the hand-written paths (.gg/hooks.json, .gg/bench, .gg/style-pack.md, .gg/commands) exist",
+        ".gg/commands has polish, ref-ui, asset, perf-ui, ingest-spec, blueprint, setup-polish, sweep",
+        "Scope: AGENTS.md at the repo root plus the parent E:/Projects/AGENTS.md",
+        "Not checked: the uimaxxxing toolchain files outside the repo; whether the commands in .gg/commands run end to end"
       ]
     },
     "docs": {
