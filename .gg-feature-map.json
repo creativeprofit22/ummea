@@ -171,6 +171,10 @@
       "say": "Splits speech into readable caption lines and highlights each word as it is spoken.",
       "files": [
         "packages/core/src/captions.ts",
+        "packages/core/src/caption-rules.ts",
+        "packages/core/src/caption-chunking.ts",
+        "packages/core/src/caption-timing.ts",
+        "packages/core/src/caption-words.ts",
         "packages/core/src/caption-style.ts",
         "packages/core/src/captions.fixtures.json"
       ],
