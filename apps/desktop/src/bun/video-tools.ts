@@ -69,13 +69,16 @@ export interface VideoToolsContext {
 }
 
 const CRAFT_DOCS = {
-  "story-and-hooks": { text: storyDoc, preset: "pacing" },
-  "pacing-and-rhythm": { text: pacingDoc, preset: "pacing" },
-  "shot-design": { text: shotDoc, preset: null },
-  "sound-and-music": { text: soundDoc, preset: "mix" },
-  captions: { text: captionsDoc, preset: "caption" },
-  "motion-and-graphics": { text: motionDoc, preset: "motion" },
-} as const;
+  "story-and-hooks": { text: storyDoc, presets: ["pacing"] },
+  "pacing-and-rhythm": { text: pacingDoc, presets: ["pacing"] },
+  "shot-design": { text: shotDoc, presets: [] },
+  "sound-and-music": { text: soundDoc, presets: ["mix"] },
+  captions: { text: captionsDoc, presets: ["caption", "captionLook"] },
+  "motion-and-graphics": { text: motionDoc, presets: ["motion"] },
+} as const satisfies Record<
+  string,
+  { text: string; presets: readonly (keyof ReadonlyStylePreset)[] }
+>;
 const craftNames = Object.keys(CRAFT_DOCS) as [keyof typeof CRAFT_DOCS, ...string[]];
 
 export const uuid = z.uuid();
@@ -238,10 +241,10 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     tier: "auto",
     execute: async ({ name }) => {
       const doc = CRAFT_DOCS[name as keyof typeof CRAFT_DOCS];
-      const preset = doc.preset
-        ? `\n\nStyle preset ${doc.preset}: ${JSON.stringify(style[doc.preset])}`
-        : "";
-      return `${doc.text.trim()}${preset}`;
+      const presets = doc.presets.map(
+        (group) => `\n\nStyle preset ${group}: ${JSON.stringify(style[group])}`,
+      );
+      return `${doc.text.trim()}${presets.join("")}`;
     },
   });
 

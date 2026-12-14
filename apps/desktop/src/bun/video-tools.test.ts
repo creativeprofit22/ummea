@@ -288,6 +288,9 @@ describe("video tools", () => {
     expect(notes.some((note) => note.includes("preset target is -40 LUFS"))).toBe(true);
     const doc = await call("read_craft_doc", { name: "sound-and-music" });
     expect(doc.content).toContain('Style preset mix: {"integratedLufs":-40');
+    const captions = await call("read_craft_doc", { name: "captions" });
+    expect(captions.content).toContain("Style preset caption: {");
+    expect(captions.content).toContain('Style preset captionLook: {"role":');
   }, 30_000);
 
   test("broken input is an error that says what to do next", async () => {

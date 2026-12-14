@@ -39,4 +39,10 @@ Defaults, not rules. The user's choice wins.
 - Captions match the voice; on-screen graphics text matches the voice or sits in a gap in it.
 - Make captions from the transcript as captions, not drawn as graphics, so the user can edit them.
 
+## Look and keyword lifts
+
+- The look (type, colours, outline, box, highlight, position, word and lift motion) comes from the `captionLook` preset.
+- Restyle one caption with `setProperty` key `look`: a partial `captionLook`, e.g. `{"position":"top","activeFill":"accent2"}`.
+- Lift a keyword (bigger, in `liftFill`) by setting `lift: true` on that word in the item's `words` and writing the whole list back with `setProperty` key `words`. **Default** one lift per cue at most, on the word that carries the meaning.
+
 Sources: diffusion-studio-2 @ 9186df4 `supah-teaser/v4-vertical/RESEARCH-craft.md` §9, `NEXT-PROMPT.md` 20-49, `checker/rules/layout-rules.ts` (17 chars/s); supa-video-produzah @ 7de30c35 `docs/features/captions.md`, `apps/desktop/src/agent/editorAgentPrompt.ts`.
