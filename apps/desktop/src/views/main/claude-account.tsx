@@ -1,6 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
-import { afterSignIn, planLabel, type AccountState } from "./handlers";
+import {
+  afterSignIn,
+  codeFailed,
+  isBusy,
+  planLabel,
+  signInFailed,
+  signInOpened,
+  statusState,
+  type AccountState,
+} from "./handlers";
 
 type Requests = ShellRPC["bun"]["requests"];
 type Used =
@@ -19,6 +28,16 @@ type Rpc = {
 };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+export type AccountActions = {
+  code: string;
+  setCode: (code: string) => void;
+  check: () => void;
+  signIn: () => void;
+  cancel: () => void;
+  submit: (event: FormEvent) => void;
+  signOut: (status: ClaudeStatus) => void;
+};
+
 export function ClaudeAccount(props: {
   rpc: Rpc;
   onSignInDone: (handler: (result: ClaudeSignInResult) => void) => void;
@@ -31,9 +50,7 @@ export function ClaudeAccount(props: {
     setState({ phase: "checking" });
     rpc.request
       .claudeStatus()
-      .then((status) =>
-        setState(status.loggedIn ? { phase: "signed-in", status } : { phase: "signed-out" }),
-      )
+      .then((status) => setState(statusState(status)))
       .catch((error: unknown) => setState({ phase: "check-failed", error: message(error) }));
   };
 
@@ -47,16 +64,8 @@ export function ClaudeAccount(props: {
     setState({ phase: "opening" });
     rpc.request
       .claudeSignInStart()
-      .then(({ url }) =>
-        setState((current) =>
-          current.phase === "opening" ? { phase: "waiting", url, submitting: false } : current,
-        ),
-      )
-      .catch((error: unknown) =>
-        setState((current) =>
-          current.phase === "opening" ? { phase: "signed-out", error: message(error) } : current,
-        ),
-      );
+      .then(({ url }) => setState(signInOpened(url)))
+      .catch((error: unknown) => setState(signInFailed(message(error))));
   };
 
   const cancel = () => {
@@ -70,120 +79,138 @@ export function ClaudeAccount(props: {
     setState({ ...state, submitting: true, error: undefined });
     rpc.request
       .claudeSignInCode({ code })
-      .catch((error: unknown) =>
-        setState((current) =>
-          current.phase === "waiting"
-            ? { ...current, submitting: false, error: message(error) }
-            : current,
-        ),
-      );
+      .catch((error: unknown) => setState(codeFailed(message(error))));
   };
 
   const signOut = (status: ClaudeStatus) => {
     setState({ phase: "signing-out", status });
     rpc.request
       .claudeSignOut()
-      .then((after) =>
-        setState(after.loggedIn ? { phase: "signed-in", status: after } : { phase: "signed-out" }),
-      )
+      .then((after) => setState(statusState(after)))
       .catch((error: unknown) =>
         setState({ phase: "sign-out-failed", status, error: message(error) }),
       );
   };
 
-  const busy =
-    state.phase === "checking" ||
-    state.phase === "opening" ||
-    state.phase === "signing-out" ||
-    (state.phase === "waiting" && state.submitting);
+  const actions = { code, setCode, check, signIn, cancel, submit, signOut };
+  return <AccountPanel state={state} actions={actions} />;
+}
 
+export function AccountPanel({ state, actions }: { state: AccountState; actions: AccountActions }) {
+  // Signed-in phases share one view type, so the sign-out button keeps focus across them.
+  const View = VIEWS[state.phase] as PhaseView<Phase>;
   return (
-    <section aria-labelledby="claude-account-title" aria-busy={busy}>
+    <section aria-labelledby="claude-account-title" aria-busy={isBusy(state)}>
       <h2 id="claude-account-title">Claude account</h2>
-      {state.phase === "checking" && <p>Checking your Claude sign-in…</p>}
-
-      {state.phase === "check-failed" && (
-        <>
-          <p role="alert">Couldn't check your Claude sign-in: {state.error}</p>
-          <button type="button" onClick={check}>
-            Check sign-in again
-          </button>
-        </>
-      )}
-
-      {state.phase === "signed-out" && (
-        <>
-          {state.error && <p role="alert">Sign-in didn't finish: {state.error}</p>}
-          <p>Not signed in. Sign in with your Claude plan so the agent can edit.</p>
-          <button type="button" onClick={signIn}>
-            Sign in to Claude
-          </button>
-        </>
-      )}
-
-      {state.phase === "opening" && (
-        <>
-          <p>Opening the Claude sign-in page in your browser…</p>
-          <button type="button" onClick={cancel}>
-            Cancel sign-in
-          </button>
-        </>
-      )}
-
-      {state.phase === "waiting" && (
-        <form onSubmit={submit}>
-          <p>Finish signing in on the page in your browser. If it shows a code, paste it here.</p>
-          <p>
-            <label htmlFor="claude-link">Page didn't open? Copy this link into your browser:</label>{" "}
-            <input
-              id="claude-link"
-              readOnly
-              value={state.url}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-          </p>
-          <label htmlFor="claude-code">Sign-in code</label>{" "}
-          <input
-            id="claude-code"
-            value={code}
-            onChange={(event) => setCode(event.currentTarget.value)}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={state.error ? true : undefined}
-            aria-describedby={state.error ? "claude-code-error" : undefined}
-            disabled={state.submitting}
-          />{" "}
-          <button type="submit" disabled={state.submitting || code.trim() === ""}>
-            {state.submitting ? "Checking code…" : "Submit code"}
-          </button>{" "}
-          <button type="button" onClick={cancel}>
-            Cancel sign-in
-          </button>
-          {state.error && (
-            <p id="claude-code-error" role="alert">
-              {state.error}
-            </p>
-          )}
-        </form>
-      )}
-
-      {(state.phase === "signed-in" ||
-        state.phase === "signing-out" ||
-        state.phase === "sign-out-failed") && (
-        <>
-          <p>Signed in · {planLabel(state.status)}</p>
-          {state.phase === "sign-out-failed" && (
-            <p role="alert">Couldn't sign out: {state.error}</p>
-          )}
-          <button
-            type="button"
-            disabled={state.phase === "signing-out"}
-            onClick={() => signOut(state.status)}
-          >
-            {state.phase === "signing-out" ? "Signing out…" : "Sign out of Claude"}
-          </button>
-        </>
-      )}
+      <View state={state} actions={actions} />
     </section>
+  );
+}
+
+type Phase = AccountState["phase"];
+type PhaseView<P extends Phase> = (props: {
+  state: Extract<AccountState, { phase: P }>;
+  actions: AccountActions;
+}) => ReactNode;
+
+const VIEWS: { [P in Phase]: PhaseView<P> } = {
+  checking: () => <p>Checking your Claude sign-in…</p>,
+  "check-failed": CheckFailed,
+  "signed-out": SignedOut,
+  opening: Opening,
+  waiting: Waiting,
+  "signed-in": SignedIn,
+  "signing-out": SignedIn,
+  "sign-out-failed": SignedIn,
+};
+
+function CheckFailed({ state, actions }: Parameters<PhaseView<"check-failed">>[0]) {
+  return (
+    <>
+      <p role="alert">Couldn't check your Claude sign-in: {state.error}</p>
+      <button type="button" onClick={actions.check}>
+        Check sign-in again
+      </button>
+    </>
+  );
+}
+
+function SignedOut({ state, actions }: Parameters<PhaseView<"signed-out">>[0]) {
+  return (
+    <>
+      {state.error && <p role="alert">Sign-in didn't finish: {state.error}</p>}
+      <p>Not signed in. Sign in with your Claude plan so the agent can edit.</p>
+      <button type="button" onClick={actions.signIn}>
+        Sign in to Claude
+      </button>
+    </>
+  );
+}
+
+function Opening({ actions }: Parameters<PhaseView<"opening">>[0]) {
+  return (
+    <>
+      <p>Opening the Claude sign-in page in your browser…</p>
+      <button type="button" onClick={actions.cancel}>
+        Cancel sign-in
+      </button>
+    </>
+  );
+}
+
+function Waiting({ state, actions }: Parameters<PhaseView<"waiting">>[0]) {
+  const { code, setCode } = actions;
+  const errorId = state.error ? "claude-code-error" : undefined;
+  return (
+    <form onSubmit={actions.submit}>
+      <p>Finish signing in on the page in your browser. If it shows a code, paste it here.</p>
+      <p>
+        <label htmlFor="claude-link">Page didn't open? Copy this link into your browser:</label>{" "}
+        <input
+          id="claude-link"
+          readOnly
+          value={state.url}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      </p>
+      <label htmlFor="claude-code">Sign-in code</label>{" "}
+      <input
+        id="claude-code"
+        value={code}
+        onChange={(event) => setCode(event.currentTarget.value)}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
+        disabled={state.submitting}
+      />{" "}
+      <button type="submit" disabled={state.submitting || code.trim() === ""}>
+        {state.submitting ? "Checking code…" : "Submit code"}
+      </button>{" "}
+      <button type="button" onClick={actions.cancel}>
+        Cancel sign-in
+      </button>
+      {state.error && (
+        <p id={errorId} role="alert">
+          {state.error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function SignedIn({
+  state,
+  actions,
+}: Parameters<PhaseView<"signed-in" | "signing-out" | "sign-out-failed">>[0]) {
+  const signingOut = state.phase === "signing-out";
+  return (
+    <>
+      <p>Signed in · {planLabel(state.status)}</p>
+      {state.phase === "sign-out-failed" && <p role="alert">Couldn't sign out: {state.error}</p>}
+      <button type="button" disabled={signingOut} onClick={() => actions.signOut(state.status)}>
+        {signingOut ? "Signing out…" : "Sign out of Claude"}
+      </button>
+    </>
   );
 }

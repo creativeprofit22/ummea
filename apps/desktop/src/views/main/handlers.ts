@@ -26,6 +26,28 @@ export function afterSignIn(state: AccountState, result: ClaudeSignInResult): Ac
     : { phase: "signed-out", error: "Claude Code still reports signed out." };
 }
 
+export const statusState = (status: ClaudeStatus): AccountState =>
+  status.loggedIn ? { phase: "signed-in", status } : { phase: "signed-out" };
+
+const BUSY_PHASES = new Set<AccountState["phase"]>(["checking", "opening", "signing-out"]);
+export const isBusy = (state: AccountState): boolean =>
+  BUSY_PHASES.has(state.phase) || (state.phase === "waiting" && state.submitting);
+
+type Update = (current: AccountState) => AccountState;
+// Late replies only land while their step is still on screen; a cancel already moved on.
+export const signInOpened =
+  (url: string): Update =>
+  (current) =>
+    current.phase === "opening" ? { phase: "waiting", url, submitting: false } : current;
+export const signInFailed =
+  (error: string): Update =>
+  (current) =>
+    current.phase === "opening" ? { phase: "signed-out", error } : current;
+export const codeFailed =
+  (error: string): Update =>
+  (current) =>
+    current.phase === "waiting" ? { ...current, submitting: false, error } : current;
+
 export function shellViewRPCConfig(deps: {
   onClaudeSignInDone: (result: ClaudeSignInResult) => void;
 }): ElectrobunRPCConfig<ShellRPC, "webview"> {

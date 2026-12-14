@@ -2,7 +2,17 @@ import { expect, mock, test } from "bun:test";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
 import { COMMAND_TIMEOUT_MS } from "../bun/claude-code";
 import { claudeAccount, readyMarker, readyTime, shellBunRPCConfig } from "../bun/rpc";
-import { afterSignIn, planLabel, shellViewRPCConfig } from "../views/main/handlers";
+import {
+  afterSignIn,
+  codeFailed,
+  isBusy,
+  planLabel,
+  shellViewRPCConfig,
+  signInFailed,
+  signInOpened,
+  statusState,
+  type AccountState,
+} from "../views/main/handlers";
 import type { ShellRPC, ViewReady } from "./rpc-schema";
 
 type Handler = (message: unknown) => void;
@@ -97,4 +107,27 @@ test("a finished sign-in only changes a sign-in still on screen", () => {
 test("the window waits longer than Claude Code's own command limit", () => {
   const config = shellViewRPCConfig({ onClaudeSignInDone: () => {} });
   expect(config.maxRequestTime ?? 1000).toBeGreaterThan(COMMAND_TIMEOUT_MS);
+});
+
+test("account helpers: status, busy and late replies", () => {
+  const status = { loggedIn: true, subscriptionType: "pro" };
+  expect(statusState(status)).toEqual({ phase: "signed-in", status });
+  expect(statusState({ loggedIn: false, subscriptionType: null })).toEqual({ phase: "signed-out" });
+
+  const waiting: AccountState = { phase: "waiting", url: "u", submitting: false };
+  expect(isBusy({ phase: "checking" })).toBe(true);
+  expect(isBusy({ phase: "opening" })).toBe(true);
+  expect(isBusy({ phase: "signing-out", status })).toBe(true);
+  expect(isBusy({ ...waiting, submitting: true })).toBe(true);
+  expect(isBusy(waiting)).toBe(false);
+  expect(isBusy({ phase: "signed-out" })).toBe(false);
+
+  const opening: AccountState = { phase: "opening" };
+  const signedOut: AccountState = { phase: "signed-out" };
+  expect(signInOpened("u")(opening)).toEqual(waiting);
+  expect(signInOpened("u")(signedOut)).toBe(signedOut);
+  expect(signInFailed("x")(opening)).toEqual({ phase: "signed-out", error: "x" });
+  expect(signInFailed("x")(signedOut)).toBe(signedOut);
+  expect(codeFailed("bad")({ ...waiting, submitting: true })).toEqual({ ...waiting, error: "bad" });
+  expect(codeFailed("bad")(signedOut)).toBe(signedOut);
 });
