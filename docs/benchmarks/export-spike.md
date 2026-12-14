@@ -8,7 +8,7 @@ Recorded 2026-12-12. Throwaway spike: `scripts/spike-export.ts`, config `.gg/ben
 - Drawing: CPU Skia via `@napi-rs/canvas` 1.2.1 (MIT), per [docs/research/render.md](../research/render.md); 3 Bun workers, frames sent back as transferred buffers, written in order to FFmpeg stdin with `drain` backpressure (at most 2 frames in flight per worker).
 - Scene: supa's graphics bench (1080x1920, 30 fps, 300 frames, 8 rounded rects + 8 Arial text lines, each animating position and/or opacity with easing).
 - Colour: RGBA is converted with the bt709 matrix and tagged bt709/tv (ffprobe on every output: `yuv420p,tv,bt709,bt709,bt709`).
-- FFmpeg builds (fetched and hash-checked automatically by the spike, or by hand with `bun scripts/bootstrap-ffmpeg.ts [8.1.2|7.1]`, into git-ignored `.gg/tools/`):
+- FFmpeg builds (fetched and hash-checked automatically by the spike at the time; now by hand with `bun scripts/bootstrap-ffmpeg.ts [8.1.2|7.1]`, into git-ignored `.gg/tools/`):
 
 | Build                 | Archive SHA-256 (bytes)                                                        | ffmpeg.exe SHA-256                                                 | Used for               |
 | --------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ---------------------- |
@@ -30,7 +30,7 @@ frame=   60 fps=0.0 q=40.0 Lsize=N/A time=00:00:01.90 bitrate=N/A speed=3.71x
 
 ## Encoder probe
 
-`bun scripts/spike-export.ts --probe` (real 2 s testsrc2 encode per candidate; `--encoder auto` takes the first that passes, else libx264):
+The retired spike ran `bun scripts/spike-export.ts --probe` (in git history before 76c5f12): a real 2 s testsrc2 encode per candidate; `--encoder auto` took the first that passed, else libx264:
 
 ```text
 probe h264_nvenc (ffmpeg 7.1): ok
