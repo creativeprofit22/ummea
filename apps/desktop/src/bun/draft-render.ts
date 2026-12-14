@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   DEFAULT_BUILD,
   RENDER_RECIPE_VERSION,
+  projectStyle,
   renderSize,
   resolveSequence,
   sequenceEndFrame,
@@ -21,7 +22,8 @@ interface DraftRendererDeps {
   readonly toolsDir: string;
   readonly cacheDir: string;
   readonly log: Log;
-  readonly style: ReadonlyStylePreset;
+  // Unset: each draft uses the project's look.
+  readonly style?: ReadonlyStylePreset | undefined;
 }
 
 // Drafts persist across launches, so the name carries everything besides the timeline that render() reads.
@@ -104,7 +106,8 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     const { project, revision } = deps.load();
     const sequence = resolveSequence(project, sequenceId);
     const dir = join(deps.appDataDir, "drafts", deps.projectId);
-    const name = draftName(revision, sequence.id, deps.style);
+    const style = deps.style ?? projectStyle(project);
+    const name = draftName(revision, sequence.id, style);
     const path = join(dir, `${name}.mp4`);
     const size = renderSize(sequence.width, sequence.height, "draft");
     if (existsSync(path)) return { path, revision, sequence, size, ms: null };
@@ -124,7 +127,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         toolsDir: deps.toolsDir,
         cacheDir: deps.cacheDir,
         log: deps.log,
-        style: deps.style,
+        style,
         signal: shared,
       });
       try {

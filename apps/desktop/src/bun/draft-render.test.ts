@@ -3,7 +3,14 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { DEFAULT_STYLE_PRESET, resolveStylePreset, type Project, type Sequence } from "@ummea/core";
+import {
+  DEFAULT_STYLE_PRESET,
+  lookPreset,
+  resolveStylePreset,
+  type Project,
+  type ReadonlyStylePreset,
+  type Sequence,
+} from "@ummea/core";
 import { createDraftRenderer, draftName } from "./draft-render";
 import type { Snapshot } from "./journal";
 import * as renderModule from "./render";
@@ -133,4 +140,39 @@ test("the draft render gets the cache folder for grade LUTs", async () => {
   const seen: { cacheDir?: string } = {};
   await fakeRender("cache-dir", seen)(undefined, new AbortController().signal);
   expect(seen.cacheDir).toBe(join(work, "cache"));
+});
+
+test("with no explicit style, the project's look names the draft and styles the render", async () => {
+  const styles: (ReadonlyStylePreset | undefined)[] = [];
+  spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
+    styles.push(options.style);
+    writeFileSync(options.outPath, "video");
+    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0 };
+  });
+  const sequence = {
+    id: "seq",
+    width: 160,
+    height: 90,
+    tracks: [{ items: [{ range: { out: { value: 30, rateNumerator: 30, rateDenominator: 1 } } }] }],
+  };
+  const renderer = (look?: string) =>
+    createDraftRenderer({
+      load: () =>
+        ({
+          project: { activeSequenceId: "seq", sequences: [sequence], look } as unknown as Project,
+          revision: 4,
+        }) as Snapshot,
+      appDataDir: work,
+      projectId: "look",
+      toolsDir: work,
+      cacheDir: join(work, "cache"),
+      log: () => {},
+    });
+  const signal = new AbortController().signal;
+  const plain = await renderer()(undefined, signal);
+  const punch = await renderer("punch")(undefined, signal);
+  expect(basename(plain.path)).toBe(`${draftName(4, "seq", DEFAULT_STYLE_PRESET)}.mp4`);
+  expect(basename(punch.path)).toBe(`${draftName(4, "seq", lookPreset("punch"))}.mp4`);
+  expect(punch.path).not.toBe(plain.path);
+  expect(styles).toEqual([DEFAULT_STYLE_PRESET, lookPreset("punch")]);
 });

@@ -19,6 +19,7 @@ import {
   NO_MOTION_BLUR,
   parseCube,
   parseLoudnorm,
+  projectStyle,
   RenderPlanError,
   transformAt,
   type CaptionLook,
@@ -404,6 +405,7 @@ const planFor = (
   encoder: Encoder,
   options: RenderOptions,
   grade: PlanGrade,
+  style: ReadonlyStylePreset,
 ) =>
   compileRenderPlan({
     project,
@@ -412,7 +414,7 @@ const planFor = (
     quality: options.quality,
     encoder,
     outPath: options.outPath,
-    loudness: (options.style ?? DEFAULT_STYLE_PRESET).mix,
+    loudness: style.mix,
     grade,
   });
 
@@ -421,15 +423,13 @@ async function encodeOnce(
   measured: Awaited<ReturnType<typeof measure>>,
   tools: Tools,
   options: RenderOptions,
+  style: ReadonlyStylePreset,
 ) {
   const threads = Math.max(1, Math.floor(os.availableParallelism() / 2));
   const g = plan.graphics;
   const blur =
     options.motionBlur ??
-    (options.quality === "export"
-      ? motionBlurFrom((options.style ?? DEFAULT_STYLE_PRESET).motion)
-      : NO_MOTION_BLUR);
-  const style = options.style ?? DEFAULT_STYLE_PRESET;
+    (options.quality === "export" ? motionBlurFrom(style.motion) : NO_MOTION_BLUR);
   const source = g
     ? graphicsFrames(
         g.items,
@@ -466,7 +466,7 @@ export async function render(
   const started = performance.now();
   try {
     registerFonts(log);
-    const style = options.style ?? DEFAULT_STYLE_PRESET;
+    const style = options.style ?? projectStyle(project);
     const grade = gradeLut(style.colour.grade, options.cacheDir, log);
     let encoder: Encoder = "libx264";
     let tools = await toolsFor(DEFAULT_BUILD, options.toolsDir);
@@ -481,19 +481,19 @@ export async function render(
     }
     const media = await probeAll(project, sequenceId, tools.ffprobe, options);
     // Measured outside the fallback: a failed audio pass says nothing about the video encoder.
-    const plan = planFor(project, sequenceId, media, encoder, options, grade);
+    const plan = planFor(project, sequenceId, media, encoder, options, grade, style);
     const measured = await measure(plan, tools, options);
     let result;
     try {
-      result = await encodeOnce(plan, measured, tools, options);
+      result = await encodeOnce(plan, measured, tools, options, style);
     } catch (error) {
       if (!(error instanceof FfmpegError) || error.failure !== "exit" || encoder === "libx264")
         throw error;
       rmSync(options.outPath, { force: true });
       const fallback = await demoteEncoder(`${encoder} render failed: ${error.message}`);
       encoder = fallback.encoder;
-      const fallbackPlan = planFor(project, sequenceId, media, encoder, options, grade);
-      result = await encodeOnce(fallbackPlan, measured, fallback.tools, options);
+      const fallbackPlan = planFor(project, sequenceId, media, encoder, options, grade, style);
+      result = await encodeOnce(fallbackPlan, measured, fallback.tools, options, style);
     }
     const out = {
       ms: ms(started),

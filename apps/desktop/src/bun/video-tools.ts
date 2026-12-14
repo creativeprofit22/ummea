@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
   DEFAULT_BUILD,
-  DEFAULT_STYLE_PRESET,
+  projectStyle,
   EASING_HELP,
   PUNCH_IN,
   commandSchema,
@@ -148,7 +148,8 @@ export function notesFor(
 }
 
 export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
-  const style = ctx.style ?? DEFAULT_STYLE_PRESET;
+  // An explicit style wins; otherwise the project's look (or the default).
+  const styleOf = (project: Project) => ctx.style ?? projectStyle(project);
   const load = () => ctx.journal.load(ctx.projectId);
   const analyse = async (
     path: string,
@@ -173,7 +174,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     toolsDir: ctx.toolsDir,
     cacheDir: ctx.cacheDir,
     log: ctx.log,
-    style,
+    style: ctx.style,
   });
 
   const readProject = defineTool({
@@ -241,6 +242,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     tier: "auto",
     execute: async ({ name }) => {
       const doc = CRAFT_DOCS[name as keyof typeof CRAFT_DOCS];
+      const style = styleOf(load().project);
       const presets = doc.presets.map(
         (group) => `\n\nStyle preset ${group}: ${JSON.stringify(style[group])}`,
       );
@@ -434,7 +436,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           ? partReason(sceneCuts)
           : cuts.map((c) => `${at(c.t)} ${c.kind}`);
         const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
-        out.notes = notesFor(style, result, hard, result.durationS);
+        out.notes = notesFor(styleOf(load().project), result, hard, result.durationS);
         return JSON.stringify(out);
       }),
   });
@@ -485,7 +487,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       const sequence = resolveSequence(project, sequenceId);
       if (!sequence.tracks.some((t) => t.items.some((i) => i.id === itemId)))
         throw new Error(notFound("item", `${itemId} in sequence ${sequenceId}`));
-      return motionPresetCommands(sequence, itemId, { entrance, exit }, style);
+      return motionPresetCommands(sequence, itemId, { entrance, exit }, styleOf(project));
     },
   });
 
