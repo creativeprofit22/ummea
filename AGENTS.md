@@ -283,6 +283,7 @@ ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@umm
 - The desktop typecheck needs `electrobun prepare` first; use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
 - Timeline changes go through `@ummea/core` commands applied by the journal (`apps/desktop/src/bun/journal.ts`); mutating project state directly skips undo and history.
 - Files the bun process reads at runtime (fonts, sample media) must be listed in `build.copy` in `apps/desktop/electrobun.config.ts`; tests read them from the source tree, so only the built app breaks.
+- Claude Code ships with the app: `build.copy` puts the pinned SDK platform binary in `bun/claude/` (about 380 MB); the bun process uses it first and falls back to node_modules in dev and tests.
 - The AssemblyAI key lives in the OS keychain (`bun scripts/set-assemblyai-key.ts < key.txt`), not in `.env`.
 - The startup bench (`apps/desktop/scripts/startup.ts`) needs `bunx electrobun build --env=dev` in `apps/desktop` first.
 

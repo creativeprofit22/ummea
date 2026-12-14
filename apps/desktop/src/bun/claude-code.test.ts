@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import desktopPackage from "../../package.json";
@@ -127,6 +127,48 @@ test("the pinned Claude Code binary resolves at the SDK's exact version", async 
   );
   const binary = await resolveClaudeCodeBinary();
   expect(binary).toMatch(/claude-agent-sdk-[a-z0-9]+-[a-z0-9]+[\\/]claude(\.exe)?$/);
+});
+
+describe("shipped Claude Code binary", () => {
+  const platform = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`;
+  const binaryName = process.platform === "win32" ? "claude.exe" : "claude";
+  // A built app's bun folder, outside the repo so no node_modules can be found.
+  function appDir(version: string, withBinary = true): string {
+    const root = mkdtempSync(join(tmpdir(), "ummea-app-"));
+    roots.push(root);
+    mkdirSync(join(root, "claude"));
+    writeFileSync(
+      join(root, "claude", "package.json"),
+      JSON.stringify({ name: platform, version }),
+    );
+    if (withBinary) writeFileSync(join(root, "claude", binaryName), "");
+    return root;
+  }
+
+  test("a built app uses the binary shipped beside it", async () => {
+    const dir = appDir(CLAUDE_AGENT_SDK_VERSION);
+    expect(await resolveClaudeCodeBinary(dir)).toBe(join(dir, "claude", binaryName));
+  });
+
+  test("a shipped binary at another version fails loudly", async () => {
+    expect(await failure(resolveClaudeCodeBinary(appDir("0.0.1")))).toContain(
+      `expected ${platform} ${CLAUDE_AGENT_SDK_VERSION}`,
+    );
+  });
+
+  test("a shipped folder without the binary names the missing file", async () => {
+    expect(
+      await failure(resolveClaudeCodeBinary(appDir(CLAUDE_AGENT_SDK_VERSION, false))),
+    ).toStartWith("Claude Code binary is missing:");
+  });
+
+  test("no shipped binary and no SDK says where the app expects it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ummea-app-"));
+    roots.push(root);
+    expect(await failure(resolveClaudeCodeBinary(root))).toContain(
+      `The app ships Claude Code in ${join(root, "claude")}`,
+    );
+  });
 });
 
 describe("claude code failure detail", () => {

@@ -71,27 +71,51 @@ async function readJson(path: string): Promise<Record<string, unknown>> {
   return (await Bun.file(path).json()) as Record<string, unknown>;
 }
 
-// The platform binary the SDK ships, at the pinned version; anything else fails loudly.
-export async function resolveClaudeCodeBinary(fromDir = import.meta.dir): Promise<string> {
+const PLATFORM_PACKAGE = `${SDK}-${process.platform}-${process.arch}`;
+const BINARY = process.platform === "win32" ? "claude.exe" : "claude";
+// Where build.copy puts the binary and its package.json, beside the bundled main process.
+export const SHIPPED_DIR = "claude";
+
+// The installed platform package folder, at the pinned versions; the build copies it from here.
+export async function claudeCodePackageDir(fromDir: string): Promise<string> {
   const sdkDir = dirname(Bun.resolveSync(SDK, fromDir));
   const sdkVersion = (await readJson(join(sdkDir, "package.json"))).version;
   if (sdkVersion !== CLAUDE_AGENT_SDK_VERSION) {
     throw new Error(`${SDK} is ${String(sdkVersion)}, expected ${CLAUDE_AGENT_SDK_VERSION}.`);
   }
-  const platform = `${SDK}-${process.platform}-${process.arch}`;
   let manifest: string;
   try {
-    manifest = Bun.resolveSync(`${platform}/package.json`, sdkDir);
+    manifest = Bun.resolveSync(`${PLATFORM_PACKAGE}/package.json`, sdkDir);
   } catch {
-    throw new Error(`Claude Code binary package ${platform} is not installed.`);
+    throw new Error(`Claude Code binary package ${PLATFORM_PACKAGE} is not installed.`);
   }
-  const version = (await readJson(manifest)).version;
-  if (version !== CLAUDE_AGENT_SDK_VERSION) {
-    throw new Error(`${platform} is ${String(version)}, expected ${CLAUDE_AGENT_SDK_VERSION}.`);
+  return dirname(manifest);
+}
+
+async function binaryIn(dir: string): Promise<string> {
+  const { name, version } = await readJson(join(dir, "package.json"));
+  if (name !== PLATFORM_PACKAGE || version !== CLAUDE_AGENT_SDK_VERSION) {
+    throw new Error(
+      `${dir} holds ${String(name)} ${String(version)}, expected ${PLATFORM_PACKAGE} ${CLAUDE_AGENT_SDK_VERSION}.`,
+    );
   }
-  const binary = join(dirname(manifest), process.platform === "win32" ? "claude.exe" : "claude");
+  const binary = join(dir, BINARY);
   if (!existsSync(binary)) throw new Error(`Claude Code binary is missing: ${binary}`);
   return binary;
+}
+
+// The pinned binary shipped with the app, else the installed SDK's (dev and tests); anything
+// else fails loudly.
+export async function resolveClaudeCodeBinary(fromDir = import.meta.dir): Promise<string> {
+  const shipped = join(fromDir, SHIPPED_DIR);
+  if (existsSync(join(shipped, "package.json"))) return binaryIn(shipped);
+  try {
+    return await binaryIn(await claudeCodePackageDir(fromDir));
+  } catch (error) {
+    throw new Error(
+      `${(error as Error).message} The app ships Claude Code in ${shipped}; rebuild it if that folder is missing.`,
+    );
+  }
 }
 
 // The last line of output, for a failure message; never logged.

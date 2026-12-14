@@ -1,4 +1,13 @@
+import { relative } from "node:path";
 import type { ElectrobunConfig } from "electrobun";
+import { claudeCodePackageDir, SHIPPED_DIR } from "./src/bun/claude-code";
+
+// The pinned Claude Code binary for this platform, so the built app runs without node_modules.
+const claudeDir = relative(import.meta.dir, await claudeCodePackageDir(import.meta.dir)).replaceAll(
+  "\\",
+  "/",
+);
+const claudeBinary = process.platform === "win32" ? "claude.exe" : "claude";
 
 export default {
   app: {
@@ -16,6 +25,8 @@ export default {
       "src/views/main/index.html": "views/main/index.html",
       "assets/sample.mp4": "views/main/sample.mp4",
       "assets/fonts/LiberationSans-Regular.ttf": "bun/fonts/LiberationSans-Regular.ttf",
+      [`${claudeDir}/package.json`]: `bun/${SHIPPED_DIR}/package.json`,
+      [`${claudeDir}/${claudeBinary}`]: `bun/${SHIPPED_DIR}/${claudeBinary}`,
     },
     mac: { bundleCEF: false },
     linux: { bundleCEF: false },
