@@ -4,10 +4,12 @@ import {
   projectSchema,
   timelineItemSchema,
   trackSchema,
+  transitionSchema,
   type Project,
   type Sequence,
   type TimelineItem,
   type Track,
+  type Transition,
 } from "./timeline";
 
 const index = z.int().nonnegative();
@@ -48,6 +50,18 @@ export const commandSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
+      type: z.literal("addTransition"),
+      sequenceId: z.uuid(),
+      trackId: z.uuid(),
+      index: index.optional(),
+      transition: transitionSchema,
+    })
+    .strict(),
+  z
+    .object({ type: z.literal("removeTransition"), sequenceId: z.uuid(), transitionId: z.uuid() })
+    .strict(),
+  z
+    .object({
       type: z.literal("setProperty"),
       target: z.enum(["project", "sequence", "track", "item"]),
       id: z.uuid(),
@@ -64,6 +78,7 @@ export type CommandErrorCode =
   | "unknown_sequence"
   | "unknown_track"
   | "unknown_item"
+  | "unknown_transition"
   | "unknown_project"
   | "bad_index"
   | "structural_key"
@@ -80,7 +95,7 @@ export class CommandError extends Error {
 }
 
 // These change shape or identity; dedicated commands handle them.
-const structuralKeys = new Set(["id", "kind", "tracks", "items", "range"]);
+const structuralKeys = new Set(["id", "kind", "tracks", "items", "range", "transitions"]);
 
 function findSequence(project: Project, id: string): Sequence {
   const sequence = project.sequences.find((s) => s.id === id);
@@ -100,6 +115,17 @@ function findItem(sequence: Sequence, id: string): { track: Track; index: number
     if (index >= 0) return { track, index };
   }
   throw new CommandError("unknown_item", `Item ${id} does not exist`);
+}
+
+type MediaTrack = Extract<Track, { kind: "video" | "audio" }>;
+
+function findTransition(sequence: Sequence, id: string): { track: MediaTrack; index: number } {
+  for (const track of sequence.tracks) {
+    if (track.kind !== "video" && track.kind !== "audio") continue;
+    const index = track.transitions?.findIndex((t) => t.id === id) ?? -1;
+    if (index >= 0) return { track, index };
+  }
+  throw new CommandError("unknown_transition", `Transition ${id} does not exist`);
 }
 
 function checkIndex(index: number, length: number): void {
@@ -210,6 +236,35 @@ function mutate(draft: Project, command: Command): Command {
         item.sourceIn = command.sourceIn;
       }
       return inverse;
+    }
+    case "addTransition": {
+      const sequence = findSequence(draft, command.sequenceId);
+      const track = findTrack(sequence, command.trackId);
+      if (track.kind !== "video" && track.kind !== "audio") {
+        throw new CommandError("invalid_command", `A ${track.kind} track has no transitions`);
+      }
+      const list = (track.transitions ??= []);
+      const at = command.index ?? list.length;
+      checkIndex(at, list.length);
+      list.splice(at, 0, command.transition);
+      return {
+        type: "removeTransition",
+        sequenceId: command.sequenceId,
+        transitionId: command.transition.id,
+      };
+    }
+    case "removeTransition": {
+      const sequence = findSequence(draft, command.sequenceId);
+      const { track, index } = findTransition(sequence, command.transitionId);
+      const [transition] = track.transitions!.splice(index, 1) as [Transition];
+      if (track.transitions!.length === 0) delete track.transitions;
+      return {
+        type: "addTransition",
+        sequenceId: command.sequenceId,
+        trackId: track.id,
+        index,
+        transition,
+      };
     }
     case "setProperty": {
       if (structuralKeys.has(command.key)) {

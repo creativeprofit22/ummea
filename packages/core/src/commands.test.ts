@@ -298,3 +298,76 @@ describe("keyframes via setProperty", () => {
     );
   });
 });
+
+describe("transitions", () => {
+  const TR = id(70);
+  const withHandles = () => {
+    const p = project();
+    const track = p.sequences[0]!.tracks[0]!;
+    if (track.items[1]!.kind === "video") track.items[1]!.sourceIn = t(30);
+    return p;
+  };
+  const add: Command = {
+    type: "addTransition",
+    sequenceId: SEQ,
+    trackId: V1,
+    transition: {
+      id: TR,
+      fromItemId: CLIP,
+      toItemId: SECOND,
+      kind: "dissolve",
+      durationFrames: 10,
+    },
+  };
+
+  test("add and remove invert back to the original", () => {
+    const original = withHandles();
+    const added = applyCommand(original, add);
+    const track = added.project.sequences[0]!.tracks[0]!;
+    expect(track.kind === "video" && track.transitions?.map((x) => x.id)).toEqual([TR]);
+    expect(applyCommand(added.project, added.inverse).project).toEqual(original);
+
+    const removed = applyCommand(added.project, {
+      type: "removeTransition",
+      sequenceId: SEQ,
+      transitionId: TR,
+    });
+    expect(removed.project).toEqual(original);
+    expect(applyCommand(removed.project, removed.inverse).project).toEqual(added.project);
+  });
+
+  test("refuses an unknown transition id and setting transitions directly", () => {
+    const remove = () =>
+      applyCommand(withHandles(), { type: "removeTransition", sequenceId: SEQ, transitionId: TR });
+    expect(remove).toThrow(
+      new CommandError("unknown_transition", `Transition ${TR} does not exist`),
+    );
+    const set = () =>
+      applyCommand(withHandles(), {
+        type: "setProperty",
+        target: "track",
+        id: V1,
+        key: "transitions",
+        value: [],
+      });
+    expect(set).toThrow(CommandError);
+  });
+
+  test("a trim that breaks a transition fails and says to remove it first", () => {
+    const { project: withCut } = applyCommand(withHandles(), add);
+    let error: unknown;
+    try {
+      applyCommand(withCut, {
+        type: "trimItem",
+        sequenceId: SEQ,
+        itemId: CLIP,
+        range: range(0, 80),
+      });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(CommandError);
+    expect((error as CommandError).code).toBe("invalid_project");
+    expect((error as Error).message).toContain("remove the transition first");
+  });
+});

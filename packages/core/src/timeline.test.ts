@@ -476,3 +476,149 @@ describe("graphics text layers", () => {
     );
   });
 });
+
+describe("transitions", () => {
+  const A = id(50);
+  const B = id(51);
+  const C = id(52);
+  const TR = id(60);
+  const at = ["sequences", 0, "tracks", 0, "transitions", 0];
+  const clip = (itemId: string, a: number, b: number, sourceIn: number) => ({
+    id: itemId,
+    kind: "video",
+    range: range(a, b),
+    source: { kind: "asset", assetId: VIDEO_ASSET },
+    sourceIn: t(sourceIn),
+    transform,
+    gainMilliDecibels: 0,
+  });
+  const cut = (extra: Record<string, unknown> = {}) => ({
+    id: TR,
+    fromItemId: A,
+    toItemId: B,
+    kind: "dissolve",
+    durationFrames: 16,
+    ...extra,
+  });
+  const withCut = (fn: (p: Loose) => void = () => {}) =>
+    mutate((p) => {
+      p.sequences[0].tracks[0].items = [clip(A, 0, 60, 0), clip(B, 60, 120, 30)];
+      p.sequences[0].tracks[0].transitions = [cut()];
+      fn(p);
+    });
+
+  test("accepts a transition between adjacent items with enough handle", () => {
+    expect(projectSchema.safeParse(withCut()).success).toBe(true);
+  });
+
+  test("rejects items that are not adjacent, naming the fix", () => {
+    const gap = withCut((p) => (p.sequences[0].tracks[0].items[1].range = range(61, 120)));
+    expect(issues(gap)).toEqual([
+      {
+        path: at,
+        message: `Transition ${TR} needs item ${A} to end where item ${B} starts (frame 60 vs 61); remove the transition first`,
+      },
+    ]);
+    const gone = withCut((p) => p.sequences[0].tracks[0].items.pop());
+    expect(issues(gone)[0]!.message).toBe(
+      `Transition ${TR} links item ${B}, which is not on this track; remove the transition first`,
+    );
+  });
+
+  test("rejects a second transition on the same cut and duplicate ids", () => {
+    const twice = withCut((p) => p.sequences[0].tracks[0].transitions.push(cut({ id: id(61) })));
+    expect(issues(twice)).toEqual([
+      {
+        path: ["sequences", 0, "tracks", 0, "transitions", 1],
+        message: `The cut between items ${A} and ${B} already has a transition`,
+      },
+    ]);
+    const dup = withCut((p) => (p.sequences[0].tracks[0].transitions[0].id = A));
+    expect(issues(dup)[0]!.message).toBe("Duplicate id");
+  });
+
+  test("names the head handle shortfall in frames", () => {
+    const short = withCut((p) => (p.sequences[0].tracks[0].items[1].sourceIn = t(3)));
+    expect(issues(short)).toEqual([
+      {
+        path: at,
+        message: `Transition needs 8 frames of source before item ${B}'s in point; it has 3 (5 short)`,
+      },
+    ]);
+  });
+
+  test("checks the tail handle when the asset knows its length", () => {
+    // 2.1 s at 30 fps = 63 frames: item A (0..60 from 0) leaves 3 after its out point.
+    const short = withCut((p) => (p.assets[0].durationUs = 2_100_000));
+    expect(issues(short)).toEqual([
+      {
+        path: at,
+        message: `Transition needs 8 frames of source after item ${A}'s out point; it has 3 (5 short)`,
+      },
+    ]);
+    expect(
+      projectSchema.safeParse(withCut((p) => (p.assets[0].durationUs = 2_300_000))).success,
+    ).toBe(true);
+  });
+
+  test("rejects a window longer than an item and overlapping windows on one item", () => {
+    const long = withCut((p) => {
+      p.sequences[0].tracks[0].items[0].sourceIn = t(500);
+      p.sequences[0].tracks[0].items[1].sourceIn = t(500);
+      p.sequences[0].tracks[0].transitions[0].durationFrames = 130;
+    });
+    expect(issues(long).map((i) => i.message)).toEqual([
+      `Transition ${TR} is too long: item ${A} is 60 frames, but the transitions on it need 65`,
+      `Transition ${TR} is too long: item ${B} is 60 frames, but the transitions on it need 65`,
+    ]);
+    const overlap = withCut((p) => {
+      const track = p.sequences[0].tracks[0];
+      track.items = [clip(A, 0, 60, 0), clip(B, 60, 78, 30), clip(C, 78, 140, 30)];
+      track.transitions = [
+        cut({ durationFrames: 20 }),
+        cut({ id: id(61), fromItemId: B, toItemId: C, durationFrames: 20 }),
+      ];
+    });
+    expect(issues(overlap)[0]!.message).toBe(
+      `Transition ${id(61)} is too long: item ${B} is 18 frames, but the transitions on it need 20`,
+    );
+  });
+
+  test("audio tracks take fade only", () => {
+    const audio = mutate((p) => {
+      const track = p.sequences[0].tracks[2];
+      track.items = [clip(A, 0, 60, 30), clip(B, 60, 120, 30)].map((item) => {
+        const sound: Loose = { ...item, kind: "audio" };
+        delete sound.transform;
+        return sound;
+      });
+      track.transitions = [cut({ kind: "wipeleft" })];
+    });
+    expect(issues(audio)).toEqual([
+      {
+        path: ["sequences", 0, "tracks", 2, "transitions", 0, "kind"],
+        message: 'Audio transitions are crossfades: use kind "fade", not "wipeleft"',
+      },
+    ]);
+  });
+
+  test("refuses nested-sequence items and allows image items without handles", () => {
+    const nested = withCut((p) => {
+      p.sequences.push(nestedSequence());
+      p.sequences[0].tracks[0].items[1].source = { kind: "sequence", sequenceId: NESTED };
+    });
+    expect(issues(nested)[0]!.message).toBe(
+      `Transitions can't use nested-sequence items yet (item ${B})`,
+    );
+    const image = withCut((p) => {
+      p.sequences[0].tracks[0].items[1] = {
+        id: B,
+        kind: "image",
+        range: range(60, 120),
+        assetId: IMAGE_ASSET,
+        transform,
+      };
+    });
+    expect(projectSchema.safeParse(image).success).toBe(true);
+  });
+});
