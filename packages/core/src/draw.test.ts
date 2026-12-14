@@ -304,3 +304,62 @@ describe("styled captions", () => {
     expect(centreOf(still, ACCENT)).toBeNaN();
   });
 });
+
+describe("text layer styling", () => {
+  // Records what the drawing code sets and calls; text measures half its font size per character.
+  function record(layer: object, height = 72) {
+    const log: string[] = [];
+    const state: Record<string, unknown> = {};
+    const ctx = new Proxy(state, {
+      get(_t, key: string) {
+        if (key in state) return state[key];
+        if (key === "measureText")
+          return (s: string) => ({
+            width: s.length * parseFloat(/([\d.]+)px/.exec(String(state.font))![1]!) * 0.5,
+          });
+        return (...args: unknown[]) => log.push(`${key}(${args.join(",")})`);
+      },
+      set(_t, key: string, value) {
+        state[key] = value;
+        log.push(`${key}=${value}`);
+        return true;
+      },
+    }) as unknown as Parameters<typeof drawGraphicsFrame>[0];
+    drawGraphicsFrame(ctx, [textItem(layer)], 128, height);
+    return log;
+  }
+  const type = DEFAULT_STYLE_PRESET.type;
+  const tracking = (log: string[]) => log.filter((l) => l.startsWith("letterSpacing="));
+  const saves = (log: string[]) => log.filter((l) => l === "save()").length;
+
+  test("a plain layer sets no tracking and adds no save of its own", () => {
+    const log = record({});
+    expect(tracking(log)).toEqual([]);
+    expect(saves(log)).toBe(1);
+  });
+
+  test("display role uses display tracking inside its own save", () => {
+    const log = record({ role: "display", step: 2 });
+    expect(tracking(log).at(-1)).toBe(
+      `letterSpacing=${(parseFloat(/([\d.]+)px/.exec(log.filter((l) => l.startsWith("font=")).at(-1)!)![1]!) * type.displayTrackingPercent) / 100}px`,
+    );
+    expect(saves(log)).toBe(2);
+    expect(log.at(-2)).toBe("restore()");
+  });
+
+  test("small steps get small tracking, others none", () => {
+    expect(tracking(record({ role: "body", step: -1 })).at(-1)).not.toBe("letterSpacing=0px");
+    expect(tracking(record({ role: "body", step: 0 })).at(-1)).toBe("letterSpacing=0px");
+    expect(tracking(record({ step: 1 })).at(-1)).toBe("letterSpacing=0px");
+  });
+
+  test("centred text uses center alignment and lines past the frame bottom are dropped", () => {
+    const log = record({
+      text: "one\ntwo\nthree\nfour",
+      align: "centre",
+      box: { xPermille: 0, yPermille: 990, widthPermille: 1000, heightPermille: 10 },
+    });
+    expect(log).toContain("textAlign=center");
+    expect(log.filter((l) => l.startsWith("fillText(")).length).toBe(1);
+  });
+});

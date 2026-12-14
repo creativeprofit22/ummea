@@ -149,57 +149,111 @@ function applyTransform(ctx: Canvas2D, t: Transform, width: number, height: numb
   ctx.globalAlpha = t.opacityPermille / 1000;
 }
 
+type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
+type Box = { x: number; y: number; w: number; h: number };
+
+function layerBox(layer: GraphicsLayer, width: number, height: number): Box {
+  return {
+    x: (layer.box.xPermille * width) / 1000,
+    y: (layer.box.yPermille * height) / 1000,
+    w: (layer.box.widthPermille * width) / 1000,
+    h: (layer.box.heightPermille * height) / 1000,
+  };
+}
+
+// Never wider than the box, the style's max text width or the space left in the frame.
+function fitArea(box: Box, width: number, height: number, layout: LayoutStyle) {
+  return {
+    width: Math.max(1, Math.min(box.w, layout.maxTextWidth * width, width - box.x)),
+    height: Math.max(1, Math.min(box.h, height - box.y)),
+  };
+}
+
+// A layer with neither role nor step keeps the legacy look: no tracking, default line height.
+const isPlain = (layer: TextLayer) => layer.role === undefined && layer.step === undefined;
+
+function textTracking(layer: TextLayer, type: TypeStyle): number | undefined {
+  if (isPlain(layer)) return undefined;
+  if (layer.role === "display") return type.displayTrackingPercent;
+  return (layer.step ?? 0) < 0 ? type.smallTrackingPercent : 0;
+}
+
+function textLineHeight(layer: TextLayer, type: TypeStyle): number {
+  return layer.role === "display" ? type.displayLineHeight : LINE_HEIGHT;
+}
+
+function textStartSize(layer: TextLayer, type: TypeStyle, width: number, height: number): number {
+  if (layer.step === undefined) return (layer.fontSizePermille! * height) / 1000;
+  return typeSize(layer.step, type, width, height);
+}
+
+// Centre on the box, nudged so the fitted text width stays inside the frame.
+function textLeft(box: Box, fitWidth: number, width: number, centre: boolean): number {
+  if (!centre) return box.x;
+  return Math.min(Math.max(box.x + box.w / 2, fitWidth / 2), width - fitWidth / 2);
+}
+
+function drawText(
+  ctx: Canvas2D,
+  layer: TextLayer,
+  box: Box,
+  width: number,
+  height: number,
+  font: string,
+  type: TypeStyle,
+  layout: LayoutStyle,
+): void {
+  const fit = fitArea(box, width, height, layout);
+  const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
+  const start = textStartSize(layer, type, width, height);
+  // Text already below the label step keeps its size.
+  const floor = Math.min(start, typeSize(-1, type, width, height));
+  const lineHeight = textLineHeight(layer, type);
+  const centre = (layer.align ?? layout.align) === "centre";
+  const fitted = fitText(
+    ctx,
+    layer.text,
+    start,
+    floor,
+    family,
+    fit,
+    lineHeight,
+    textTracking(layer, type),
+  );
+  ctx.textAlign = centre ? "center" : "left";
+  ctx.textBaseline = "top";
+  const left = textLeft(box, fit.width, width, centre);
+  const { size, lines } = fitted;
+  // Lines that would start past the frame's bottom are dropped; the first line always draws.
+  const shown = Math.max(1, Math.floor((height - box.y - size) / (size * lineHeight)) + 1);
+  lines
+    .slice(0, shown)
+    .forEach((line, i) => ctx.fillText(line, left, box.y + i * size * lineHeight));
+}
+
 function drawLayer(
   ctx: Canvas2D,
   layer: GraphicsLayer,
   width: number,
   height: number,
   font: string,
-  type: ReadonlyStylePreset["type"],
-  layout: ReadonlyStylePreset["layout"],
+  type: TypeStyle,
+  layout: LayoutStyle,
 ): void {
-  const x = (layer.box.xPermille * width) / 1000;
-  const y = (layer.box.yPermille * height) / 1000;
-  const w = (layer.box.widthPermille * width) / 1000;
-  const h = (layer.box.heightPermille * height) / 1000;
+  const box = layerBox(layer, width, height);
   ctx.fillStyle = layer.color;
   if (layer.kind === "rect") {
-    ctx.fillRect(x, y, w, h);
+    ctx.fillRect(box.x, box.y, box.w, box.h);
     return;
   }
-  // Never wider than the box, the style's max text width or the space left in the frame.
-  const fit = {
-    width: Math.max(1, Math.min(w, layout.maxTextWidth * width, width - x)),
-    height: Math.max(1, Math.min(h, height - y)),
-  };
-  const plain = layer.role === undefined && layer.step === undefined;
-  const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
-  const start =
-    layer.step === undefined
-      ? (layer.fontSizePermille! * height) / 1000
-      : typeSize(layer.step, type, width, height);
-  // Text already below the label step keeps its size.
-  const floor = Math.min(start, typeSize(-1, type, width, height));
-  const display = layer.role === "display";
-  const lineHeight = plain || !display ? LINE_HEIGHT : type.displayLineHeight;
-  const tracking = plain
-    ? undefined
-    : display
-      ? type.displayTrackingPercent
-      : (layer.step ?? 0) < 0
-        ? type.smallTrackingPercent
-        : 0;
-  const centre = (layer.align ?? layout.align) === "centre";
-  if (!plain) ctx.save();
-  const { size, lines } = fitText(ctx, layer.text, start, floor, family, fit, lineHeight, tracking);
-  ctx.textAlign = centre ? "center" : "left";
-  ctx.textBaseline = "top";
-  // Centre on the box, nudged so the fitted text width stays inside the frame.
-  const left = centre ? Math.min(Math.max(x + w / 2, fit.width / 2), width - fit.width / 2) : x;
-  // Lines that would start past the frame's bottom are dropped; the first line always draws.
-  const shown = Math.max(1, Math.floor((height - y - size) / (size * lineHeight)) + 1);
-  lines.slice(0, shown).forEach((line, i) => ctx.fillText(line, left, y + i * size * lineHeight));
-  if (!plain) ctx.restore();
+  if (isPlain(layer)) {
+    drawText(ctx, layer, box, width, height, font, type, layout);
+    return;
+  }
+  // Styled text sets letterSpacing, so it must not leak into later layers.
+  ctx.save();
+  drawText(ctx, layer, box, width, height, font, type, layout);
+  ctx.restore();
 }
 
 type Placed = { text: string; lift: boolean; width: number; x: number; y: number };
