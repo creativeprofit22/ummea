@@ -17,11 +17,11 @@ type Secrets = {
 };
 
 // Must stay equal to electrobun.config.ts identifier; changing it loses saved keys.
-export const SECRETS_SERVICE = "com.ummea.desktop";
+const SECRETS_SERVICE = "com.ummea.desktop";
 export const ASSEMBLYAI_KEY = "assemblyai_api_key";
 
 // Rethrow without the cause: native errors may echo the value back.
-async function guarded<T>(name: string, action: string, run: () => Promise<T>): Promise<T> {
+async function scrubbed<T>(name: string, action: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch {
@@ -34,9 +34,9 @@ export function createSecrets(
   store: SecretStore = Bun.secrets,
 ): Secrets {
   return {
-    get: (name) => guarded(name, "read", () => store.get({ service, name })),
+    get: (name) => scrubbed(name, "read", () => store.get({ service, name })),
     set: (name, value) =>
-      guarded(name, "saved", () => store.set({ service, name, value, persist: "local" })),
-    delete: (name) => guarded(name, "deleted", () => store.delete({ service, name })),
+      scrubbed(name, "saved", () => store.set({ service, name, value, persist: "local" })),
+    delete: (name) => scrubbed(name, "deleted", () => store.delete({ service, name })),
   };
 }

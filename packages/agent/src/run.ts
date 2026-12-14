@@ -7,7 +7,7 @@ import { asRecord, errorText, linkAbort } from "./util";
 // Drives one agent run through Claude Code via the Agent SDK's `query`, which the app injects.
 // These are the parts of the SDK's types this package uses, so it never imports the SDK.
 
-export const TOOL_SERVER_NAME = "ummea";
+const TOOL_SERVER_NAME = "ummea";
 const TOOL_PREFIX = `mcp__${TOOL_SERVER_NAME}__`;
 
 export interface QueryOptions {
@@ -125,7 +125,7 @@ export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTrac
   };
 }
 
-export function buildQueryOptions(
+function buildQueryOptions(
   options: RunAgentOptions,
   server: ToolServer,
   policy: Policy,
