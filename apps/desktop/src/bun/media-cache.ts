@@ -23,7 +23,7 @@ import {
   type Silence,
   type Still,
 } from "./analyse";
-import { probeMedia, runFfmpeg, type Log } from "./ffmpeg";
+import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
 import { sha256File, type Tools } from "./toolchain";
 import {
   TranscriptError,
@@ -66,8 +66,6 @@ export type AnalyseOptions = {
   signal?: AbortSignal;
   log?: Log;
 };
-
-const elapsed = (started: number) => Math.round(performance.now() - started);
 
 const digests = new Map<string, Promise<string>>();
 

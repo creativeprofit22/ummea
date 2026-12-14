@@ -51,7 +51,7 @@ export class FfmpegError extends Error {
 }
 
 const STDERR_LIMIT = 16_384;
-const ms = (started: number) => Math.round(performance.now() - started);
+export const elapsed = (started: number) => Math.round(performance.now() - started);
 const toolName = (exe: string) => (/ffprobe(\.exe)?$/i.test(exe) ? "ffprobe" : "ffmpeg");
 
 async function collect(
@@ -179,23 +179,23 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   clearTimeout(stallTimer);
   signal?.removeEventListener("abort", kill);
   if (stalled) {
-    log?.(`${tag} stalled: no progress for ${stallMs} ms, stopped after ${ms(started)} ms`);
+    log?.(`${tag} stalled: no progress for ${stallMs} ms, stopped after ${elapsed(started)} ms`);
     throw new FfmpegError("failed", `${tag} failed: stalled`, stderr, "stalled");
   }
   if (signal?.aborted) {
-    log?.(`${tag} cancelled after ${ms(started)} ms`);
+    log?.(`${tag} cancelled after ${elapsed(started)} ms`);
     throw new FfmpegError("cancelled", `${tag} cancelled`, stderr);
   }
   if (inputError) {
-    log?.(`${tag} failed in ${ms(started)} ms: input failed: ${inputError.message}`);
+    log?.(`${tag} failed in ${elapsed(started)} ms: input failed: ${inputError.message}`);
     throw new FfmpegError("failed", `${tag} input failed: ${inputError.message}`, stderr, "input");
   }
   if (code !== 0) {
     const reason = failureReason(stderr);
-    log?.(`${tag} failed in ${ms(started)} ms exit ${code}: ${reason}`);
+    log?.(`${tag} failed in ${elapsed(started)} ms exit ${code}: ${reason}`);
     throw new FfmpegError("failed", `${tag} failed (exit ${code}): ${reason}`, stderr, "exit");
   }
-  log?.(`${tag} done in ${ms(started)} ms`);
+  log?.(`${tag} done in ${elapsed(started)} ms`);
   return stdout;
 }
 
@@ -292,7 +292,7 @@ async function choose({ settings, toolsDir, log }: ChooseOptions): Promise<Encod
     .map((r) => `${r.encoder}@${r.build} ${r.ok ? "ok" : short(r.detail)}`)
     .join("; ");
   log(
-    `encoder ${pick.chosen.encoder}@${pick.chosen.build} chosen in ${ms(started)} ms (setting ${settings.encoder}: ${summary})`,
+    `encoder ${pick.chosen.encoder}@${pick.chosen.build} chosen in ${elapsed(started)} ms (setting ${settings.encoder}: ${summary})`,
   );
   return { ...pick.chosen, tools, results: pick.results };
 }

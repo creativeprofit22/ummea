@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { audioInput } from "./analyse";
-import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
+import { elapsed, FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
 // assemblyai-stt-3-7 handles its 32 languages; universal-2 covers the rest (owner decision 2026-12-12).
@@ -83,8 +83,6 @@ type TranscribeOptions = {
   log?: Log;
 };
 
-const elapsed = (started: number) => Math.round(performance.now() - started);
-
 export async function extractFlac(
   ffmpeg: string,
   source: string,
@@ -131,39 +129,62 @@ type RawTranscript = {
   speech_model_used?: unknown;
 };
 
+const trimmed = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const stringOrNull = (value: unknown) => (typeof value === "string" ? value : null);
+const clamp = (value: number, max: number) => Math.min(Math.max(Math.round(value), 0), max);
+
+// Clamps a word into [0, durationMs] and gives it at least 1 ms.
+function wordSpan(start: number, end: number, durationMs: number) {
+  const startMs = clamp(start, durationMs - 1);
+  const endMs = clamp(end, durationMs);
+  if (endMs > startMs) return { startMs, endMs };
+  const bumped = Math.min(startMs + 1, durationMs);
+  return { startMs: bumped - 1, endMs: bumped };
+}
+
+// Names speakers speaker_0, speaker_1, ... in order of first appearance.
+function speakerNamer() {
+  const seen: string[] = [];
+  return (speaker: unknown): string | undefined => {
+    if (typeof speaker !== "string" || !speaker) return undefined;
+    let index = seen.indexOf(speaker);
+    if (index < 0) index = seen.push(speaker) - 1;
+    return `speaker_${index}`;
+  };
+}
+
+function mapWord(
+  raw: RawWord,
+  durationMs: number,
+  nameSpeaker: (speaker: unknown) => string | undefined,
+): Word | null {
+  const text = trimmed(raw.text);
+  if (!text) return null;
+  if (typeof raw.start !== "number" || typeof raw.end !== "number")
+    throw new TranscriptError("assemblyai_failed");
+  const word: Word = { text, ...wordSpan(raw.start, raw.end, durationMs) };
+  const c = raw.confidence;
+  if (typeof c === "number" && c >= 0 && c <= 1) word.confidence = c;
+  const speaker = nameSpeaker(raw.speaker);
+  if (speaker) word.speaker = speaker;
+  return word;
+}
+
 export function mapWords(response: RawTranscript, durationMs: number): Transcript {
   if (!Number.isFinite(durationMs) || durationMs < 1)
     throw new TranscriptError("assemblyai_failed");
-  const text = typeof response.text === "string" ? response.text.trim() : "";
-  const raw = Array.isArray(response.words) ? response.words : [];
-  const speakers: string[] = [];
+  const text = trimmed(response.text);
+  const nameSpeaker = speakerNamer();
   const words: Word[] = [];
-  for (const w of raw) {
-    const wordText = typeof w.text === "string" ? w.text.trim() : "";
-    if (!wordText) continue;
-    if (typeof w.start !== "number" || typeof w.end !== "number")
-      throw new TranscriptError("assemblyai_failed");
-    let start = Math.min(Math.max(Math.round(w.start), 0), durationMs - 1);
-    let end = Math.min(Math.max(Math.round(w.end), 0), durationMs);
-    if (end <= start) {
-      end = Math.min(start + 1, durationMs);
-      start = end - 1;
-    }
-    const word: Word = { text: wordText, startMs: start, endMs: end };
-    const c = w.confidence;
-    if (typeof c === "number" && c >= 0 && c <= 1) word.confidence = c;
-    if (typeof w.speaker === "string" && w.speaker) {
-      let index = speakers.indexOf(w.speaker);
-      if (index < 0) index = speakers.push(w.speaker) - 1;
-      word.speaker = `speaker_${index}`;
-    }
-    words.push(word);
+  for (const raw of Array.isArray(response.words) ? response.words : []) {
+    const word = mapWord(raw, durationMs, nameSpeaker);
+    if (word) words.push(word);
   }
   // No words and no text is silence; text without words can't be timed.
   if (words.length === 0 && text) throw new TranscriptError("assemblyai_failed");
   return {
-    languageCode: typeof response.language_code === "string" ? response.language_code : null,
-    speechModel: typeof response.speech_model_used === "string" ? response.speech_model_used : null,
+    languageCode: stringOrNull(response.language_code),
+    speechModel: stringOrNull(response.speech_model_used),
     text,
     words,
   };

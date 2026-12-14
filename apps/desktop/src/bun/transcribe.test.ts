@@ -311,6 +311,82 @@ describe("mapWords", () => {
     expect(mapWords({ text: "", words: [] }, 1_000).words).toEqual([]);
     expect(() => mapWords({ text: "hello", words: [] }, 1_000)).toThrow(TranscriptError);
   });
+
+  test("rejects a duration that is not a positive number", () => {
+    for (const d of [0, 0.5, -1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => mapWords({ words: [] }, d)).toThrow(TranscriptError);
+  });
+
+  test("skips blank or non-text words and fails on a word without times", () => {
+    const out = mapWords(
+      { words: [{ text: "  " }, { text: 3 }, { text: " hi ", start: 10.4, end: 20.6 }] },
+      1_000,
+    );
+    expect(out.words).toEqual([{ text: "hi", startMs: 10, endMs: 21 }]);
+    expect(() => mapWords({ words: [{ text: "a", start: 1 }] }, 1_000)).toThrow(TranscriptError);
+    expect(() => mapWords({ words: [{ text: "a", start: "1", end: 2 }] }, 1_000)).toThrow(
+      TranscriptError,
+    );
+  });
+
+  test("a zero-length word gets 1 ms, kept inside the duration", () => {
+    const out = mapWords(
+      {
+        words: [
+          { text: "a", start: 500, end: 500 },
+          { text: "b", start: 999, end: 900 },
+        ],
+      },
+      1_000,
+    );
+    expect(out.words).toEqual([
+      { text: "a", startMs: 500, endMs: 501 },
+      { text: "b", startMs: 999, endMs: 1_000 },
+    ]);
+  });
+
+  test("keeps confidence only in 0..1 and numbers speakers by first appearance", () => {
+    const at = { start: 0, end: 10 };
+    const out = mapWords(
+      {
+        words: [
+          { text: "a", ...at, confidence: 0, speaker: "B" },
+          { text: "b", ...at, confidence: 1, speaker: "A" },
+          { text: "c", ...at, confidence: 1.5, speaker: "B" },
+          { text: "d", ...at, confidence: "0.5", speaker: "" },
+          { text: "e", ...at, confidence: -0.1, speaker: 7 },
+        ],
+      },
+      1_000,
+    );
+    expect(out.words.map((w) => [w.confidence, w.speaker])).toEqual([
+      [0, "speaker_0"],
+      [1, "speaker_1"],
+      [undefined, "speaker_0"],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
+    expect("confidence" in out.words[2]!).toBe(false);
+    expect("speaker" in out.words[3]!).toBe(false);
+  });
+
+  test("trims text and reads language and model only when they are strings", () => {
+    const words = [{ text: "hi", start: 0, end: 5 }];
+    expect(
+      mapWords(
+        { text: " hi ", words, language_code: "en", speech_model_used: "universal-2" },
+        1_000,
+      ),
+    ).toEqual({
+      languageCode: "en",
+      speechModel: "universal-2",
+      text: "hi",
+      words: [{ text: "hi", startMs: 0, endMs: 5 }],
+    });
+    expect(
+      mapWords({ text: 5, words: null, language_code: 1, speech_model_used: null }, 1_000),
+    ).toEqual({ languageCode: null, speechModel: null, text: "", words: [] });
+  });
 });
 
 test("AssemblyAI price is $0.23 an hour", () => {
