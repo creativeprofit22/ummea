@@ -114,6 +114,39 @@ const gradeSchema = z
 
 const colourSchema = z.object({ palette: paletteSchema, grade: gradeSchema }).strict();
 
+export const PLATFORMS = ["tiktok", "reels", "shorts", "youtube"] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
+// Margins are shares of the frame (top/bottom of height, left/right of width).
+const marginShare = z.number().min(0).lt(0.5);
+const marginsSchema = z
+  .object({ top: marginShare, right: marginShare, bottom: marginShare, left: marginShare })
+  .strict();
+
+const share = z.number().min(0).max(1);
+
+const layoutSchema = z
+  .object({
+    safeArea: z
+      .object({
+        tiktok: marginsSchema,
+        reels: marginsSchema,
+        shorts: marginsSchema,
+        youtube: marginsSchema,
+      })
+      .strict(),
+    // Shares of the frame height measured from the top.
+    captionBand: z
+      .object({ top: share, bottom: share })
+      .strict()
+      .refine((b) => b.top < b.bottom, { message: "captionBand needs top < bottom" }),
+    gridColumnsVertical: z.int().positive(),
+    gridColumnsWide: z.int().positive(),
+    align: z.enum(["left", "centre"]),
+    maxTextWidth: z.number().positive().max(1),
+  })
+  .strict();
+
 export const stylePresetSchema = z
   .object({
     pacing: pacingSchema,
@@ -122,6 +155,7 @@ export const stylePresetSchema = z
     motion: motionSchema,
     type: typeSchema,
     colour: colourSchema,
+    layout: layoutSchema,
   })
   .strict();
 
@@ -129,12 +163,18 @@ export type StylePreset = z.infer<typeof stylePresetSchema>;
 export type TypeStyle = StylePreset["type"];
 export type Palette = StylePreset["colour"]["palette"];
 export type Grade = StylePreset["colour"]["grade"];
-type Nested = "type" | "colour";
+export type Layout = StylePreset["layout"];
+export type Margins = Layout["safeArea"][Platform];
+type Nested = "type" | "colour" | "layout";
 export type StylePresetOverrides = {
   [K in Exclude<keyof StylePreset, Nested>]?: Partial<StylePreset[K]>;
 } & {
   type?: Partial<Omit<TypeStyle, "roles">> & { roles?: Partial<TypeStyle["roles"]> };
   colour?: { palette?: Partial<Palette>; grade?: Partial<Grade> };
+  layout?: Partial<Omit<Layout, "safeArea" | "captionBand">> & {
+    safeArea?: Partial<Record<Platform, Partial<Margins>>>;
+    captionBand?: Partial<Layout["captionBand"]>;
+  };
 };
 
 export type ReadonlyStylePreset = {
@@ -144,6 +184,10 @@ export type ReadonlyStylePreset = {
     readonly roles: Readonly<TypeStyle["roles"]>;
   };
   readonly colour: { readonly palette: Readonly<Palette>; readonly grade: Readonly<Grade> };
+  readonly layout: Readonly<Omit<Layout, "safeArea" | "captionBand">> & {
+    readonly safeArea: { readonly [P in Platform]: Readonly<Margins> };
+    readonly captionBand: Readonly<Layout["captionBand"]>;
+  };
 };
 
 // Frozen at runtime; change values through resolveStylePreset instead.
@@ -218,6 +262,20 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
       gradeGraphics: false,
     }),
   }),
+  // docs/craft has no numbers for these; they are ummea defaults clearing each platform's UI.
+  layout: Object.freeze({
+    safeArea: Object.freeze({
+      tiktok: Object.freeze({ top: 0.08, right: 0.12, bottom: 0.2, left: 0.06 }),
+      reels: Object.freeze({ top: 0.14, right: 0.06, bottom: 0.35, left: 0.06 }),
+      shorts: Object.freeze({ top: 0.08, right: 0.12, bottom: 0.2, left: 0.06 }),
+      youtube: Object.freeze({ top: 0.05, right: 0.05, bottom: 0.05, left: 0.05 }),
+    }),
+    captionBand: Object.freeze({ top: 0.7, bottom: 0.92 }),
+    gridColumnsVertical: 4,
+    gridColumnsWide: 12,
+    align: "left",
+    maxTextWidth: 0.9,
+  }),
 });
 
 // Drops undefined entries so "not set" keeps the base value instead of failing the parse.
@@ -253,6 +311,21 @@ export function resolveStylePreset(
       ...defined(overrides.colour),
       palette: { ...base.colour.palette, ...defined(overrides.colour?.palette) },
       grade: { ...base.colour.grade, ...defined(overrides.colour?.grade) },
+    },
+    layout: {
+      ...base.layout,
+      ...defined(overrides.layout),
+      safeArea: {
+        // Spread first so an unknown platform reaches the strict schema.
+        ...defined(overrides.layout?.safeArea),
+        ...Object.fromEntries(
+          PLATFORMS.map((p) => [
+            p,
+            { ...base.layout.safeArea[p], ...defined(overrides.layout?.safeArea?.[p]) },
+          ]),
+        ),
+      },
+      captionBand: { ...base.layout.captionBand, ...defined(overrides.layout?.captionBand) },
     },
   });
 }

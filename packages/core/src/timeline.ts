@@ -124,6 +124,8 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       // Size from the style's type scale (type-scale.ts) and font from the role, instead of permille.
       role: z.enum(TYPE_ROLES).optional(),
       step: int.min(-4).max(8).optional(),
+      // Overrides the style's layout.align for this layer.
+      align: z.enum(["left", "centre"]).optional(),
     })
     .strict()
     .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {

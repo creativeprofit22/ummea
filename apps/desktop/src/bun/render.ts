@@ -175,6 +175,7 @@ export function graphicsFrames(
   signal?: AbortSignal,
   blur: MotionBlur = NO_MOTION_BLUR,
   type: ReadonlyStylePreset["type"] = DEFAULT_STYLE_PRESET.type,
+  layout: ReadonlyStylePreset["layout"] = DEFAULT_STYLE_PRESET.layout,
 ): FrameSource {
   let draws = 0;
   const offsets = blur.samples > 1 ? blurOffsets(blur) : [];
@@ -187,7 +188,7 @@ export function graphicsFrames(
     // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's rgba
     // input would darken twice.
     const draw = (shown: readonly OverlayItem[], at: number) => {
-      drawGraphicsFrame(ctx, shown, width, height, DEFAULT_FONT, at, type);
+      drawGraphicsFrame(ctx, shown, width, height, DEFAULT_FONT, at, type, layout);
       draws++;
       const data = ctx.getImageData(0, 0, width, height).data;
       return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -402,7 +403,16 @@ async function encodeOnce(
       : NO_MOTION_BLUR);
   const style = options.style ?? DEFAULT_STYLE_PRESET;
   const source = g
-    ? graphicsFrames(g.items, g.endFrame, plan.width, plan.height, options.signal, blur, style.type)
+    ? graphicsFrames(
+        g.items,
+        g.endFrame,
+        plan.width,
+        plan.height,
+        options.signal,
+        blur,
+        style.type,
+        style.layout,
+      )
     : null;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads }), {
     label: `render ${options.quality}`,

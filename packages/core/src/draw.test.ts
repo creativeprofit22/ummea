@@ -138,3 +138,93 @@ test("a role and step layer draws differently from the plain one", () => {
   const scaled = renderAt([textItem({ role: "display", step: 4 })], undefined, 128, 72);
   expect(Buffer.compare(plain, scaled)).not.toBe(0);
 });
+
+const LONG = "Unbelievably extraordinary headline";
+const heroItem = (box: object, extra: object = {}) =>
+  textItem({ box, text: LONG, fontSizePermille: undefined, role: "display", step: 3, ...extra });
+
+function drawBig(items: GraphicsItem[], width: number, height: number, layout?: object) {
+  const canvas = createCanvas(width, height);
+  drawGraphicsFrame(
+    canvas.getContext("2d"),
+    items,
+    width,
+    height,
+    "Inter",
+    undefined,
+    undefined,
+    layout === undefined ? undefined : { ...DEFAULT_STYLE_PRESET.layout, ...layout },
+  );
+  return canvas.data();
+}
+
+// Furthest painted pixel right and down, or -1 when nothing is painted.
+function inkBounds(data: Uint8Array, width: number) {
+  let right = -1;
+  let bottom = -1;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] === 0) continue;
+    const p = (i - 3) / 4;
+    right = Math.max(right, p % width);
+    bottom = Math.max(bottom, Math.floor(p / width));
+  }
+  return { right, bottom };
+}
+
+for (const [width, height] of [
+  [1080, 1920],
+  [1920, 1080],
+] as const) {
+  test(`a long hero string shrinks to fit its box on ${width}x${height}`, () => {
+    const box = { xPermille: 100, yPermille: 100, widthPermille: 300, heightPermille: 150 };
+    const ctx = createCanvas(8, 8).getContext("2d");
+    const hero = 0.04 * (height > width ? 1 : 0.75) * 1.5 ** 3 * Math.min(width, height);
+    ctx.font = `${hero}px "Inter"`;
+    // Unfitted, the first word alone is wider than the box.
+    expect(ctx.measureText("Unbelievably").width).toBeGreaterThan((300 * width) / 1000);
+    const data = drawBig([heroItem(box)], width, height);
+    const { right, bottom } = inkBounds(data, width);
+    expect(right).toBeGreaterThan(0);
+    expect(right).toBeLessThanOrEqual((400 * width) / 1000 + 2);
+    expect(bottom).toBeLessThanOrEqual((250 * height) / 1000 + 2);
+    expect(Buffer.compare(data, drawBig([heroItem(box)], width, height))).toBe(0);
+  });
+}
+
+test("short hero text keeps its size whatever the box", () => {
+  const short = (box: object) => heroItem(box, { text: "Hi" });
+  const small = { xPermille: 50, yPermille: 50, widthPermille: 400, heightPermille: 200 };
+  const huge = { xPermille: 50, yPermille: 50, widthPermille: 950, heightPermille: 950 };
+  expect(Buffer.compare(drawBig([short(small)], 360, 640), drawBig([short(huge)], 360, 640))).toBe(
+    0,
+  );
+});
+
+test("text outside every safe area still draws", () => {
+  const corner = { xPermille: 0, yPermille: 0, widthPermille: 300, heightPermille: 100 };
+  expect(drawBig([heroItem(corner, { text: "Edge" })], 360, 640).some((v) => v > 0)).toBe(true);
+});
+
+test("a layer's align overrides the style's", () => {
+  const left = drawBig([textItem({})], 128, 72);
+  const centred = drawBig([textItem({ align: "centre" })], 128, 72);
+  expect(Buffer.compare(left, centred)).not.toBe(0);
+  expect(Buffer.compare(drawBig([textItem({})], 128, 72, { align: "centre" }), centred)).toBe(0);
+  expect(
+    Buffer.compare(drawBig([textItem({ align: "left" })], 128, 72, { align: "centre" }), left),
+  ).toBe(0);
+});
+
+test("centred text sits on the box centre even when the box is wider than maxTextWidth", () => {
+  const full = { xPermille: 0, yPermille: 100, widthPermille: 1000, heightPermille: 800 };
+  const data = drawBig([textItem({ box: full, align: "centre" })], 128, 72);
+  let left = 128;
+  let right = -1;
+  for (let p = 0; p < 128 * 72; p++) {
+    if (data[p * 4 + 3] === 0) continue;
+    left = Math.min(left, p % 128);
+    right = Math.max(right, p % 128);
+  }
+  expect(right).toBeGreaterThan(left);
+  expect(Math.abs(left - (127 - right))).toBeLessThanOrEqual(2);
+});

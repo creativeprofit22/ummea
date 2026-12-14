@@ -34,10 +34,19 @@ export {
 } from "./render-plan";
 export type { LoudnessMeasured } from "./render-audio";
 export { parseLoudnorm } from "./render-audio";
-export type { Grade, MotionBlur, Palette, ReadonlyStylePreset } from "./style-preset";
+export type {
+  Grade,
+  Layout,
+  Margins,
+  MotionBlur,
+  Palette,
+  Platform,
+  ReadonlyStylePreset,
+} from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
   NO_MOTION_BLUR,
+  PLATFORMS,
   motionBlurFrom,
   resolveStylePreset,
 } from "./style-preset";

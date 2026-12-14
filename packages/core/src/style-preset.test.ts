@@ -172,3 +172,39 @@ describe("colour group", () => {
     expect(g).toMatchObject({ exposure: 6, contrast: 3 });
   });
 });
+
+describe("layout group", () => {
+  test("defaults carry safe areas per platform, a caption band and a 4/12 grid", () => {
+    const { layout } = resolveStylePreset();
+    expect(Object.keys(layout.safeArea).sort()).toEqual(["reels", "shorts", "tiktok", "youtube"]);
+    expect(layout.captionBand.top).toBeLessThan(layout.captionBand.bottom);
+    expect(layout.gridColumnsVertical).toBe(4);
+    expect(layout.gridColumnsWide).toBe(12);
+    expect(layout.align).toBe("left");
+    expect(layout.maxTextWidth).toBe(0.9);
+  });
+
+  test("one platform margin override keeps every other margin", () => {
+    const { layout } = resolveStylePreset({ layout: { safeArea: { reels: { bottom: 0.3 } } } });
+    expect(layout.safeArea.reels).toEqual({
+      ...DEFAULT_STYLE_PRESET.layout.safeArea.reels,
+      bottom: 0.3,
+    });
+    expect(layout.safeArea.tiktok).toEqual(DEFAULT_STYLE_PRESET.layout.safeArea.tiktok);
+    expect(layout.captionBand).toEqual(DEFAULT_STYLE_PRESET.layout.captionBand);
+  });
+
+  test("unknown layout keys and an upside-down caption band are rejected", () => {
+    const typo = { layout: { gridColumns: 3 } } as unknown as Parameters<
+      typeof resolveStylePreset
+    >[0];
+    expect(() => resolveStylePreset(typo)).toThrow(/gridColumns/);
+    const platform = { layout: { safeArea: { snapchat: { top: 0.1 } } } } as unknown as Parameters<
+      typeof resolveStylePreset
+    >[0];
+    expect(() => resolveStylePreset(platform)).toThrow(/snapchat/);
+    expect(() => resolveStylePreset({ layout: { captionBand: { top: 0.95 } } })).toThrow(
+      /captionBand/,
+    );
+  });
+});
