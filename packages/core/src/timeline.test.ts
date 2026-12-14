@@ -574,6 +574,21 @@ describe("transitions", () => {
     );
   });
 
+  test("names a missing outgoing item and items the track can't join", () => {
+    const gone = withCut((p) => p.sequences[0].tracks[0].items.shift());
+    expect(issues(gone)[0]!.message).toBe(
+      `Transition ${TR} links item ${A}, which is not on this track; remove the transition first`,
+    );
+    const audio = withCut((p) => {
+      const item = p.sequences[0].tracks[0].items[1];
+      item.kind = "audio";
+      delete item.transform;
+    });
+    expect(issues(audio).map((i) => i.message)).toContain(
+      "A transition on a video track joins video or image items only",
+    );
+  });
+
   test("rejects a second transition on the same cut and duplicate ids", () => {
     const twice = withCut((p) => p.sequences[0].tracks[0].transitions.push(cut({ id: id(61) })));
     expect(issues(twice)).toEqual([
