@@ -9,6 +9,7 @@ import { DEFAULT_CAPTION_LOOK } from "./caption-style";
 import { captionBox, captionLookFor } from "./draw";
 import { easeBetween } from "./motion";
 import { transformAt } from "./keyframes";
+import type { ReadonlyStylePreset } from "./style-preset";
 import type { FrameRate } from "./time";
 import {
   TRANSFORM_PROPERTIES,
@@ -328,8 +329,15 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
 }
 
 // The box the preset moves: the graphics layers' bounds, the caption band, or the whole frame.
-function pictureBox(item: TimelineItem, W: number, H: number): PixelBox {
-  if (item.kind === "caption") return captionBox(W, H, captionLookFor(item, DEFAULT_CAPTION_LOOK));
+function pictureBox(item: TimelineItem, W: number, H: number, style: MotionPresetStyle): PixelBox {
+  if (item.kind === "caption")
+    return captionBox(
+      W,
+      H,
+      captionLookFor(item, style.captionLook ?? DEFAULT_CAPTION_LOOK),
+      style.type,
+      style.layout,
+    );
   if (item.kind !== "graphics" || item.layers.length === 0)
     return { x: 0, y: 0, width: W, height: H };
   const l = Math.min(...item.layers.map((g) => g.box.xPermille));
@@ -390,6 +398,10 @@ function mergeKeys(
 type MotionPresetStyle = {
   readonly entrance: MotionPresetChoice;
   readonly exit: MotionPresetChoice;
+  // Render draws captions with these; without them the caption box uses the defaults.
+  readonly captionLook?: ReadonlyStylePreset["captionLook"] | undefined;
+  readonly type?: ReadonlyStylePreset["type"] | undefined;
+  readonly layout?: ReadonlyStylePreset["layout"] | undefined;
 };
 
 // One setProperty command giving the item an entrance and/or exit. Unset choices come from the
@@ -413,7 +425,7 @@ export function motionPresetCommands(
   }
   const W = sequence.width;
   const H = sequence.height;
-  const box = pictureBox(item, W, H);
+  const box = pictureBox(item, W, H, style);
   const entrance = choice.entrance ?? style.entrance;
   const exit = choice.exit ?? style.exit;
   const length = item.range.out.value - item.range.in.value;

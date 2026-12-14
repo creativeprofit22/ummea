@@ -482,7 +482,17 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       const sequence = resolveSequence(project, sequenceId);
       if (!sequence.tracks.some((t) => t.items.some((i) => i.id === itemId)))
         throw new Error(notFound("item", `${itemId} in sequence ${sequenceId}`));
-      return motionPresetCommands(sequence, itemId, { entrance, exit }, style.motion);
+      return motionPresetCommands(
+        sequence,
+        itemId,
+        { entrance, exit },
+        {
+          ...style.motion,
+          captionLook: style.captionLook,
+          type: style.type,
+          layout: style.layout,
+        },
+      );
     },
   });
 

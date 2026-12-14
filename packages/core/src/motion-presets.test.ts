@@ -381,6 +381,35 @@ describe("motionPresetCommands", () => {
     );
   });
 
+  test("a caption's move box follows the project's caption look", () => {
+    const caption: TimelineItem = {
+      id: id(50),
+      kind: "caption",
+      range: { in: time(0), out: time(60) },
+      text: "Hello",
+    };
+    const p = project([caption], "caption");
+    const keysFor = (s: Parameters<typeof motionPresetCommands>[3]) =>
+      keysOf(
+        applyCommands(
+          p,
+          motionPresetCommands(
+            p.sequences[0]!,
+            id(50),
+            { entrance: "cursorDrag", exit: "none" },
+            s,
+          ),
+        ).project,
+      ).filter((k) => k.property === "positionYPermille");
+    const bottom = keysFor(style);
+    expect(keysFor({ ...style, captionLook: DEFAULT_STYLE_PRESET.captionLook })).toEqual(bottom);
+    const top = keysFor({
+      ...style,
+      captionLook: { ...DEFAULT_STYLE_PRESET.captionLook, position: "top" },
+    });
+    expect(top).not.toEqual(bottom);
+  });
+
   test("a video item gets no opacity keys and still renders", () => {
     const p = project([clip(90)], "video");
     const commands = motionPresetCommands(
