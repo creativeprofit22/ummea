@@ -2,6 +2,8 @@
 
 Electrobun shell on Windows 10: typed RPC, a React 19 view playing a local H.264 MP4, a WebGPU window. Date: 2026-12-12.
 
+The WebGPU window (`GpuWindow`) and `win.bundleWGPU` were removed on 2026-12-13 once the spike was done; they live in git history. The build now ships only `bundleCEF: false`.
+
 ## Setup
 
 - Machine: Intel Core i7-8700, GTX 1080, Windows 10 Pro (10.0.19045), repo on a spinning hard disk.
@@ -25,7 +27,7 @@ video ok
 
 ## Startup
 
-`apps/desktop/scripts/startup.ts` launches the built `launcher.exe` with `UMMEA_READY_FILE` and `UMMEA_TOOLS_DIR` set to the repo's `.gg/tools` (so the bench never downloads FFmpeg into userData); the app writes the time it got `viewReady` (video loaded) and quits; the script prints `BENCH startupMs=<launch → ready>`. Config: [`startup.json`](../../.gg/bench/startup.json). Build first: `cd apps/desktop && bunx --minimum-release-age=172800 electrobun build --env=dev`.
+`apps/desktop/scripts/startup.ts` launches the built `launcher.exe` with `UMMEA_READY_FILE` and `UMMEA_TOOLS_DIR` set to the repo's `.gg/tools` (so the bench never downloads FFmpeg into userData); the app writes the time it got `viewReady` (video loaded) and quits; the script prints `BENCH startupMs=<launch → ready>`. Config: [`startup.json`](../../.gg/bench/startup.json). Build first: `cd apps/desktop && bunx electrobun build --env=dev`.
 
 `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/startup.json`, benchmaxxxing ddf6d9a). The config sets `"busyCheck": "before"`: the app's WebView2 and GPU processes sit outside the timed command's process tree, so the default during-run busy check skipped every run. Both candidates run the same build here (no base change yet), so "about even" is expected. Output as printed:
 
