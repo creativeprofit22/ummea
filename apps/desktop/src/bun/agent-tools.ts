@@ -2,7 +2,7 @@
 // because every edit is tagged with the run and can be undone.
 import { defineTool, type AgentTool, type ToolReturn } from "@ummea/agent";
 import type { Command, Project } from "@ummea/core";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Journal } from "./journal";
 
 export const failed = (content: string): ToolReturn => ({ content, isError: true });
@@ -22,30 +22,33 @@ export interface JournalTarget {
   readonly runId: string;
 }
 
-export interface JournaledToolSpec<P extends z.ZodType> {
+export interface JournaledToolSpec<P extends z.ZodObject> {
   readonly name: string;
   readonly description: string;
   readonly parameters: P;
   toCommands(args: z.output<P>, project: Project): Command[];
 }
 
-export function journaledTool<P extends z.ZodType>(
+export function journaledTool<P extends z.ZodObject>(
   target: JournalTarget,
   spec: JournaledToolSpec<P>,
 ): AgentTool {
   return defineTool({
     name: spec.name,
     description: spec.description,
-    parameters: spec.parameters,
+    // Plain number keeps the schema small; a non-matching value just fails as stale.
+    parameters: spec.parameters.extend({ baseRevision: z.number().optional() }),
     effect: "write",
     tier: "auto",
     journaled: true,
-    execute: (args) =>
+    execute: (input) =>
       guarded(async () => {
+        const { baseRevision, ...args } = input as z.output<P> & { baseRevision?: number };
         const base = target.journal.load(target.projectId);
         const done = target.journal.apply(target.projectId, {
-          baseRevision: base.revision,
-          commands: spec.toCommands(args, base.project),
+          // Without baseRevision the edit lands on the latest state (last write wins).
+          baseRevision: baseRevision ?? base.revision,
+          commands: spec.toCommands(args as z.output<P>, base.project),
           actor: "agent",
           runId: target.runId,
           label: spec.name,

@@ -181,4 +181,41 @@ describe("journaled agent tools", () => {
     expect(journal.restoreBeforeRun(PROJECT, "run-1", end.revision).project).toEqual(start);
     journal.close();
   });
+
+  test("a stale baseRevision fails loudly and keeps the user's edit", async () => {
+    const journal = openJournal(":memory:");
+    journal.createProject(start);
+    const rename = journaledTool(
+      { journal, projectId: PROJECT, runId: "run-1" },
+      {
+        name: "rename",
+        description: "Rename the project.",
+        parameters: z.object({ name: z.string() }),
+        toCommands: ({ name }) => [
+          { type: "setProperty", target: "project", id: PROJECT, key: "name", value: name },
+        ],
+      },
+    );
+    const ctx = { signal: new AbortController().signal, toolCallId: "call-1" };
+    const read = journal.load(PROJECT).revision;
+    journal.apply(PROJECT, {
+      baseRevision: read,
+      commands: [
+        { type: "setProperty", target: "project", id: PROJECT, key: "name", value: "Mine" },
+      ],
+      actor: "user",
+      label: "rename",
+    });
+    const stale = await rename.execute({ name: "Agent", baseRevision: read }, ctx);
+    expect(stale).toEqual({
+      content: `Project changed: expected revision ${read}, found ${read + 1}. Reload and retry.`,
+      isError: true,
+    });
+    expect(journal.load(PROJECT).project.name).toBe("Mine");
+    expect(await rename.execute({ name: "Agent", baseRevision: read + 1 }, ctx)).toBe(
+      "Done. Revision 2.",
+    );
+    expect(await rename.execute({ name: "Latest" }, ctx)).toBe("Done. Revision 3.");
+    journal.close();
+  });
 });

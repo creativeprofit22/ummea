@@ -220,7 +220,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const readProject = defineTool({
     name: "read_project",
-    description: `Read the project: revision, assets, sequences, tracks, items (paged, optionally only those in a frame window) and the last ${HISTORY_SHOWN} edits by anyone.`,
+    description: `Read the project: revision, assets, sequences, tracks, items (paged, optionally only those in a frame window) and the last ${HISTORY_SHOWN} edits by anyone. Pass revision as baseRevision to edits so stale ones fail.`,
     parameters: z.object({
       sequenceId: uuid.optional(),
       fromFrame: z.int().nonnegative().optional(),
