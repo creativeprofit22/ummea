@@ -107,6 +107,8 @@ const gradeSchema = z
     highlights: z.number(),
     cubePath: z.string().min(1).optional(),
     cubeIntensity: z.number().min(0).max(1),
+    // Graphics and captions keep exact palette colours unless this is set.
+    gradeGraphics: z.boolean(),
   })
   .strict();
 
@@ -213,6 +215,7 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
       shadows: 0,
       highlights: 0,
       cubeIntensity: 1,
+      gradeGraphics: false,
     }),
   }),
 });

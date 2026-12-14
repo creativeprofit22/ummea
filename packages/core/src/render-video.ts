@@ -1,6 +1,6 @@
 // Video and image items as FFmpeg overlay chains, including keyed (animated) transforms.
 import { keyframeExpression, keyframeRuns } from "./keyframes";
-import { between, frameRanges, permille, quote, seconds } from "./render-format";
+import { between, filterPath, frameRanges, permille, quote, seconds } from "./render-format";
 import type { RenderQuality } from "./render-plan";
 import type { ImageItem, Keyframe, Transform, TransformProperty, VideoItem } from "./timeline";
 
@@ -222,6 +222,8 @@ export type VideoContext = {
   us: (frames: number) => number;
   input: string[];
   last: string;
+  // Grade LUT file applied to every branch, or null for no grade.
+  lut: string | null;
 };
 
 // Unkeyed layers sit centred, offset by their position.
@@ -247,6 +249,8 @@ function unkeyedGeometryFilters(t: Transform): string[] {
 const opacityFilters = (t: Transform): string[] =>
   t.opacityPermille === 1000 ? [] : [`colorchannelmixer=aa=${permille(t.opacityPermille)}`];
 
+export const lut3d = (path: string) => `lut3d=file=${filterPath(path)}:interp=tetrahedral`;
+
 function branchFilters(
   branch: KeyedBranch,
   tail: readonly string[],
@@ -266,6 +270,7 @@ function branchFilters(
     `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
     ...(branch.zoom ? [branch.zoom] : []),
     "format=rgba",
+    ...(ctx.lut ? [lut3d(ctx.lut)] : []),
     `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
     ...tail,
     ...everyFrame,

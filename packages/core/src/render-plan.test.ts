@@ -12,6 +12,7 @@ import {
 } from "./index";
 import type { TimelineItem } from "./timeline";
 import { punchInCommands } from "./punch-in";
+import { filterPath } from "./render-format";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
@@ -593,4 +594,67 @@ test("a nested audio item is loud only when its track is audible", () => {
   expect(
     codeOf(() => plan([{ id: id(21), kind: "audio", muted: true, items: [nested] }, voice()])),
   ).toBeNull();
+});
+
+describe("grade", () => {
+  const LUT = "C:/cache/luts/abc.cube";
+  const LUT3D = "lut3d=file=C\\\\:/cache/luts/abc.cube:interp=tetrahedral";
+  const graded = (tracks: Track[], graphics = false) =>
+    compileRenderPlan({
+      project: project(tracks),
+      sequenceId: SEQ,
+      media,
+      quality: "export",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+      grade: { lutPath: LUT, graphics },
+    });
+  const chainsOf = (f: string) => f.split(/(?<!\\);/);
+  const itemChains = (f: string) => chainsOf(f).filter((c) => /^\[\d+:v:0\]setpts/.test(c));
+
+  test("filterPath escapes a Windows drive path with spaces for the graph", () => {
+    expect(filterPath("C:\\Users\\A B\\x.cube")).toBe("C\\\\:/Users/A B/x.cube");
+  });
+
+  test("filterPath escapes quotes, brackets, commas and semicolons", () => {
+    expect(filterPath("/t/it's [a], b; c/x.cube")).toBe("/t/it\\\\\\'s \\[a\\]\\, b\\; c/x.cube");
+  });
+
+  test("an unkeyed item gets lut3d right after format=rgba", () => {
+    const f = graded([{ id: id(20), kind: "video", items: [clip(30, 0, 60)] }]).videoFilter;
+    const [chain] = itemChains(f);
+    expect(chain).toContain(`format=rgba,${LUT3D},pad=`);
+  });
+
+  test("every branch of a keyed item is graded", () => {
+    const keys = [
+      { property: "scaleXPermille" as const, frame: 0, value: 1_000, easing: "linear" },
+      { property: "scaleXPermille" as const, frame: 30, value: 2_000 },
+    ];
+    const item = { ...clip(30, 0, 90), keyframes: keys } as TimelineItem;
+    const chains = itemChains(graded([{ id: id(20), kind: "video", items: [item] }]).videoFilter);
+    expect(chains).toHaveLength(2);
+    for (const chain of chains) expect(chain).toContain(`format=rgba,${LUT3D},pad=`);
+  });
+
+  test("no grade adds no lut3d", () => {
+    const tracks: Track[] = [
+      { id: id(20), kind: "video", items: [clip(30, 0, 60)] },
+      { id: id(23), kind: "graphics", items: [graphic] },
+    ];
+    expect(plan(tracks, "export").videoFilter).not.toContain("lut3d");
+  });
+
+  test("graphics are graded only when the flag is set", () => {
+    const tracks: Track[] = [
+      { id: id(20), kind: "video", items: [clip(30, 0, 60)] },
+      { id: id(23), kind: "graphics", items: [graphic] },
+    ];
+    const off = chainsOf(graded(tracks).videoFilter);
+    expect(off.filter((c) => c.includes("lut3d"))).toHaveLength(1);
+    expect(off).toContain("[c0][1:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]");
+    const on = chainsOf(graded(tracks, true).videoFilter);
+    expect(on).toContain(`[1:v:0]${LUT3D}[gl]`);
+    expect(on).toContain("[c0][gl]overlay=x=0:y=0:format=auto:eof_action=pass[g]");
+  });
 });

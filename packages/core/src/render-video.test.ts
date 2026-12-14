@@ -27,6 +27,7 @@ const ctx: VideoContext = {
   H: 1080,
   rateText: "30",
   quality: "export",
+  lut: null,
   us: (f) => Math.round((f * 1_000_000) / 30),
   input: ["-i", "clip.mp4"],
   last: "base",

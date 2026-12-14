@@ -48,4 +48,11 @@ export { MOTION_PRESET_NAMES, motionChoiceSchema, motionPresetCommands } from ".
 export type { FontFamily, TypeRole, TypeScale } from "./type-scale";
 export { BUNDLED_FONT_FAMILIES, TYPE_ROLES, fontFamilySchema, typeSize } from "./type-scale";
 export type { Cube } from "./lut";
-export { GRADE_LUT_SIZE, gradeToCube, parseCube, writeCube } from "./lut";
+export {
+  GRADE_LUT_SIZE,
+  applyCube,
+  gradeToCube,
+  isNeutralGrade,
+  parseCube,
+  writeCube,
+} from "./lut";

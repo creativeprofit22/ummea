@@ -20,7 +20,7 @@ import {
   type LoudnessTarget,
 } from "./render-audio";
 import { seconds } from "./render-format";
-import { videoItemChains, type VideoContext } from "./render-video";
+import { lut3d, videoItemChains, type VideoContext } from "./render-video";
 import { framesToMicroseconds, rationalTimeToMicroseconds } from "./time";
 import { itemAssetId, sequenceEndFrame } from "./timeline";
 import type { Project, Sequence, TimelineItem, Track } from "./timeline";
@@ -79,6 +79,8 @@ type CompileOptions = {
   encoder: Encoder;
   outPath: string;
   loudness?: LoudnessTarget;
+  // A non-neutral grade as a .cube file; graphics true also grades graphics and captions.
+  grade?: { lutPath: string; graphics: boolean } | null;
 };
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
@@ -212,7 +214,7 @@ function drawVisual(
   path: string,
   sourceInUs: number,
 ): void {
-  const { W, H, rateText, quality, us } = walk.ctx;
+  const { W, H, rateText, quality, us, lut } = walk.ctx;
   const { out } = walk;
   const startUs = us(item.range.in.value);
   const lenUs = us(item.range.out.value) - startUs;
@@ -228,6 +230,7 @@ function drawVisual(
     us,
     input,
     last: out.last,
+    lut,
   });
   out.inputs.push(...built.inputs);
   out.chains.push(...built.chains);
@@ -290,7 +293,8 @@ function graphicsInput(
   H: number,
   rateText: string,
   last: string,
-): { input: string[]; graphics: GraphicsInput; chain: string } {
+  lut: string | null,
+): { input: string[]; graphics: GraphicsInput; chains: string[] } {
   return {
     input: [
       "-f",
@@ -309,7 +313,12 @@ function graphicsInput(
       endFrame: Math.max(...overlays.map((o) => o.range.out.value)),
       items: overlays,
     },
-    chain: `[${last}][${index}:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]`,
+    chains: lut
+      ? [
+          `[${index}:v:0]${lut3d(lut)}[gl]`,
+          `[${last}][gl]overlay=x=0:y=0:format=auto:eof_action=pass[g]`,
+        ]
+      : [`[${last}][${index}:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]`],
   };
 }
 
@@ -328,15 +337,18 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const dur = seconds(us(durationFrames));
   const { width: W, height: H } = renderSize(sequence.width, sequence.height, quality);
 
-  const collected = collectItems(sequence, project, media, { W, H, rateText, quality, us, dur });
+  const lut = options.grade?.lutPath ?? null;
+  const ctx = { W, H, rateText, quality, us, dur, lut };
+  const collected = collectItems(sequence, project, media, ctx);
   const { inputs, chains, overlays, audioSources } = collected;
   let last = collected.last;
   let graphics: GraphicsInput | null = null;
   if (overlays.length > 0) {
-    const g = graphicsInput(overlays, inputs.length, W, H, rateText, last);
+    const graphicsLut = options.grade?.graphics ? lut : null;
+    const g = graphicsInput(overlays, inputs.length, W, H, rateText, last, graphicsLut);
     inputs.push(g.input);
     graphics = g.graphics;
-    chains.push(g.chain);
+    chains.push(...g.chains);
     last = "g";
   }
   const pix = encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder);

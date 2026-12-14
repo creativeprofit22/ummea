@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_STYLE_PRESET, GRADE_LUT_SIZE, gradeToCube, parseCube, writeCube } from "./index";
+import {
+  DEFAULT_STYLE_PRESET,
+  GRADE_LUT_SIZE,
+  applyCube,
+  gradeToCube,
+  isNeutralGrade,
+  parseCube,
+  writeCube,
+} from "./index";
 import type { Cube } from "./index";
 
 const neutral = DEFAULT_STYLE_PRESET.colour.grade;
@@ -124,5 +132,42 @@ describe("parseCube", () => {
     [`LUT_3D_SIZE 2\n0 0 0\nTITLE "late"\n`, /line 3: keyword TITLE after data/],
   ])("rejects %p", (text, message) => {
     expect(() => parseCube(text)).toThrow(message);
+  });
+});
+
+describe("isNeutralGrade", () => {
+  test("the default grade is neutral", () => {
+    expect(isNeutralGrade(neutral)).toBe(true);
+    expect(isNeutralGrade({ ...neutral, gradeGraphics: true })).toBe(true);
+  });
+
+  test("any non-zero field or an active cube is not neutral", () => {
+    for (const field of [
+      "exposure",
+      "contrast",
+      "saturation",
+      "temperature",
+      "tint",
+      "shadows",
+      "highlights",
+    ] as const)
+      expect(isNeutralGrade({ ...neutral, [field]: 0.1 })).toBe(false);
+    expect(isNeutralGrade({ ...neutral, cubePath: "/x.cube" })).toBe(false);
+    expect(isNeutralGrade({ ...neutral, cubePath: "/x.cube", cubeIntensity: 0 })).toBe(true);
+  });
+});
+
+describe("applyCube", () => {
+  test("an identity cube returns its input", () => {
+    const cube = identity(5);
+    for (const rgb of [
+      [0, 0, 0],
+      [1, 1, 1],
+      [0.2, 0.7, 0.45],
+      [0.9, 0.1, 0.33],
+    ] as [number, number, number][]) {
+      const out = applyCube(cube, rgb);
+      for (let ch = 0; ch < 3; ch++) expect(out[ch]).toBeCloseTo(rgb[ch]!, 9);
+    }
   });
 });

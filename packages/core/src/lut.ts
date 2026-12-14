@@ -117,7 +117,7 @@ const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const MID_GREY = encode(0.18);
 
 // Tetrahedral interpolation, FFmpeg lut3d's default, so previews match renders.
-function sampleTetrahedral(cube: Cube, rgb: Triple): Triple {
+export function applyCube(cube: Cube, rgb: Triple): Triple {
   const n = cube.size;
   const pos = rgb.map((c, i) => {
     const lo = cube.domainMin[i]!;
@@ -179,6 +179,15 @@ function sampleTetrahedral(cube: Cube, rgb: Triple): Triple {
   return out;
 }
 
+// True when the grade changes no pixel, so renders can skip the LUT; gradeGraphics is ignored.
+export function isNeutralGrade(grade: Readonly<Grade>): boolean {
+  const { exposure, contrast, saturation, temperature, tint, shadows, highlights } = grade;
+  const zero = [exposure, contrast, saturation, temperature, tint, shadows, highlights].every(
+    (v) => v === 0,
+  );
+  return zero && (grade.cubePath === undefined || grade.cubeIntensity === 0);
+}
+
 export function gradeToCube(
   grade: Readonly<Grade>,
   imported?: Cube,
@@ -217,7 +226,7 @@ export function gradeToCube(
         const y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         let out = c.map((v) => clamp01(y + (v - y) * saturation)) as Triple;
         if (blend) {
-          const s = sampleTetrahedral(blend, out);
+          const s = applyCube(blend, out);
           out = out.map((v, ch) => clamp01(v + (s[ch]! - v) * grade.cubeIntensity)) as Triple;
         }
         data.set(out, i);

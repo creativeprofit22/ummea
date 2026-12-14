@@ -122,6 +122,7 @@ describe("colour group", () => {
       shadows: 0,
       highlights: 0,
       cubeIntensity: 1,
+      gradeGraphics: false,
     });
   });
 
@@ -155,6 +156,15 @@ describe("colour group", () => {
   test("impossible grade values are rejected", () => {
     expect(() => resolveStylePreset({ colour: { grade: { cubeIntensity: 1.5 } } })).toThrow();
     expect(() => resolveStylePreset({ colour: { grade: { saturation: -2 } } })).toThrow();
+  });
+
+  test("gradeGraphics can be turned on and must be a boolean", () => {
+    const on = resolveStylePreset({ colour: { grade: { gradeGraphics: true } } });
+    expect(on.colour.grade.gradeGraphics).toBe(true);
+    const bad = { colour: { grade: { gradeGraphics: "yes" } } } as unknown as Parameters<
+      typeof resolveStylePreset
+    >[0];
+    expect(() => resolveStylePreset(bad)).toThrow();
   });
 
   test("an extreme but valid grade is accepted", () => {

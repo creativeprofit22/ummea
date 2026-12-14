@@ -39,3 +39,9 @@ export const between = (frames: readonly number[]) =>
     .join("+");
 
 export const quote = (e: string) => `'${e.replace(/[,;]/g, (c) => `\\${c}`)}'`;
+
+// A path as a filter option value: forward slashes, escaped once for the option, then for the graph.
+export function filterPath(path: string): string {
+  const option = path.replace(/\\/g, "/").replace(/[\\':]/g, (c) => `\\${c}`);
+  return option.replace(/[\\'[\],;]/g, (c) => `\\${c}`);
+}
