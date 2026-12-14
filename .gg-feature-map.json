@@ -1,0 +1,219 @@
+{
+  "features": [
+    {
+      "id": "app-window",
+      "name": "App Window",
+      "area": "Desktop App",
+      "say": "Opens the ummea window and plays the sample video on start.",
+      "files": [
+        "apps/desktop/src/views/main/index.tsx",
+        "apps/desktop/src/views/main/index.html",
+        "apps/desktop/src/views/main/handlers.ts",
+        "apps/desktop/assets/sample.mp4",
+        "apps/desktop/electrobun.config.ts"
+      ],
+      "links": ["claude-sign-in", "ffmpeg-setup"]
+    },
+    {
+      "id": "claude-sign-in",
+      "name": "Claude Sign-in",
+      "area": "Desktop App",
+      "say": "Lets you sign in to your Claude account so the agent can work for you.",
+      "files": [
+        "apps/desktop/src/views/main/claude-account.tsx",
+        "apps/desktop/src/bun/claude-code.ts",
+        "apps/desktop/src/bun/fake-claude-cli.ts"
+      ],
+      "links": ["app-window", "agent-runs"]
+    },
+    {
+      "id": "ffmpeg-setup",
+      "name": "FFmpeg Setup",
+      "area": "Desktop App",
+      "say": "Downloads and checks a pinned FFmpeg on first launch and picks the best video encoder.",
+      "files": [
+        "apps/desktop/src/bun/toolchain.ts",
+        "apps/desktop/src/bun/ffmpeg.ts",
+        "packages/core/src/media.ts",
+        "scripts/bootstrap-ffmpeg.ts"
+      ],
+      "links": ["render-export"]
+    },
+    {
+      "id": "api-keys",
+      "name": "Saved API Keys",
+      "area": "Desktop App",
+      "say": "Keeps service keys like AssemblyAI in the OS keychain, never in files or logs.",
+      "files": ["apps/desktop/src/bun/secrets.ts", "scripts/set-assemblyai-key.ts"],
+      "links": ["transcription"]
+    },
+
+    {
+      "id": "agent-runs",
+      "name": "Video Agent",
+      "area": "Video Agent",
+      "say": "Runs the AI editor that reads your project and edits the video for you.",
+      "files": [
+        "packages/agent/src/run.ts",
+        "packages/agent/src/prompt.ts",
+        "packages/agent/src/index.ts",
+        "packages/agent/src/util.ts",
+        "apps/desktop/src/bun/agent-transport.ts"
+      ],
+      "links": ["claude-sign-in", "agent-tools", "agent-permissions", "spend-budget"]
+    },
+    {
+      "id": "agent-tools",
+      "name": "Agent Tools",
+      "area": "Video Agent",
+      "say": "Gives the agent tools to read the project, measure media, edit the timeline and render drafts.",
+      "files": [
+        "apps/desktop/src/bun/video-tools.ts",
+        "apps/desktop/src/bun/agent-tools.ts",
+        "packages/agent/src/tool.ts",
+        "packages/agent/src/tool-server.ts",
+        "packages/agent/src/output-check.ts"
+      ],
+      "links": ["agent-runs", "timeline-edits", "media-analysis", "draft-renders", "frame-viewer"]
+    },
+    {
+      "id": "frame-viewer",
+      "name": "Frame Viewer",
+      "area": "Video Agent",
+      "say": "Lets the agent look at exact frames and zoom into regions of the video.",
+      "files": ["apps/desktop/src/bun/frame-tools.ts"],
+      "links": ["agent-tools", "draft-renders"]
+    },
+    {
+      "id": "agent-permissions",
+      "name": "Agent Permissions",
+      "area": "Video Agent",
+      "say": "Lets undoable edits run straight away and asks only for risky actions.",
+      "files": ["packages/agent/src/policy.ts"],
+      "links": ["agent-runs"]
+    },
+    {
+      "id": "spend-budget",
+      "name": "Spend Budget",
+      "area": "Video Agent",
+      "say": "Estimates what model and transcription calls cost and keeps spending within your budget.",
+      "files": ["packages/agent/src/cost.ts"],
+      "links": ["agent-runs", "edit-history"]
+    },
+    {
+      "id": "craft-guides",
+      "name": "Craft Guides",
+      "area": "Video Agent",
+      "say": "Gives the agent taste guides on pacing, captions, motion, sound and story.",
+      "files": ["docs/craft/"],
+      "links": ["agent-tools"]
+    },
+
+    {
+      "id": "timeline-edits",
+      "name": "Timeline Editing",
+      "area": "Editing",
+      "say": "Holds the project's sequences and clips and applies edits as commands.",
+      "files": [
+        "packages/core/src/timeline.ts",
+        "packages/core/src/commands.ts",
+        "packages/core/src/time.ts",
+        "packages/core/src/time-schema.ts",
+        "packages/core/src/index.ts"
+      ],
+      "links": ["edit-history", "render-export"]
+    },
+    {
+      "id": "edit-history",
+      "name": "Undo & History",
+      "area": "Editing",
+      "say": "Saves every edit by you or the agent so any step can be undone.",
+      "files": ["apps/desktop/src/bun/journal.ts"],
+      "links": ["timeline-edits", "agent-tools"]
+    },
+    {
+      "id": "punch-in",
+      "name": "Punch-in Zoom",
+      "area": "Editing",
+      "say": "Adds a subtle zoom on jump cuts so they feel smooth.",
+      "files": ["packages/core/src/punch-in.ts"],
+      "links": ["timeline-edits", "media-analysis"]
+    },
+    {
+      "id": "motion-graphics",
+      "name": "Motion & Graphics",
+      "area": "Editing",
+      "say": "Animates titles and captions with keyframes, easing and named entrance and exit moves.",
+      "files": [
+        "packages/core/src/motion.ts",
+        "packages/core/src/motion-presets.ts",
+        "packages/core/src/keyframes.ts",
+        "packages/core/src/draw.ts",
+        "packages/core/src/motion.fixtures.json",
+        "apps/desktop/assets/fonts/"
+      ],
+      "links": ["timeline-edits", "render-export", "style-presets"]
+    },
+    {
+      "id": "style-presets",
+      "name": "Style Presets",
+      "area": "Editing",
+      "say": "Sets default looks for type, colour and motion that you can always override.",
+      "files": ["packages/core/src/style-preset.ts"],
+      "links": ["motion-graphics", "draft-renders"]
+    },
+
+    {
+      "id": "media-analysis",
+      "name": "Media Analysis",
+      "area": "Media & Render",
+      "say": "Finds silences, loudness and scene cuts and makes contact sheets of your footage, cached per file.",
+      "files": ["apps/desktop/src/bun/analyse.ts", "apps/desktop/src/bun/media-cache.ts"],
+      "links": ["transcription", "agent-tools"]
+    },
+    {
+      "id": "transcription",
+      "name": "Transcription",
+      "area": "Media & Render",
+      "say": "Turns speech in your footage into a word-timed transcript with AssemblyAI.",
+      "files": ["apps/desktop/src/bun/transcribe.ts"],
+      "links": ["media-analysis", "api-keys", "spend-budget"]
+    },
+    {
+      "id": "render-export",
+      "name": "Video Export",
+      "area": "Media & Render",
+      "say": "Renders a sequence to MP4 with graphics drawn in and audio levelled.",
+      "files": ["apps/desktop/src/bun/render.ts", "packages/core/src/render-plan.ts"],
+      "links": ["timeline-edits", "motion-graphics", "ffmpeg-setup"]
+    },
+    {
+      "id": "draft-renders",
+      "name": "Draft Renders",
+      "area": "Media & Render",
+      "say": "Makes quick preview renders of each project revision for review.",
+      "files": ["apps/desktop/src/bun/draft-render.ts"],
+      "links": ["render-export", "frame-viewer"]
+    }
+  ],
+  "hubs": [
+    "apps/desktop/src/bun/index.ts",
+    "apps/desktop/src/bun/rpc.ts",
+    "apps/desktop/src/shared/rpc-schema.ts",
+    "apps/desktop/src/bun/journal.ts"
+  ],
+  "ignore": [
+    ".gg/",
+    "docs/benchmarks/",
+    "docs/research/",
+    "apps/desktop/src/bun/fixtures/",
+    "apps/desktop/scripts/",
+    "scripts/budget.ts",
+    "scripts/changed.ts",
+    "scripts/edit-timing.ts",
+    "scripts/render-bench.ts",
+    "scripts/spike-export.ts",
+    ".githooks/",
+    ".github/"
+  ]
+}
