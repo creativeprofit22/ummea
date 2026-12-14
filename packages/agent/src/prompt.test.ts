@@ -50,6 +50,10 @@ describe("video agent prompt", () => {
     );
   });
 
+  it("names the voiceCleanup property so the agent can reach it", () => {
+    expect(VIDEO_AGENT_PROMPT).toContain("voiceCleanup");
+  });
+
   it("is frozen", () => {
     expect(VIDEO_AGENT_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}|\$\{/);
   });
