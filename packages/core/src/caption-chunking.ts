@@ -5,7 +5,7 @@ import type { CaptionChunkPreset } from "./caption-rules";
 import type { SpeechWord } from "./transcript-cuts";
 
 // A silence this long is a good place to break when a cue must end.
-export const CAPTION_PAUSE_BREAK_US = 250_000;
+const CAPTION_PAUSE_BREAK_US = 250_000;
 // A silence this long always ends a cue, so no cue spans dead air.
 export const CAPTION_LONG_PAUSE_US = 1_000_000;
 

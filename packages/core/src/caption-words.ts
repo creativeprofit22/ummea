@@ -3,7 +3,7 @@
 
 import { alignScriptTokens, type SpeechWord } from "./transcript-cuts";
 
-export function captionTextWords(text: string): string[] {
+function captionTextWords(text: string): string[] {
   return text.split(/\s+/u).filter((word) => word.length > 0);
 }
 

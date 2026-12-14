@@ -4,7 +4,7 @@ import { z } from "zod";
 import { EASING_HELP, easeBetween, easingSpec } from "./motion";
 import { TYPE_ROLES } from "./type-scale";
 
-export const PALETTE_COLOURS = ["bg", "surface", "ink", "sub", "accent", "accent2"] as const;
+const PALETTE_COLOURS = ["bg", "surface", "ink", "sub", "accent", "accent2"] as const;
 export type PaletteColour = (typeof PALETTE_COLOURS)[number];
 
 const colourRef = z

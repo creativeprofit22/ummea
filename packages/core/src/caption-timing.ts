@@ -9,7 +9,7 @@ import {
 } from "./caption-chunking";
 import type { CaptionChunkPreset, CaptionTimingRules } from "./caption-rules";
 
-export const CAPTION_TIMING_RULE_IDS = [
+const CAPTION_TIMING_RULE_IDS = [
   "min_duration",
   "max_duration",
   "reading_speed",
@@ -31,7 +31,7 @@ export interface FittedCaptionTiming {
   readonly unmetRules: readonly CaptionTimingRuleId[];
 }
 
-export function captionReadingCharacters(text: string): number {
+function captionReadingCharacters(text: string): number {
   return [...text.replace(/\r?\n/gu, "")].length;
 }
 
