@@ -66,7 +66,7 @@ const fadeIn: GraphicsItem = {
 
 function renderAt(items: OverlayItem[], frame?: number, width = 64, height = 36) {
   const canvas = createCanvas(width, height);
-  drawGraphicsFrame(canvas.getContext("2d"), items, width, height, "Arial", frame);
+  drawGraphicsFrame(canvas.getContext("2d"), items, width, height, "Inter", frame);
   return canvas.data();
 }
 const pixel = (data: Uint8Array, x: number, y: number, width = 64) => [

@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os, { tmpdir } from "node:os";
 import { GlobalFonts } from "@napi-rs/canvas";
 import { join, resolve } from "node:path";
@@ -16,7 +24,7 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
-import { graphicsFrames, measureLoudness, render } from "./render";
+import { checkFonts, graphicsFrames, measureLoudness, registerFonts, render } from "./render";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -666,5 +674,73 @@ describe("motion blur", () => {
     const centred = await run(20);
     expect(Buffer.compare(atFrame.frames[8]!, plain.frames[8]!)).toBe(0);
     expect(Buffer.compare(centred.frames[8]!, plain.frames[8]!)).not.toBe(0);
+  });
+});
+
+describe("bundled fonts", () => {
+  const assets = resolve(import.meta.dir, "../../assets/fonts");
+  const fontDir = (sha256: string, copy = true) => {
+    const d = mkdtempSync(join(tmpdir(), "ummea-fonts-"));
+    mkdirSync(join(d, "anton"));
+    if (copy)
+      copyFileSync(join(assets, "anton/Anton-Regular.ttf"), join(d, "anton/Anton-Regular.ttf"));
+    const fonts = [{ family: "Anton", file: "anton/Anton-Regular.ttf", sha256 }];
+    writeFileSync(join(d, "manifest.json"), JSON.stringify({ fonts }));
+    return d;
+  };
+
+  test("the shipped manifest matches every font file", () => {
+    const fonts = checkFonts(assets);
+    expect(new Set(fonts.map((f) => f.family)).size).toBe(7);
+  });
+
+  test("a wrong SHA-256 fails naming the file", () => {
+    const d = fontDir("0".repeat(64));
+    try {
+      expect(() => checkFonts(d)).toThrow(/render font SHA-256 mismatch: .*Anton-Regular\.ttf/);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test("a missing file fails naming the file", () => {
+    const d = fontDir("0".repeat(64), false);
+    try {
+      expect(() => checkFonts(d)).toThrow(/render font missing: .*Anton-Regular\.ttf/);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test("a text fixture renders byte-identical frames twice, drawn in Inter", async () => {
+    registerFonts(log);
+    expect(GlobalFonts.has("Inter")).toBe(true);
+    const items = [
+      {
+        id: id(80),
+        kind: "graphics" as const,
+        range: range(0, 3),
+        transform,
+        layers: [
+          {
+            kind: "text" as const,
+            box: { xPermille: 50, yPermille: 100, widthPermille: 900, heightPermille: 300 },
+            text: "Designed type",
+            color: "#ffffff",
+            fontSizePermille: 120,
+          },
+        ],
+      },
+      { id: id(81), kind: "caption" as const, range: range(0, 3), text: "Every frame the same" },
+    ];
+    const run = async () => {
+      const frames: Uint8Array[] = [];
+      for await (const px of graphicsFrames(items, 3, 320, 180).frames) frames.push(px.slice());
+      return frames;
+    };
+    const [a, b] = [await run(), await run()];
+    expect(a.length).toBe(3);
+    a.forEach((f, i) => expect(Buffer.compare(f, b[i]!)).toBe(0));
+    expect(a[0]!.some((v, i) => i % 4 === 3 && v > 0)).toBe(true);
   });
 });

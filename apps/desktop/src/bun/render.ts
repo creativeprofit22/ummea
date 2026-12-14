@@ -1,6 +1,6 @@
 // Renders a sequence to MP4 in one FFmpeg pass: sources composited in the filter graph, graphics
 // drawn by CPU Skia at output size and piped in through stdin, audio loudness-normalised in two passes.
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
@@ -94,23 +94,46 @@ function release(): void {
   else active--;
 }
 
-// Shipped with the app (assets/fonts, OFL), so text renders the same on every machine.
-const FONT_FAMILY = "Liberation Sans";
-const FONT_FILE = "LiberationSans-Regular.ttf";
-// Bundled build copies it next to the main script; dev and tests read it from assets.
-const FONT_PATHS = [
-  join(import.meta.dir, "fonts", FONT_FILE),
-  join(import.meta.dir, "../../assets/fonts", FONT_FILE),
-];
+// Shipped with the app (assets/fonts, OFL, pinned by manifest.json), so text renders the same on
+// every machine and never falls back to a system font.
+export const DEFAULT_FONT = "Inter";
+// Bundled build copies them next to the main script; dev and tests read them from assets.
+const FONT_DIRS = [join(import.meta.dir, "fonts"), join(import.meta.dir, "../../assets/fonts")];
+
+type FontEntry = { family: string; file: string; sha256: string };
+
+// Throws naming the first file that is missing or whose SHA-256 differs from the manifest.
+export function checkFonts(dir: string): (FontEntry & { path: string })[] {
+  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as {
+    fonts: FontEntry[];
+  };
+  return manifest.fonts.map((font) => {
+    const path = join(dir, font.file);
+    if (!existsSync(path)) throw new Error(`render font missing: ${path}`);
+    const got = new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+    if (got !== font.sha256)
+      throw new Error(
+        `render font SHA-256 mismatch: ${path} (expected ${font.sha256}, got ${got})`,
+      );
+    return { ...font, path };
+  });
+}
 
 let fontsReady = false;
-function registerFonts(log: Log): void {
+export function registerFonts(log: Log): void {
   if (fontsReady) return;
-  const path = FONT_PATHS.find((p) => existsSync(p));
-  if (!path || !GlobalFonts.registerFromPath(path, FONT_FAMILY))
-    throw new Error(`render font failed to load: ${path ?? FONT_PATHS.join(" or ")}`);
+  const started = performance.now();
+  const dir = FONT_DIRS.find((d) => existsSync(join(d, "manifest.json")));
+  if (!dir) throw new Error(`render font manifest missing: ${FONT_DIRS.join(" or ")}`);
+  const fonts = checkFonts(dir);
+  for (const font of fonts)
+    if (!GlobalFonts.registerFromPath(font.path, font.family))
+      throw new Error(`render font failed to load: ${font.path}`);
   fontsReady = true;
-  log(`render font loaded: ${path}`);
+  const families = new Set(fonts.map((f) => f.family)).size;
+  log(
+    `render fonts loaded: ${families} families, ${fonts.length} files in ${Math.round(performance.now() - started)} ms`,
+  );
 }
 
 type FrameSource = { frames: AsyncGenerator<Uint8Array>; draws: () => number };
@@ -154,7 +177,7 @@ export function graphicsFrames(
     // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's rgba
     // input would darken twice.
     const draw = (shown: readonly OverlayItem[], at: number) => {
-      drawGraphicsFrame(ctx, shown, width, height, FONT_FAMILY, at);
+      drawGraphicsFrame(ctx, shown, width, height, DEFAULT_FONT, at);
       draws++;
       const data = ctx.getImageData(0, 0, width, height).data;
       return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);

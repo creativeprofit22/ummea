@@ -9,6 +9,17 @@ const claudeDir = relative(import.meta.dir, await claudeCodePackageDir(import.me
 );
 const claudeBinary = process.platform === "win32" ? "claude.exe" : "claude";
 
+// Every manifest font, its family's OFL.txt and the manifest itself, so the list can't drift.
+const fontManifest = (await Bun.file(`${import.meta.dir}/assets/fonts/manifest.json`).json()) as {
+  fonts: { file: string; licence: string }[];
+};
+const fontCopies = Object.fromEntries(
+  ["manifest.json", ...fontManifest.fonts.flatMap((f) => [f.file, f.licence])].map((f) => [
+    `assets/fonts/${f}`,
+    `bun/fonts/${f}`,
+  ]),
+);
+
 export default {
   app: {
     name: "ummea",
@@ -24,8 +35,7 @@ export default {
     copy: {
       "src/views/main/index.html": "views/main/index.html",
       "assets/sample.mp4": "views/main/sample.mp4",
-      "assets/fonts/LiberationSans-Regular.ttf": "bun/fonts/LiberationSans-Regular.ttf",
-      "assets/fonts/LiberationSans-OFL.txt": "bun/fonts/LiberationSans-OFL.txt",
+      ...fontCopies,
       [`${claudeDir}/package.json`]: `bun/${SHIPPED_DIR}/package.json`,
       [`${claudeDir}/${claudeBinary}`]: `bun/${SHIPPED_DIR}/${claudeBinary}`,
     },

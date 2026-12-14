@@ -119,7 +119,7 @@ export function drawGraphicsFrame(
   items: readonly OverlayItem[],
   width: number,
   height: number,
-  font = "Arial",
+  font = "Inter",
   frame?: number,
 ): void {
   ctx.clearRect(0, 0, width, height);
