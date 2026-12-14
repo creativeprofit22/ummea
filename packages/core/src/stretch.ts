@@ -14,7 +14,7 @@ export interface StretchParams {
 const TONALITY_HZ = 8000;
 const FORMANT_BASE_HZ = 100;
 
-export const stretchedLength = (frames: number, timeRatio = 1) => Math.round(frames * timeRatio);
+const stretchedLength = (frames: number, timeRatio = 1) => Math.round(frames * timeRatio);
 
 // Same input and params give the same samples: each call gets a fresh, fixed-seed engine instance.
 export async function stretchAudio(

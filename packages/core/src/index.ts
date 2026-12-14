@@ -128,4 +128,4 @@ export {
   toSpeechWords,
 } from "./transcript-cuts";
 export type { StretchParams } from "./stretch";
-export { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote, stretchedLength } from "./stretch";
+export { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote } from "./stretch";
