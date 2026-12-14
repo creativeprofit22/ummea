@@ -4,9 +4,9 @@
 //
 // Descriptions, results and errors follow uimaxxxing methodology/11-microcopy.md "Agent-facing
 // text" (A1-A6): exact terms, limits once, errors name the fix, advice as notes.
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { defineTool, type AgentTool, type ToolImage, type ToolReturn } from "@ummea/agent";
+import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
@@ -29,16 +29,14 @@ import shotDoc from "../../../../docs/craft/shot-design.md" with { type: "text" 
 import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "text" };
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { failed, guarded, journaledTool } from "./agent-tools";
-import { grabFrame, SHEET_GRID, type Region, type Runner } from "./analyse";
+import type { Runner } from "./analyse";
 import { createDraftRenderer } from "./draft-render";
+import { createViewFramesTool } from "./frame-tools";
 import { toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import { analyseMedia, CACHE_FILES, type MediaAnalysis, type PartError } from "./media-cache";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 
-const MAX_IMAGES_PER_CALL = 6;
-const MAX_IMAGES_PER_RUN = 20;
-const FRAME_EDGE = 768;
 const MAX_TRANSCRIPT_WORDS = 400;
 const HISTORY_SHOWN = 10;
 
@@ -68,18 +66,20 @@ const CRAFT_DOCS = {
 } as const;
 const craftNames = Object.keys(CRAFT_DOCS) as [keyof typeof CRAFT_DOCS, ...string[]];
 
-const uuid = z.uuid();
+export const uuid = z.uuid();
+export const draftSource = z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() });
+export const assetSource = z.object({ kind: z.literal("asset"), assetId: uuid });
 
-const jpegImage = async (path: string): Promise<ToolImage> => ({
+export const jpegImage = async (path: string): Promise<ToolImage> => ({
   data: Buffer.from(await Bun.file(path).bytes()).toString("base64"),
   mimeType: "image/jpeg",
 });
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const fps = (s: Sequence) => s.rate.numerator / s.rate.denominator;
-const isPartError = (v: unknown): v is PartError =>
+export const round2 = (n: number) => Math.round(n * 100) / 100;
+export const fps = (s: Sequence) => s.rate.numerator / s.rate.denominator;
+export const isPartError = (v: unknown): v is PartError =>
   typeof v === "object" && v !== null && "error" in v;
 // The first line of the failure, short, so the agent can tell the user what broke.
-const partReason = (p: PartError | undefined) => {
+export const partReason = (p: PartError | undefined) => {
   if (!p) return "unknown";
   const line = p.message?.trim().split("\n")[0]?.slice(0, 200);
   return line ? `${p.error}: ${line}` : p.error;
@@ -99,7 +99,7 @@ function pickSequence(project: Project, sequenceId: string | undefined): Sequenc
   return sequence;
 }
 
-function pickAsset(project: Project, assetId: string) {
+export function pickAsset(project: Project, assetId: string) {
   const asset = project.assets.find((a) => a.id === assetId);
   if (!asset) throw new Error(notFound("asset", assetId));
   if (!existsSync(asset.path))
@@ -107,20 +107,7 @@ function pickAsset(project: Project, assetId: string) {
   return asset;
 }
 
-// Integer region inside a WxH frame, at least 2 px a side (grabFrame's minimum); null if it starts outside.
-export function clampRegion(r: Region, width: number, height: number): Region | null {
-  if (r.x >= width || r.y >= height) return null;
-  const side = (at: number, size: number, max: number) => {
-    const w = Math.max(Math.min(2, max), Math.floor(Math.min(size, max - Math.floor(at))));
-    return { at: Math.min(Math.floor(at), max - w), size: w };
-  };
-  const h = side(r.x, r.width, width);
-  const v = side(r.y, r.height, height);
-  return { x: h.at, y: v.at, width: h.size, height: v.size };
-}
-
-const differs = (a: Region, b: Region) =>
-  a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
+export { clampRegion } from "./frame-tools";
 
 export function notesFor(
   style: ReadonlyStylePreset,
@@ -159,8 +146,6 @@ export function notesFor(
 
 export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const style = ctx.style ?? DEFAULT_STYLE_PRESET;
-  const imageLimit = ctx.maxImagesPerRun ?? MAX_IMAGES_PER_RUN;
-  let imagesSent = 0;
   const load = () => ctx.journal.load(ctx.projectId);
   const analyse = async (
     path: string,
@@ -187,36 +172,6 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     log: ctx.log,
     style,
   });
-
-  async function grabAll(
-    source: string,
-    times: readonly number[],
-    region: Region | undefined,
-    signal: AbortSignal,
-  ): Promise<ToolImage[]> {
-    const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
-    mkdirSync(ctx.cacheDir, { recursive: true });
-    const dir = mkdtempSync(join(ctx.cacheDir, "frames-"));
-    try {
-      const images: ToolImage[] = [];
-      for (const [n, tS] of times.entries()) {
-        const out = join(dir, `f${n}.jpg`);
-        await grabFrame(ffmpeg, source, tS, out, {
-          maxEdge: FRAME_EDGE,
-          signal,
-          log: ctx.log,
-          ...(region ? { region } : {}),
-          ...(ctx.run ? { run: ctx.run } : {}),
-        });
-        if (!existsSync(out))
-          throw new Error(`No frame at ${round2(tS)} s. Pick a time inside the media.`);
-        images.push(await jpegImage(out));
-      }
-      return images;
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
 
   const readProject = defineTool({
     name: "read_project",
@@ -336,8 +291,8 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       }),
   });
 
-  const draftSource = z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() });
-  const assetSource = z.object({ kind: z.literal("asset"), assetId: uuid });
+  const viewFrames = createViewFramesTool(ctx, { analyse, draft, load });
+
   const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
 
   const measure = defineTool({
@@ -379,162 +334,6 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
         out.notes = notesFor(style, result, hard, result.durationS);
         return JSON.stringify(out);
-      }),
-  });
-
-  const regionSchema = z.object({
-    x: z.number().nonnegative(),
-    y: z.number().nonnegative(),
-    width: z.number().positive(),
-    height: z.number().positive(),
-  });
-
-  const outside = (width: number, height: number) =>
-    failed(
-      `region starts outside the frame (${width}x${height}). Pick x < ${width} and y < ${height}.`,
-    );
-
-  const frameSourceSchema = z.discriminatedUnion("kind", [
-    draftSource.extend({
-      frames: z.array(z.int().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
-    }),
-    assetSource.extend({
-      seconds: z.array(z.number().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
-    }),
-    z.object({ kind: z.literal("sheet"), assetId: uuid }),
-  ]);
-  type FrameSource = z.infer<typeof frameSourceSchema>;
-  type SourceOf<K extends FrameSource["kind"]> = Extract<FrameSource, { kind: K }>;
-  type View = { images: ToolImage[]; label: string; clamped: boolean };
-
-  const requested = (source: FrameSource) =>
-    source.kind === "sheet" ? 1 : (source.kind === "draft" ? source.frames : source.seconds).length;
-
-  async function sheetImages(
-    source: SourceOf<"sheet">,
-    signal: AbortSignal,
-  ): Promise<View | ToolReturn> {
-    const asset = pickAsset(load().project, source.assetId);
-    const sheet = (await analyse(asset.path, ["contactSheet"], signal)).contactSheet;
-    if (!sheet || isPartError(sheet))
-      return failed(`No contact sheet (${partReason(sheet)}). Try seconds instead.`);
-    return {
-      images: [await jpegImage(sheet.path)],
-      label: `contact sheet, ${SHEET_GRID.cols}x${SHEET_GRID.rows} frames evenly spaced`,
-      clamped: false,
-    };
-  }
-
-  async function draftImages(
-    source: SourceOf<"draft">,
-    take: number,
-    region: Region | undefined,
-    signal: AbortSignal,
-  ): Promise<View | ToolReturn> {
-    const wanted = source.frames.slice(0, take);
-    const d = await draft(source.sequenceId, signal);
-    const end = sequenceEndFrame(d.sequence);
-    const past = wanted.find((f) => f >= end);
-    if (past !== undefined)
-      return failed(`Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`);
-    const { width: sw, height: sh } = d.sequence;
-    const fit = region && clampRegion(region, sw, sh);
-    if (fit === null) return outside(sw, sh);
-    const scale = d.size.width / sw;
-    const scaled =
-      fit &&
-      clampRegion(
-        {
-          x: fit.x * scale,
-          y: fit.y * scale,
-          width: fit.width * scale,
-          height: fit.height * scale,
-        },
-        d.size.width,
-        d.size.height,
-      );
-    const rate = fps(d.sequence);
-    // Floor to the millisecond so the seek never lands past the frame's start.
-    const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
-    return {
-      images: await grabAll(d.path, times, scaled ?? undefined, signal),
-      label: `draft r${d.revision} frames ${wanted.join(", ")}`,
-      clamped: !!fit && differs(fit, region!),
-    };
-  }
-
-  async function assetImages(
-    source: SourceOf<"asset">,
-    take: number,
-    region: Region | undefined,
-    signal: AbortSignal,
-  ): Promise<View | ToolReturn> {
-    const asset = pickAsset(load().project, source.assetId);
-    const wanted = source.seconds.slice(0, take);
-    let fit = region;
-    let clamped = false;
-    if (region) {
-      const size = (await analyse(asset.path, [], signal)).size;
-      if (size) {
-        const c = clampRegion(region, size.width, size.height);
-        if (c === null) return outside(size.width, size.height);
-        clamped = differs(c, region);
-        fit = c;
-      }
-    }
-    return {
-      images: await grabAll(asset.path, wanted, fit, signal),
-      label: `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`,
-      clamped,
-    };
-  }
-
-  const viewFrames = defineTool({
-    name: "view_frames",
-    description: `See images: the draft at timeline frames, an asset at seconds, or an asset contact sheet. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${MAX_IMAGES_PER_RUN} per run.`,
-    parameters: z.object({
-      source: frameSourceSchema,
-      region: regionSchema.optional(),
-    }),
-    effect: "read",
-    tier: "auto",
-    execute: ({ source, region }, { signal }) =>
-      guarded(async () => {
-        const left = imageLimit - imagesSent;
-        if (left <= 0)
-          return failed(
-            `Image budget used (${imageLimit} per run). Use measure or read_transcript instead.`,
-          );
-        // Reserve before awaiting so concurrent calls can't overspend the budget.
-        const take = Math.min(requested(source), left);
-        imagesSent += take;
-        let refund = take;
-        try {
-          let view: View | ToolReturn;
-          switch (source.kind) {
-            case "sheet":
-              view = await sheetImages(source, signal);
-              break;
-            case "draft":
-              view = await draftImages(source, take, region, signal);
-              break;
-            case "asset":
-              view = await assetImages(source, take, region, signal);
-              break;
-          }
-          if (typeof view === "string" || !("label" in view)) return view;
-          const { images, label, clamped } = view;
-          imagesSent -= take - images.length;
-          refund = 0;
-          const dropped = requested(source) > images.length;
-          const budget = `${imageLimit - imagesSent} images left this run`;
-          return {
-            content: `${label}${region ? ", zoomed" : ""}${clamped ? " (region clamped to the frame)" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
-            images,
-          };
-        } finally {
-          imagesSent -= refund;
-        }
       }),
   });
 
