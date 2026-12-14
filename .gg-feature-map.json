@@ -185,7 +185,13 @@
       "name": "Transcript Cuts",
       "area": "Editing",
       "say": "Matches your script to what was said and finds filler words and retakes to cut.",
-      "files": ["packages/core/src/transcript-cuts.ts"],
+      "files": [
+        "packages/core/src/transcript-cuts.ts",
+        "packages/core/src/speech-words.ts",
+        "packages/core/src/script-alignment.ts",
+        "packages/core/src/fillers.ts",
+        "packages/core/src/speech-sync.ts"
+      ],
       "links": ["transcription", "timeline-edits", "agent-tools"]
     },
     {
