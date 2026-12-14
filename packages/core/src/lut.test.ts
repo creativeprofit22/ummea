@@ -104,6 +104,17 @@ describe("parseCube", () => {
     expect(writeCube(parseCube(neutralLut.text))).toBe(neutralLut.text);
   });
 
+  test("titles are unquoted and optional, keywords come in any order", () => {
+    const rows = "0 0 0\n".repeat(8);
+    const plain = parseCube(`  TITLE  bare words \nLUT_3D_SIZE 2\n${rows}`);
+    expect(plain.title).toBe("bare words");
+    const untitled = parseCube(`DOMAIN_MAX 2 2 2\nLUT_3D_SIZE 2\n${rows}`);
+    expect("title" in untitled).toBe(false);
+    expect(untitled.domainMin).toEqual([0, 0, 0]);
+    expect(untitled.domainMax).toEqual([2, 2, 2]);
+    expect(untitled.data.length).toBe(24);
+  });
+
   test("LUT_3D_INPUT_RANGE sets the domain", () => {
     const rows = "0 0 0\n".repeat(8);
     expect(parseCube(`LUT_3D_SIZE 2\nLUT_3D_INPUT_RANGE 0 4\n${rows}`).domainMax).toEqual([
@@ -130,6 +141,13 @@ describe("parseCube", () => {
     ["LUT_3D_SIZE 2\nGAMMA 2.2\n", /line 2: unknown keyword GAMMA/],
     ["LUT_3D_SIZE 1\n", /line 1: LUT_3D_SIZE must be 2-256/],
     [`LUT_3D_SIZE 2\n0 0 0\nTITLE "late"\n`, /line 3: keyword TITLE after data/],
+    ["toString\n", /line 1: unknown keyword toString/],
+    ["LUT_3D_SIZE 2.5\n", /line 1: LUT_3D_SIZE must be 2-256, got 2.5/],
+    ["LUT_3D_SIZE 257\n", /line 1: LUT_3D_SIZE must be 2-256/],
+    ["LUT_3D_SIZE 2 3\n", /line 1: LUT_3D_SIZE needs 1 numbers/],
+    ["DOMAIN_MAX 1 1\n", /line 1: DOMAIN_MAX needs 3 numbers/],
+    ["LUT_3D_INPUT_RANGE 0\n", /line 1: LUT_3D_INPUT_RANGE needs 2 numbers/],
+    [`LUT_3D_SIZE 2\nLUT_3D_INPUT_RANGE 1 0\n${"0 0 0\n".repeat(8)}`, /line 2: DOMAIN_MIN must/],
   ])("rejects %p", (text, message) => {
     expect(() => parseCube(text)).toThrow(message);
   });

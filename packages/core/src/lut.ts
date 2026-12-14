@@ -22,78 +22,119 @@ function numbers(tokens: string[], count: number, fail: (m: string) => never, wh
   return values;
 }
 
-export function parseCube(text: string): Cube {
-  const lines = text.split(/\r?\n/);
-  let lineNo = 0;
-  const fail = (message: string): never => {
-    throw new Error(`.cube line ${lineNo}: ${message}`);
-  };
-  let title: string | undefined;
-  let size = 0;
-  let domainMin: Triple = [0, 0, 0];
-  let domainMax: Triple = [1, 1, 1];
-  let data: Float64Array | undefined;
-  let count = 0;
-  let domainLine = 0;
+type Fail = (message: string) => never;
 
-  for (const raw of lines) {
-    lineNo++;
-    const line = raw.trim();
-    if (line === "" || line.startsWith("#")) continue;
-    const [head = "", ...rest] = line.split(/\s+/);
-    if (!/^[A-Za-z_]/.test(head)) {
-      if (!data) fail("data before LUT_3D_SIZE");
-      const row = numbers([head, ...rest], 3, fail, "a data row");
-      if (count >= size ** 3) fail(`more than ${size ** 3} values for LUT_3D_SIZE ${size}`);
-      data!.set(row, count * 3);
-      count++;
-      continue;
-    }
-    if (count > 0) fail(`keyword ${head} after data`);
-    switch (head) {
-      case "TITLE":
-        title = line
-          .slice(5)
-          .trim()
-          .replace(/^"(.*)"$/, "$1");
-        break;
-      case "LUT_3D_SIZE": {
-        const [n = 0] = numbers(rest, 1, fail, "LUT_3D_SIZE");
-        if (!Number.isInteger(n) || n < 2 || n > 256) fail(`LUT_3D_SIZE must be 2-256, got ${n}`);
-        size = n;
-        data = new Float64Array(n ** 3 * 3);
-        break;
-      }
-      case "DOMAIN_MIN":
-        domainMin = numbers(rest, 3, fail, "DOMAIN_MIN") as Triple;
-        domainLine = lineNo;
-        break;
-      case "DOMAIN_MAX":
-        domainMax = numbers(rest, 3, fail, "DOMAIN_MAX") as Triple;
-        domainLine = lineNo;
-        break;
-      case "LUT_3D_INPUT_RANGE": {
-        const [lo = 0, hi = 1] = numbers(rest, 2, fail, "LUT_3D_INPUT_RANGE");
-        domainMin = [lo, lo, lo];
-        domainMax = [hi, hi, hi];
-        domainLine = lineNo;
-        break;
-      }
-      case "LUT_1D_SIZE":
-        fail("1D LUTs are not supported");
-        break;
-      default:
-        fail(`unknown keyword ${head}`);
-    }
-  }
-  if (!data) fail("missing LUT_3D_SIZE");
-  if (count !== size ** 3)
-    fail(`expected ${size ** 3} values for LUT_3D_SIZE ${size}, got ${count}`);
+type CubeState = {
+  title?: string;
+  size: number;
+  domainMin: Triple;
+  domainMax: Triple;
+  data?: Float64Array;
+  count: number;
+  domainLine: number;
+  lineNo: number;
+};
+
+type KeywordHandler = (state: CubeState, rest: string[], line: string, fail: Fail) => void;
+
+function setDomain(state: CubeState, min: Triple, max: Triple) {
+  state.domainMin = min;
+  state.domainMax = max;
+  state.domainLine = state.lineNo;
+}
+
+// A Map, not an object, so names like "toString" stay unknown keywords.
+const KEYWORDS = new Map<string, KeywordHandler>([
+  [
+    "TITLE",
+    (state, _rest, line) => {
+      state.title = line
+        .slice(5)
+        .trim()
+        .replace(/^"(.*)"$/, "$1");
+    },
+  ],
+  [
+    "LUT_3D_SIZE",
+    (state, rest, _line, fail) => {
+      const [n = 0] = numbers(rest, 1, fail, "LUT_3D_SIZE");
+      if (!Number.isInteger(n) || n < 2 || n > 256) fail(`LUT_3D_SIZE must be 2-256, got ${n}`);
+      state.size = n;
+      state.data = new Float64Array(n ** 3 * 3);
+    },
+  ],
+  [
+    "DOMAIN_MIN",
+    (state, rest, _line, fail) =>
+      setDomain(state, numbers(rest, 3, fail, "DOMAIN_MIN") as Triple, state.domainMax),
+  ],
+  [
+    "DOMAIN_MAX",
+    (state, rest, _line, fail) =>
+      setDomain(state, state.domainMin, numbers(rest, 3, fail, "DOMAIN_MAX") as Triple),
+  ],
+  [
+    "LUT_3D_INPUT_RANGE",
+    (state, rest, _line, fail) => {
+      const [lo = 0, hi = 1] = numbers(rest, 2, fail, "LUT_3D_INPUT_RANGE");
+      setDomain(state, [lo, lo, lo], [hi, hi, hi]);
+    },
+  ],
+  ["LUT_1D_SIZE", (_state, _rest, _line, fail) => fail("1D LUTs are not supported")],
+]);
+
+function addDataRow(state: CubeState, tokens: string[], fail: Fail) {
+  const data = state.data ?? fail("data before LUT_3D_SIZE");
+  const row = numbers(tokens, 3, fail, "a data row");
+  const total = state.size ** 3;
+  if (state.count >= total) fail(`more than ${total} values for LUT_3D_SIZE ${state.size}`);
+  data.set(row, state.count * 3);
+  state.count++;
+}
+
+function applyKeyword(state: CubeState, head: string, rest: string[], line: string, fail: Fail) {
+  if (state.count > 0) fail(`keyword ${head} after data`);
+  const handler = KEYWORDS.get(head) ?? fail(`unknown keyword ${head}`);
+  handler(state, rest, line, fail);
+}
+
+function parseLine(state: CubeState, raw: string, fail: Fail) {
+  const line = raw.trim();
+  if (line === "" || line.startsWith("#")) return;
+  const [head = "", ...rest] = line.split(/\s+/);
+  if (/^[A-Za-z_]/.test(head)) return applyKeyword(state, head, rest, line, fail);
+  addDataRow(state, [head, ...rest], fail);
+}
+
+function finishCube(state: CubeState, fail: Fail): Cube {
+  const data = state.data ?? fail("missing LUT_3D_SIZE");
+  const { size, domainMin, domainMax, title } = state;
+  if (state.count !== size ** 3)
+    fail(`expected ${size ** 3} values for LUT_3D_SIZE ${size}, got ${state.count}`);
   if (domainMin.some((lo, i) => lo >= domainMax[i]!)) {
-    lineNo = domainLine;
+    state.lineNo = state.domainLine;
     fail("DOMAIN_MIN must be below DOMAIN_MAX on every channel");
   }
-  return { ...(title === undefined ? {} : { title }), size, domainMin, domainMax, data: data! };
+  return { ...(title === undefined ? {} : { title }), size, domainMin, domainMax, data };
+}
+
+export function parseCube(text: string): Cube {
+  const state: CubeState = {
+    size: 0,
+    domainMin: [0, 0, 0],
+    domainMax: [1, 1, 1],
+    count: 0,
+    domainLine: 0,
+    lineNo: 0,
+  };
+  const fail: Fail = (message) => {
+    throw new Error(`.cube line ${state.lineNo}: ${message}`);
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    state.lineNo++;
+    parseLine(state, raw, fail);
+  }
+  return finishCube(state, fail);
 }
 
 const f = (v: number) => v.toFixed(6);
