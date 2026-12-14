@@ -1,13 +1,5 @@
 export { framesToSeconds } from "./time";
-export type {
-  CaptionItem,
-  GraphicsItem,
-  Keyframe,
-  Project,
-  Sequence,
-  Track,
-  Transform,
-} from "./timeline";
+export type { Keyframe, Project, Sequence, Track } from "./timeline";
 export { itemAssetId, projectSchema, resolveSequence, sequenceEndFrame } from "./timeline";
 export type { Command } from "./commands";
 export { applyCommands, commandSchema } from "./commands";
@@ -47,8 +39,7 @@ export {
   NO_MOTION_BLUR,
   motionBlurFrom,
   resolveStylePreset,
-  stylePresetSchema,
 } from "./style-preset";
-export { IDENTITY_TRANSFORM, keyframeExpression, sampleKeyframes, transformAt } from "./keyframes";
+export { sampleKeyframes, transformAt } from "./keyframes";
 export { PUNCH_IN, punchInCommands } from "./punch-in";
 export { MOTION_PRESET_NAMES, motionChoiceSchema, motionPresetCommands } from "./motion-presets";

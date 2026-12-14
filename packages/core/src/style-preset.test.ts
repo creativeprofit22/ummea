@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  DEFAULT_STYLE_PRESET,
-  motionBlurFrom,
-  resolveStylePreset,
-  stylePresetSchema,
-} from "./index";
+import { DEFAULT_STYLE_PRESET, motionBlurFrom, resolveStylePreset } from "./index";
+import { stylePresetSchema } from "./style-preset";
 
 describe("style preset", () => {
   test("the default is frozen in type and at runtime", () => {

@@ -10,10 +10,9 @@ import {
   type Keyframe,
   type MediaInfo,
   type Project,
-  type Transform,
 } from "./index";
 import { createFrameRate } from "./time";
-import type { TimelineItem } from "./timeline";
+import type { TimelineItem, Transform } from "./timeline";
 import { parseEasing } from "./motion";
 import {
   MOTION_PRESETS,

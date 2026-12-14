@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { drawGraphicsFrame, type CaptionItem, type GraphicsItem, type OverlayItem } from "./index";
+import { drawGraphicsFrame, type OverlayItem } from "./index";
+import type { CaptionItem, GraphicsItem } from "./timeline";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const item: GraphicsItem = {

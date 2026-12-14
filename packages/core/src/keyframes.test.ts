@@ -1,11 +1,6 @@
 import { expect, test } from "bun:test";
-import {
-  IDENTITY_TRANSFORM,
-  keyframeExpression,
-  sampleKeyframes,
-  transformAt,
-  type Keyframe,
-} from "./index";
+import { sampleKeyframes, transformAt, type Keyframe } from "./index";
+import { IDENTITY_TRANSFORM, keyframeExpression } from "./keyframes";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const fade = (easing?: string): Keyframe[] => [
