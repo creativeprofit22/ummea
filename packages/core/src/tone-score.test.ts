@@ -130,3 +130,7 @@ describe("planToneScore", () => {
     expect(a.notes.every((n) => n.candidateId.startsWith("m"))).toBe(true);
   });
 });
+
+test("stressedWords of no words is empty", () => {
+  expect(stressedWords([])).toEqual([]);
+});

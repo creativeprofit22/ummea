@@ -4,6 +4,7 @@ import {
   KEY_GAIN_MIN_DB,
   TAP_WINDOW_SAMPLES,
   measureDucking,
+  median,
   nextKeyGain,
   speechLevel,
   tapWindows,
@@ -64,4 +65,12 @@ test("tapWindows splits interleaved channels per duck", () => {
   expect(windows[1]![1]!.music).toBe(-120);
   expect(windows[1]![1]!.ducked).toBeCloseTo(-6.0206, 3);
   expect(speechLevel(windows[0]!)).toBe(0);
+});
+
+test("median: middle value, mean of the middle pair, null when empty, input untouched", () => {
+  const values = [5, 1, 3];
+  expect(median(values)).toBe(3);
+  expect(values).toEqual([5, 1, 3]);
+  expect(median([4, 1, 3, 2])).toBe(2.5);
+  expect(median([])).toBeNull();
 });

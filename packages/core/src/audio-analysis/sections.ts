@@ -14,11 +14,11 @@ export const SECTION_SAMPLE_RATE = 22_050;
 // At most this many boundaries are kept (the strongest by novelty).
 export const MAX_SECTION_BOUNDARIES = 256;
 // A track with less sound than this has no sections.
-export const SECTION_MIN_SECONDS = 2;
+const SECTION_MIN_SECONDS = 2;
 // diffusion-studio-2 EDGE_SLIVER: a first or last section this short is merged.
 export const EDGE_SLIVER_US = 500_000;
 // Smallest chroma change across a boundary that counts as a new section.
-export const MIN_SECTION_CONTRAST = 0.5;
+const MIN_SECTION_CONTRAST = 0.5;
 // The contrast compares this much audio on each side (at most half the kernel).
 const CONTRAST_SECONDS = 2;
 
@@ -233,19 +233,10 @@ export function gaussianWindow(size: number): Float64Array {
   return Float64Array.from({ length: size }, (_, n) => Math.exp(-0.5 * ((n - centre) / std) ** 2));
 }
 
-// msaf compute_nc on the banded distance matrix, unnormalised by Dmax (the kernel sums to 0, so
-// that scale is cancelled by the normalisation), then nc += min; nc /= max. null when cancelled.
-function novelty(
-  features: Chroma[],
-  kernel: number,
-  isCancelled: () => boolean,
-): Float64Array | null {
+// scipy pdist "seuclidean": per-dimension variance with ddof = 1.
+function inverseVariances(features: Chroma[]): Float64Array {
   const frames = features.length;
-  const nc = new Float64Array(frames);
-  const half = Math.floor(kernel / 2);
-  if (frames < kernel) return nc;
-  // scipy pdist "seuclidean": per-dimension variance with ddof = 1.
-  const inverseVariance = new Float64Array(12);
+  const inverse = new Float64Array(12);
   for (let d = 0; d < 12; d++) {
     let mean = 0;
     for (const f of features) mean += f[d]!;
@@ -254,48 +245,104 @@ function novelty(
     for (const f of features) variance += (f[d]! - mean) ** 2;
     variance /= Math.max(1, frames - 1);
     // A constant dimension adds no distance (scipy would divide by 0).
-    inverseVariance[d] = variance > 0 ? 1 / variance : 0;
+    inverse[d] = variance > 0 ? 1 / variance : 0;
   }
-  // band[a * kernel + k] = D(a, a + k) for k < kernel, kept as f32 like the Rust.
+  return inverse;
+}
+
+function weightedDistance(x: Chroma, y: Chroma, inverseVariance: Float64Array): number {
+  let distance = 0;
+  for (let d = 0; d < 12; d++) distance += (x[d]! - y[d]!) ** 2 * inverseVariance[d]!;
+  return Math.sqrt(distance);
+}
+
+// band[a * kernel + k] = D(a, a + k) for k < kernel, kept as f32 like the Rust. null when cancelled.
+function bandDistances(
+  features: Chroma[],
+  kernel: number,
+  isCancelled: () => boolean,
+): Float32Array | null {
+  const frames = features.length;
+  const inverseVariance = inverseVariances(features);
   const band = new Float32Array(frames * kernel);
   for (let a = 0; a < frames; a++) {
     if (a % CANCEL_EVERY_ROWS === 0 && isCancelled()) return null;
-    const x = features[a]!;
     const reach = Math.min(kernel, frames - a);
-    for (let k = 1; k < reach; k++) {
-      const y = features[a + k]!;
-      let distance = 0;
-      for (let d = 0; d < 12; d++) distance += (x[d]! - y[d]!) ** 2 * inverseVariance[d]!;
-      band[a * kernel + k] = Math.sqrt(distance);
-    }
+    for (let k = 1; k < reach; k++)
+      band[a * kernel + k] = weightedDistance(features[a]!, features[a + k]!, inverseVariance);
   }
+  return band;
+}
+
+// G[r][c] = g[r]·g[c], negated when r and c are on different halves.
+function checkerboardWeights(kernel: number): Float64Array {
+  const half = Math.floor(kernel / 2);
   const g = gaussianWindow(kernel);
-  // G[r][c] = g[r]·g[c], negated when r and c are on different halves.
   const weights = new Float64Array(kernel * kernel);
   for (let r = 0; r < kernel; r++)
     for (let c = 0; c < kernel; c++)
       weights[r * kernel + c] = (r < half === c < half ? 1 : -1) * g[r]! * g[c]!;
+  return weights;
+}
+
+// D is symmetric with a zero diagonal: the kernel over the window is twice the upper triangle.
+function windowScore(
+  band: Float32Array,
+  weights: Float64Array,
+  kernel: number,
+  start: number,
+  rows: number,
+): number {
+  let sum = 0;
+  for (let r = 0; r < rows; r++) {
+    const row = (start + r) * kernel - r;
+    const w = r * kernel;
+    for (let c = r + 1; c < rows; c++) sum += band[row + c]! * weights[w + c]!;
+  }
+  return -2 * sum;
+}
+
+function kernelScores(
+  band: Float32Array,
+  frames: number,
+  kernel: number,
+  isCancelled: () => boolean,
+): Float64Array | null {
+  const half = Math.floor(kernel / 2);
+  const weights = checkerboardWeights(kernel);
+  const nc = new Float64Array(frames);
   for (let i = half; i <= frames - half; i++) {
     if (i % CANCEL_EVERY_ROWS === 0 && isCancelled()) return null;
     const start = i - half;
-    const rows = Math.min(kernel, frames - start);
-    let sum = 0;
-    // D is symmetric with a zero diagonal: twice the upper triangle.
-    for (let r = 0; r < rows; r++) {
-      const row = (start + r) * kernel - r;
-      const w = r * kernel;
-      for (let c = r + 1; c < rows; c++) sum += band[row + c]! * weights[w + c]!;
-    }
-    nc[i] = -2 * sum;
+    nc[i] = windowScore(band, weights, kernel, start, Math.min(kernel, frames - start));
   }
+  return nc;
+}
+
+// nc += min; nc /= max. All zeros when max is 0 or not finite.
+function shiftAndScale(nc: Float64Array): Float64Array {
   let min = Infinity;
   for (const v of nc) min = Math.min(min, v);
-  for (let i = 0; i < frames; i++) nc[i] = nc[i]! + min;
+  for (let i = 0; i < nc.length; i++) nc[i] = nc[i]! + min;
   let max = -Infinity;
   for (const v of nc) max = Math.max(max, v);
-  if (!(Number.isFinite(max) && max !== 0)) return new Float64Array(frames);
-  for (let i = 0; i < frames; i++) nc[i] = nc[i]! / max;
+  if (!(Number.isFinite(max) && max !== 0)) return new Float64Array(nc.length);
+  for (let i = 0; i < nc.length; i++) nc[i] = nc[i]! / max;
   return nc;
+}
+
+// msaf compute_nc on the banded distance matrix, unnormalised by Dmax (the kernel sums to 0, so
+// that scale is cancelled by the normalisation). null when cancelled.
+export function novelty(
+  features: Chroma[],
+  kernel: number,
+  isCancelled: () => boolean,
+): Float64Array | null {
+  if (features.length < kernel) return new Float64Array(features.length);
+  const band = bandDistances(features, kernel, isCancelled);
+  if (!band) return null;
+  const nc = kernelScores(band, features.length, kernel, isCancelled);
+  return nc && shiftAndScale(nc);
 }
 
 // scipy.ndimage.gaussian_filter1d(x, sigma) (truncate 4, mode reflect).

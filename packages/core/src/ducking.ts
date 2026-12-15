@@ -24,7 +24,7 @@ export type DuckingWindow = { music: number; ducked: number; speech: number };
 
 const tenth = (n: number) => Math.round(n * 10) / 10;
 
-function median(values: number[]): number | null {
+export function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const s = [...values].sort((a, b) => a - b);
   const m = s.length >> 1;

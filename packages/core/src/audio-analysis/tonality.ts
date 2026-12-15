@@ -5,9 +5,9 @@ export type ToneClass = "tonal" | "noise";
 export const BAND_LOW_HZ = 55;
 export const BAND_HIGH_HZ = 5_000;
 // Tonal when the median voiced frame has at least this share of its band power in peaks.
-export const TONAL_PEAK_SHARE_MIN = 0.4;
+const TONAL_PEAK_SHARE_MIN = 0.4;
 // Fewer voiced frames than this read as noise.
-export const MIN_VOICED_FRAMES = 3;
+const MIN_VOICED_FRAMES = 3;
 const PEAK_OVER_SIDES = 100;
 const SIDE_DISTANCE = 3;
 // Bins either side of a peak counted as its Hann main lobe.

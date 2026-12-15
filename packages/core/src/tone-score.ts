@@ -2,6 +2,7 @@
 // tonic triad, placed in the voice's phrase gaps and kept off stressed words. Adapted from
 // supa-video-produzah @7de30c35 packages/video-music/src/tone-score.ts. Pure and deterministic.
 import { PITCH_CLASSES } from "./audio-analysis";
+import { median } from "./ducking";
 import {
   MIN_KEY_CONFIDENCE,
   chordTones,
@@ -11,10 +12,10 @@ import {
 } from "./sound-cues";
 
 export const TONE_SCORE_MAX_NOTES = 48;
-export const TONE_SCORE_MELODY_MAX_US = 1_500_000;
-export const TONE_SCORE_TEXTURE_MIN_US = 2_000_000;
-export const TONE_SCORE_PHRASE_GAP_US = 250_000;
-export const TONE_SCORE_STRESS_RATIO = 1.3;
+const TONE_SCORE_MELODY_MAX_US = 1_500_000;
+const TONE_SCORE_TEXTURE_MIN_US = 2_000_000;
+const TONE_SCORE_PHRASE_GAP_US = 250_000;
+const TONE_SCORE_STRESS_RATIO = 1.3;
 export const TONE_SCORE_STRESS_GUARD_US = 80_000;
 const BEATS_PER_BAR = 4;
 
@@ -116,16 +117,9 @@ const isContentWord = (word: ToneScoreWord) => {
   return text.length > 0 && !FUNCTION_WORDS.has(text);
 };
 
-function median(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-}
-
 // Content words lasting at least 1.3 x the median word, plus each phrase's last content word.
 export function stressedWords(words: readonly ToneScoreWord[]): ToneScoreWord[] {
-  const medianUs = median(words.map((w) => w.endUs - w.startUs));
+  const medianUs = median(words.map((w) => w.endUs - w.startUs)) ?? 0;
   const stressed = new Set<ToneScoreWord>();
   for (const word of words)
     if (isContentWord(word) && word.endUs - word.startUs >= TONE_SCORE_STRESS_RATIO * medianUs)

@@ -13,7 +13,7 @@ export const SOUND_KINDS = ["hit", "whoosh", "impact", "sub_drop", "riser", "pad
 
 const ALL = Number.POSITIVE_INFINITY;
 // Most of a sound kept before its transient, in file time. A riser builds for as long as it has.
-export const SOUND_LEAD_MAX_US: Readonly<Record<SoundKind, number>> = {
+const SOUND_LEAD_MAX_US: Readonly<Record<SoundKind, number>> = {
   whoosh: 1_500_000,
   hit: 250_000,
   impact: 500_000,
@@ -22,7 +22,7 @@ export const SOUND_LEAD_MAX_US: Readonly<Record<SoundKind, number>> = {
   pad: ALL,
 };
 // Most kept after the transient, in file time; a pad keeps the whole file.
-export const SOUND_TAIL_MAX_US: Readonly<Record<SoundKind, number>> = {
+const SOUND_TAIL_MAX_US: Readonly<Record<SoundKind, number>> = {
   whoosh: 1_000_000,
   hit: 750_000,
   impact: 2_500_000,
@@ -31,7 +31,7 @@ export const SOUND_TAIL_MAX_US: Readonly<Record<SoundKind, number>> = {
   pad: ALL,
 };
 export const SOUND_MAX_CUES = 48;
-export const TRIM_FADE_FRAMES = 3;
+const TRIM_FADE_FRAMES = 3;
 export const MIN_KEY_CONFIDENCE = 0.5;
 const BEATS_PER_BAR = 4;
 
@@ -163,50 +163,72 @@ export function layoutSounds(input: {
   rate: FrameRate;
   endFrame?: number;
 }): SoundCue[] {
-  const sorted = [...input.placements].sort(
-    (a, b) => a.cueFrame - b.cueFrame || a.assetId.localeCompare(b.assetId),
-  );
   const lanes = new Map<boolean, SoundCue>();
   const cues: SoundCue[] = [];
   const end = input.endFrame ?? ALL;
-  for (const p of sorted) {
-    if (p.cueFrame < 0 || p.transientUs >= p.durationUs || p.cueFrame >= end) continue;
+  for (const p of [...input.placements].sort(byCue)) {
+    if (unplaceable(p, end)) continue;
     const lane = p.kind === "pad";
     const previous = lanes.get(lane);
     const minStart = previous ? previous.cueFrame + 1 : 0;
     if (p.cueFrame < minStart) continue;
     const timeRatio = p.timeRatio ?? 1;
-    const span = cueSpan({
-      cueFrame: p.cueFrame,
-      rate: input.rate,
-      transientUs: p.transientUs,
-      durationUs: p.durationUs,
-      timeRatio,
-      leadMaxUs: SOUND_LEAD_MAX_US[p.kind],
-      tailMaxUs: SOUND_TAIL_MAX_US[p.kind],
-      minStartFrame: minStart,
-    });
+    const span = kindSpan(p, input.rate, timeRatio, minStart);
     if (!span) continue;
     const lengthFrames = Math.min(span.lengthFrames, end - span.startFrame);
     if (lengthFrames < 1) continue;
-    if (previous && span.startFrame < previous.startFrame + previous.lengthFrames) {
-      previous.lengthFrames = span.startFrame - previous.startFrame;
-      previous.fadeOutFrames = Math.min(previous.lengthFrames, TRIM_FADE_FRAMES);
-    }
-    const cue: SoundCue = {
-      ...p,
-      ...span,
-      lengthFrames,
-      semitones: p.semitones ?? 0,
-      timeRatio,
-      gainDb: p.gainDb ?? 0,
-      fadeOutFrames:
-        span.cut || lengthFrames < span.lengthFrames ? Math.min(lengthFrames, TRIM_FADE_FRAMES) : 0,
-    };
+    trimPrevious(previous, span.startFrame);
+    const cue = placedCue(p, span, lengthFrames, timeRatio);
     lanes.set(lane, cue);
     cues.push(cue);
   }
   return cues;
+}
+
+const byCue = (a: SoundPlacement, b: SoundPlacement) =>
+  a.cueFrame - b.cueFrame || a.assetId.localeCompare(b.assetId);
+
+// A cue before the start or at or past `end`, or a transient at or past the file end.
+const unplaceable = (p: SoundPlacement, end: number) =>
+  p.cueFrame < 0 || p.transientUs >= p.durationUs || p.cueFrame >= end;
+
+// cueSpan with the lead and tail caps of the sound's kind.
+function kindSpan(p: SoundPlacement, rate: FrameRate, timeRatio: number, minStartFrame: number) {
+  return cueSpan({
+    cueFrame: p.cueFrame,
+    rate,
+    transientUs: p.transientUs,
+    durationUs: p.durationUs,
+    timeRatio,
+    leadMaxUs: SOUND_LEAD_MAX_US[p.kind],
+    tailMaxUs: SOUND_TAIL_MAX_US[p.kind],
+    minStartFrame,
+  });
+}
+
+// The previous sound on the lane ends where the next one starts, fading out over the cut.
+function trimPrevious(previous: SoundCue | undefined, startFrame: number) {
+  if (!previous || !(startFrame < previous.startFrame + previous.lengthFrames)) return;
+  previous.lengthFrames = startFrame - previous.startFrame;
+  previous.fadeOutFrames = Math.min(previous.lengthFrames, TRIM_FADE_FRAMES);
+}
+
+function placedCue(
+  p: SoundPlacement,
+  span: CueSpan,
+  lengthFrames: number,
+  timeRatio: number,
+): SoundCue {
+  const trimmed = span.cut || lengthFrames < span.lengthFrames;
+  return {
+    ...p,
+    ...span,
+    lengthFrames,
+    semitones: p.semitones ?? 0,
+    timeRatio,
+    gainDb: p.gainDb ?? 0,
+    fadeOutFrames: trimmed ? Math.min(lengthFrames, TRIM_FADE_FRAMES) : 0,
+  };
 }
 
 // One addItem per cue, appended to an audio track; the same input gives the same commands.

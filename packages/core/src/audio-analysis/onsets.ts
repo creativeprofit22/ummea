@@ -9,8 +9,7 @@ import { RealFft } from "./fft";
 // Bump when any onset time this detector gives can change.
 export const ONSET_DETECTOR_VERSION = "superflux-v1";
 export const ONSET_SAMPLE_RATE = 44_100;
-// Activation frames per second; onset times are multiples of 1/200 s.
-export const ONSET_FPS = 200;
+// One activation frame (200 per second); onset times are multiples of it.
 export const ONSET_FRAME_US = 5_000;
 
 const FRAME_SIZE = 2_048;
@@ -214,7 +213,7 @@ export class SuperFluxDetector {
 }
 
 // madmom OnsetPeakPickingProcessor (offline, SuperFlux defaults): onset frames.
-export function peakPick(act: number[]): number[] {
+function peakPick(act: number[]): number[] {
   const len = act.length;
   let running = 0;
   const detection = new Float64Array(len);

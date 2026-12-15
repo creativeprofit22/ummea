@@ -9,6 +9,7 @@ import {
   kernelSize,
   medianFilter,
   mergeEdgeSlivers,
+  novelty,
 } from "./sections";
 import {
   A_MAJOR_CHORDS,
@@ -136,4 +137,23 @@ test("output is sorted, interior and capped", () => {
   expect(found.length).toBeLessThanOrEqual(MAX_SECTION_BOUNDARIES);
   expect(found.every((t, i) => i === 0 || found[i - 1]! < t)).toBe(true);
   expect(found.every((t) => t > 0 && t < durationUs)).toBe(true);
+});
+
+test("novelty: zeros when short or flat, null when cancelled, peaks at a chroma change", () => {
+  const frame = (f: number, change: number) =>
+    Float64Array.from({ length: 12 }, (_, d) => (f < change ? d % 3 : (d + 1) % 4));
+  const steps = (frames: number) => Array.from({ length: frames }, (_, f) => frame(f, frames / 2));
+  const never = () => false;
+  expect([...novelty(steps(5), 10, never)!]).toEqual([0, 0, 0, 0, 0]);
+  const flat = Array.from({ length: 20 }, () => new Float64Array(12).fill(0.5));
+  expect(novelty(flat, 6, never)!.every((v) => v === 0)).toBe(true);
+  const nc = novelty(steps(40), 10, never)!;
+  expect(Math.max(...nc)).toBe(1);
+  expect(nc.indexOf(1)).toBe(20);
+  // 300 frames: rows 0 and 256 check while measuring distances, frame 256 while scoring.
+  for (const cancelAt of [0, 1, 2]) {
+    let calls = 0;
+    expect(novelty(steps(300), 10, () => calls++ === cancelAt)).toBeNull();
+    expect(calls).toBe(cancelAt + 1);
+  }
 });

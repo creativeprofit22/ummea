@@ -4,12 +4,12 @@
 // that lag's autocorrelation over the zero-lag one.
 import { forEachPowerFrame } from "./spectrum";
 
-export const MIN_TEMPO_BPM = 40;
-export const MAX_TEMPO_BPM = 200;
+const MIN_TEMPO_BPM = 40;
+const MAX_TEMPO_BPM = 200;
 // A sound needs this much voiced audio for a tempo.
 export const TEMPO_MIN_SECONDS = 4;
 // A weaker beat than this reads as no tempo.
-export const TEMPO_MIN_CONFIDENCE = 0.1;
+const TEMPO_MIN_CONFIDENCE = 0.1;
 const ONSET_FRAME = 1_024;
 const ONSET_HOP = 256;
 // Half-width, in envelope frames, of the moving mean taken off the envelope.

@@ -168,6 +168,28 @@ describe("layoutSounds", () => {
     ]);
   });
 
+  test("cues before 0, at the end or with no sound after the transient drop; defaults fill in", () => {
+    const cues = layoutSounds({
+      placements: [
+        hit(id(1), -1),
+        hit(id(2), 5, { transientUs: 1_000_000 }),
+        hit(id(3), 60),
+        hit(id(4), 20),
+      ],
+      rate,
+      endFrame: 60,
+    });
+    expect(cues.map((c) => c.assetId)).toEqual([id(4)]);
+    // The hit's tail cap cuts the 1 s file, so it fades out.
+    expect(cues[0]).toMatchObject({
+      semitones: 0,
+      timeRatio: 1,
+      gainDb: 0,
+      cut: true,
+      fadeOutFrames: 3,
+    });
+  });
+
   test("commands apply cleanly and carry pitch, stretch, gain and fades", () => {
     const sequence = {
       id: id(10),
