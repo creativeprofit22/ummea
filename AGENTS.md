@@ -18,6 +18,23 @@
 - Permissive by default: act, then let the user undo; don't ask first.
 - Observable: plain log lines with timings (`render done in 812 ms`), no dashboards needed.
 
+## Criteria and what enforces them
+
+A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, `core/`, `agent/` mean `apps/desktop/src/bun/`, `packages/core/src/`, `packages/agent/src/`.
+
+| Principle       | Enforced by                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| Quality         | UI: uimaxxxing eyes, `page-sweep.mjs`. Video: craft docs, presets; advice, no gate (none planned)    |
+| Fast            | `scripts/budget.ts` (10 s); `.gg/bench/` test, typecheck, edit-loop, check, render, startup, install |
+| Light on memory | `.gg/bench/render.json` peak memory, a reading only; gap until BENCH-3                               |
+| Lean and mean   | `packages/agent/src/dependency-ban.test.ts`, `packages/core/src/boundary.test.ts`; install           |
+| Secure          | `apps/desktop/src/bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks: `.githooks/pre-commit`     |
+| Reliable        | gap until BENCH-3 (failure count over repeated runs)                                                 |
+| Deterministic   | `core/` render-plan, captions, motion fixtures; `RENDER_RECIPE_VERSION`; cache key gap until DRIFT-1 |
+| Undoable        | `bun/journal.test.ts`; 20-step undo test in `bun/agent-tools.test.ts`                                |
+| Cheap in tokens | size ceilings: `apps/desktop/src/bun/video-tools.test.ts`; real tokens, cost gap until AGENT-4       |
+| No drift        | `bun/video-tools.test.ts`, `agent/prompt.test.ts`, typecheck (RPC); hand lists gap until DRIFT-1     |
+
 ## Permissions (risk tiers)
 
 - Auto: local, undoable actions run directly. Edits apply straight to the timeline; undo replaces approval. No proposal-then-approve step.
@@ -53,10 +70,7 @@
   - What is missing, not how to build it. Then tell the owner the file name.
 - Keep the local workaround until the fix ships, marked `uimaxxxing gap: <short name>`.
 - When asked for gaps, give two lists: uimaxxxing gaps (request files) and app gaps (fixed here).
-- Enforcement hook (enabled in .gg/hooks.json):
-  - Edit time: a `preEdit` rule in local `.gg/hooks.json` runs `node C:/ggcoder-projects/uimaxxxing/tools/preflight/preflight.mjs gate --path {path}`, with `paths` set to the UI folder (e.g. `^apps/desktop/src/views/`).
-  - Commit time: the `commit-msg` hook runs `preflight.mjs verify --staged --msg <file>`; non-visual commits carry `Design-record: none <reason>`.
-  - It is a local guard, not an extra approval step; its run folders live in git-ignored `.gg/runs/`.
+- Enforcement hook (`.gg/hooks.json`): `preEdit` runs `node C:/ggcoder-projects/uimaxxxing/tools/preflight/preflight.mjs gate --path {path}` on the UI folder (`paths`, e.g. `^apps/desktop/src/views/`); `commit-msg` runs `preflight.mjs verify --staged --msg <file>` (non-visual commits carry `Design-record: none <reason>`). A local guard, not an approval; run folders go in git-ignored `.gg/runs/`.
 
 ## Speed
 
@@ -66,8 +80,15 @@
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.
 - Every speed number comes from `/bench` (`bench run .gg/bench/<name>.json`; else `bun E:/Projects/benchmaxxxing/bin/bench.ts`). Quote its output as printed; never compute or round numbers yourself.
-- Dev-loop configs live in `.gg/bench/` (`test`, `typecheck`, `edit-loop`, `install`, `check`); baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
+- /bench measures time, CPU, peak memory, failure counts (`onFailure "count"`), `BENCH <name>=<n>` numbers and agent runs; use the measure that fits the criterion. Peak memory covers the whole process tree on Windows only; Linux reads the direct child, so a `bash -c` wrapper hides the real process.
+- Configs live in `.gg/bench/`; dev-loop baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
 - Roadmap phases that touch a hot path (render, export, analysis, agent requests, dev loop) put a `/bench` run in doneWhen; results go in `docs/benchmarks/`.
+
+## Shapes, drift and gates
+
+- Drift: an enumeration test only for a hand-maintained list that crosses a boundary and the type system doesn't already check.
+- Shapes: build by hand twice, extract at the third instance; add a parameter only after two real instances differ.
+- Gates: add one only after an agent actually skipped the step; file reads only; the refusal names the next command.
 
 ## No ceremony
 
@@ -97,93 +118,40 @@
 
 ## Polish
 
-This project uses the `uimaxxxing` reference-image-to-UI methodology. The
-agent contract lives at `C:/ggcoder-projects/uimaxxxing/AGENTS.md`. Per-project decisions
-(material map, palette, fonts, off-limits, density config) live in
-`.gg/style-pack.md` — **read it before every CSS turn**. Asset-lane details
-live in `.gg/assets/manifest.json` and `.gg/assets/slots/<slot>.md` when
-`/polish --assets` is used. Reference-conditioned component work lives in
-`.gg/reference-ui/<id>/` when `/ref-ui` is used.
+Agent contract: `C:/ggcoder-projects/uimaxxxing/AGENTS.md`. Project decisions (palette, fonts, off-limits, density): `.gg/style-pack.md`, **read before every CSS turn**.
 
-The methodology is **not** auto-loaded into this project. Before the first
-UI, CSS, layout, motion, or visual-review turn of a session, read
-`C:/ggcoder-projects/uimaxxxing/methodology/01-contract.md`, `02-protocol.md`, `03-eyes.md`,
-and `07-voice.md`; they route to the on-demand shards and companions. Non-UI
-work in this project needs none of it.
+Not auto-loaded: before a session's first UI, CSS, motion or visual-review turn, read `01-contract.md`, `02-protocol.md`, `03-eyes.md` and `07-voice.md`; they route to the rest (all in `C:/ggcoder-projects/uimaxxxing/methodology/`, like shard links). Non-UI work needs none. Topic files, only when touched:
 
-Read a topic file only when the work touches it (all under
-`C:/ggcoder-projects/uimaxxxing/methodology/`; links inside the shards resolve there too):
-
-- Animation, motion, scroll, transitions → `08-liveness.md` + `motion-craft.md`
-  (described effects or "make it look like X": `effect-vocabulary.md`,
-  confirming effect, surfaces and states in one line before building; native
-  apps: `native-motion.md`; with a world pack installed, motion comes from the
-  pack's motion tokens, checked by `eyes/world-motion.mjs` and page-sweep's
-  `motion` check)
+- Animation, motion, scroll, transitions → `08-liveness.md` + `motion-craft.md` ("make it look like X": `effect-vocabulary.md`, confirm effect, surfaces and states in one line first; native: `native-motion.md`; a world pack's motion tokens rule, checked by `eyes/world-motion.mjs` and page-sweep's `motion` check)
 - Phone, touch, viewport height, safe areas, translucency → `mobile-craft.md`
-- Need a motion or expressive-effect exemplar, or a component pattern (toasts,
-  dialogs, skeletons, forms, navigation, tables) → grep `C:/ggcoder-projects/uimaxxxing/library/`
-  first (category index → per-source registry; patterns are link-only pointers in
-  `library/patterns/`; exemplars, not approval; pass the library's conformance
-  checklist before reuse)
-- Installed UI library misbehaving, or a new library implied → `library-craft.md`
+- Motion exemplar or component pattern (toasts, dialogs, forms, tables…) → grep `C:/ggcoder-projects/uimaxxxing/library/` first (category index → per-source registry; `library/patterns/` is link-only; exemplars, not approval; pass its conformance checklist first)
+- Installed UI library misbehaving, or a new one implied → `library-craft.md`
 - Loading / empty / error states → `09-states.md` · hit targets → `10-affordance.md`
 - Keyboard, ARIA, contrast → `12-a11y.md` · wording → `11-microcopy.md` · sound → `13-sound.md`
 - Navigation, workflow, onboarding, recovery → `14-experience-coherence.md`
 - Two plausible directions, no probe settles it → `comparison-preview.md`
 
-**Run eyes with the full path and the no-install env, in the same call, always:**
-bash `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/<probe>.mjs"`;
-PowerShell `$env:UIMAXXXING_EYES_NO_INSTALL='1'; node "C:/ggcoder-projects/uimaxxxing/eyes/<probe>.mjs"`.
-Each shell call starts fresh, so `node eyes/…` (shard shorthand) fails here, and
-env exported in an earlier call (including `$EYES_TOOL_ROOT`) is gone; `/polish`
-env blocks work only when run in the same call as the probe. Without
-the env a probe may silently install Playwright. A missing-Playwright error means
-say **not verified** and route to `/setup-polish` — never install.
+**Run eyes with full path and no-install env in one call:** bash `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/<probe>.mjs"`; PowerShell `$env:UIMAXXXING_EYES_NO_INSTALL='1'; node "C:/ggcoder-projects/uimaxxxing/eyes/<probe>.mjs"`. Each shell call starts fresh: `node eyes/…` fails, earlier env (incl. `$EYES_TOOL_ROOT`) is gone, `/polish` env blocks work only in the probe's call. Without the env a probe may silently install Playwright. A missing-Playwright error means **not verified**: route to `/setup-polish`, never install. Below, `eyes/<probe>` means that full command.
 
-### Images (ImageMagick-backed eyes)
+### Images
 
-Whenever a turn involves a reference image, mockup, or UI screenshot — inside
-or outside `/polish` — use the eyes instead of eyeballing a raw `read`. The host
-shrinks large images (~1568 px long edge) and cannot open `.jfif`.
+For any reference image, mockup or screenshot, use the eyes, not a raw `read` (the host shrinks images to ~1568 px and can't open `.jfif`).
 
-- Decode first (always for `.jfif`/`.avif`):
-  `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/visual.mjs" --reference <path>`, then `read` the PNG.
-- Colours: `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/palette.mjs" <path>` — never guess hex.
-- Fine detail (text, borders, icons): crop with
-  `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/extract-region.mjs" <path> --coords W,H,X,Y`.
-- Live vs reference: `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/visual.mjs" --compare <url> <ref>`
-  and `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/drift.mjs" <live-png> <ref-png>`.
-- Raw ImageMagick is `magick` (v7). Never call bare `convert` — on Windows it is
-  the unrelated disk-conversion tool. If `magick` is missing, say so; do not
-  claim visual verification.
+- Decode first (always for `.jfif`/`.avif`): `eyes/visual.mjs --reference <path>`, then `read` the PNG.
+- Colours: `eyes/palette.mjs <path>`; never guess hex.
+- Fine detail: `eyes/extract-region.mjs <path> --coords W,H,X,Y`.
+- Live vs reference: `eyes/visual.mjs --compare <url> <ref>` and `eyes/drift.mjs <live-png> <ref-png>`.
+- ImageMagick is `magick` (v7); never bare `convert` (a Windows disk tool). If it's missing, say so; don't claim visual verification.
 
 ### Polish command
 
-The `/polish` slash-command at `.gg/commands/polish.md` is tuned to this
-project — it knows the dev URL, cascade entry, component dir, and
-verification floor for **ummea**. Invoke it for:
+`.gg/commands/polish.md` is tuned to ummea. `/polish` inspects one journey, recommends one improvement (or none) and waits for approval; `/polish <component>` scopes it; `--ref <path>` runs the 7-step protocol; `--ref <path> --assets` audits non-codeable art; `--assets ingest` registers files in `.gg/assets/inbox/`; `--assets plan <slot>` writes one slot's anatomy/build-spec.
 
-- `/polish` — inspect one journey, recommend one improvement (or none), wait for approval.
-- `/polish <component>` — scoped to one component.
-- `/polish --ref <path>` — reference-image-driven (full 7-step protocol).
-- `/polish --ref <path> --assets` — asset-lane audit for non-codeable art.
-- `/polish --assets ingest` — register files dropped into `.gg/assets/inbox/`.
-- `/polish --assets plan <slot>` — write component anatomy/build-spec for one slot.
-- `/ref-ui --registry <url> --mode clone|adapt|remix` — ingest a registry reference.
-- `/ref-ui --repo owner/name --component <name> --demo <url> --selector <css>` — source + rendered contract workflow for repo/live components.
-- `/ref-ui --refs A=<url>#selector B=<url>#selector --mode remix --traits "..."` — capture one contract per label, gate each selected label, and aggregate the label gates.
-- `/ref-ui --contract .gg/reference-ui/<id>/contract.json --verify <dev-url> --selector <css>` — re-run the reference gate.
+Use `/ref-ui` (artifacts in `.gg/reference-ui/<id>/`) to copy, adapt, remix or install from a repo, registry, shadcn install command, live demo or component library; never freehand from memory. `--registry <url> --mode clone|adapt|remix` ingests a registry reference; `--repo owner/name --component <name> --demo <url> --selector <css>` does repo/live components; `--refs A=<url>#selector B=<url>#selector --mode remix --traits "..."` gates each label and aggregates; `--contract .gg/reference-ui/<id>/contract.json --verify <dev-url> --selector <css>` re-runs the gate. Before fidelity claims: `.gg/reference-ui/<id>/source.json`, `decision.md`, `contract.json` (unless explicitly degraded) or remix `contracts/<label>.json`, and `gate.json` (remix: aggregates each label's `gates/<label>.json`). Ask before guessing mode (`clone`/`adapt`/`remix`), selectors, variants, traits, license/provenance approval or new dependencies. Gate missing or failing: say **not verified** and ask. A concrete silhouette (logo, icon, device, hardware) also needs `shape-drift.mjs`.
 
-### When to use the polish loop (automatically, without being asked)
+### When to polish (unasked)
 
-Follow `.gg/commands/polish.md` for normal conversation too, no slash syntax
-needed; it covers scope, approval reuse, setup (`setup-polish.md`) and when to
-read the uimaxxxing specialist commands (`ref-ui`, `asset`, `perf-ui`,
-`ingest-spec`, `blueprint`). A missing browser or target is a capability gap,
-not permission to install or claim readiness.
-
-Within those boundaries, reach for the polish instructions or underlying eyes when:
+Follow `polish.md` in plain conversation too: scope, approval reuse, setup (`setup-polish.md`), when to read specialist commands (`ref-ui`, `asset`, `perf-ui`, `ingest-spec`, `blueprint`). A missing browser or target is a capability gap, not permission to install or claim readiness. Use polish or eyes when:
 
 <!-- BEGIN: polish-triggers -->
 
@@ -196,51 +164,19 @@ Within those boundaries, reach for the polish instructions or underlying eyes wh
 
 <!-- END: polish-triggers -->
 
-Fixed workflows live in `C:/ggcoder-projects/uimaxxxing/tools/workflows/` (run with the full
-path and the no-install env, like the eyes). Run them without being asked:
+Run these from `C:/ggcoder-projects/uimaxxxing/tools/workflows/` unasked (full path, no-install env):
 
-- after any world pack install or reinstall → `pack-update.mjs`;
-- before calling a gallery, component or UI change done → `page-sweep.mjs`
-  with `--scale 2 --sharpness --baselines <dir>` (it reads the themes from
-  `.gg/style-pack.md` §1a); not done until it exits 0 (`report.md` names each
-  failed, new or unmeasured page, theme and check);
-- after editing a brief builder or prompt, and after every generated image →
-  `brief-loop.mjs`; fix the prompt, never the brief.
-
-### Reference UI
-
-Use `/ref-ui` when the user asks to copy, clone, adapt, remix, install, or take
-construction from a repo, registry URL, shadcn-compatible install command, live
-demo, or component library. Do not freehand from memory when the source and
-rendered contract tools can inspect it.
-
-Required artifacts before fidelity claims: `.gg/reference-ui/<id>/source.json`,
-`decision.md`, `contract.json` (unless explicitly degraded) or multi-ref remix
-`contracts/<label>.json` files, and `gate.json`. For multi-ref remix, `gate.json`
-aggregates `.gg/reference-ui/<id>/gates/<label>.json` for every selected label.
-Ask before guessing mode
-(`clone`/`adapt`/`remix`), selectors, variants, selected traits,
-license/provenance approval, or new dependencies. If the gate is missing or
-failing, say **not verified** and ask how to proceed. If the reference contains
-a concrete silhouette (logo/icon/book/device/card stack or hardware shape),
-`shape-drift.mjs` is mandatory in addition to pixel drift.
+- after a world pack install or reinstall → `pack-update.mjs`;
+- before calling a gallery, component or UI change done → `page-sweep.mjs --scale 2 --sharpness --baselines <dir>` (themes from `.gg/style-pack.md` §1a); not done until it exits 0 (`report.md` lists failed, new or unmeasured pages);
+- after editing a brief builder or prompt, and after each generated image → `brief-loop.mjs`; fix the prompt, never the brief.
 
 ### Asset lane
 
-Use `/polish --assets` when a reference contains product renders, logos,
-textures, cutouts, 3D objects, or hardware-like interactive controls that
-CSS/DOM cannot honestly recreate. Never paste a flat image for an
-interactive control; decompose into component anatomy first, then record
-source, licensing, dimensions, provenance, files, and verification in the
-asset manifest.
-
-### Cascade contract
-
-The CSS cascade entry is **`apps/desktop/src/views/main/index.css`** (not created yet; create it with the first stylesheet). Read it before adding any new
-rule — its `@layer` / `@import` order decides which layer your declaration
-belongs in.
+`/polish --assets` handles renders, logos, textures, cutouts, 3D objects or hardware-like controls CSS can't recreate. Never paste a flat image for an interactive control: decompose into component anatomy, then record source, licensing, dimensions, provenance, files and verification in `.gg/assets/manifest.json` (slot details in `.gg/assets/slots/<slot>.md`).
 
 ### Where to add things
+
+Cascade entry: **`apps/desktop/src/views/main/index.css`** (create it with the first stylesheet). Read it before adding a rule: its `@layer` / `@import` order decides the layer.
 
 <!-- BEGIN: polish-where-to-add -->
 
@@ -261,18 +197,9 @@ belongs in.
 
 <!-- END: polish-off-limits -->
 
-### When NOT to invoke /polish
+### When not to polish; gaps
 
-- Docs-only changes, comments, formatting.
-- Refactors covered by tests with no visual surface touched.
-- Dev server isn't up AND the task doesn't require runtime verification.
-
-### Capability-gap escalation
-
-If a polish pass needs a probe that doesn't exist, surface the tradeoff
-inline (same protocol as `## Eyes` escalation). Don't guess at visual
-fidelity — log a `wish` with `ggcoder eyes log wish "<gap>"` and either
-build the probe or fall back with the user's approval.
+Skip for docs, comments, formatting; tested refactors with no visual surface; dev server down and no runtime check needed. Missing probe: surface the tradeoff inline, never guess visual fidelity; log `ggcoder eyes log wish "<gap>"`, then build the probe or fall back with the user's approval.
 
 <!-- gg:init:start -->
 
