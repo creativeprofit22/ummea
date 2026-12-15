@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "draft", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality draft"] },
+    { "name": "export", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export"] }
+  ],
+  "items": ["timeline-60s-1080x1920"],
+  "metric": "peakMemoryBytes",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

@@ -361,3 +361,38 @@ vs blur: Stopped after 10 of 10 runs.
 vs graded: Stopped after 10 of 10 runs.
 13 runs re-done because the machine was busy.
 ```
+
+## BENCH-3: peak memory (tested)
+
+[`render-memory.json`](../../.gg/bench/render-memory.json) runs the `draft` and `export` candidates of `render.json` (same item, `busyCheck: "before"`) with `metric: "peakMemoryBytes"`, so a change that raises peak memory gets a verdict. Baseline only, no target. Recorded 2026-12-15 on the same machine and fixture as AUDIO-1.
+
+- Method: peak memory is the Windows whole-process-tree reading (bun plus FFmpeg, one job object, 50 ms polls); on Linux only the direct child is read.
+
+Output as printed:
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 270–282% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,936 MB | 🔴 **270–282% more memory** |
+| timeline-60s-1080x1920 | 2,936 MB | 🔴 **276% more** (draft 782 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 26 s | 61 s |
+| CPU time | 110 s | 225 s |
+| renderMs | 26 s | 60 s |
+
+Stopped after 10 of 10 runs.
+11 runs re-done because the machine was busy.
+```

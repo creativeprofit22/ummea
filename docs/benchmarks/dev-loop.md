@@ -14,6 +14,7 @@ Baseline for the dev loop, measured with `/bench` (`bun E:/Projects/benchmaxxxin
 - [`check.json`](../../.gg/bench/check.json): the exception; it races `bun-test` (`bun test`) against `check` (`bun run check`) in this tree, wall time, to show what the full gate costs over the tests alone. It has no `base` and ignores `UMMEA_BASE_DIR`.
 - [`typecheck.json`](../../.gg/bench/typecheck.json): `bun run typecheck`, wall time. `incremental` is on, so this is a warm-cache typecheck.
 - [`edit-loop.json`](../../.gg/bench/edit-loop.json): `bun scripts/edit-timing.ts packages/core/src/index.ts` appends a comment to the file, times `bun run typecheck` then `bun test`, restores the file and prints `BENCH editLoopMs=` (plus `typecheckMs` and `testMs`).
+- [`flaky.json`](../../.gg/bench/flaky.json): `bun test` 30 times per side (as in `test.json`) with `onFailure "count"`, so failed runs are tallied instead of stopping the run. `minEffect` 0, `aaRepeats` 0 and `alpha` 0.001 keep it from stopping early, so the tally always covers 30 runs; the time verdict does not matter here.
 - `timeoutFactor` is 20 because, with bench's default of 5, a slow spinning-disk run went past the time limit and all three first runs ended with "No answer" (exit 1).
 
 ## test
@@ -180,4 +181,41 @@ Stopped after 14 of 20 runs.
 **parallel is 40–46% faster than serial (sure).**
 | All items (tested) | 5.92 s | 🟢 **40–46% less time** (1.7–1.8x faster) |
 | Peak memory | 341 MB | 1,080 MB |
+```
+
+## BENCH-3: failure count (2026-12-15)
+
+`flaky.json`, same tree raced against itself. 30 of 30 runs passed on each side: no failing or flaky test found. Output as printed:
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**No clear answer: yours is between 5.2% slower and 8.5% faster than base (not sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 16 s | ❔ not sure (−5.2 to 8.5%) |
+| all | 16 s | 🔴 **1% more** (base 16 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## ✅ Runs that worked
+
+| Item | base | yours |
+|---|---|---|
+| all | ✅ 30 of 30 | ✅ 30 of 30 |
+| 🏆 Score | 30 of 30 | 30 of 30 |
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 21 s | 21 s |
+| Peak memory | 391 MB | 392 MB |
+
+Stopped after 30 of 30 runs.
+12 runs re-done because the machine was busy.
 ```

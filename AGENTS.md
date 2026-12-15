@@ -26,10 +26,10 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 | --------------- | ---------------------------------------------------------------------------------------------------- |
 | Quality         | UI: uimaxxxing eyes, `page-sweep.mjs`. Video: craft docs, presets; advice, no gate (none planned)    |
 | Fast            | `scripts/budget.ts` (10 s); `.gg/bench/` test, typecheck, edit-loop, check, render, startup, install |
-| Light on memory | `.gg/bench/render.json` peak memory, a reading only; gap until BENCH-3                               |
+| Light on memory | `.gg/bench/render-memory.json` (peak memory, tested; Windows whole process tree)                     |
 | Lean and mean   | `packages/agent/src/dependency-ban.test.ts`, `packages/core/src/boundary.test.ts`; install           |
 | Secure          | `apps/desktop/src/bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks: `.githooks/pre-commit`     |
-| Reliable        | gap until BENCH-3 (failure count over repeated runs)                                                 |
+| Reliable        | `.gg/bench/flaky.json` (failure count over 30 suite runs)                                            |
 | Deterministic   | `core/` render-plan, captions, motion fixtures; `RENDER_RECIPE_VERSION`; cache key gap until DRIFT-1 |
 | Undoable        | `bun/journal.test.ts`; 20-step undo test in `bun/agent-tools.test.ts`                                |
 | Cheap in tokens | size ceilings: `apps/desktop/src/bun/video-tools.test.ts`; real tokens, cost gap until AGENT-4       |
