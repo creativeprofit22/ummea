@@ -2,13 +2,20 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DEFAULT_BUILD, framesToMicroseconds, type Project } from "@ummea/core";
+import {
+  DEFAULT_BUILD,
+  framesToMicroseconds,
+  type Project,
+  type SoundCue,
+  type ToneReading,
+} from "@ummea/core";
 import { CHANNELS, RATE, dMinorPad, firstSeconds } from "@ummea/core/test-signals";
 import { openJournal } from "./journal";
 import { CACHE_FILES, analyseMedia, sourceDigest } from "./media-cache";
 import { floatWav } from "./render-stretch";
 import { resolveTools } from "./toolchain";
 import { createVideoTools } from "./video-tools";
+import { attackNote, barNote, keyNote } from "./sound-tools";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -287,4 +294,57 @@ describe("an unsure song key", () => {
     expect(fx()).toEqual([]);
     journal.close();
   }, 30_000);
+});
+
+describe("re-measure notes", () => {
+  const frameUs = 1e6 / 30;
+  // 120 BPM: a bar is 2 s, 60 frames.
+  const song = { frames: { beats: [], downbeats: [], sections: [] }, key: null, tempoBpm: 120 };
+  const cue = (over: Partial<SoundCue> = {}) =>
+    ({
+      cueFrame: 30,
+      assetId: "hit",
+      kind: "hit",
+      lengthFrames: 60,
+      semitones: 0,
+      timeRatio: 1,
+      ...over,
+    }) as SoundCue;
+  const reading = (tonic: string, mode: "major" | "minor", cls = "tonal") =>
+    ({ class: cls, key: { tonic, mode, confidence: 0.9 }, tempo: null }) as ToneReading;
+  const dMinor = reading("D", "minor");
+
+  test("barNote: only pads or stretched sounds off whole bars by over a frame", () => {
+    expect(barNote(cue({ lengthFrames: 75 }), song, frameUs)).toBeNull();
+    expect(barNote(cue({ kind: "pad", lengthFrames: 75 }), null, frameUs)).toBeNull();
+    expect(barNote(cue({ kind: "pad", lengthFrames: 61 }), song, frameUs)).toBeNull();
+    expect(barNote(cue({ timeRatio: 2, lengthFrames: 75 }), song, frameUs)).toBe(
+      "f30 hit: plays 1.25 bars, not whole bars (trimmed or clipped).",
+    );
+  });
+
+  test("attackNote: missing or off by over a frame, only when the sound had an attack", () => {
+    expect(attackNote(cue(), { attack: false }, undefined, 0, frameUs)).toBeNull();
+    expect(attackNote(cue(), { attack: true }, undefined, 0, frameUs)).toBe(
+      "f30 hit: no attack measured after processing.",
+    );
+    expect(attackNote(cue(), { attack: true }, 30_000, 0, frameUs)).toBeNull();
+    expect(attackNote(cue(), { attack: true }, 10_000, 60_000, frameUs)).toBe(
+      "f30 hit: attack measured -50 ms off the cue; move frame or pick a sharper sound.",
+    );
+  });
+
+  test("keyNote: a shifted tonal sound measured in the wrong key or mode", () => {
+    const up2 = cue({ semitones: 2 });
+    expect(keyNote(cue(), { tone: dMinor }, dMinor)).toBeNull();
+    expect(keyNote(up2, { tone: null }, dMinor)).toBeNull();
+    expect(keyNote(up2, { tone: dMinor }, reading("E", "minor"))).toBeNull();
+    expect(keyNote(up2, { tone: dMinor }, reading("D", "minor", "noise"))).toBeNull();
+    expect(keyNote(up2, { tone: dMinor }, dMinor)).toBe(
+      "f30 hit: measured D minor after the shift, wanted E minor (wrong_key).",
+    );
+    expect(keyNote(up2, { tone: dMinor }, reading("E", "major"))).toBe(
+      "f30 hit: measured E major after the shift, wanted E minor (wrong_mode).",
+    );
+  });
 });

@@ -23,7 +23,16 @@ import { openJournal } from "./journal";
 import { CACHE_FILES, sourceDigest } from "./media-cache";
 import { resolveTools } from "./toolchain";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
-import { clampRegion, createVideoTools, notesFor, type VideoToolsContext } from "./video-tools";
+import {
+  beatLabel,
+  beatRows,
+  clampRegion,
+  createVideoTools,
+  musicKey,
+  musicSummary,
+  notesFor,
+  type VideoToolsContext,
+} from "./video-tools";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -854,5 +863,49 @@ describe("notesFor", () => {
     expect(notes).toContain(`1 shots run past ${shotMaxS} s; fine if the hold is the point.`);
     expect(notes).toContain(`1 shots are under ${shotMinS} s; fine for a burst.`);
     expect(notesFor(style, base, [], 10)).toEqual([]);
+  });
+});
+
+describe("analyse_music helpers", () => {
+  const beats = {
+    beats: [0, 0.5, 1, 1.5],
+    downbeats: [0, 1],
+    tempoBpm: null,
+    device: "cpu" as const,
+  };
+  const seconds = beatLabel(null);
+  const tone = (bpm: number | null) => ({
+    tone: {
+      class: "tonal" as const,
+      key: null,
+      tempo: bpm === null ? null : { bpm, confidence: 0.9 },
+    },
+    onsetsUs: [],
+    sectionsUs: [500_000],
+  });
+
+  test("beatRows keeps the fromS-toS window and stars downbeats", () => {
+    expect(beatRows(beats, 0.5, 1.5, seconds)).toEqual([
+      { s: 0.5, row: "0.50" },
+      { s: 1, row: "1.00 *" },
+    ]);
+    expect(beatRows(beats, 0, undefined, () => null)).toEqual([]);
+  });
+
+  test("musicKey names a failed, missing or keyless analysis", () => {
+    expect(musicKey({ error: "analysis_failed", message: "boom\nmore" })).toBe(
+      "key unknown (analysis_failed: boom)",
+    );
+    expect(musicKey(undefined)).toBe("key unknown");
+    expect(musicKey(tone(null) as never)).toBe("key unknown");
+  });
+
+  test("musicSummary falls back to the tone tempo, then unknown, and lists no sections on error", () => {
+    expect(musicSummary(beats, tone(98) as never, seconds)).toBe(
+      "Tempo 98 BPM, 4 beats, 2 downbeats, key unknown; sections 0.50.",
+    );
+    expect(musicSummary(beats, { error: "analysis_failed" }, seconds)).toBe(
+      "Tempo unknown BPM, 4 beats, 2 downbeats, key unknown (analysis_failed); sections none.",
+    );
   });
 });

@@ -104,6 +104,43 @@ export const partReason = (p: PartError | undefined) => {
   return line ? `${p.error}: ${line}` : p.error;
 };
 
+type Beats = Exclude<MediaAnalysis["beats"], PartError | undefined>;
+type BeatLabel = (s: number) => string | null;
+
+// Source seconds, or the sequence frame when the item shows that moment.
+export function beatLabel(
+  placed: { item: Parameters<typeof itemFrameAt>[0]; sequence: Sequence } | null,
+): BeatLabel {
+  if (!placed) return (s) => s.toFixed(2);
+  const frameAt = itemFrameAt(placed.item, placed.sequence.rate);
+  return (s) => {
+    const frame = frameAt(s);
+    return frame === null ? null : `f${frame}`;
+  };
+}
+
+export function beatRows(beats: Beats, fromS: number, toS: number | undefined, at: BeatLabel) {
+  const down = new Set(beats.downbeats);
+  const to = toS ?? Number.POSITIVE_INFINITY;
+  return beats.beats.flatMap((s) => {
+    const label = s >= fromS && s < to ? at(s) : null;
+    return label === null ? [] : [{ s, row: down.has(s) ? `${label} *` : label }];
+  });
+}
+
+export function musicKey(music: MediaAnalysis["music"]): string {
+  if (isPartError(music)) return `key unknown (${partReason(music)})`;
+  const key = music?.tone?.key;
+  return key ? `key ${key.tonic} ${key.mode} (${key.confidence})` : "key unknown";
+}
+
+export function musicSummary(beats: Beats, music: MediaAnalysis["music"], at: BeatLabel): string {
+  const ok = music && !isPartError(music) ? music : null;
+  const tempo = beats.tempoBpm ?? ok?.tone?.tempo?.bpm ?? "unknown";
+  const sections = (ok?.sectionsUs ?? []).map((us) => at(us / 1e6)).filter((v) => v !== null);
+  return `Tempo ${tempo} BPM, ${beats.beats.length} beats, ${beats.downbeats.length} downbeats, ${musicKey(music)}; sections ${sections.join(", ") || "none"}.`;
+}
+
 const notFound = (what: string, id: string) => `No ${what} ${id}. Check the ids in read_project.`;
 
 export function pickAsset(project: Project, assetId: string) {
@@ -422,39 +459,13 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           return failed(
             `Beat detection failed (${partReason(beats)}). Tell the user; other tools still work.`,
           );
-        // Source seconds, or the sequence frame when the item shows that moment.
-        let at = (s: number): string | null => s.toFixed(2);
-        if (placed) {
-          const frameAt = itemFrameAt(placed.item, placed.sequence.rate);
-          at = (s) => {
-            const frame = frameAt(s);
-            return frame === null ? null : `f${frame}`;
-          };
-        }
-        const down = new Set(beats.downbeats);
-        const to = args.toS ?? Number.POSITIVE_INFINITY;
-        const rows = beats.beats.flatMap((s) => {
-          const label = s >= args.fromS && s < to ? at(s) : null;
-          return label === null ? [] : [{ s, row: down.has(s) ? `${label} *` : label }];
-        });
+        const at = beatLabel(placed);
+        const rows = beatRows(beats, args.fromS, args.toS, at);
         const page = rows.slice(0, args.limit);
-        const tone = music && !isPartError(music) ? music.tone : null;
-        const key = tone?.key
-          ? `key ${tone.key.tonic} ${tone.key.mode} (${tone.key.confidence})`
-          : isPartError(music)
-            ? `key unknown (${partReason(music)})`
-            : "key unknown";
-        const tempo = beats.tempoBpm ?? tone?.tempo?.bpm ?? null;
-        const sections =
-          music && !isPartError(music)
-            ? music.sectionsUs.map((us) => at(us / 1e6)).filter((v) => v !== null)
-            : [];
         const unit = placed ? `sequence ${placed.sequence.id} frames` : "source seconds";
-        const head = `Tempo ${tempo ?? "unknown"} BPM, ${beats.beats.length} beats, ${beats.downbeats.length} downbeats, ${key}; sections ${sections.join(", ") || "none"}. ${rows.length} beats in range, ${unit}:`;
-        const more =
-          rows.length > page.length
-            ? `\nMore: call again with fromS ${rows[page.length]!.s.toFixed(2)}.`
-            : "";
+        const head = `${musicSummary(beats, music, at)} ${rows.length} beats in range, ${unit}:`;
+        const next = rows[page.length];
+        const more = next ? `\nMore: call again with fromS ${next.s.toFixed(2)}.` : "";
         return `${head}\n${page.map((r) => r.row).join("\n") || "none"}${more}`;
       }),
   });

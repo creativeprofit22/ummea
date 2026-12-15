@@ -54,7 +54,7 @@ type Deps = Pick<ViewFramesDeps, "analyse"> & {
   load: () => { project: Project; revision: number };
 };
 
-type SoundInfo = {
+export type SoundInfo = {
   assetId: string;
   path: string;
   durationUs: number;
@@ -64,7 +64,7 @@ type SoundInfo = {
   tone: ToneReading | null;
 };
 
-type Song = {
+export type Song = {
   frames: { beats: number[]; downbeats: number[]; sections: number[] };
   key: KeyLike | null;
   tempoBpm: number | null;
@@ -78,6 +78,52 @@ const sure = (tone: ToneReading | null) =>
     : null;
 const unclearKey = `No clear key measured for the song (confidence below ${MIN_KEY_CONFIDENCE})`;
 const keyText = (key: KeyLike) => `${key.tonic} ${key.mode}`;
+const frameUsOf = (sequence: Sequence) =>
+  (1e6 * sequence.rate.denominator) / sequence.rate.numerator;
+const cueLabel = (cue: SoundCue) => `f${cue.cueFrame} ${cue.assetId}`;
+
+// A pad or stretched sound should play whole bars of the song; over a frame off is a note.
+export function barNote(cue: SoundCue, song: Song | null, frameUs: number): string | null {
+  if (!song?.tempoBpm || (cue.kind !== "pad" && cue.timeRatio === 1)) return null;
+  const bar = barUs(song.tempoBpm);
+  const bars = Math.round(cue.lengthFrames * frameUs) / bar;
+  const off = Math.abs(bars - Math.round(bars)) * bar > frameUs;
+  return off
+    ? `${cueLabel(cue)}: plays ${bars.toFixed(2)} bars, not whole bars (trimmed or clipped).`
+    : null;
+}
+
+// Only sounds whose attack was measured before processing are checked for it after.
+export function attackNote(
+  cue: SoundCue,
+  sound: Pick<SoundInfo, "attack">,
+  attackUs: number | undefined,
+  expectUs: number,
+  frameUs: number,
+): string | null {
+  if (!sound.attack) return null;
+  if (attackUs === undefined) return `${cueLabel(cue)}: no attack measured after processing.`;
+  if (!(Math.abs(attackUs - expectUs) > frameUs)) return null;
+  return `${cueLabel(cue)}: attack measured ${Math.round((attackUs - expectUs) / 1000)} ms off the cue; move frame or pick a sharper sound.`;
+}
+
+export function keyNote(
+  cue: SoundCue,
+  sound: Pick<SoundInfo, "tone">,
+  measured: ToneReading | null,
+): string | null {
+  const own = sure(sound.tone);
+  if (!own || cue.semitones === 0) return null;
+  const target = {
+    tonic: PITCH_CLASSES[mod12(pitchIndex(own.tonic)! + cue.semitones)]!,
+    mode: own.mode,
+  };
+  const fit = toneFitsKey(target, measured);
+  // Noise or an unsure reading of a short, trimmed sound is not a miss.
+  if (fit !== "wrong_key" && fit !== "wrong_mode") return null;
+  const got = measured?.key ? keyText(measured.key) : (measured?.class ?? "silence");
+  return `${cueLabel(cue)}: measured ${got} after the shift, wanted ${keyText(target)} (${fit}).`;
+}
 
 function findItem(sequence: Sequence, itemId: string): TimelineItem {
   for (const track of sequence.tracks) {
@@ -212,6 +258,54 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     return `${head}\n${rows.join("\n")}${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
   };
 
+  // Stretch and pitch one sound like the render, then check its attack and key.
+  const measureCue = async (
+    cue: SoundCue,
+    item: TimelineItem,
+    sound: SoundInfo,
+    job: NonNullable<ReturnType<typeof audioStretchJob>>,
+    sequence: Sequence,
+    tools: Awaited<ReturnType<typeof toolsFor>>,
+    notes: string[],
+    signal?: AbortSignal,
+  ) => {
+    const frameUs = frameUsOf(sequence);
+    const started = performance.now();
+    try {
+      const prepared = await prepareStretch(
+        [{ ...job, sampleRate: sequence.audioSampleRate }],
+        tools,
+        {
+          quality: "draft",
+          outPath: "",
+          toolsDir: ctx.toolsDir,
+          log: ctx.log,
+          cacheDir: ctx.cacheDir,
+          ...(signal ? { signal } : {}),
+        },
+      );
+      notes.push(...prepared.notes);
+      const measured = await analyseMusic(tools.ffmpeg, prepared.stretched.get(item.id)!, {
+        tmpDir: os.tmpdir(),
+        log: ctx.log,
+        ...(signal ? { signal } : {}),
+        ...(ctx.run ? { run: ctx.run } : {}),
+      });
+      const expectUs = cue.transientAtUs - Math.round(cue.startFrame * frameUs);
+      const found = [
+        attackNote(cue, sound, measured.onsetsUs[0], expectUs, frameUs),
+        keyNote(cue, sound, measured.tone),
+      ];
+      for (const note of found) if (note) notes.push(note);
+    } catch (error) {
+      signal?.throwIfAborted();
+      notes.push(
+        `${cueLabel(cue)}: re-measure failed (${(error as Error).message.split("\n")[0]}).`,
+      );
+    }
+    ctx.log(`sound measure done in ${elapsed(started)} ms`);
+  };
+
   const remeasure = async (
     sequence: Sequence,
     cues: readonly SoundCue[],
@@ -221,22 +315,16 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     notes: string[],
     signal?: AbortSignal,
   ) => {
-    const frameUs = (1e6 * sequence.rate.denominator) / sequence.rate.numerator;
-    const us = (f: number) => Math.round(f * frameUs);
+    const frameUs = frameUsOf(sequence);
     const seen = new Set<string>();
     let skipped = 0;
     const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
     for (const [i, cue] of cues.entries()) {
       const item = items[i];
       const sound = info.get(cue.assetId)!;
-      if (song?.tempoBpm && (cue.kind === "pad" || cue.timeRatio !== 1)) {
-        const bars = us(cue.lengthFrames) / barUs(song.tempoBpm);
-        if (Math.abs(bars - Math.round(bars)) * barUs(song.tempoBpm) > frameUs)
-          notes.push(
-            `f${cue.cueFrame} ${cue.assetId}: plays ${bars.toFixed(2)} bars, not whole bars (trimmed or clipped).`,
-          );
-      }
-      if (!item || item.kind !== "audio") continue;
+      const bars = barNote(cue, song, frameUs);
+      if (bars) notes.push(bars);
+      if (item?.kind !== "audio") continue;
       const job = audioStretchJob(item, sound.path, sequence.rate);
       if (!job) continue;
       const combo = `${cue.assetId}|${item.sourceIn.value}|${cue.lengthFrames}|${cue.semitones}|${cue.timeRatio}`;
@@ -246,59 +334,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         continue;
       }
       seen.add(combo);
-      const started = performance.now();
-      try {
-        const prepared = await prepareStretch(
-          [{ ...job, sampleRate: sequence.audioSampleRate }],
-          tools,
-          {
-            quality: "draft",
-            outPath: "",
-            toolsDir: ctx.toolsDir,
-            log: ctx.log,
-            cacheDir: ctx.cacheDir,
-            ...(signal ? { signal } : {}),
-          },
-        );
-        notes.push(...prepared.notes);
-        const measured = await analyseMusic(tools.ffmpeg, prepared.stretched.get(item.id)!, {
-          tmpDir: os.tmpdir(),
-          log: ctx.log,
-          ...(signal ? { signal } : {}),
-          ...(ctx.run ? { run: ctx.run } : {}),
-        });
-        const expectUs = cue.transientAtUs - us(cue.startFrame);
-        const attack = measured.onsetsUs[0];
-        if (sound.attack && attack === undefined)
-          notes.push(`f${cue.cueFrame} ${cue.assetId}: no attack measured after processing.`);
-        else if (sound.attack && attack !== undefined && Math.abs(attack - expectUs) > frameUs)
-          notes.push(
-            `f${cue.cueFrame} ${cue.assetId}: attack measured ${Math.round((attack - expectUs) / 1000)} ms off the cue; move frame or pick a sharper sound.`,
-          );
-        const own = sure(sound.tone);
-        if (own && cue.semitones !== 0) {
-          const target = {
-            tonic: PITCH_CLASSES[mod12(pitchIndex(own.tonic)! + cue.semitones)]!,
-            mode: own.mode,
-          };
-          const fit = toneFitsKey(target, measured.tone);
-          // Noise or an unsure reading of a short, trimmed sound is not a miss.
-          if (fit === "wrong_key" || fit === "wrong_mode") {
-            const got = measured.tone?.key
-              ? keyText(measured.tone.key)
-              : (measured.tone?.class ?? "silence");
-            notes.push(
-              `f${cue.cueFrame} ${cue.assetId}: measured ${got} after the shift, wanted ${keyText(target)} (${fit}).`,
-            );
-          }
-        }
-      } catch (error) {
-        signal?.throwIfAborted();
-        notes.push(
-          `f${cue.cueFrame} ${cue.assetId}: re-measure failed (${(error as Error).message.split("\n")[0]}).`,
-        );
-      }
-      ctx.log(`sound measure done in ${elapsed(started)} ms`);
+      await measureCue(cue, item, sound, job, sequence, tools, notes, signal);
     }
     if (skipped)
       notes.push(
