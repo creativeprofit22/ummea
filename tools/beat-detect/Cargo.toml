@@ -1,0 +1,38 @@
+[package]
+name = "supa-beat-detect"
+version = "0.1.0"
+description = "Detects music beats and downbeats with the Beat This! final0 model (ONNX), on CUDA or CPU"
+edition = "2024"
+publish = false
+
+# Trimmed from supa-video-produzah@7de30c35 (beat-detector): probe and detect only.
+# Own workspace: ONNX Runtime and CUDA load at run time from a verified folder.
+[workspace]
+
+[[bin]]
+name = "supa-beat-detect"
+path = "src/main.rs"
+
+[dependencies]
+beat-this = { version = "=1.1.0", default-features = false }
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "cuda"] }
+anyhow = "1"
+hound = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+hound = "3"
+
+[profile.release]
+debug = false
+
+# The CPU path runs both models in `rten`; unoptimised it makes the tests take minutes.
+[profile.dev.package.rten]
+opt-level = 3
+[profile.dev.package.rten-gemm]
+opt-level = 3
+[profile.dev.package.rten-simd]
+opt-level = 3
+[profile.dev.package.rten-vecmath]
+opt-level = 3

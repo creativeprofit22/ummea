@@ -36,3 +36,6 @@ desktop.ini
 .hutch/
 artifacts/
 .cottontail-tmp/
+
+# Rust sidecar build output
+tools/beat-detect/target/
