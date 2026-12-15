@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "ffmpeg-decode-only", "command": "bash", "args": ["-c", "bun scripts/audio-analysis-bench.ts --ffmpeg"] },
+    { "name": "ts-music-analysis", "command": "bash", "args": ["-c", "bun scripts/audio-analysis-bench.ts"] }
+  ],
+  "items": ["song-180s-stereo-48k"],
+  "metric": "analysisMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

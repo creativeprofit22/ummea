@@ -1,4 +1,4 @@
-# Audio benchmark (AUDIO-2)
+# Audio benchmarks (AUDIO-2, AUDIO-3)
 
 Recorded 2026-12-14 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/stretch.json`). Output pasted as printed.
 
@@ -36,4 +36,40 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 10 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
+```
+
+## AUDIO-3: music analysis
+
+Recorded 2026-12-14 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/audio-analysis.json`). Output pasted as printed.
+
+- Script: `bun scripts/audio-analysis-bench.ts` reads the same 3-minute song as the stretch bench (`.gg/tmp/stretch-bench/song.wav`, built the same way if missing) and times `analyseMusic`: one FFmpeg decode to mono f32 at 44.1 kHz and 22.05 kHz, then key and tempo (first 120 s), SuperFlux onsets and Foote sections in TypeScript, one thread. Prints `BENCH analysisMs=`.
+- Baseline (`--ffmpeg`): the same two-output decode alone, so the gap is the analysis cost.
+- The result is cached per source digest (`music-tone-v1-superflux-v1-foote-v1.json`), so this is paid once per source.
+- The synthetic song reads as noise (its pink-noise bed keeps the spectral-peak share under 0.4), so its key and tempo steps stop early; onsets and sections run in full.
+- supa recorded no speed number for its Rust `audio-analysis` crate, so there is no Rust comparison.
+
+```text
+bench: comparing ts-music-analysis with ffmpeg-decode-only, up to 10 runs, seed 1
+**ts-music-analysis is 1,328–1,563% higher on analysisMs than ffmpeg-decode-only (sure).**
+
+🟢 = ts-music-analysis better · ⚪ = about even · 🔴 = ts-music-analysis worse · ❔ = not sure. "67% less" means ts-music-analysis needs 33 where the other needs 100.
+
+## ⚡ analysisMs
+
+| Item | ts-music-analysis | vs ffmpeg-decode-only |
+|---|---|---|
+| All items (tested) | 2 s | 🔴 **1,328–1,563% higher** |
+| song-180s-stereo-48k | 2 s | 🔴 **1,453% higher** (ffmpeg-decode-only 129 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-decode-only | ts-music-analysis |
+|---|---|---|
+| Wall time | 238 ms | 2.12 s |
+| CPU time | 438 ms | 2.57 s |
+| Peak memory | 75 MB | 152 MB |
+
+Stopped after 10 of 10 runs.
 ```
