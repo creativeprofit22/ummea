@@ -424,9 +424,11 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         let at = (s: number): string | null => s.toFixed(2);
         if (placed) {
           const { item, sequence } = placed;
-          const shift = item.range.in.value - item.sourceIn.value;
+          // Inverse of sourceFrames: stretched audio plays each source frame over timeRatio frames.
+          const ratio = item.kind === "audio" ? (item.timeRatio ?? 1) : 1;
           at = (s) => {
-            const frame = Math.round(s * fps(sequence)) + shift;
+            const frame =
+              item.range.in.value + Math.round((s * fps(sequence) - item.sourceIn.value) * ratio);
             return frame >= item.range.in.value && frame < item.range.out.value
               ? `f${frame}`
               : null;

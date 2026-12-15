@@ -754,6 +754,36 @@ describe("video tools", () => {
     journal.close();
   });
 
+  test("analyse_music maps beats through a stretched audio item's timeRatio", async () => {
+    const { journal, call: direct, work } = setup();
+    const cache = join(work, "cache", await sourceDigest(clip));
+    mkdirSync(cache, { recursive: true });
+    const beats = [0, 1, 2, 3, 4];
+    writeFileSync(
+      join(cache, CACHE_FILES.beats),
+      JSON.stringify({ beats, downbeats: [0, 2, 4], tempoBpm: 60, device: "cpu" }),
+    );
+    writeFileSync(
+      join(cache, CACHE_FILES.music),
+      JSON.stringify({ tone: null, onsetsUs: [], sectionsUs: [2_000_000] }),
+    );
+    const commands = placeClip(250);
+    const audio = commands[3] as Extract<Command, { type: "addItem" }>;
+    if (audio.item.kind !== "audio") throw new Error("placeClip's second item is audio");
+    audio.item = {
+      ...audio.item,
+      range: { in: t(10), out: t(250) },
+      sourceIn: t(30),
+      timeRatio: 2,
+    };
+    expect((await direct("edit_timeline", { commands })).isError).toBeFalsy();
+    const read = (await direct("analyse_music", { assetId: CLIP, itemId: id(31) })).content;
+    // Source 2.0 s = frame 60, so in + 2 * (60 - sourceIn) = 10 + 60.
+    expect(read).toContain("sections f70.");
+    expect(read).toEndWith(`4 beats in range, sequence ${SEQ} frames:\nf10\nf70 *\nf130\nf190 *`);
+    journal.close();
+  });
+
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
