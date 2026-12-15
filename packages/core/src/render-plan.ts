@@ -294,21 +294,35 @@ function stretchParams(item: ItemOf<"audio">): StretchParams | null {
   };
 }
 
-// A stretched item plays its prepared file from 0; until then it carries the params and the job.
-function stretchSource(walk: Walk, item: ItemOf<"audio">, source: AudioSource): AudioSource {
+// The stretch job of an audio item reading `path` (handles in frames), or null when it plays as is.
+// Exported so sound placement can prepare (and re-measure) the same cached file the render uses.
+export function audioStretchJob(
+  item: ItemOf<"audio">,
+  path: string,
+  rate: Sequence["rate"],
+  handles = { head: 0, tail: 0 },
+): Omit<StretchJob, "sampleRate"> | null {
   const params = stretchParams(item);
-  if (!params) return source;
-  const { us } = walk.ctx;
-  const { head, tail } = source.handles ?? { head: 0, tail: 0 };
+  if (!params) return null;
+  const us = (frames: number) => framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
+  const { head, tail } = handles;
   const played = head + item.range.out.value - item.range.in.value + tail;
-  walk.out.stretchJobs.push({
+  return {
     itemId: item.id,
-    path: source.path,
-    sourceInUs: source.sourceInUs,
+    path,
+    sourceInUs: sourceStartUs(item, head),
     sourceLenUs: us(sourceFrames(item, played)),
     outLenUs: us(item.range.out.value + tail) - us(item.range.in.value - head),
     params,
-  });
+  };
+}
+
+// A stretched item plays its prepared file from 0; until then it carries the params and the job.
+function stretchSource(walk: Walk, item: ItemOf<"audio">, source: AudioSource): AudioSource {
+  const job = audioStretchJob(item, source.path, walk.rate, source.handles);
+  if (!job) return source;
+  const params = job.params;
+  walk.out.stretchJobs.push(job);
   const prepared = walk.stretched.get(item.id);
   return prepared ? { ...source, path: prepared, sourceInUs: 0 } : { ...source, stretch: params };
 }

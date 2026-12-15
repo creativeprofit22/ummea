@@ -1,0 +1,132 @@
+import { describe, expect, test } from "bun:test";
+import {
+  TONE_SCORE_STRESS_GUARD_US,
+  beatGrid,
+  planToneScore,
+  speechPhrases,
+  stressedWords,
+  type ToneCandidate,
+  type ToneScoreWord,
+} from "./tone-score";
+
+// 30 fps, 120 BPM: a beat every 15 frames, a downbeat every 60.
+const frameUs = (f: number) => Math.round((f * 1_000_000) / 30);
+const beats = Array.from({ length: 32 }, (_, i) => i * 15);
+const downbeats = beats.filter((_, i) => i % 4 === 0);
+const grid = beatGrid(beats, downbeats, frameUs);
+const key = { tonic: "C", mode: "major" as const };
+const s = (seconds: number) => Math.round(seconds * 1_000_000);
+const word = (text: string, from: number, to: number): ToneScoreWord => ({
+  text,
+  startUs: s(from),
+  endUs: s(to),
+});
+// Two phrases: 1.9-2.65 s holds the 2.0 s downbeat; "home" ends it and "answer" is long, so both
+// are stressed and the pulses at 2.5 and 3.5 s are kept off them.
+const words = [
+  word("so", 1.9, 2.1),
+  word("we", 2.1, 2.25),
+  word("went", 2.25, 2.45),
+  word("home", 2.45, 2.65),
+  word("the", 3.4, 3.5),
+  word("answer", 3.5, 3.9),
+];
+const tonal = (id: string, tonic: string, durationUs: number): ToneCandidate => ({
+  id,
+  durationUs,
+  tone: { class: "tonal", key: { tonic, confidence: 0.8 } },
+});
+const melody = [tonal("m1", "D", 400_000), tonal("m2", "E", 400_000)];
+
+describe("speech", () => {
+  test("phrases split at 250 ms gaps and stress marks long and phrase-final content words", () => {
+    expect(speechPhrases(words).map((p) => p.words.length)).toEqual([4, 2]);
+    expect(stressedWords(words).map((w) => w.text)).toEqual(["home", "answer"]);
+  });
+});
+
+describe("planToneScore", () => {
+  const plan = (extra: Partial<Parameters<typeof planToneScore>[0]> = {}) =>
+    planToneScore({ grid, key, sectionStartFrames: [], words, candidates: melody, ...extra });
+
+  test("beats build bars from downbeats", () => {
+    expect(grid.slice(0, 5).map((p) => [p.frame, p.bar, p.pulseInBar, p.downbeat])).toEqual([
+      [0, 0, 0, true],
+      [15, 0, 1, false],
+      [30, 0, 2, false],
+      [45, 0, 3, false],
+      [60, 1, 0, true],
+    ]);
+  });
+
+  test("no note lands from 80 ms before a stressed word through its end", () => {
+    const score = plan({ notesPerBar: 4 });
+    for (const w of stressedWords(words))
+      for (const note of score.notes) {
+        const at = frameUs(note.frame);
+        expect(at >= w.startUs - TONE_SCORE_STRESS_GUARD_US && at <= w.endUs).toBe(false);
+      }
+    expect(score.skipped.onStress).toBeGreaterThan(0);
+  });
+
+  test("gap pulses come before speech, and under speech only downbeats play", () => {
+    const score = plan({ notesPerBar: 1 });
+    // Bar 1 (2.0-3.5 s): the downbeat is under speech, 2.5 and 3.5 s are on stressed words and
+    // 3.0 s is a gap; with one note a bar the gap pulse wins.
+    const bar1 = score.notes.filter((n) => n.frame >= 60 && n.frame < 120);
+    expect(bar1.map((n) => [n.frame, n.underSpeech])).toEqual([[90, false]]);
+    const full = plan({ notesPerBar: 4 });
+    for (const note of full.notes.filter((n) => n.underSpeech))
+      expect(grid.find((p) => p.frame === note.frame)!.downbeat).toBe(true);
+    expect(full.notes.filter((n) => n.frame >= 60 && n.frame < 120).map((n) => n.frame)).toEqual([
+      60, 90,
+    ]);
+    expect(full.notes.find((n) => n.frame === 60)!.underSpeech).toBe(true);
+  });
+
+  test("the melody walks the triad, resolves to the tonic and picks the smallest shift", () => {
+    const score = plan();
+    expect(score.notes.at(-1)!.pitchClass).toBe(0);
+    expect(score.notes.slice(0, 3).map((n) => n.pitchClass)).toEqual([0, 4, 7]);
+    for (const n of score.notes) {
+      // C from D is -2 and E is +3 from D... the nearer sound wins.
+      const from = n.candidateId === "m1" ? 2 : 4;
+      expect((((from + n.semitones) % 12) + 12) % 12).toBe(n.pitchClass);
+      expect(Math.abs(n.semitones)).toBeLessThanOrEqual(3);
+    }
+    expect(score.notes[1]).toMatchObject({ candidateId: "m2", semitones: 0 });
+  });
+
+  test("a texture takes each section's first free downbeat on the tonic; the melody waits a bar", () => {
+    const score = plan({
+      candidates: [...melody, tonal("t1", "G", 3_000_000)],
+      sectionStartFrames: [240],
+    });
+    const textures = score.notes.filter((n) => n.role === "texture");
+    expect(textures.map((n) => [n.frame, n.pitchClass, n.semitones])).toEqual([
+      [0, 0, 5],
+      [240, 0, 5],
+    ]);
+    const firstMelody = score.notes.find((n) => n.role === "melody")!;
+    expect(firstMelody.frame).toBeGreaterThanOrEqual(60);
+    expect(
+      score.notes.filter((n) => n.role === "melody" && n.frame >= 240 && n.frame < 300),
+    ).toEqual([]);
+  });
+
+  test("equal input gives equal output, and noise or unsure sounds are never used", () => {
+    const candidates = [
+      ...melody,
+      { id: "n1", durationUs: 300_000, tone: { class: "noise" as const, key: null } },
+      {
+        id: "u1",
+        durationUs: 300_000,
+        tone: { class: "tonal" as const, key: { tonic: "C", confidence: 0.2 } },
+      },
+    ];
+    const a = plan({ candidates });
+    expect(plan({ candidates: [...candidates].reverse() })).toEqual(a);
+    expect(a.usableCandidates).toBe(2);
+    expect(a.notes.every((n) => n.candidateId.startsWith("m"))).toBe(true);
+  });
+});

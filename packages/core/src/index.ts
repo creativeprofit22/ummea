@@ -1,5 +1,6 @@
-export { framesToSeconds } from "./time";
+export { framesToMicroseconds, framesToSeconds } from "./time";
 export type { CaptionWord, Keyframe, LookName, Project, Sequence, Track } from "./timeline";
+export type { TimelineItem } from "./timeline-items";
 export {
   LOOK_NAMES,
   TRANSITION_KINDS,
@@ -61,6 +62,7 @@ export type { RenderPlan, RenderQuality, StretchJob } from "./render-plan";
 export {
   RENDER_RECIPE_VERSION,
   RenderPlanError,
+  audioStretchJob,
   compileRenderPlan,
   renderSize,
 } from "./render-plan";
@@ -152,3 +154,42 @@ export {
   detectOnsets,
   readTone,
 } from "./audio-analysis";
+export type {
+  CueSpan,
+  KeyLike,
+  SoundCue,
+  SoundKind,
+  SoundPlacement,
+  ToneKeyFit,
+} from "./sound-cues";
+export {
+  MIN_KEY_CONFIDENCE,
+  SOUND_KINDS,
+  SOUND_MAX_CUES,
+  barUs,
+  barsFit,
+  chordTones,
+  cueSpan,
+  itemFrameAt,
+  layoutSounds,
+  nearestShift,
+  pitchIndex,
+  relativeKey,
+  soundCommands,
+  toneFitsKey,
+  tuneSemitones,
+} from "./sound-cues";
+export type {
+  GridPulse,
+  ToneCandidate,
+  ToneScore,
+  ToneScoreNote,
+  ToneScoreWord,
+} from "./tone-score";
+export {
+  TONE_SCORE_MAX_NOTES,
+  beatGrid,
+  planToneScore,
+  speechPhrases,
+  stressedWords,
+} from "./tone-score";

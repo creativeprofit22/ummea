@@ -1,0 +1,256 @@
+// Tone score: a melody of tonal sound effects on the song's measured beats, tuned to the key's
+// tonic triad, placed in the voice's phrase gaps and kept off stressed words. Adapted from
+// supa-video-produzah @7de30c35 packages/video-music/src/tone-score.ts. Pure and deterministic.
+import { PITCH_CLASSES } from "./audio-analysis";
+import {
+  MIN_KEY_CONFIDENCE,
+  chordTones,
+  pitchIndex,
+  tuneSemitones,
+  type KeyLike,
+} from "./sound-cues";
+
+export const TONE_SCORE_MAX_NOTES = 48;
+export const TONE_SCORE_MELODY_MAX_US = 1_500_000;
+export const TONE_SCORE_TEXTURE_MIN_US = 2_000_000;
+export const TONE_SCORE_PHRASE_GAP_US = 250_000;
+export const TONE_SCORE_STRESS_RATIO = 1.3;
+export const TONE_SCORE_STRESS_GUARD_US = 80_000;
+const BEATS_PER_BAR = 4;
+
+const FUNCTION_WORDS: ReadonlySet<string> = new Set(
+  (
+    "a an the and or but nor so yet if then than of in on at to for from by with as into onto " +
+    "over under about up down out off i me my we us our you your he him his she her it its they " +
+    "them their this that these those is am are was were be been being do does did have has had " +
+    "will would can could shall should may might must not no just very too also there here what " +
+    "which who whom whose when where why how all any some each such own same only"
+  ).split(" "),
+);
+
+// Timeline microseconds.
+export type ToneScoreWord = { text: string; startUs: number; endUs: number };
+export type SpeechPhrase = { startUs: number; endUs: number; words: ToneScoreWord[] };
+
+export type GridPulse = {
+  frame: number;
+  atUs: number;
+  // Bar from the first downbeat (pulses before it are bar -1).
+  bar: number;
+  pulseInBar: number;
+  downbeat: boolean;
+};
+
+export type ToneCandidate = {
+  id: string;
+  durationUs: number;
+  tone: {
+    class: "tonal" | "noise";
+    key: { tonic: string; confidence: number } | null;
+  } | null;
+};
+
+export type ToneScoreRole = "melody" | "texture";
+
+export type ToneScoreNote = {
+  candidateId: string;
+  frame: number;
+  semitones: number;
+  role: ToneScoreRole;
+  // Pitch class it is tuned to, 0 = C.
+  pitchClass: number;
+  // Inside a speech phrase: the tool plays it quieter.
+  underSpeech: boolean;
+  label: string;
+};
+
+export type ToneScore = {
+  notes: ToneScoreNote[];
+  usableCandidates: number;
+  skipped: { onStress: number; underSpeech: number; overCap: number };
+};
+
+// Pulses from measured beats (sequence frames), a new bar at each downbeat. Without downbeats,
+// every fourth beat from the first is one.
+export function beatGrid(
+  beatFrames: readonly number[],
+  downbeatFrames: readonly number[],
+  frameUs: (frame: number) => number,
+): GridPulse[] {
+  const beats = [...new Set(beatFrames)].sort((a, b) => a - b);
+  const downs = new Set(
+    downbeatFrames.length > 0 ? downbeatFrames : beats.filter((_, i) => i % BEATS_PER_BAR === 0),
+  );
+  const pulses: GridPulse[] = [];
+  let bar = -1;
+  let pulseInBar = 0;
+  for (const frame of beats) {
+    const downbeat = downs.has(frame);
+    if (downbeat) {
+      bar++;
+      pulseInBar = 0;
+    }
+    pulses.push({ frame, atUs: frameUs(frame), bar, pulseInBar, downbeat });
+    pulseInBar++;
+  }
+  return pulses;
+}
+
+// Words grouped into phrases, split at silences of at least 250 ms.
+export function speechPhrases(words: readonly ToneScoreWord[]): SpeechPhrase[] {
+  const sorted = [...words].sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
+  const phrases: SpeechPhrase[] = [];
+  for (const word of sorted) {
+    const last = phrases.at(-1);
+    if (last && word.startUs - last.endUs < TONE_SCORE_PHRASE_GAP_US) {
+      last.words.push(word);
+      last.endUs = Math.max(last.endUs, word.endUs);
+    } else phrases.push({ startUs: word.startUs, endUs: word.endUs, words: [word] });
+  }
+  return phrases;
+}
+
+const normalWord = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+const isContentWord = (word: ToneScoreWord) => {
+  const text = normalWord(word.text);
+  return text.length > 0 && !FUNCTION_WORDS.has(text);
+};
+
+function median(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+// Content words lasting at least 1.3 x the median word, plus each phrase's last content word.
+export function stressedWords(words: readonly ToneScoreWord[]): ToneScoreWord[] {
+  const medianUs = median(words.map((w) => w.endUs - w.startUs));
+  const stressed = new Set<ToneScoreWord>();
+  for (const word of words)
+    if (isContentWord(word) && word.endUs - word.startUs >= TONE_SCORE_STRESS_RATIO * medianUs)
+      stressed.add(word);
+  for (const phrase of speechPhrases(words)) {
+    const last = [...phrase.words].reverse().find(isContentWord);
+    if (last) stressed.add(last);
+  }
+  return [...stressed].sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
+}
+
+type Usable = { id: string; tonic: number };
+
+function usableCandidates(candidates: readonly ToneCandidate[]) {
+  const melody: Usable[] = [];
+  const texture: Usable[] = [];
+  for (const c of [...candidates].sort((a, b) => a.id.localeCompare(b.id))) {
+    const key = c.tone?.key;
+    if (c.tone?.class !== "tonal" || !key || key.confidence < MIN_KEY_CONFIDENCE) continue;
+    const tonic = pitchIndex(key.tonic);
+    if (tonic === null) continue;
+    if (c.durationUs < TONE_SCORE_MELODY_MAX_US) melody.push({ id: c.id, tonic });
+    else if (c.durationUs >= TONE_SCORE_TEXTURE_MIN_US) texture.push({ id: c.id, tonic });
+  }
+  return { melody, texture };
+}
+
+// Short tonal sounds (under 1.5 s) play melody notes walking the tonic triad and resolving to the
+// tonic; long ones (2 s or more) play a texture on each section's first free downbeat, tuned to
+// the tonic, and the melody waits one bar after it. Notes go on gap pulses first, under speech only
+// on downbeats, and never from 80 ms before a stressed word through its end. The sound needing
+// the smallest shift wins, ties taken round robin by id.
+export function planToneScore(input: {
+  grid: readonly GridPulse[];
+  key: KeyLike;
+  sectionStartFrames: readonly number[];
+  words: readonly ToneScoreWord[];
+  candidates: readonly ToneCandidate[];
+  notesPerBar?: number;
+  maxNotes?: number;
+}): ToneScore {
+  const maxNotes = Math.min(TONE_SCORE_MAX_NOTES, input.maxNotes ?? TONE_SCORE_MAX_NOTES);
+  const perBar = Math.min(BEATS_PER_BAR, Math.max(1, Math.round(input.notesPerBar ?? 2)));
+  const pool = usableCandidates(input.candidates);
+  const phrases = speechPhrases(input.words);
+  const stressed = stressedWords(input.words);
+  const inPhrase = (atUs: number) => phrases.some((p) => atUs >= p.startUs && atUs <= p.endUs);
+  const onStress = (atUs: number) =>
+    stressed.some((w) => atUs >= w.startUs - TONE_SCORE_STRESS_GUARD_US && atUs <= w.endUs);
+  const tones = chordTones(input.key);
+  const tonic = tones[0]!;
+  const keyName = `${input.key.tonic} ${input.key.mode}`;
+  const skipped = { onStress: 0, underSpeech: 0, overCap: 0 };
+  const notes: ToneScoreNote[] = [];
+  const turns: Record<ToneScoreRole, number> = { melody: 0, texture: 0 };
+
+  const place = (role: ToneScoreRole, pulse: GridPulse, pitchClass: number) => {
+    if (notes.length >= maxNotes) {
+      skipped.overCap++;
+      return false;
+    }
+    const shifts = pool[role].map((c) => ({ ...c, semitones: tuneSemitones(c.tonic, pitchClass) }));
+    const best = Math.min(...shifts.map((c) => Math.abs(c.semitones)));
+    const tied = shifts.filter((c) => Math.abs(c.semitones) === best);
+    const chosen = tied[turns[role]++ % tied.length]!;
+    notes.push({
+      candidateId: chosen.id,
+      frame: pulse.frame,
+      semitones: chosen.semitones,
+      role,
+      pitchClass,
+      underSpeech: inPhrase(pulse.atUs),
+      label: `${role === "melody" ? "Note" : "Texture"} ${PITCH_CLASSES[pitchClass]} in ${keyName}, bar ${pulse.bar + 1}`,
+    });
+    return true;
+  };
+
+  const starts = [...input.sectionStartFrames].sort((a, b) => a - b);
+  const sectionOf = (frame: number) => starts.filter((s) => s <= frame).length;
+  const sections = new Map<number, GridPulse[]>();
+  for (const pulse of input.grid) {
+    const list = sections.get(sectionOf(pulse.frame)) ?? [];
+    list.push(pulse);
+    sections.set(sectionOf(pulse.frame), list);
+  }
+
+  for (const pulses of sections.values()) {
+    const allowed = (pulse: GridPulse) => {
+      if (onStress(pulse.atUs)) {
+        skipped.onStress++;
+        return false;
+      }
+      if (!inPhrase(pulse.atUs) || pulse.downbeat) return true;
+      skipped.underSpeech++;
+      return false;
+    };
+    let melodyFromBar = Number.NEGATIVE_INFINITY;
+    if (pool.texture.length > 0) {
+      const downbeat = pulses.find((p) => p.downbeat && allowed(p));
+      if (downbeat && place("texture", downbeat, tonic)) melodyFromBar = downbeat.bar + 1;
+    }
+    if (pool.melody.length === 0) continue;
+    const bars = new Map<number, GridPulse[]>();
+    for (const pulse of pulses) {
+      if (pulse.bar < melodyFromBar) continue;
+      const bar = bars.get(pulse.bar) ?? [];
+      bar.push(pulse);
+      bars.set(pulse.bar, bar);
+    }
+    const chosen: GridPulse[] = [];
+    for (const barPulses of bars.values()) {
+      const open = barPulses.filter(allowed);
+      // Call and answer: gap pulses first, then the downbeat under speech.
+      const ordered = [
+        ...open.filter((p) => !inPhrase(p.atUs)),
+        ...open.filter((p) => inPhrase(p.atUs)),
+      ];
+      chosen.push(...ordered.slice(0, perBar));
+    }
+    chosen.sort((a, b) => a.frame - b.frame);
+    chosen.forEach((pulse, i) => {
+      const last = i === chosen.length - 1;
+      place("melody", pulse, last ? tonic : tones[i % tones.length]!);
+    });
+  }
+  notes.sort((a, b) => a.frame - b.frame || a.candidateId.localeCompare(b.candidateId));
+  return { notes, usableCandidates: pool.melody.length + pool.texture.length, skipped };
+}
