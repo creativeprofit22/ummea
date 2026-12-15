@@ -10,6 +10,7 @@ import {
   type Project,
   type ReadonlyStylePreset,
   type Sequence,
+  stylePresetSchema,
 } from "@ummea/core";
 import { createDraftRenderer, draftName } from "./draft-render";
 import type { Snapshot } from "./journal";
@@ -175,4 +176,27 @@ test("with no explicit style, the project's look names the draft and styles the 
   expect(basename(punch.path)).toBe(`${draftName(4, "seq", lookPreset("punch"))}.mp4`);
   expect(punch.path).not.toBe(plain.path);
   expect(styles).toEqual([DEFAULT_STYLE_PRESET, lookPreset("punch")]);
+});
+
+// Style groups render() never reads: their effect is already in the timeline's commands.
+const BAKED_INTO_COMMANDS = ["pacing", "caption", "motion"];
+
+test("every style group is in the draft name or baked into commands", () => {
+  const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);
+  for (const key of Object.keys(stylePresetSchema.shape)) {
+    const group = DEFAULT_STYLE_PRESET[key as keyof ReadonlyStylePreset] as Record<string, unknown>;
+    const fields = Object.keys(group);
+    const hashed = fields.filter((field) => {
+      const probe = { ...DEFAULT_STYLE_PRESET, [key]: { ...group, [field]: "__probe__" } };
+      return draftName(1, "seq", probe as unknown as ReadonlyStylePreset) !== base;
+    });
+    const where = `add "${key}" to draftName in apps/desktop/src/bun/draft-render.ts, or to BAKED_INTO_COMMANDS in apps/desktop/src/bun/draft-render.test.ts`;
+    if (BAKED_INTO_COMMANDS.includes(key)) {
+      expect(hashed, `style group "${key}" is listed as baked but draftName reads it`).toEqual([]);
+    } else {
+      expect(hashed, `style group "${key}" is not fully in the draft cache key: ${where}`).toEqual(
+        fields,
+      );
+    }
+  }
 });

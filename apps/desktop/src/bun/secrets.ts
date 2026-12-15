@@ -16,8 +16,8 @@ type Secrets = {
   delete(name: string): Promise<boolean>;
 };
 
-// Must stay equal to electrobun.config.ts identifier; changing it loses saved keys.
-const SECRETS_SERVICE = "com.ummea.desktop";
+// Equal to electrobun.config.ts identifier (secrets.test.ts); changing one alone loses saved keys.
+export const SECRETS_SERVICE = "com.ummea.desktop";
 export const ASSEMBLYAI_KEY = "assemblyai_api_key";
 
 // Rethrow without the cause: native errors may echo the value back.

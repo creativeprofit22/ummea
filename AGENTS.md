@@ -30,10 +30,10 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 | Lean and mean   | `packages/agent/src/dependency-ban.test.ts`, `packages/core/src/boundary.test.ts`; install           |
 | Secure          | `apps/desktop/src/bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks: `.githooks/pre-commit`     |
 | Reliable        | `.gg/bench/flaky.json` (failure count over 30 suite runs)                                            |
-| Deterministic   | `core/` render-plan, captions, motion fixtures; `RENDER_RECIPE_VERSION`; cache key gap until DRIFT-1 |
+| Deterministic   | `core/` render-plan, captions, motion fixtures; `RENDER_RECIPE_VERSION`; `bun/draft-render.test.ts`  |
 | Undoable        | `bun/journal.test.ts`; 20-step undo test in `bun/agent-tools.test.ts`                                |
 | Cheap in tokens | size ceilings: `apps/desktop/src/bun/video-tools.test.ts`; real tokens, cost gap until AGENT-4       |
-| No drift        | `bun/video-tools.test.ts`, `agent/prompt.test.ts`, typecheck (RPC); hand lists gap until DRIFT-1     |
+| No drift        | `bun/video-tools.test.ts`, `agent/prompt.test.ts`, typecheck (RPC); `scripts/changed.test.ts`        |
 
 ## Permissions (risk tiers)
 

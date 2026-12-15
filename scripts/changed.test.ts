@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { selectWorkspaces } from "./changed";
 
 const all = ["apps/desktop", "packages/core", "packages/core-extra"];
@@ -49,4 +51,41 @@ test("a change pulls in the workspaces that depend on it", () => {
   expect(
     selectWorkspaces(["apps/desktop/src/bun/toolchain.ts"], [...ws, "scripts"], false),
   ).toEqual(["apps/desktop", "scripts"]);
+});
+
+test("the dependents map covers every real workspace edge", () => {
+  const root = join(import.meta.dir, "..");
+  const dirs = ["apps", "packages"].flatMap((top) =>
+    readdirSync(join(root, top))
+      .map((name) => `${top}/${name}`)
+      .filter((dir) => existsSync(join(root, dir, "package.json"))),
+  );
+  const pkg = (dir: string) => JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8"));
+  const byName = new Map(dirs.map((dir) => [pkg(dir).name as string, dir]));
+  const edges: [from: string, to: string][] = [];
+  for (const dir of dirs) {
+    const p = pkg(dir);
+    for (const deps of [p.dependencies, p.devDependencies, p.peerDependencies]) {
+      for (const name of Object.keys(deps ?? {})) {
+        const from = byName.get(name);
+        if (from) edges.push([from, dir]);
+      }
+    }
+  }
+  for (const file of readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".ts"))) {
+    const text = readFileSync(join(root, "scripts", file), "utf8");
+    for (const m of text.matchAll(/from "\.\.\/(apps|packages)\/([^/"]+)\//g)) {
+      edges.push([`${m[1]}/${m[2]}`, "scripts"]);
+    }
+  }
+  const all = [...dirs, "scripts"];
+  const checked = edges.filter(([from]) => from !== "packages/core");
+  expect(checked).toContainEqual(["packages/agent", "apps/desktop"]);
+  expect(checked).toContainEqual(["apps/desktop", "scripts"]);
+  for (const [from, to] of checked) {
+    expect(
+      selectWorkspaces([`${from}/src/x.ts`], all, false),
+      `${to} depends on ${from}: add it to dependents in scripts/changed.ts`,
+    ).toContain(to);
+  }
 });

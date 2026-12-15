@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { createSecrets, type SecretStore } from "./secrets";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { SECRETS_SERVICE, createSecrets, type SecretStore } from "./secrets";
 
 const memoryStore = () => {
   const values = new Map<string, string>();
@@ -48,4 +50,14 @@ test("store errors are rethrown without the value or native message", async () =
     expect((error as Error).message).not.toContain("native");
     expect((error as Error).cause).toBeUndefined();
   }
+});
+
+test("the keychain service equals the app identifier", () => {
+  const config = readFileSync(join(import.meta.dir, "../../electrobun.config.ts"), "utf8");
+  const ids = [...config.matchAll(/identifier:\s*"([^"]+)"/g)].map((m) => m[1]);
+  expect(ids, "expected one identifier in apps/desktop/electrobun.config.ts").toHaveLength(1);
+  expect(
+    ids[0],
+    "SECRETS_SERVICE in apps/desktop/src/bun/secrets.ts must equal identifier in apps/desktop/electrobun.config.ts, or saved keys are lost",
+  ).toBe(SECRETS_SERVICE);
 });

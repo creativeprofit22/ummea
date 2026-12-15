@@ -86,6 +86,7 @@ export {
   motionBlurFrom,
   projectStyle,
   resolveStylePreset,
+  stylePresetSchema,
 } from "./style-preset";
 export { sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP } from "./motion";

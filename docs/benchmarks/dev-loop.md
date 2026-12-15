@@ -219,3 +219,33 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 30 of 30 runs.
 12 runs re-done because the machine was busy.
 ```
+
+## DRIFT-1: enumeration tests (2026-12-14)
+
+`test.json`, `base` a worktree of `d1f85eb` (before DRIFT-1, with `electrobun prepare` and the pinned FFmpeg copied in), `yours` the DRIFT-1 tree. Output as printed:
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**yours and base are the same speed: any difference is under 22% (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 16 s | ⚪ about even |
+| all | 16 s | ⚪ about even (base 16 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 21 s | 21 s |
+| Peak memory | 390 MB | 390 MB |
+
+Stopped after 14 of 30 runs.
+12 runs re-done because the machine was busy.
+```
