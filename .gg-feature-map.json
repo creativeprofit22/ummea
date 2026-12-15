@@ -37,7 +37,7 @@
         "packages/core/src/media.ts",
         "scripts/bootstrap-ffmpeg.ts"
       ],
-      "links": ["render-export"]
+      "links": ["render-export", "beat-detection"]
     },
     {
       "id": "api-keys",
@@ -74,7 +74,15 @@
         "packages/agent/src/tool-server.ts",
         "packages/agent/src/output-check.ts"
       ],
-      "links": ["agent-runs", "timeline-edits", "media-analysis", "draft-renders", "frame-viewer"]
+      "links": [
+        "agent-runs",
+        "timeline-edits",
+        "media-analysis",
+        "draft-renders",
+        "frame-viewer",
+        "sound-effects",
+        "music-analysis"
+      ]
     },
     {
       "id": "frame-viewer",
@@ -161,7 +169,11 @@
       "name": "Style Presets",
       "area": "Editing",
       "say": "Sets default looks for type sizes, fonts, colour and motion that you can always override.",
-      "files": ["packages/core/src/style-preset.ts", "packages/core/src/type-scale.ts"],
+      "files": [
+        "packages/core/src/style-preset.ts",
+        "packages/core/src/type-scale.ts",
+        "packages/core/src/looks/"
+      ],
       "links": ["motion-graphics", "draft-renders", "captions", "colour-grade"]
     },
     {
@@ -247,15 +259,15 @@
     {
       "id": "music-ducking",
       "name": "Music Ducking",
-      "area": "Media & Render",
+      "area": "Sound & Music",
       "say": "Turns music down under speech and measures the dip so it lands at the depth you asked for.",
       "files": ["packages/core/src/ducking.ts"],
-      "links": ["render-export", "transcription"]
+      "links": ["render-export", "transcription", "music-analysis"]
     },
     {
       "id": "pitch-stretch",
       "name": "Pitch & Stretch",
-      "area": "Media & Render",
+      "area": "Sound & Music",
       "say": "Shifts audio pitch and changes its speed independently, with the same result every run.",
       "files": [
         "packages/core/src/stretch.ts",
@@ -263,7 +275,48 @@
         "packages/core/vendor/signalsmith-stretch/",
         "scripts/vendor-stretch.ts"
       ],
-      "links": ["render-export", "timeline-edits"]
+      "links": ["render-export", "timeline-edits", "sound-effects"]
+    },
+    {
+      "id": "music-analysis",
+      "name": "Music Analysis",
+      "area": "Sound & Music",
+      "say": "Reads a song's key, tempo, onsets and sections so edits and sounds can follow the music.",
+      "files": ["apps/desktop/src/bun/audio-analysis.ts", "packages/core/src/audio-analysis/"],
+      "links": ["beat-detection", "sound-effects", "media-analysis", "agent-tools"]
+    },
+    {
+      "id": "beat-detection",
+      "name": "Beat Detection",
+      "area": "Sound & Music",
+      "say": "Finds the beats and downbeats in a song with a pinned beat-tracking model, on the GPU when available.",
+      "files": [
+        "apps/desktop/src/bun/beats.ts",
+        "apps/desktop/src/bun/fake-beat-runner.ts",
+        "tools/beat-detect/src/",
+        "tools/beat-detect/Cargo.toml",
+        "tools/beat-detect/NOTICE.md",
+        "scripts/bootstrap-beats.ts"
+      ],
+      "links": ["music-analysis", "ffmpeg-setup", "sound-effects"]
+    },
+    {
+      "id": "sound-effects",
+      "name": "Sound Effects",
+      "area": "Sound & Music",
+      "say": "Places hits, whooshes and tonal notes on cue frames, tuned to the song's key and fitted to its bars.",
+      "files": [
+        "apps/desktop/src/bun/sound-tools.ts",
+        "packages/core/src/sound-cues.ts",
+        "packages/core/src/tone-score.ts"
+      ],
+      "links": [
+        "music-analysis",
+        "beat-detection",
+        "pitch-stretch",
+        "agent-tools",
+        "timeline-edits"
+      ]
     }
   ],
   "hubs": [
@@ -288,6 +341,10 @@
     ".github/",
     "apps/desktop/.hutch/",
     "apps/desktop/build/",
-    "apps/desktop/.cottontail-tmp/"
+    "apps/desktop/.cottontail-tmp/",
+    "scripts/audio-analysis-bench.ts",
+    "scripts/beats-bench.ts",
+    "tools/beat-detect/tests/",
+    "tools/beat-detect/target/"
   ]
 }
