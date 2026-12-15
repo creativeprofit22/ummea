@@ -13,7 +13,7 @@ export interface FillerRange {
   readonly endWordIndex: number;
 }
 
-export const DEFAULT_FILLERS = [
+const DEFAULT_FILLERS = [
   "um",
   "uh",
   "uhm",

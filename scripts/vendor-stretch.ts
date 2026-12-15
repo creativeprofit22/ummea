@@ -37,7 +37,7 @@ function once(text: string, needle: string): number {
   return at;
 }
 
-export function trimRelease(release: string): string {
+function trimRelease(release: string): string {
   const start = once(release, FACTORY_START);
   const end = once(release, FACTORY_END) + FACTORY_END.length;
   const factory = release.slice(start, end);

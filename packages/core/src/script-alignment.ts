@@ -4,7 +4,7 @@
 import type { SpeechWord } from "./speech-words";
 
 export const SCRIPT_ALIGNMENT_MAX_TOKENS = 20_000;
-export const SCRIPT_ALIGNMENT_MAX_CELLS = 20_000_000;
+const SCRIPT_ALIGNMENT_MAX_CELLS = 20_000_000;
 const MIN_BAND = 256;
 const COST_SUBSTITUTE = 3;
 const COST_GAP = 2;

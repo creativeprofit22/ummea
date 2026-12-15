@@ -44,7 +44,7 @@ export {
 
 export const LONG_PAUSE_US = 700_000;
 // Breath kept on each side of a long pause.
-export const PAUSE_KEEP_US = 150_000;
+const PAUSE_KEEP_US = 150_000;
 const MAX_PHRASE_TOKENS = 60;
 
 export type CandidateKind = "filler" | "retake" | "pause";
