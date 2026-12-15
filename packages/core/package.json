@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./test-signals": "./src/audio-analysis/test-signals.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

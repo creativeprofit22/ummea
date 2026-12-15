@@ -1,0 +1,289 @@
+{
+  "source": {
+    "repo": "diffusion-studio-2",
+    "path": "tools/reference/onsets.py",
+    "commit": "eb91afee64dca5133fd2de1f40a25afeba3650fc",
+    "sha256": "223b34cffa4b13f1c23e66fe000f4a0c6f7dfcf96d24f59c27c2229ca80baaf7",
+    "numpy": "2.2.6",
+    "scipy": "1.15.3"
+  },
+  "sampleRate": 44100,
+  "toleranceUs": 5000,
+  "signals": [
+    {
+      "name": "drums",
+      "samples": 176400,
+      "seed": 1,
+      "bedMilli": 0,
+      "events": [
+        {
+          "start": 11025,
+          "length": 6615,
+          "gainMilli": 900,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 26460,
+          "length": 6615,
+          "gainMilli": 500,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 44100,
+          "length": 6615,
+          "gainMilli": 900,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 60637,
+          "length": 6615,
+          "gainMilli": 400,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 77175,
+          "length": 6615,
+          "gainMilli": 800,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 93712,
+          "length": 6615,
+          "gainMilli": 600,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 110250,
+          "length": 6615,
+          "gainMilli": 900,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 123480,
+          "length": 6615,
+          "gainMilli": 300,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 143325,
+          "length": 6615,
+          "gainMilli": 700,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 158760,
+          "length": 6615,
+          "gainMilli": 900,
+          "decayPpm": 500,
+          "period": 0,
+          "attack": 1
+        }
+      ],
+      "onsetsUs": [
+        240000, 590000, 990000, 1365000, 1740000, 2115000, 2490000, 2790000, 3240000, 3590000
+      ]
+    },
+    {
+      "name": "plucks",
+      "samples": 176400,
+      "seed": 7,
+      "bedMilli": 0,
+      "events": [
+        {
+          "start": 13230,
+          "length": 17640,
+          "gainMilli": 600,
+          "decayPpm": 150,
+          "period": 200,
+          "attack": 8
+        },
+        {
+          "start": 35280,
+          "length": 17640,
+          "gainMilli": 600,
+          "decayPpm": 150,
+          "period": 150,
+          "attack": 8
+        },
+        {
+          "start": 57330,
+          "length": 17640,
+          "gainMilli": 600,
+          "decayPpm": 150,
+          "period": 100,
+          "attack": 8
+        },
+        {
+          "start": 79380,
+          "length": 17640,
+          "gainMilli": 600,
+          "decayPpm": 150,
+          "period": 336,
+          "attack": 8
+        },
+        {
+          "start": 101430,
+          "length": 17640,
+          "gainMilli": 600,
+          "decayPpm": 150,
+          "period": 84,
+          "attack": 8
+        },
+        {
+          "start": 127890,
+          "length": 17640,
+          "gainMilli": 600,
+          "decayPpm": 150,
+          "period": 168,
+          "attack": 8
+        },
+        {
+          "start": 149940,
+          "length": 17640,
+          "gainMilli": 600,
+          "decayPpm": 150,
+          "period": 126,
+          "attack": 8
+        }
+      ],
+      "onsetsUs": [
+        290000, 695000, 790000, 1190000, 1290000, 1690000, 1795000, 2190000, 2290000, 2690000,
+        2890000, 3290000, 3390000, 3790000
+      ]
+    },
+    {
+      "name": "words",
+      "samples": 220500,
+      "seed": 42,
+      "bedMilli": 10,
+      "events": [
+        {
+          "start": 17640,
+          "length": 1323,
+          "gainMilli": 400,
+          "decayPpm": 1000,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 18742,
+          "length": 9702,
+          "gainMilli": 500,
+          "decayPpm": 50,
+          "period": 188,
+          "attack": 441
+        },
+        {
+          "start": 48510,
+          "length": 1323,
+          "gainMilli": 400,
+          "decayPpm": 1000,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 49612,
+          "length": 9702,
+          "gainMilli": 500,
+          "decayPpm": 50,
+          "period": 202,
+          "attack": 441
+        },
+        {
+          "start": 83790,
+          "length": 1323,
+          "gainMilli": 400,
+          "decayPpm": 1000,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 84892,
+          "length": 9702,
+          "gainMilli": 500,
+          "decayPpm": 50,
+          "period": 218,
+          "attack": 441
+        },
+        {
+          "start": 114660,
+          "length": 1323,
+          "gainMilli": 400,
+          "decayPpm": 1000,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 115762,
+          "length": 9702,
+          "gainMilli": 500,
+          "decayPpm": 50,
+          "period": 232,
+          "attack": 441
+        },
+        {
+          "start": 149940,
+          "length": 1323,
+          "gainMilli": 400,
+          "decayPpm": 1000,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 151042,
+          "length": 9702,
+          "gainMilli": 500,
+          "decayPpm": 50,
+          "period": 248,
+          "attack": 441
+        },
+        {
+          "start": 185220,
+          "length": 1323,
+          "gainMilli": 400,
+          "decayPpm": 1000,
+          "period": 0,
+          "attack": 1
+        },
+        {
+          "start": 186322,
+          "length": 9702,
+          "gainMilli": 500,
+          "decayPpm": 50,
+          "period": 264,
+          "attack": 441
+        }
+      ],
+      "onsetsUs": [
+        390000, 635000, 1090000, 1125000, 1335000, 1890000, 1930000, 2135000, 2590000, 2625000,
+        2835000, 3390000, 3430000, 3640000, 4190000, 4230000, 4435000
+      ]
+    },
+    {
+      "name": "silence",
+      "samples": 88200,
+      "seed": 3,
+      "bedMilli": 0,
+      "events": [],
+      "onsetsUs": []
+    }
+  ]
+}

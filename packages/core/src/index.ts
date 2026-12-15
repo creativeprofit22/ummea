@@ -130,3 +130,25 @@ export {
 } from "./transcript-cuts";
 export type { StretchParams } from "./stretch";
 export { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote } from "./stretch";
+export type {
+  KeyMode,
+  KeyReading,
+  PitchClass,
+  TempoReading,
+  ToneClass,
+  ToneReading,
+} from "./audio-analysis";
+export {
+  FooteSegmenter,
+  ONSET_DETECTOR_VERSION,
+  ONSET_FRAME_US,
+  ONSET_SAMPLE_RATE,
+  PITCH_CLASSES,
+  SECTIONS_VERSION,
+  SECTION_SAMPLE_RATE,
+  SuperFluxDetector,
+  TONE_ANALYZER_VERSION,
+  TONE_MAX_SECONDS,
+  detectOnsets,
+  readTone,
+} from "./audio-analysis";
