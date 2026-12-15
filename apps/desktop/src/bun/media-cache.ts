@@ -11,7 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import type { MediaInfo } from "@ummea/core";
+import {
+  ONSET_DETECTOR_VERSION,
+  SECTIONS_VERSION,
+  TONE_ANALYZER_VERSION,
+  type MediaInfo,
+} from "@ummea/core";
 import {
   analyseAudio,
   analyseVideo,
@@ -23,6 +28,7 @@ import {
   type Silence,
   type Still,
 } from "./analyse";
+import { analyseMusic, type MusicAnalysis } from "./audio-analysis";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
 import { sha256File, type Tools } from "./toolchain";
 import {
@@ -34,7 +40,14 @@ import {
   type TranscriptErrorCode,
 } from "./transcribe";
 
-export type Part = "transcript" | "silences" | "loudness" | "sceneCuts" | "contactSheet" | "stills";
+export type Part =
+  | "transcript"
+  | "silences"
+  | "loudness"
+  | "sceneCuts"
+  | "contactSheet"
+  | "stills"
+  | "music";
 type PartErrorCode =
   | TranscriptErrorCode
   | "analysis_failed"
@@ -52,6 +65,7 @@ export type MediaAnalysis = {
   sceneCuts?: SceneCut[] | PartError;
   contactSheet?: { path: string } | PartError;
   stills?: Still[] | PartError;
+  music?: MusicAnalysis | PartError;
 };
 
 export type AnalyseOptions = {
@@ -184,6 +198,8 @@ export const CACHE_FILES = {
   video: "video-v1.json",
   contactSheet: "contact-sheet-v1.jpg",
   stills: "stills-v2.json",
+  // Named from the detector versions, so bumping one re-runs the analysis.
+  music: `music-${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}.json`,
 } as const;
 
 function probeSummary(info: MediaInfo) {
@@ -250,7 +266,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   const cachedPart = <T>(spec: {
     parts: Part[];
     name: string;
-    file: "transcript" | "audio" | "video";
+    file: "transcript" | "audio" | "video" | "music";
     needs: boolean;
     missing: PartErrorCode;
     work: Work<T>;
@@ -308,6 +324,15 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
       missing: "no_video",
       work: (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
       assign: (v) => void (result.sceneCuts = "error" in v ? v : v.sceneCuts),
+    }),
+    cachedPart({
+      parts: ["music"],
+      name: "music",
+      file: "music",
+      needs: hasAudio,
+      missing: "no_audio",
+      work: (signal, log) => analyseMusic(tools.ffmpeg, path, { tmpDir: dir, run, signal, log }),
+      assign: (v) => void (result.music = v),
     }),
   ];
 

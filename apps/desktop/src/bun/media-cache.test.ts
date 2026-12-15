@@ -17,7 +17,15 @@ import { TranscriptError } from "./transcribe";
 const KEY = "fake-key-77e1c0d2";
 const fixture = (dir: string, name: string) =>
   Bun.file(join(import.meta.dir, "fixtures", dir, name)).text();
-const ALL: Part[] = ["transcript", "silences", "loudness", "sceneCuts", "contactSheet", "stills"];
+const ALL: Part[] = [
+  "transcript",
+  "silences",
+  "loudness",
+  "sceneCuts",
+  "contactSheet",
+  "stills",
+  "music",
+];
 const info: MediaInfo = {
   durationUs: 5_000_000,
   video: {
@@ -42,7 +50,11 @@ const run: Runner = async (_exe, args, options) => {
   else if (options.label === "analyse video") emit(await fixture("ffmpeg", "video-pass.txt"));
   else if (options.label === "contact sheet" || options.label === "extract flac")
     writeFileSync(out, "jpg-or-flac");
-  else if (options.label === "scene stills") {
+  else if (options.label === "analyse music") {
+    // Two raw f32 outputs; silence reads as no tone, no onsets and no sections.
+    for (const file of args.filter((a) => a.endsWith(".f32")))
+      writeFileSync(file, new Uint8Array(new Float32Array(44_100).buffer));
+  } else if (options.label === "scene stills") {
     for (let i = 1; i <= 6; i++) writeFileSync(join(dirname(out), `still-00${i}.jpg`), "jpg");
     emit(await fixture("ffmpeg", "stills-pass.txt"));
   }
@@ -88,6 +100,7 @@ test("each part runs once per source; the second call reads the cache", async ()
   const first = await analyseMedia(source, options({ log: (l) => lines.push(l) }));
   expect(runs.sort()).toEqual([
     "analyse audio",
+    "analyse music",
     "analyse video",
     "contact sheet",
     "extract flac",
@@ -103,6 +116,7 @@ test("each part runs once per source; the second call reads the cache", async ()
   const stills = first.stills as { path: string; t: number }[];
   expect(stills.length).toBeGreaterThan(0);
   expect(stills.every((s) => existsSync(s.path))).toBe(true);
+  expect(first.music).toEqual({ tone: null, onsetsUs: [], sectionsUs: [] });
   expect(lines.at(-1)).toMatch(/^analyse [0-9a-f]{12} \[transcript,.*\] done in \d+ ms$/);
 
   runs.length = 0;
@@ -154,6 +168,7 @@ test("missing streams are named per part", async () => {
   const out = await analyseMedia(source, options({ probe: async () => silent }));
   expect(out.transcript).toEqual({ error: "no_audio" });
   expect(out.loudness).toEqual({ error: "no_audio" });
+  expect(out.music).toEqual({ error: "no_audio" });
   expect(out.sceneCuts).toHaveLength(2);
 });
 
@@ -261,6 +276,7 @@ test("each part is cached under its versioned file name", async () => {
     "video-v1.json",
     "contact-sheet-v1.jpg",
     "stills-v2.json",
+    "music-tone-v1-superflux-v1-foote-v1.json",
   ])
     expect(existsSync(join(cache, file))).toBe(true);
   for (const file of ["transcript.json", "audio.json", "video.json", "stills.json"])

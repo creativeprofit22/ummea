@@ -16,7 +16,7 @@ import { ms, type RenderOptions, signed, STALL_MS } from "./render-shared";
 import type { Tools } from "./toolchain";
 
 // 32-bit float stereo WAV; fixed header, so equal samples give equal bytes.
-function floatWav(channels: Float32Array[], sampleRate: number): Uint8Array {
+export function floatWav(channels: Float32Array[], sampleRate: number): Uint8Array {
   const ch = channels.length;
   const frames = channels[0]?.length ?? 0;
   const data = frames * ch * 4;
