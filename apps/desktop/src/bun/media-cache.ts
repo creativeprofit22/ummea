@@ -29,8 +29,9 @@ import {
   type Still,
 } from "./analyse";
 import { analyseMusic, type MusicAnalysis } from "./audio-analysis";
+import { BeatError, detectBeats, type Beats } from "./beats";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
-import { sha256File, type Tools } from "./toolchain";
+import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
   TranscriptError,
   extractFlac,
@@ -47,7 +48,8 @@ export type Part =
   | "sceneCuts"
   | "contactSheet"
   | "stills"
-  | "music";
+  | "music"
+  | "beats";
 type PartErrorCode =
   | TranscriptErrorCode
   | "analysis_failed"
@@ -66,6 +68,7 @@ export type MediaAnalysis = {
   contactSheet?: { path: string } | PartError;
   stills?: Still[] | PartError;
   music?: MusicAnalysis | PartError;
+  beats?: Beats | PartError;
 };
 
 export type AnalyseOptions = {
@@ -76,6 +79,10 @@ export type AnalyseOptions = {
   fetch?: typeof globalThis.fetch;
   run?: Runner;
   probe?: (path: string) => Promise<MediaInfo>;
+  // Resolved only when beats are asked for and not cached, so other parts never fetch the model.
+  beatRunner?: () => Promise<BeatRunner>;
+  // Test seam: argv replacing the beat runner executable.
+  beatLaunch?: string[];
   timing?: Partial<Timing>;
   signal?: AbortSignal;
   log?: Log;
@@ -187,6 +194,7 @@ async function cached<T>(file: string, key: string, work: Work<T>, caller: Calle
 function toPartError(error: unknown): PartError {
   if (error instanceof TranscriptError) return { error: error.code };
   if (error instanceof AnalysisCancelled) return { error: "cancelled" };
+  if (error instanceof BeatError && error.code === "cancelled") return { error: "cancelled" };
   return { error: "analysis_failed", message: (error as Error).message };
 }
 
@@ -200,6 +208,8 @@ export const CACHE_FILES = {
   stills: "stills-v2.json",
   // Named from the detector versions, so bumping one re-runs the analysis.
   music: `music-${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}.json`,
+  // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
+  beats: `beats-${BEAT_RUNTIME.version}.json`,
 } as const;
 
 function probeSummary(info: MediaInfo) {
@@ -266,7 +276,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
   const cachedPart = <T>(spec: {
     parts: Part[];
     name: string;
-    file: "transcript" | "audio" | "video" | "music";
+    file: "transcript" | "audio" | "video" | "music" | "beats";
     needs: boolean;
     missing: PartErrorCode;
     work: Work<T>;
@@ -333,6 +343,24 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
       missing: "no_audio",
       work: (signal, log) => analyseMusic(tools.ffmpeg, path, { tmpDir: dir, run, signal, log }),
       assign: (v) => void (result.music = v),
+    }),
+    cachedPart({
+      parts: ["beats"],
+      name: "beats",
+      file: "beats",
+      needs: hasAudio,
+      missing: "no_audio",
+      work: async (signal, log) => {
+        if (!options.beatRunner) throw new Error("no beat runner configured");
+        return detectBeats(await options.beatRunner(), tools.ffmpeg, path, {
+          tmpDir: dir,
+          run,
+          signal,
+          log,
+          ...(options.beatLaunch ? { launch: options.beatLaunch } : {}),
+        });
+      },
+      assign: (v) => void (result.beats = v),
     }),
   ];
 

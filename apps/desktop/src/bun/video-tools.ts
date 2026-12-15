@@ -40,6 +40,7 @@ import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "t
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { failed, guarded, journaledTool } from "./agent-tools";
 import type { Runner } from "./analyse";
+import { beatRunnerFor } from "./beats";
 import { createDraftRenderer } from "./draft-render";
 import { createViewFramesTool } from "./frame-tools";
 import { toolsFor, type Log } from "./ffmpeg";
@@ -50,6 +51,7 @@ import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 const MAX_TRANSCRIPT_WORDS = 400;
 const MAX_CANDIDATES = 200;
 const MAX_SNAP_FRAMES = 100;
+const MAX_BEATS = 200;
 const HISTORY_SHOWN = 10;
 
 export interface VideoToolsContext {
@@ -164,6 +166,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       getKey: ctx.getKey,
       ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
       ...(ctx.run ? { run: ctx.run } : {}),
+      beatRunner: () => beatRunnerFor(ctx.toolsDir),
       log: ctx.log,
     });
 
@@ -395,6 +398,68 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     return `\n${out.join("\n")}`;
   };
 
+  const analyseMusic = defineTool({
+    name: "analyse_music",
+    description: `Beats (* downbeat), tempo, key and sections of an asset's audio, ${MAX_BEATS} beats a call, cached. itemId gives sequence frames.`,
+    parameters: z.object({
+      assetId: uuid,
+      itemId: z.uuid().optional(),
+      fromS: z.number().nonnegative().default(0),
+      toS: z.number().positive().optional(),
+      limit: z.int().min(1).max(MAX_BEATS).default(MAX_BEATS),
+    }),
+    effect: "read",
+    tier: "auto",
+    execute: (args, { signal }) =>
+      guarded(async () => {
+        const asset = pickAsset(load().project, args.assetId);
+        const placed = args.itemId ? placedItem(args.assetId, args.itemId) : null;
+        const result = await analyse(asset.path, ["beats", "music"], signal);
+        const { beats, music } = result;
+        if (!beats || isPartError(beats))
+          return failed(
+            `Beat detection failed (${partReason(beats)}). Tell the user; other tools still work.`,
+          );
+        // Source seconds, or the sequence frame when the item shows that moment.
+        let at = (s: number): string | null => s.toFixed(2);
+        if (placed) {
+          const { item, sequence } = placed;
+          const shift = item.range.in.value - item.sourceIn.value;
+          at = (s) => {
+            const frame = Math.round(s * fps(sequence)) + shift;
+            return frame >= item.range.in.value && frame < item.range.out.value
+              ? `f${frame}`
+              : null;
+          };
+        }
+        const down = new Set(beats.downbeats);
+        const to = args.toS ?? Number.POSITIVE_INFINITY;
+        const rows = beats.beats.flatMap((s) => {
+          const label = s >= args.fromS && s < to ? at(s) : null;
+          return label === null ? [] : [{ s, row: down.has(s) ? `${label} *` : label }];
+        });
+        const page = rows.slice(0, args.limit);
+        const tone = music && !isPartError(music) ? music.tone : null;
+        const key = tone?.key
+          ? `key ${tone.key.tonic} ${tone.key.mode} (${tone.key.confidence})`
+          : isPartError(music)
+            ? `key unknown (${partReason(music)})`
+            : "key unknown";
+        const tempo = beats.tempoBpm ?? tone?.tempo?.bpm ?? null;
+        const sections =
+          music && !isPartError(music)
+            ? music.sectionsUs.map((us) => at(us / 1e6)).filter((v) => v !== null)
+            : [];
+        const unit = placed ? `sequence ${placed.sequence.id} frames` : "source seconds";
+        const head = `Tempo ${tempo ?? "unknown"} BPM, ${beats.beats.length} beats, ${beats.downbeats.length} downbeats, ${key}; sections ${sections.join(", ") || "none"}. ${rows.length} beats in range, ${unit}:`;
+        const more =
+          rows.length > page.length
+            ? `\nMore: call again with fromS ${rows[page.length]!.s.toFixed(2)}.`
+            : "";
+        return `${head}\n${page.map((r) => r.row).join("\n") || "none"}${more}`;
+      }),
+  });
+
   const viewFrames = createViewFramesTool(ctx, { analyse, draft, load });
 
   const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
@@ -545,6 +610,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     readProject,
     readCraftDoc,
     readTranscript,
+    analyseMusic,
     measure,
     viewFrames,
     editTimeline,

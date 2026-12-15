@@ -1,10 +1,29 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FfmpegBuild } from "@ummea/core";
-import { BUILDS, ToolchainError, bootstrap, verifyBuild, type Build } from "./toolchain";
+import {
+  BUILDS,
+  ToolchainError,
+  beatCudaDir,
+  bootstrap,
+  fetchPinned,
+  installBeatRunner,
+  verifyBuild,
+  verifyPinned,
+  type BeatRuntime,
+  type Build,
+} from "./toolchain";
 
 const dirs: string[] = [];
 const temp = () => {
@@ -82,4 +101,79 @@ test("a stalled download fails loud and leaves no partial file", async () => {
   const midway = await bootstrap("7.1", tools, { fetch: stalls, stallMs: 20 }).catch((e) => e);
   expect((midway as ToolchainError).code).toBe("download_failed");
   expect(await Bun.file(part).exists()).toBe(false);
+});
+
+const pinned = (file: string, text: string) => ({
+  file,
+  url: `https://pins.test/${file}`,
+  byteLength: Buffer.byteLength(text),
+  sha256: sha(text),
+});
+
+function fakeRuntime() {
+  const bodies: Record<string, string> = {
+    "supa-beat-detect.exe": "runner-1",
+    "mel_spectrogram.onnx": "mel-1",
+    "beat_this.onnx": "beat-1",
+  };
+  const runtime: BeatRuntime = {
+    exe: pinned("supa-beat-detect.exe", "runner-1"),
+    models: [pinned("mel_spectrogram.onnx", "mel-1"), pinned("beat_this.onnx", "beat-1")],
+    cuda: [["onnxruntime.dll", sha("ort-1")]],
+  };
+  const fetched: string[] = [];
+  const fetch = async (url: string) => {
+    const name = url.split("/").at(-1)!;
+    fetched.push(name);
+    return new Response(bodies[name]);
+  };
+  return { bodies, runtime, fetched, fetch };
+}
+
+test("fetchPinned deletes a mismatched download and says so", async () => {
+  const dir = temp();
+  const file = join(dir, "model.onnx");
+  const pin = pinned("model.onnx", "expected");
+  const fetch = async () => new Response("tampered");
+  const error = await fetchPinned(file, pin, { fetch }, "model.onnx").catch((e: unknown) => e);
+  expect((error as ToolchainError).code).toBe("hash_mismatch");
+  expect((error as Error).message).toMatch(/^model\.onnx mismatch: got 8 bytes sha256 /);
+  expect(existsSync(file)).toBe(false);
+});
+
+test("the beat runner downloads once, then the stamp skips fetching and rehashing", async () => {
+  const dir = temp();
+  const { bodies, runtime, fetched, fetch } = fakeRuntime();
+  const paths = await installBeatRunner(dir, runtime, { fetch });
+  expect(paths).toEqual({ exe: join(dir, "supa-beat-detect.exe"), models: join(dir, "models") });
+  expect(fetched.sort()).toEqual([
+    "beat_this.onnx",
+    "mel_spectrogram.onnx",
+    "supa-beat-detect.exe",
+  ]);
+  expect(readFileSync(join(dir, "models", "beat_this.onnx"), "utf8")).toBe("beat-1");
+  await installBeatRunner(dir, runtime, { fetch });
+  expect(fetched).toHaveLength(3);
+
+  // A changed model (new size) is fetched again; a bad server body fails loud.
+  writeFileSync(join(dir, "models", "beat_this.onnx"), "stale model");
+  await installBeatRunner(dir, runtime, { fetch });
+  expect(fetched).toHaveLength(4);
+  rmSync(join(dir, "models", "mel_spectrogram.onnx"));
+  bodies["mel_spectrogram.onnx"] = "mel-2";
+  const error = await installBeatRunner(dir, runtime, { fetch }).catch((e: unknown) => e);
+  expect((error as ToolchainError).code).toBe("hash_mismatch");
+});
+
+test("the CUDA pack counts only when its stamp verifies", async () => {
+  const dir = temp();
+  const { runtime } = fakeRuntime();
+  expect(await beatCudaDir(join(dir, "none"), runtime)).toBeNull();
+  writeFileSync(join(dir, "onnxruntime.dll"), "ort-1");
+  // Present but never hashed by bootstrap-beats: the app does not hash 2 GB itself.
+  expect(await beatCudaDir(dir, runtime)).toBeNull();
+  expect(await verifyPinned(dir, runtime.cuda)).toBeNull();
+  expect(await beatCudaDir(dir, runtime)).toBe(dir);
+  writeFileSync(join(dir, "onnxruntime.dll"), "ort-2 longer");
+  expect(await beatCudaDir(dir, runtime)).toBeNull();
 });

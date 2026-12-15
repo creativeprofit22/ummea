@@ -240,6 +240,7 @@ describe("video tools", () => {
     for (const [name, input] of [
       ["measure", { source: { kind: "asset", assetId: CLIP } }],
       ["read_transcript", { assetId: CLIP }],
+      ["analyse_music", { assetId: CLIP }],
       ["view_frames", { source: { kind: "sheet", assetId: CLIP } }],
     ] as const) {
       const result = await call(name, input, aborted);
@@ -262,6 +263,7 @@ describe("video tools", () => {
       read_project: "auto",
       read_craft_doc: "auto",
       read_transcript: "budget",
+      analyse_music: "auto",
       measure: "auto",
       view_frames: "auto",
       edit_timeline: "auto",
@@ -671,14 +673,95 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("a fake model splits on a downbeat from analyse_music with zero asks, and undo restores it", async () => {
+    const { journal, tools, call: direct, work } = setup();
+    // Cached like the transcript test, so no model runs: 120 BPM, downbeats every 2 s.
+    const cache = join(work, "cache", await sourceDigest(clip));
+    mkdirSync(cache, { recursive: true });
+    const beats = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5];
+    writeFileSync(
+      join(cache, CACHE_FILES.beats),
+      JSON.stringify({ beats, downbeats: [0, 2, 4], tempoBpm: 120, device: "cpu" }),
+    );
+    writeFileSync(
+      join(cache, CACHE_FILES.music),
+      JSON.stringify({
+        tone: {
+          class: "tonal",
+          key: { tonic: "A", mode: "minor", confidence: 0.81 },
+          tempo: { bpm: 119.8, confidence: 0.9 },
+        },
+        onsetsUs: [],
+        sectionsUs: [2_000_000],
+      }),
+    );
+    const asked: AskRequest[] = [];
+    const policy = createPolicy({
+      tools,
+      projectId: PROJECT,
+      roots: [dir],
+      budget: { get: journal.budget, charge: journal.charge },
+      ask: async (request) => {
+        asked.push(request);
+        return false;
+      },
+    });
+    const turn = (name: string, input: Record<string, unknown> = {}): FakeTurn => ({
+      tool: { name: `mcp__ummea__${name}`, input },
+    });
+    const split = (itemId: string) => ({ type: "splitItem", sequenceId: SEQ, itemId, frame: 60 });
+    const fake = createFakeClaudeCode([
+      turn("edit_timeline", { commands: placeClip(150) }),
+      turn("analyse_music", { assetId: CLIP, itemId: id(30) }),
+      {
+        text: "Cut on the downbeat.",
+        ...turn("edit_timeline", { commands: [split(id(30)), split(id(31))] }),
+      },
+    ]);
+    const result = await runAgent({
+      query: fake.query,
+      executable: "C:/fake/claude.exe",
+      env: {},
+      cwd: dir,
+      system: VIDEO_AGENT_PROMPT,
+      prompt: "Cut on the music.",
+      tools,
+      policy,
+      model: "claude-sonnet-4-5",
+    });
+    const run = fake.runs[0]!;
+    expect(result.ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(run.toolResults.filter((r) => r.isError)).toEqual([]);
+    const read = run.toolResults[1]!.text;
+    expect(read).toStartWith(
+      `Tempo 120 BPM, 10 beats, 3 downbeats, key A minor (0.81); sections f60. 10 beats in range, sequence ${SEQ} frames:`,
+    );
+    expect(read).toContain("\nf60 *\n");
+    expect(read).toContain("\nf75\n");
+    const video = () => journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items;
+    expect(video().map((i) => [i.range.in.value, i.range.out.value])).toEqual([
+      [0, 60],
+      [60, 150],
+    ]);
+    expect((await direct("undo", { steps: 1 })).content).toStartWith("Undid 1 step.");
+    expect(video().map((i) => [i.range.in.value, i.range.out.value])).toEqual([[0, 150]]);
+
+    const paged = await direct("analyse_music", { assetId: CLIP, fromS: 1, limit: 3 });
+    expect(paged.content).toEndWith(
+      "8 beats in range, source seconds:\n1.00\n1.50\n2.00 *\nMore: call again with fromS 2.50.",
+    );
+    journal.close();
+  });
+
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(10);
+    expect(listed.map((tool) => tool.name)).toHaveLength(11);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
-    // for AUDIO-2's pitch and time settings (owner's calls).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(23_500);
+    // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music (owner's calls).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(24_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

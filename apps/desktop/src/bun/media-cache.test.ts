@@ -165,10 +165,14 @@ test("unreadable key: transcript reports the read failure, not a missing key", a
 
 test("missing streams are named per part", async () => {
   const silent = { ...info, audio: [] };
-  const out = await analyseMedia(source, options({ probe: async () => silent }));
+  const out = await analyseMedia(
+    source,
+    options({ parts: [...ALL, "beats"], probe: async () => silent }),
+  );
   expect(out.transcript).toEqual({ error: "no_audio" });
   expect(out.loudness).toEqual({ error: "no_audio" });
   expect(out.music).toEqual({ error: "no_audio" });
+  expect(out.beats).toEqual({ error: "no_audio" });
   expect(out.sceneCuts).toHaveLength(2);
 });
 
@@ -295,4 +299,31 @@ test("aborting during the probe throws a neutral cancellation, not a transcript 
   expect(error).toBeInstanceOf(AnalysisCancelled);
   expect(error).not.toBeInstanceOf(TranscriptError);
   expect((error as Error).message).not.toMatch(/transcri/i);
+});
+
+test("beats run once through the runner, then read from beats-rs-1.1.0.json", async () => {
+  const beatRun: Runner = async (exe, args, opts) => {
+    await run(exe, args, opts);
+    if (opts.label === "beats audio") writeFileSync(args.at(-1)!, "ok");
+  };
+  let resolved = 0;
+  const beatOptions = options({
+    parts: ["beats"],
+    run: beatRun,
+    beatRunner: async () => (resolved++, { exe: "unused", models: "m", cuda: null }),
+    beatLaunch: [process.execPath, join(import.meta.dir, "fake-beat-runner.ts")],
+  });
+  const first = await analyseMedia(source, beatOptions);
+  expect(first.beats).toEqual({
+    beats: [0.5, 1, 1.5, 2, 2.5],
+    downbeats: [0.5, 2.5],
+    tempoBpm: 120,
+    device: "cpu",
+  });
+  expect(existsSync(join(dir, "cache", first.digest, "beats-rs-1.1.0.json"))).toBe(true);
+  runs.length = 0;
+  const second = await analyseMedia(source, beatOptions);
+  expect(second.beats).toEqual(first.beats);
+  expect(runs).toEqual([]);
+  expect(resolved).toBe(1);
 });
