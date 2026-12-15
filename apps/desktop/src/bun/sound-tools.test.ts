@@ -87,7 +87,7 @@ function startProject(): Project {
   };
 }
 
-async function setup() {
+async function setup(keyConfidence = 0.9) {
   const journal = openJournal(":memory:");
   journal.createProject(startProject());
   const work = mkdtempSync(join(dir, "run-"));
@@ -107,7 +107,7 @@ async function setup() {
     JSON.stringify({
       tone: {
         class: "tonal",
-        key: { tonic: "C", mode: "major", confidence: 0.9 },
+        key: { tonic: "C", mode: "major", confidence: keyConfidence },
         tempo: { bpm: 120, confidence: 0.9 },
       },
       onsetsUs: [],
@@ -260,6 +260,31 @@ describe("score_tones", () => {
         (i) => i.kind === "audio" && i.source.kind === "asset" && i.source.assetId === HIT,
       ).length,
     ).toBeGreaterThan(0);
+    journal.close();
+  }, 30_000);
+});
+
+describe("an unsure song key", () => {
+  const unclear = "No clear key measured for the song (confidence below 0.5)";
+
+  test("place_sounds places the hit untuned with a note", async () => {
+    const { call, fx, journal } = await setup(0.3);
+    const out = await call("place_sounds", { ...base, sounds: [{ assetId: HIT, frame: 30 }] });
+    expect(out.isError).toBeUndefined();
+    expect(out.content).toContain(`${unclear}; sounds not tuned. Pass semitones to tune them.`);
+    const [item] = fx();
+    if (item?.kind !== "audio") throw new Error("no audio item");
+    expect(item.pitchSemitones ?? 0).toBe(0);
+    journal.close();
+  }, 30_000);
+
+  test("score_tones places nothing and says why", async () => {
+    const { call, fx, journal } = await setup(0.3);
+    const out = await call("score_tones", { ...base, assetIds: [HIT], toFrame: 120 });
+    expect(out.content).toBe(
+      `Nothing placed: ${unclear} (item ${SONG_ITEM}). Use place_sounds with semitones.`,
+    );
+    expect(fx()).toEqual([]);
     journal.close();
   }, 30_000);
 });

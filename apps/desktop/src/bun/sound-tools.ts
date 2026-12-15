@@ -76,6 +76,7 @@ const sure = (tone: ToneReading | null) =>
   tone?.class === "tonal" && tone.key && tone.key.confidence >= MIN_KEY_CONFIDENCE
     ? tone.key
     : null;
+const unclearKey = `No clear key measured for the song (confidence below ${MIN_KEY_CONFIDENCE})`;
 const keyText = (key: KeyLike) => `${key.tonic} ${key.mode}`;
 
 function findItem(sequence: Sequence, itemId: string): TimelineItem {
@@ -149,8 +150,9 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     const tone = music && !isPartError(music) ? music.tone : null;
     const shift = Math.round(item.kind === "audio" ? (item.pitchSemitones ?? 0) : 0);
     const ratio = item.kind === "audio" ? (item.timeRatio ?? 1) : 1;
-    const key = tone?.key
-      ? { tonic: PITCH_CLASSES[mod12(pitchIndex(tone.key.tonic)! + shift)]!, mode: tone.key.mode }
+    const read = sure(tone);
+    const key = read
+      ? { tonic: PITCH_CLASSES[mod12(pitchIndex(read.tonic)! + shift)]!, mode: read.mode }
       : null;
     const bpm = beats.tempoBpm ?? tone?.tempo?.bpm ?? null;
     return {
@@ -369,7 +371,8 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         const song = args.musicItemId
           ? await readSong(project, sequence, args.musicItemId, signal)
           : null;
-        if (song && !song.key) notes.push("No key measured for the song; sounds not tuned.");
+        if (song && !song.key)
+          notes.push(`${unclearKey}; sounds not tuned. Pass semitones to tune them.`);
         const info = new Map<string, SoundInfo>();
         for (const { assetId } of args.sounds)
           if (!info.has(assetId))
@@ -445,7 +448,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         const notes: string[] = [];
         const song = await readSong(project, sequence, args.musicItemId, signal);
         if (!song.key)
-          return `Nothing placed: no key measured for item ${args.musicItemId}. Use place_sounds with semitones.`;
+          return `Nothing placed: ${unclearKey} (item ${args.musicItemId}). Use place_sounds with semitones.`;
         const info = new Map<string, SoundInfo>();
         for (const assetId of new Set(args.assetIds))
           info.set(assetId, await readSound(project, assetId, notes, signal));
