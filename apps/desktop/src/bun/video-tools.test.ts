@@ -269,6 +269,8 @@ describe("video tools", () => {
       edit_timeline: "auto",
       punch_in: "auto",
       motion_preset: "auto",
+      place_sounds: "auto",
+      score_tones: "auto",
       undo: "auto",
       render_draft: "auto",
     });
@@ -787,11 +789,12 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(11);
+    expect(listed.map((tool) => tool.name)).toHaveLength(13);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
-    // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music (owner's calls).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(24_000);
+    // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
+    // AUDIO-5's place_sounds and score_tones (25,654 measured, next 500 up; owner's calls).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(26_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

@@ -1,21 +1,21 @@
 # Agent request size (AGENT-3)
 
-Measured 2026-12-14 (AUDIO-4) by building the 11 video tools, calling the tool server's `tools/list`
+Measured 2026-12-15 (AUDIO-5) by building the 13 video tools, calling the tool server's `tools/list`
 and taking `JSON.stringify` lengths in characters (names, descriptions and input schemas, as Claude
 Code receives them). These are sizes, not timings, so they don't go through `/bench`.
-`apps/desktop/src/bun/video-tools.test.ts` holds the ceilings: schemas at most 24,000 characters,
+`apps/desktop/src/bun/video-tools.test.ts` holds the ceilings: schemas at most 26,000 characters,
 prompt at most 6,000.
 
 ## Per request
 
 | Part                                 | Characters |
 | ------------------------------------ | ---------- |
-| System prompt (`VIDEO_AGENT_PROMPT`) | 3,614      |
-| Tool list, all 11 tools              | 23,673     |
-| Total                                | 27,287     |
+| System prompt (`VIDEO_AGENT_PROMPT`) | 3,948      |
+| Tool list, all 13 tools              | 25,654     |
+| Total                                | 29,602     |
 
 Supa sent about 16K characters of eager tool schemas per request (`7de30c35:docs/features/agent-engine.md`)
-on top of an 11,857-character prompt file. ummea's tool list is about the same size with 11 tools
+on top of an 11,857-character prompt file. ummea's tool list is about the same size with 13 tools
 instead of 24 eager ones, because `edit_timeline` carries the full command union.
 
 ## Per tool
@@ -30,7 +30,9 @@ instead of 24 eager ones, because `edit_timeline` carries the full command union
 | `view_frames`     | 176         | 1,106        | 1,334       |
 | `edit_timeline`   | 124         | 17,452       | 17,630      |
 | `punch_in`        | 140         | 672          | 861         |
-| `motion_preset`   | 249         | 405          | 708         |
+| `motion_preset`   | 247         | 405          | 708         |
+| `place_sounds`    | 220         | 825          | 1,098       |
+| `score_tones`     | 217         | 612          | 881         |
 | `undo`            | 113         | 96           | 254         |
 | `render_draft`    | 128         | 79           | 260         |
 
@@ -41,7 +43,9 @@ CORE-4's split and ripple. CUT-1 took the tool list from 20,776 to 20,966 withou
 new `read_transcript` parameters avoid zod `$defs` (their own uuid, an element-level integer check,
 the 100-frame cap checked on call), and the prompt line explains them. CAPTION-1, CAPTION-2 and
 AUDIO-2 raised it to 21,500, 23,000 and 23,500 as `edit_timeline` grew. AUDIO-4's `analyse_music`
-(480 characters with a short description) took the list to 23,673, so the ceiling rose to 24,000.
+(480 characters with a short description) took the list to 23,673, so the ceiling rose to 24,000. AUDIO-5's `place_sounds` and `score_tones`
+(1,979 characters together) took it to 25,654; the owner chose two clear tools over squeezing
+them into the 327 characters left, and the ceiling rose to 26,000.
 
 ## How the schema got under the ceiling
 

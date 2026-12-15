@@ -18,6 +18,7 @@ import {
   findCandidates,
   framesToSeconds,
   itemAssetId,
+  itemFrameAt,
   motionChoiceSchema,
   motionPresetCommands,
   planSpeechSnap,
@@ -43,6 +44,7 @@ import type { Runner } from "./analyse";
 import { beatRunnerFor } from "./beats";
 import { createDraftRenderer } from "./draft-render";
 import { createViewFramesTool } from "./frame-tools";
+import { createSoundTools } from "./sound-tools";
 import { toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import { analyseMedia, CACHE_FILES, type MediaAnalysis, type PartError } from "./media-cache";
@@ -423,15 +425,10 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         // Source seconds, or the sequence frame when the item shows that moment.
         let at = (s: number): string | null => s.toFixed(2);
         if (placed) {
-          const { item, sequence } = placed;
-          // Inverse of sourceFrames: stretched audio plays each source frame over timeRatio frames.
-          const ratio = item.kind === "audio" ? (item.timeRatio ?? 1) : 1;
+          const frameAt = itemFrameAt(placed.item, placed.sequence.rate);
           at = (s) => {
-            const frame =
-              item.range.in.value + Math.round((s * fps(sequence) - item.sourceIn.value) * ratio);
-            return frame >= item.range.in.value && frame < item.range.out.value
-              ? `f${frame}`
-              : null;
+            const frame = frameAt(s);
+            return frame === null ? null : `f${frame}`;
           };
         }
         const down = new Set(beats.downbeats);
@@ -463,6 +460,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   });
 
   const viewFrames = createViewFramesTool(ctx, { analyse, draft, load });
+  const soundTools = createSoundTools(ctx, { analyse, load });
 
   const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
 
@@ -618,6 +616,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     editTimeline,
     punchIn,
     motionPreset,
+    ...soundTools,
     undo,
     renderDraft,
   ];

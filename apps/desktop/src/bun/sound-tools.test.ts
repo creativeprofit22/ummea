@@ -1,0 +1,265 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DEFAULT_BUILD, framesToMicroseconds, type Project } from "@ummea/core";
+import { CHANNELS, RATE, dMinorPad, firstSeconds } from "@ummea/core/test-signals";
+import { openJournal } from "./journal";
+import { CACHE_FILES, analyseMedia, sourceDigest } from "./media-cache";
+import { floatWav } from "./render-stretch";
+import { resolveTools } from "./toolchain";
+import { createVideoTools } from "./video-tools";
+
+const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const rate = { numerator: 30, denominator: 1 };
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const us = (f: number) => framesToMicroseconds(f, rate, "nearestTiesAwayFromZero");
+const [PROJECT, SEQ, SONG, HIT, PAD] = [id(99), id(10), id(1), id(2), id(3)];
+const [SONG_TRACK, FX_TRACK, SONG_ITEM] = [id(21), id(22), id(31)];
+
+let dir: string;
+const paths: Record<string, string> = {};
+
+const writeWav = (path: string, stereo: Float32Array) => {
+  const channels = Array.from({ length: CHANNELS }, (_, c) =>
+    stereo.filter((_, i) => i % CHANNELS === c),
+  );
+  writeFileSync(path, floatWav(channels, RATE));
+};
+
+beforeAll(async () => {
+  await resolveTools(DEFAULT_BUILD, toolsDir);
+  dir = mkdtempSync(join(tmpdir(), "ummea-sound-tools-"));
+  const pad = dMinorPad();
+  // A D minor hit: 0.3 s of silence, then a sharp attack decaying over 0.6 s.
+  const hit = new Float32Array(Math.round(0.9 * RATE) * CHANNELS);
+  for (let i = 0; i < hit.length; i++) {
+    const s = Math.floor(i / CHANNELS) / RATE;
+    hit[i] = s < 0.3 ? 0 : 4 * pad[i]! * Math.exp(-(s - 0.3) / 0.2);
+  }
+  paths.hit = join(dir, "hit.wav");
+  writeWav(paths.hit, hit);
+  paths.pad = join(dir, "pad.wav");
+  writeWav(paths.pad, firstSeconds(pad, 2.2));
+  paths.song = join(dir, "song.wav");
+  writeWav(paths.song, new Float32Array(8 * RATE * CHANNELS));
+}, 60_000);
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+function startProject(): Project {
+  return {
+    id: PROJECT,
+    name: "Demo",
+    assets: [
+      { id: SONG, name: "song", path: paths.song!, media: "audio" },
+      { id: HIT, name: "hit", path: paths.hit!, media: "audio" },
+      { id: PAD, name: "pad", path: paths.pad!, media: "audio" },
+    ],
+    sequences: [
+      {
+        id: SEQ,
+        name: "Main",
+        rate,
+        width: 160,
+        height: 90,
+        audioSampleRate: 48_000,
+        tracks: [
+          {
+            id: SONG_TRACK,
+            kind: "audio",
+            items: [
+              {
+                id: SONG_ITEM,
+                kind: "audio",
+                range: { in: t(0), out: t(240) },
+                source: { kind: "asset", assetId: SONG },
+                sourceIn: t(0),
+                gainMilliDecibels: 0,
+              },
+            ],
+          },
+          { id: FX_TRACK, kind: "audio", items: [] },
+        ],
+      },
+    ],
+    activeSequenceId: SEQ,
+  };
+}
+
+async function setup() {
+  const journal = openJournal(":memory:");
+  journal.createProject(startProject());
+  const work = mkdtempSync(join(dir, "run-"));
+  // One analysis and stretch cache for the file, so each sound is analysed once.
+  const cacheDir = join(dir, "cache");
+  const lines: string[] = [];
+  // The song's analysis is cached: 120 BPM in C major, a beat every 0.5 s, a downbeat every 2 s.
+  const songCache = join(cacheDir, await sourceDigest(paths.song!));
+  mkdirSync(songCache, { recursive: true });
+  const beats = Array.from({ length: 16 }, (_, i) => i / 2);
+  writeFileSync(
+    join(songCache, CACHE_FILES.beats),
+    JSON.stringify({ beats, downbeats: [0, 2, 4, 6], tempoBpm: 120, device: "cpu" }),
+  );
+  writeFileSync(
+    join(songCache, CACHE_FILES.music),
+    JSON.stringify({
+      tone: {
+        class: "tonal",
+        key: { tonic: "C", mode: "major", confidence: 0.9 },
+        tempo: { bpm: 120, confidence: 0.9 },
+      },
+      onsetsUs: [],
+      sectionsUs: [4_000_000],
+    }),
+  );
+  const tools = createVideoTools({
+    journal,
+    projectId: PROJECT,
+    runId: "run-1",
+    appDataDir: work,
+    toolsDir,
+    cacheDir,
+    getKey: async () => null,
+    log: (line) => lines.push(line),
+  });
+  const call = async (name: string, input: Record<string, unknown>) => {
+    const tool = tools.find((x) => x.name === name)!;
+    const out = (await tool.execute(tool.parameters.parse(input), {
+      signal: new AbortController().signal,
+      toolCallId: "t1",
+    })) as string | { content: string; isError?: boolean };
+    return typeof out === "string" ? { content: out } : out;
+  };
+  const fx = () =>
+    journal.load(PROJECT).project.sequences[0]!.tracks.find((x) => x.id === FX_TRACK)!.items;
+  const transientOf = async (path: string) => {
+    const tools = await resolveTools(DEFAULT_BUILD, toolsDir);
+    const r = await analyseMedia(path, {
+      parts: ["music"],
+      tools,
+      cacheDir,
+      getKey: async () => null,
+    });
+    return (r.music as { onsetsUs: number[] }).onsetsUs[0]!;
+  };
+  return { journal, call, fx, lines, transientOf };
+}
+
+const base = { sequenceId: SEQ, trackId: FX_TRACK, musicItemId: SONG_ITEM };
+
+describe("place_sounds", () => {
+  test("a hit snapped to a beat lands its attack in the beat frame, tuned to a chord tone", async () => {
+    const { call, fx, lines, transientOf, journal } = await setup();
+    const out = await call("place_sounds", {
+      ...base,
+      snap: "beat",
+      sounds: [{ assetId: HIT, frame: 44 }],
+    });
+    expect(out.isError).toBeUndefined();
+    const [item] = fx();
+    if (item?.kind !== "audio") throw new Error("no audio item");
+    // D minor to C major's nearest chord tone: down 2 to C (ties go to the root).
+    expect(item.pitchSemitones).toBe(-2);
+    const transient = await transientOf(paths.hit!);
+    const at = us(item.range.in.value) + transient - us(item.sourceIn.value);
+    // Beat 1.5 s is frame 45.
+    expect(at).toBeGreaterThanOrEqual(us(45));
+    expect(at).toBeLessThan(us(46));
+    expect(out.content).toContain(`f45 ${HIT} item ${item.id}`);
+    expect(out.content).not.toContain("attack measured");
+    expect(lines.some((l) => /^sound measure done in \d+ ms$/.test(l))).toBe(true);
+    journal.close();
+  }, 30_000);
+
+  test("a pad fits whole bars at the song tempo and measures in its target key", async () => {
+    const { call, fx, lines, journal } = await setup();
+    const out = await call("place_sounds", { ...base, sounds: [{ assetId: PAD, frame: 60 }] });
+    expect(lines.filter((l) => /^sound measure done in \d+ ms$/.test(l))).toHaveLength(1);
+    expect(out.isError).toBeUndefined();
+    const [item] = fx();
+    if (item?.kind !== "audio") throw new Error("no audio item");
+    // 2.2 s at 120 BPM is 1 bar: 2 s, 60 frames at 30 fps (core tests cover 3.7 s to 2 bars).
+    expect(item.timeRatio).toBeCloseTo(2 / 2.2, 6);
+    expect(item.range.out.value - item.range.in.value).toBe(60);
+    expect(out.content).not.toContain("not whole bars");
+    // Measured after the stretch: C minor, the target (D minor down 2), so no key note.
+    expect(out.content).not.toContain("re-measure failed");
+    expect(out.content).not.toContain("after the shift");
+    journal.close();
+  }, 30_000);
+
+  test("a wrong semitones is a note, not an error, and undo removes the placement in one step", async () => {
+    const { call, fx, journal } = await setup();
+    const out = await call("place_sounds", {
+      ...base,
+      sounds: [
+        { assetId: HIT, frame: 30, semitones: 1 },
+        { assetId: HIT, frame: 90, kind: "impact", gainDb: -3 },
+      ],
+    });
+    expect(out.isError).toBeUndefined();
+    expect(out.content).toContain("D# is not a chord tone of C major (C E G); -2 st would be.");
+    expect(fx()).toHaveLength(2);
+    // The +1 shift is applied as asked; the re-measure finds D# minor, so no key note.
+    expect(out.content).not.toContain("after the shift");
+    const undone = await call("undo", {});
+    expect(undone.content).toStartWith("Undid 1 step.");
+    expect(fx()).toEqual([]);
+    journal.close();
+  }, 30_000);
+
+  test("broken input is an error that names the fix", async () => {
+    const { call, journal } = await setup();
+    const snap = await call("place_sounds", {
+      sequenceId: SEQ,
+      trackId: FX_TRACK,
+      snap: "beat",
+      sounds: [{ assetId: HIT, frame: 1 }],
+    });
+    expect(snap).toEqual({
+      content: "snap needs musicItemId: pass the song's item.",
+      isError: true,
+    });
+    const track = await call("place_sounds", {
+      ...base,
+      trackId: id(77),
+      sounds: [{ assetId: HIT, frame: 1 }],
+    });
+    expect(track.content).toBe(
+      `No audio track ${id(77)} in sequence ${SEQ}. Add one with edit_timeline addTrack.`,
+    );
+    journal.close();
+  });
+});
+
+describe("score_tones", () => {
+  test("without a cached transcript it says to read one and still places notes", async () => {
+    const { call, fx, journal } = await setup();
+    const out = await call("score_tones", {
+      ...base,
+      assetIds: [HIT, PAD],
+      voiceItemId: SONG_ITEM,
+      toFrame: 120,
+    });
+    expect(out.isError).toBeUndefined();
+    expect(out.content).toContain(
+      `No transcript cached for asset ${SONG}; call read_transcript on it, then score_tones again`,
+    );
+    expect(out.content).toStartWith("Placed ");
+    const items = fx();
+    // A texture on the first downbeat (frame 0) and melody hits from the next bar.
+    expect(
+      items.some(
+        (i) => i.kind === "audio" && i.source.kind === "asset" && i.source.assetId === PAD,
+      ),
+    ).toBe(true);
+    expect(
+      items.filter(
+        (i) => i.kind === "audio" && i.source.kind === "asset" && i.source.assetId === HIT,
+      ).length,
+    ).toBeGreaterThan(0);
+    journal.close();
+  }, 30_000);
+});
