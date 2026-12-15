@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "beat-this-cpu", "command": "bash", "args": ["-c", "bun scripts/beats-bench.ts --device cpu"] },
+    { "name": "beat-this-cuda", "command": "bash", "args": ["-c", "bun scripts/beats-bench.ts --device cuda"] }
+  ],
+  "items": ["song-180s-stereo-48k"],
+  "metric": "beatsMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

@@ -73,3 +73,39 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## AUDIO-4: beat tracking
+
+Recorded 2026-12-14 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/beats.json`). Output pasted as printed.
+
+- Script: `bun scripts/beats-bench.ts --device cpu|cuda` reads the 3-minute song from the stretch bench (`.gg/tmp/stretch-bench/song.wav`) and times `detectBeats`: one FFmpeg decode to a 22.05 kHz mono 16-bit WAV, then the pinned `supa-beat-detect` runner (Beat This! final0, models loaded every run as in the app). Prints `BENCH beatsMs=`.
+- CUDA uses the pack from `bun scripts/bootstrap-beats.ts --cuda`; the app falls back to CPU without it.
+- Cached per source digest (`beats-rs-1.1.0.json`), so this is paid once per source; CPU and CUDA give the same beats (supa's parity runs), so the device is not in the key.
+- Both devices found 361 beats at 120 BPM on this song.
+
+```text
+bench: comparing beat-this-cuda with beat-this-cpu, up to 10 runs, seed 1
+**beat-this-cuda is 63–73% lower on beatsMs than beat-this-cpu (sure).**
+
+🟢 = beat-this-cuda better · ⚪ = about even · 🔴 = beat-this-cuda worse · ❔ = not sure. "67% less" means beat-this-cuda needs 33 where the other needs 100.
+
+## ⚡ beatsMs
+
+| Item | beat-this-cuda | vs beat-this-cpu |
+|---|---|---|
+| All items (tested) | 3.52 s | 🟢 **63–73% lower** (2.7–3.7x faster) |
+| song-180s-stereo-48k | 3.52 s | 🟢 **69% lower** (3.2x faster) (beat-this-cpu 11 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | beat-this-cpu | beat-this-cuda |
+|---|---|---|
+| Wall time | 11 s | 3.62 s |
+| CPU time | 43 s | 4.36 s |
+| Peak memory | 553 MB | 711 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```
