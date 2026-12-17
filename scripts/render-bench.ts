@@ -3,7 +3,8 @@
 // rendered as draft or export; blur is forced off unless --blur (the product export default) is passed;
 // --grade adds a fixed colour grade (one lut3d per video chain); --captions swaps the caption for
 // word-timed karaoke cues (two lifted keywords) over frames 600-900; --aspect 9:16 makes the source and
-// sequence 1920x1080 and exports at that aspect, cropped around the centre. Prints BENCH renderMs=.
+// sequence 1920x1080 and exports at that aspect, cropped around the centre; --loudness prints the
+// output's integrated loudness and true peak. Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -42,7 +43,8 @@ const captions = process.argv.includes("--captions");
 const aspect = process.argv.includes("--aspect")
   ? (process.argv[process.argv.indexOf("--aspect") + 1] as Aspect)
   : null;
-if (aspect && !(aspect in ASPECT_PRESETS)) throw new Error("--aspect 16:9|9:16|1:1|4:5");
+if (aspect && !Object.hasOwn(ASPECT_PRESETS, aspect))
+  throw new Error(`--aspect ${Object.keys(ASPECT_PRESETS).join("|")}`);
 // The source and sequence are landscape when exporting to an aspect, portrait otherwise.
 const [srcW, srcH] = aspect ? [1920, 1080] : [1080, 1920];
 const ROOT = resolve(import.meta.dir, "..");
