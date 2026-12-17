@@ -225,4 +225,35 @@ describe("videoItemChains, delivery fit", () => {
     expect(letterbox).toContain("scale=1080:1920:force_original_aspect_ratio=decrease");
     expect(head({ fit: "pad", focus: { xPermille: 0, yPermille: 0 } })).toBe(letterbox);
   });
+
+  test("crop leaves scaled, moved and keyed layers whole", () => {
+    const crop: Partial<VideoContext> = { fit: "crop", W: 1080, H: 1920 };
+    const keyed: VideoItem["keyframes"] = [
+      { property: "scaleXPermille", frame: 0, value: 500 },
+      { property: "scaleXPermille", frame: 30, value: 1_000 },
+    ];
+    for (const item of [
+      video({ transform: { ...transform, scaleXPermille: 500, scaleYPermille: 500 } }),
+      video({ transform: { ...transform, positionXPermille: 250 } }),
+      video({ keyframes: keyed }),
+    ]) {
+      const chain = videoItemChains(item, 1, { ...ctx, ...crop }).chains[0]!;
+      expect(chain).toContain("scale=1080:1920:force_original_aspect_ratio=decrease");
+      expect(chain).not.toContain("crop=");
+    }
+  });
+
+  test("crop still fills a full-frame layer that only fades", () => {
+    const fades: VideoItem["keyframes"] = [
+      { property: "opacityPermille", frame: 0, value: 0 },
+      { property: "opacityPermille", frame: 30, value: 1_000 },
+    ];
+    const chain = videoItemChains(video({ keyframes: fades }), 1, {
+      ...ctx,
+      W: 1080,
+      H: 1920,
+      fit: "crop",
+    }).chains[0]!;
+    expect(chain).toContain("crop=");
+  });
 });

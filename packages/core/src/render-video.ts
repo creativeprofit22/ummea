@@ -231,7 +231,8 @@ export type VideoContext = {
   last: string;
   // Grade LUT file applied to every branch, or null for no grade.
   lut: string | null;
-  // Unset or "pad" letterboxes each layer; "crop" fills the frame, keeping `focus` in view.
+  // Unset or "pad" letterboxes each layer; "crop" fills the frame, keeping `focus` in view, but
+  // only for full-frame layers: a scaled, moved or rotated layer is letterboxed whole.
   fit?: "crop" | "pad";
   focus?: Focus;
 };
@@ -281,6 +282,7 @@ function branchFilters(
   tail: readonly string[],
   ctx: VideoContext,
   startUs: number,
+  fit: VideoContext["fit"],
 ): string[] {
   const { W, H, rateText } = ctx;
   const [w, h] = branch.size ?? [W, H];
@@ -292,7 +294,7 @@ function branchFilters(
   return [
     "setpts=PTS-STARTPTS",
     ...select,
-    ...fitFilters(W, H, ctx.fit, ctx.focus),
+    ...fitFilters(W, H, fit, ctx.focus),
     ...(branch.zoom ? [branch.zoom] : []),
     "format=rgba",
     ...(ctx.lut ? [lut3d(ctx.lut)] : []),
@@ -332,6 +334,10 @@ export function videoItemChains(
     ? keyedBranches(keys, t, ctx.W, ctx.H, item.range.out.value - start, ctx.quality)
     : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
   const tail = [...(keys ? [] : unkeyedGeometryFilters(t)), ...opacityFilters(t)];
+  // Cropping an inset to the delivery shape would cut its content before it is shrunk and placed.
+  const fullFrame =
+    isDefaultGeometry(t) && !(keys ?? []).some((k) => k.property !== "opacityPermille");
+  const fit = ctx.fit === "crop" && fullFrame ? "crop" : "pad";
   // Half a frame either side, so float times never miss a boundary frame.
   const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
   const inputs: string[][] = [];
@@ -343,7 +349,7 @@ export function videoItemChains(
     const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
     const window = branchWindow(branch.frames, startUs, lenUs, at);
     chains.push(
-      `[${index + b}:v:0]${branchFilters(branch, tail, ctx, startUs).join(",")}[v${label}]`,
+      `[${index + b}:v:0]${branchFilters(branch, tail, ctx, startUs, fit).join(",")}[v${label}]`,
     );
     chains.push(
       `[${last}][v${label}]overlay=${branch.xy}:format=auto:eof_action=pass:${window}[${out}]`,
