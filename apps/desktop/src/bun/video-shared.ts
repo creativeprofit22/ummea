@@ -1,0 +1,72 @@
+// Context, schemas and small helpers shared by the video agent's tool modules.
+import { existsSync } from "node:fs";
+import type { ToolImage } from "@ummea/agent";
+import { itemAssetId, type Project, type ReadonlyStylePreset, type Sequence } from "@ummea/core";
+import { z } from "zod";
+import type { Runner } from "./analyse";
+import type { Log } from "./ffmpeg";
+import type { Journal } from "./journal";
+import type { PartError } from "./media-cache";
+
+export interface VideoToolsContext {
+  readonly journal: Journal;
+  readonly projectId: string;
+  readonly runId: string;
+  readonly appDataDir: string;
+  readonly toolsDir: string;
+  readonly cacheDir: string;
+  readonly getKey: () => Promise<string | null>;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly log: Log;
+  readonly style?: ReadonlyStylePreset;
+  readonly maxImagesPerRun?: number;
+  // Test seam: replaces FFmpeg for frame grabs and analysis.
+  readonly run?: Runner;
+}
+
+export const uuid = z.uuid();
+export const draftSource = z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() });
+export const assetSource = z.object({ kind: z.literal("asset"), assetId: uuid });
+
+export const jpegImage = async (path: string): Promise<ToolImage> => ({
+  data: Buffer.from(await Bun.file(path).bytes()).toString("base64"),
+  mimeType: "image/jpeg",
+});
+export const round2 = (n: number) => Math.round(n * 100) / 100;
+export const fps = (s: Sequence) => s.rate.numerator / s.rate.denominator;
+export const isPartError = (v: unknown): v is PartError =>
+  typeof v === "object" && v !== null && "error" in v;
+// The first line of the failure, short, so the agent can tell the user what broke.
+export const partReason = (p: PartError | undefined) => {
+  if (!p) return "unknown";
+  const line = p.message?.trim().split("\n")[0]?.slice(0, 200);
+  return line ? `${p.error}: ${line}` : p.error;
+};
+
+export const notFound = (what: string, id: string) =>
+  `No ${what} ${id}. Check the ids in read_project.`;
+
+export function pickAsset(project: Project, assetId: string) {
+  const asset = project.assets.find((a) => a.id === assetId);
+  if (!asset) throw new Error(notFound("asset", assetId));
+  if (!existsSync(asset.path))
+    throw new Error(`Media for asset ${assetId} is missing at ${asset.path}. Tell the user.`);
+  return asset;
+}
+
+// Placement of an asset on a sequence, for candidates, snapping and beats in its frames.
+export function placedItem(project: Project, assetId: string, itemId: string) {
+  for (const sequence of project.sequences) {
+    for (const track of sequence.tracks) {
+      const item = track.items.find((i) => i.id === itemId);
+      if (!item) continue;
+      if ((item.kind !== "video" && item.kind !== "audio") || itemAssetId(item) !== assetId)
+        throw new Error(
+          `Item ${itemId} does not show asset ${assetId}. Pass a video or audio item placing it.`,
+        );
+      return { sequence, item };
+    }
+  }
+  throw new Error(notFound("item", itemId));
+}
+export type PlacedItem = ReturnType<typeof placedItem>;

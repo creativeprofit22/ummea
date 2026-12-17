@@ -20,7 +20,7 @@ import {
   round2,
   uuid,
   type VideoToolsContext,
-} from "./video-tools";
+} from "./video-shared";
 
 const MAX_IMAGES_PER_CALL = 6;
 const MAX_IMAGES_PER_RUN = 20;
@@ -60,7 +60,6 @@ export interface ViewFramesDeps {
   readonly load: () => { project: Project };
 }
 
-// Schemas are built per call, not at module load: this module and video-tools import each other.
 export function createViewFramesTool(
   ctx: VideoToolsContext,
   { analyse, draft, load }: ViewFramesDeps,

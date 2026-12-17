@@ -44,7 +44,7 @@ import { elapsed, toolsFor } from "./ffmpeg";
 import { CACHE_FILES } from "./media-cache";
 import { prepareStretch } from "./render-stretch";
 import type { ViewFramesDeps } from "./frame-tools";
-import { isPartError, partReason, pickAsset, type VideoToolsContext } from "./video-tools";
+import { isPartError, partReason, pickAsset, type VideoToolsContext } from "./video-shared";
 
 const MAX_MEASURED = 16;
 const MAX_SCORE_SOUNDS = 16;
