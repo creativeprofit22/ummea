@@ -109,7 +109,7 @@ async function probeAll(
   return media;
 }
 
-// Only exports read style.motion; drafts skip blur, which is why draftName leaves motion out.
+// Only exports read style.motion; drafts skip blur, which is why motion is in NOT_IN_DRAFTS.
 export function motionBlurFor(
   options: Pick<RenderOptions, "motionBlur" | "quality">,
   style: ReadonlyStylePreset,

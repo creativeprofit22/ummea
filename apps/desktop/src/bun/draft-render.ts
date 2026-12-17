@@ -45,21 +45,25 @@ const DRAFT_RECIPE = [
   STRETCH_RECIPE_VERSION,
 ] as const;
 
+// Style groups a draft never reads: pacing and caption are baked into timeline commands, and only
+// exports read motion (drafts render without blur). Every other group, including new ones, is keyed.
+export const NOT_IN_DRAFTS: readonly string[] = ["pacing", "caption", "motion"];
+
+// Sorted keys, so two equal styles built in a different order share a draft.
+function canonical(_key: string, value: unknown) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  const entries = Object.entries(value as Record<string, unknown>);
+  return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
 export function draftName(
   revision: number,
   sequenceId: string,
   style: ReadonlyStylePreset,
   recipe: readonly unknown[] = DRAFT_RECIPE,
 ) {
-  const key = JSON.stringify([
-    ...recipe,
-    style.mix,
-    style.type,
-    style.captionLook,
-    style.colour.palette,
-    style.colour.grade,
-    style.layout,
-  ]);
+  const read = Object.entries(style).filter(([group]) => !NOT_IN_DRAFTS.includes(group));
+  const key = JSON.stringify([...recipe, Object.fromEntries(read)], canonical);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
   return `r${revision}-${sequenceId}-${hash}`;
 }

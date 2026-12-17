@@ -18,7 +18,7 @@ import {
   type Sequence,
   stylePresetSchema,
 } from "@ummea/core";
-import { createDraftRenderer, draftName } from "./draft-render";
+import { NOT_IN_DRAFTS, createDraftRenderer, draftName } from "./draft-render";
 import type { Snapshot } from "./journal";
 import * as renderModule from "./render";
 
@@ -184,10 +184,6 @@ test("with no explicit style, the project's look names the draft and styles the 
   expect(styles).toEqual([DEFAULT_STYLE_PRESET, lookPreset("punch")]);
 });
 
-// Style groups a draft render never reads: pacing and caption are baked into the timeline's commands;
-// motion is read only by exports (drafts render without motion blur, guarded below).
-const BAKED_INTO_COMMANDS = ["pacing", "caption", "motion"];
-
 test("a motion blur change keeps the draft name, and the draft render uses no motion blur", async () => {
   const blurred = resolveStylePreset({
     motion: { blurSamples: DEFAULT_STYLE_PRESET.motion.blurSamples + 7 },
@@ -222,7 +218,7 @@ test("a motion blur change keeps the draft name, and the draft render uses no mo
   expect(renderModule.motionBlurFor({ quality: "export" }, blurred)).not.toEqual(NO_MOTION_BLUR);
 });
 
-test("every style group is in the draft name or baked into commands", () => {
+test("every style group is in the draft name unless listed in NOT_IN_DRAFTS", () => {
   const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);
   for (const key of Object.keys(stylePresetSchema.shape)) {
     const group = DEFAULT_STYLE_PRESET[key as keyof ReadonlyStylePreset] as Record<string, unknown>;
@@ -231,13 +227,10 @@ test("every style group is in the draft name or baked into commands", () => {
       const probe = { ...DEFAULT_STYLE_PRESET, [key]: { ...group, [field]: "__probe__" } };
       return draftName(1, "seq", probe as unknown as ReadonlyStylePreset) !== base;
     });
-    const where = `add "${key}" to draftName in apps/desktop/src/bun/draft-render.ts, or to BAKED_INTO_COMMANDS in apps/desktop/src/bun/draft-render.test.ts`;
-    if (BAKED_INTO_COMMANDS.includes(key)) {
+    if (NOT_IN_DRAFTS.includes(key)) {
       expect(hashed, `style group "${key}" is listed as baked but draftName reads it`).toEqual([]);
     } else {
-      expect(hashed, `style group "${key}" is not fully in the draft cache key: ${where}`).toEqual(
-        fields,
-      );
+      expect(hashed, `style group "${key}" is not fully in the draft cache key`).toEqual(fields);
     }
   }
 });
@@ -272,4 +265,31 @@ test("a stretch engine or stretch recipe change gives a new draft name", () => {
   ];
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, engine)).not.toBe(name);
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, version)).not.toBe(name);
+});
+
+// Regression: draftName used to list the groups it hashed, so each new group served stale drafts.
+test("a style group draftName has never heard of still changes the draft name", () => {
+  const extra = {
+    ...DEFAULT_STYLE_PRESET,
+    sparkle: { amount: 1 },
+  } as unknown as ReadonlyStylePreset;
+  const more = {
+    ...DEFAULT_STYLE_PRESET,
+    sparkle: { amount: 2 },
+  } as unknown as ReadonlyStylePreset;
+  const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);
+  expect(draftName(1, "seq", extra)).not.toBe(base);
+  expect(draftName(1, "seq", more)).not.toBe(draftName(1, "seq", extra));
+  const nested = {
+    ...DEFAULT_STYLE_PRESET,
+    colour: { ...DEFAULT_STYLE_PRESET.colour, shadow: {} },
+  };
+  expect(draftName(1, "seq", nested as unknown as ReadonlyStylePreset)).not.toBe(base);
+});
+
+test("the same style built in a different key order shares a draft", () => {
+  const reversed = Object.fromEntries(Object.entries(DEFAULT_STYLE_PRESET).reverse());
+  expect(draftName(1, "seq", reversed as unknown as ReadonlyStylePreset)).toBe(
+    draftName(1, "seq", DEFAULT_STYLE_PRESET),
+  );
 });
