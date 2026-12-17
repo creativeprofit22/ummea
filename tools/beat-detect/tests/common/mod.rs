@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// Runtime folder (with `models/` and optionally `cuda/`) built by `bun scripts/bootstrap-beats.ts`.
-/// `UMMEA_BEAT_RUNTIME_DIR` overrides the default `<repo>/.gg/tools/beat-detect`.
+/// `UMMEA_BEAT_DIR` (as in the app) overrides the default `<repo>/.gg/tools/beat-detect`.
 pub fn runtime_dir() -> PathBuf {
-    std::env::var_os("UMMEA_BEAT_RUNTIME_DIR")
+    std::env::var_os("UMMEA_BEAT_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| repo_root().join(".gg/tools/beat-detect"))
 }
@@ -17,19 +17,21 @@ pub fn models_dir() -> PathBuf {
     for file in ["mel_spectrogram.onnx", "beat_this.onnx"] {
         assert!(
             models.join(file).is_file(),
-            "{} is missing. Run `bun scripts/bootstrap-beats.ts` (or set UMMEA_BEAT_RUNTIME_DIR).",
+            "{} is missing. Run `bun scripts/bootstrap-beats.ts` (or set UMMEA_BEAT_DIR).",
             models.join(file).display()
         );
     }
     models
 }
 
-/// The `cuda/` GPU pack folder; fails the test when it is missing.
+/// The GPU pack folder (`UMMEA_BEAT_CUDA_DIR`, else `<runtime>/cuda`); fails the test when missing.
 pub fn cuda_dir() -> PathBuf {
-    let cuda = runtime_dir().join("cuda");
+    let cuda = std::env::var_os("UMMEA_BEAT_CUDA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| runtime_dir().join("cuda"));
     assert!(
         cuda.join("onnxruntime.dll").is_file(),
-        "{} has no GPU pack. Run `bun scripts/bootstrap-beats.ts --cuda` (or set UMMEA_BEAT_RUNTIME_DIR).",
+        "{} has no GPU pack. Run `bun scripts/bootstrap-beats.ts --cuda` (or set UMMEA_BEAT_CUDA_DIR).",
         cuda.display()
     );
     cuda
