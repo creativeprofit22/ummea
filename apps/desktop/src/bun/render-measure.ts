@@ -104,6 +104,8 @@ export async function measure(
         result = await measurePass(plan, tools, options, passes, gains, undefined);
       }
       if (!result?.windows) {
+        // Tap unreadable or its graph failed: the render ships with an uncalibrated duck.
+        if (ducks.length) notes.push("Ducking not calibrated: the level tap could not be read.");
         dips = [];
         break;
       }

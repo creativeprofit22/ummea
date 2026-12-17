@@ -1,9 +1,10 @@
 // Calibrated ducking end to end: a quiet voice still dips the music by the asked depth.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, type Project, type Track } from "@ummea/core";
+import * as ffmpeg from "./ffmpeg";
 import { runFfmpeg } from "./ffmpeg";
 import { render } from "./render";
 import { resolveTools } from "./toolchain";
@@ -118,4 +119,25 @@ test("no speech over the music is a note, not an error", async () => {
     log: () => {},
   });
   expect(result.notes).toEqual(["Ducking not measured: no speech over music."]);
+}, 60_000);
+
+test("an unreadable ducking tap is a note, not an error", async () => {
+  const real = ffmpeg.runFfmpeg;
+  // Each measure pass deletes its tap file once written, so reading it fails.
+  const spy = spyOn(ffmpeg, "runFfmpeg").mockImplementation(async (exe, args, options) => {
+    await real(exe, args, options);
+    if (options.label?.startsWith("loudness measure"))
+      for (const arg of args) if (arg.endsWith(".f32")) rmSync(arg, { force: true });
+  });
+  try {
+    const result = await render(project(14), id(10), {
+      quality: "draft",
+      outPath: join(dir, "untapped.mp4"),
+      toolsDir,
+      log: () => {},
+    });
+    expect(result.notes).toEqual(["Ducking not calibrated: the level tap could not be read."]);
+  } finally {
+    spy.mockRestore();
+  }
 }, 60_000);
