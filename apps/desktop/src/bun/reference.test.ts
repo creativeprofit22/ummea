@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "@ummea/core";
+import type { Runner } from "./analyse";
 import { runFfmpeg } from "./ffmpeg";
 import {
   kmeansLab,
@@ -15,11 +16,72 @@ import {
   shotLengths,
   shotStats,
   type Lab,
+  type Swatch,
 } from "./reference";
 import { resolveTools, type Tools } from "./toolchain";
 
 const deltaE = (a: Lab, b: Lab) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const FRAME = 1 / 25;
+
+// Worst nearest-match ΔE76 over both directions: every swatch in a has a partner in b, and back.
+const worstPair = (a: Swatch[], b: Swatch[]) => {
+  const oneWay = (x: Swatch[], y: Swatch[]) =>
+    Math.max(0, ...x.map((s) => Math.min(...y.map((t) => deltaE(s.lab, t.lab)))));
+  return Math.max(oneWay(a, b), oneWay(b, a));
+};
+
+// 64x64 frames with many saturated colours: colour bars, a hue sweep and blended edges.
+function syntheticFrames(): Uint8Array {
+  const side = 64;
+  const bars = [
+    [191, 191, 191],
+    [191, 191, 0],
+    [0, 191, 191],
+    [0, 191, 0],
+    [191, 0, 191],
+    [191, 0, 0],
+    [0, 0, 191],
+  ];
+  const hue = (h: number, v: number) => {
+    const f = (n: number) => {
+      const k = (n + h * 6) % 6;
+      return Math.round(v * 255 * (1 - Math.max(0, Math.min(k, 4 - k, 1))));
+    };
+    return [f(5), f(3), f(1)];
+  };
+  const frames: number[] = [];
+  for (let f = 0; f < 12; f++) {
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        let px: number[];
+        if (f % 3 === 0) {
+          const pos = ((x + f) * bars.length) / side;
+          const i = Math.floor(pos) % bars.length;
+          const j = (i + 1) % bars.length;
+          const t = Math.max(0, (pos % 1) - 0.8) * 5;
+          px =
+            y < 48
+              ? bars[i]!.map((c, n) => Math.round(c * (1 - t) + bars[j]![n]! * t))
+              : [16, 16, 16];
+        } else if (f % 3 === 1) {
+          px = hue(((x + f * 5) % side) / side, 0.4 + (0.6 * y) / side);
+        } else {
+          const r = Math.hypot(x - 32, y - 32);
+          px = r < 12 + f ? hue((f / 12 + r / 80) % 1, 1) : [32 + y * 2, 32 + x, 200 - x - y];
+        }
+        frames.push(...px);
+      }
+    }
+  }
+  return Uint8Array.from(frames);
+}
+
+// ±2 per channel from a fixed seed, so the "slightly changed copy" is the same every run.
+function nudged(rgb: Uint8Array): Uint8Array {
+  let state = 12345;
+  const next = () => (state = (Math.imul(state, 1103515245) + 12345) >>> 0);
+  return rgb.map((v) => Math.max(0, Math.min(255, v + ((next() >>> 16) % 5) - 2)));
+}
 
 test("parses pts_time from metadata=print lines only", () => {
   const stderr = [
@@ -57,6 +119,15 @@ test("k-means is deterministic and stops at the number of distinct colours", () 
     ["#0000ff", 0.25],
   ]);
   expect(kmeansLab(samplePixels(rgb))).toEqual(swatches);
+});
+
+test("swatches from frames and a slightly noisy copy pair up within ΔE76 5", () => {
+  const rgb = syntheticFrames();
+  const a = kmeansLab(samplePixels(rgb));
+  const b = kmeansLab(samplePixels(nudged(rgb)));
+  expect(a).toHaveLength(6);
+  expect(b).toHaveLength(6);
+  expect(worstPair(a, b)).toBeLessThan(5);
 });
 
 test("motion energy skips frame pairs across a cut", () => {
@@ -97,12 +168,13 @@ describe("reference measurements with the pinned FFmpeg", () => {
   let cuts: string;
   let twoColour: string;
   let moving: string;
+  let colourful: string;
   let cutsFirst: Awaited<ReturnType<typeof measure>>;
 
   beforeAll(async () => {
     tools = await resolveTools(DEFAULT_BUILD, toolsDir);
     dir = mkdtempSync(join(tmpdir(), "ummea-reference-"));
-    [cuts, twoColour, moving] = await Promise.all([
+    [cuts, twoColour, moving, colourful] = await Promise.all([
       clip("cuts.mp4", [
         `color=c=black:${size}:d=1`,
         `color=c=white:${size}:d=2`,
@@ -112,6 +184,11 @@ describe("reference measurements with the pinned FFmpeg", () => {
       clip("two.mp4", [`color=c=red:${size}:d=2`, `color=c=blue:${size}:d=2`]),
       clip("moving.mp4", [
         "life=s=160x90:r=25:ratio=0.5:mold=0:death_color=black:life_color=white,trim=duration=2",
+      ]),
+      clip("colourful.mp4", [
+        "testsrc2=s=480x270:r=25:d=1",
+        "smptebars=s=480x270:r=25:d=1",
+        "mandelbrot=s=480x270:r=25,trim=duration=1",
       ]),
     ]);
   }, 300_000);
@@ -138,6 +215,23 @@ describe("reference measurements with the pinned FFmpeg", () => {
   test("still shots are calm and a busy clip is high energy", async () => {
     expect(cutsFirst.energy.level).toBe("calm");
     expect((await measure(moving, 2)).energy.level).toBe("high");
+  });
+
+  test("a 320-wide shrink before sampling keeps the swatches within ΔE76 5", async () => {
+    const shrink: Runner = (exe, args, options) =>
+      runFfmpeg(
+        exe,
+        args.map((a) => a.replace("[0:V:0]split=2", "[0:V:0]scale=320:-2,split=2")),
+        options,
+      );
+    const plain = await measure(colourful, 3);
+    const small = await measureReference(tools.ffmpeg, colourful, {
+      durationS: 3,
+      tmpDir: dir,
+      run: shrink,
+    });
+    expect(plain.swatches.length).toBeGreaterThan(3);
+    expect(worstPair(plain.swatches, small.swatches)).toBeLessThan(5);
   });
 
   test("two runs give identical output", async () => {

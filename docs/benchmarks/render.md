@@ -502,3 +502,47 @@ compare: MISMATCH (swatch #6ecab6 nearest ΔE76 30.11; swatch #7cb409 nearest Δ
 Cuts and energy match; four of six swatches do not. Diagnosed 2026-12-17 (pinned FFmpeg 8.1.2, 60 s fixture): GPU decode without the shrink (`-hwaccel cuda -hwaccel_output_format cuda`, then `hwdownload,format=nv12`) gives byte-identical 64x64 frames and `--compare` says match. A CPU `scale=320:-2` before the split gives the same kind of swatch misses (ΔE76 23–30) though it moves pixels by only about 1/255 on average, so the swatch clustering (`kmeansLab` in `apps/desktop/src/bun/reference.ts`) is unstable, not the GPU.
 
 **Decision: no-go for now.** cuda is faster (tested row) and uses far less CPU time, but the 320-wide shrink plus unstable swatch clustering changes the swatches, so measurements would change. Follow-up in LOOK-R2, LOOK-9 and MEDIA-5.
+
+## LOOK-9: stable reference swatches
+
+`kmeansLab` now seeds from Wu boxes and runs weighted k-means in Lab over unique colours (docs/research/look.md "Stable swatches"). [`reference.json`](../../.gg/bench/reference.json) rerun on the LOOK-7 fixture. Recorded 2026-12-17. Output as printed:
+
+```text
+**reference and ffmpeg-pass score the same on referenceMs: any difference is under 16% (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.99 s | ⚪ about even |
+| reference-60s-1920x1080 | 2.99 s | ⚪ about even (ffmpeg-pass 2.93 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 3.05 s | 3.12 s |
+| CPU time | 22 s | 22 s |
+| Peak memory | 190 MB | 190 MB |
+
+Stopped after 10 of 10 runs.
+15 runs re-done because the machine was busy.
+```
+
+Time change: LOOK-7 was "not sure" against `ffmpeg-pass`; now the full measurement is about even with the FFmpeg pass alone (tested row), so the swatch maths adds no measurable time.
+
+`bun scripts/reference-bench.ts --compare` (GTX 1080), as printed:
+
+```text
+cpu: 9 cuts [7, 10, 21, 23, 28, 29.5, 39, 43, 55]
+cpu: swatches #589487 0.354, #1cbc08 0.192, #cd4bde 0.174, #e01205 0.104, #e9ea03 0.089, #1504ef 0.087
+cpu: energy calm (meanDiff 1.5)
+cuda: 9 cuts [7, 10, 21, 23, 28, 29.5, 39, 43, 55]
+cuda: swatches #589487 0.354, #1eba08 0.194, #cb4bdd 0.173, #e01205 0.104, #e9ea03 0.088, #1405f0 0.087
+cuda: energy calm (meanDiff 1.53)
+compare: match
+```

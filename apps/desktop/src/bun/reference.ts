@@ -7,7 +7,7 @@ import type { Runner } from "./analyse";
 import { runFfmpeg, type Log } from "./ffmpeg";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 1;
+export const REFERENCE_VERSION = 2;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -17,8 +17,9 @@ const MAX_RATE = 4;
 const MAX_FRAMES = 1200;
 const MAX_PIXELS = 60_000;
 const SWATCHES = 6;
-const KMEANS_ITERATIONS = 20;
-const KMEANS_SEED = 0x7e7e;
+const KMEANS_MAX_ROUNDS = 30;
+// Wu histogram: 5 bits per channel, plus a zero row so prefix sums need no bounds checks.
+const WU_SIDE = 33;
 // ummea defaults for mean |ΔL*| between sampled frames: taste, not standards; overridable later.
 const CALM_MAX = 3;
 const HIGH_MIN = 12;
@@ -110,17 +111,6 @@ export function rgbToLab(r: number, g: number, b: number): Lab {
 const lightness = (r: number, g: number, b: number) =>
   116 * labF(0.2126729 * LINEAR[r]! + 0.7151522 * LINEAR[g]! + 0.072175 * LINEAR[b]!) - 16;
 
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 // Sampled pixels: Lab triples plus their sRGB bytes, in a fixed stride order.
 export type Pixels = { lab: Float64Array; rgb: Uint8Array; count: number };
 
@@ -138,60 +128,152 @@ export function samplePixels(rgb: Uint8Array, max = MAX_PIXELS): Pixels {
   return { lab, rgb: out, count };
 }
 
-const dist2 = (lab: Float64Array, i: number, c: Float64Array, j: number) => {
-  const dL = lab[i * 3]! - c[j * 3]!;
-  const da = lab[i * 3 + 1]! - c[j * 3 + 1]!;
-  const db = lab[i * 3 + 2]! - c[j * 3 + 2]!;
-  return dL * dL + da * da + db * db;
-};
-
 const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0");
 
-// k-means++: each next centre is a pixel picked with odds proportional to its squared distance.
-function seedCentres(lab: Float64Array, count: number, k: number, rand: () => number) {
-  const centres = new Float64Array(k * 3);
-  const near = new Float64Array(count).fill(Infinity);
-  let used = 0;
-  let pick = Math.floor(rand() * count);
-  while (used < k) {
-    centres.set(lab.subarray(pick * 3, pick * 3 + 3), used * 3);
-    used++;
-    const sum = updateNearest(lab, count, centres, used - 1, near);
-    // Every pixel already sits on a centre: fewer colours than k.
-    if (sum === 0 || used === k) break;
-    pick = weightedPick(near, rand() * sum);
-  }
-  return { centres, used };
-}
+// Unique sRGB colours sorted by packed value, with pixel counts and Lab.
+type Histogram = { rgb: Uint8Array; lab: Float64Array; counts: Float64Array; size: number };
 
-function updateNearest(
-  lab: Float64Array,
-  count: number,
-  centres: Float64Array,
-  j: number,
-  near: Float64Array,
-) {
-  let sum = 0;
+export function colourHistogram({ rgb, count }: Pixels): Histogram {
+  const keys = new Uint32Array(count);
+  for (let i = 0; i < count; i++)
+    keys[i] = (rgb[i * 3]! << 16) | (rgb[i * 3 + 1]! << 8) | rgb[i * 3 + 2]!;
+  keys.sort();
+  const out = {
+    rgb: new Uint8Array(count * 3),
+    lab: new Float64Array(count * 3),
+    counts: new Float64Array(count),
+    size: 0,
+  };
   for (let i = 0; i < count; i++) {
-    near[i] = Math.min(near[i]!, dist2(lab, i, centres, j));
-    sum += near[i]!;
+    if (i > 0 && keys[i] === keys[i - 1]) {
+      out.counts[out.size - 1]!++;
+      continue;
+    }
+    const key = keys[i]!;
+    const r = key >>> 16;
+    const g = (key >>> 8) & 255;
+    const b = key & 255;
+    out.rgb.set([r, g, b], out.size * 3);
+    out.lab.set(rgbToLab(r, g, b), out.size * 3);
+    out.counts[out.size++] = 1;
   }
-  return sum;
+  return out;
 }
 
-function weightedPick(near: Float64Array, target: number) {
-  for (let i = 0; i < near.length; i++) {
-    target -= near[i]!;
-    if (target < 0 && near[i]! > 0) return i;
+// Wu (1991) colour quantiser, written from the paper: cumulative moments over a 32³ grid,
+// then repeatedly split the box with the largest variance at the cut that lowers it most.
+// Box: [r0, r1, g0, g1, b0, b1], lower bounds exclusive, upper inclusive, in grid units.
+type Box = number[];
+type Moments = Float64Array[]; // weight, r, g, b sums, sum of squares
+
+const wuIndex = (r: number, g: number, b: number) => (r * WU_SIDE + g) * WU_SIDE + b;
+
+function wuMoments(hist: Histogram): Moments {
+  const m = Array.from({ length: 5 }, () => new Float64Array(WU_SIDE ** 3));
+  for (let i = 0; i < hist.size; i++) {
+    const [r, g, b] = [hist.rgb[i * 3]!, hist.rgb[i * 3 + 1]!, hist.rgb[i * 3 + 2]!];
+    const at = wuIndex((r >> 3) + 1, (g >> 3) + 1, (b >> 3) + 1);
+    const w = hist.counts[i]!;
+    m[0]![at]! += w;
+    m[1]![at]! += w * r;
+    m[2]![at]! += w * g;
+    m[3]![at]! += w * b;
+    m[4]![at]! += w * (r * r + g * g + b * b);
   }
-  return near.length - 1;
+  // 3D prefix sums: one pass per axis.
+  const step = [WU_SIDE * WU_SIDE, WU_SIDE, 1];
+  for (const arr of m) {
+    for (const s of step) {
+      for (let i = 0; i < arr.length; i++)
+        if (Math.floor(i / s) % WU_SIDE > 0) arr[i]! += arr[i - s]!;
+    }
+  }
+  return m;
 }
 
-function nearestCentre(lab: Float64Array, i: number, centres: Float64Array, used: number) {
+// Sum of one moment inside a box, by inclusion-exclusion on the prefix sums.
+function boxSum(box: Box, m: Float64Array) {
+  const [r0, r1, g0, g1, b0, b1] = box as [number, number, number, number, number, number];
+  return (
+    m[wuIndex(r1, g1, b1)]! -
+    m[wuIndex(r1, g1, b0)]! -
+    m[wuIndex(r1, g0, b1)]! +
+    m[wuIndex(r1, g0, b0)]! -
+    m[wuIndex(r0, g1, b1)]! +
+    m[wuIndex(r0, g1, b0)]! +
+    m[wuIndex(r0, g0, b1)]! -
+    m[wuIndex(r0, g0, b0)]!
+  );
+}
+
+const boxStats = (box: Box, m: Moments) => m.map((arr) => boxSum(box, arr));
+
+// Weighted squared distance of a box's colours to their mean; single-cell boxes can't split.
+function boxVariance(box: Box, m: Moments) {
+  if (box[1]! - box[0]! + box[3]! - box[2]! + box[5]! - box[4]! <= 3) return 0;
+  const [w, r, g, b, sq] = boxStats(box, m) as [number, number, number, number, number];
+  return w > 0 ? sq - (r * r + g * g + b * b) / w : 0;
+}
+
+// Best cut over all three axes, or null when every cut leaves one side empty. Ties: lower axis, lower cut.
+function bestCut(box: Box, m: Moments): [Box, Box] | null {
+  const whole = boxStats(box, m);
+  let best = 0;
+  let split: [Box, Box] | null = null;
+  for (let axis = 0; axis < 3; axis++) {
+    for (let cut = box[axis * 2]! + 1; cut < box[axis * 2 + 1]!; cut++) {
+      const low = [...box];
+      low[axis * 2 + 1] = cut;
+      const [w, r, g, b] = boxStats(low, m) as [number, number, number, number];
+      const ow = whole[0]! - w;
+      if (w === 0 || ow === 0) continue;
+      const or = whole[1]! - r;
+      const og = whole[2]! - g;
+      const ob = whole[3]! - b;
+      const score = (r * r + g * g + b * b) / w + (or * or + og * og + ob * ob) / ow;
+      if (score > best) {
+        best = score;
+        const high = [...box];
+        high[axis * 2] = cut;
+        split = [low, high];
+      }
+    }
+  }
+  return split;
+}
+
+export function wuBoxes(hist: Histogram, k: number): Lab[] {
+  const m = wuMoments(hist);
+  const boxes: Box[] = [[0, 32, 0, 32, 0, 32]];
+  const variance = [boxVariance(boxes[0]!, m)];
+  while (boxes.length < k) {
+    let next = -1;
+    for (let j = 0; j < boxes.length; j++)
+      if (variance[j]! > 0 && (next < 0 || variance[j]! > variance[next]!)) next = j;
+    if (next < 0) break;
+    const split = bestCut(boxes[next]!, m);
+    if (!split) {
+      variance[next] = 0;
+      continue;
+    }
+    boxes[next] = split[0];
+    boxes.push(split[1]);
+    variance[next] = boxVariance(split[0], m);
+    variance.push(boxVariance(split[1], m));
+  }
+  return boxes.map((box) => {
+    const [w, r, g, b] = boxStats(box, m) as [number, number, number, number];
+    return rgbToLab(Math.round(r / w), Math.round(g / w), Math.round(b / w));
+  });
+}
+
+function nearestCentre(lab: Float64Array, i: number, centres: Lab[]) {
   let best = 0;
   let bestD = Infinity;
-  for (let j = 0; j < used; j++) {
-    const d = dist2(lab, i, centres, j);
+  for (let j = 0; j < centres.length; j++) {
+    const c = centres[j]!;
+    const d =
+      (lab[i * 3]! - c[0]) ** 2 + (lab[i * 3 + 1]! - c[1]) ** 2 + (lab[i * 3 + 2]! - c[2]) ** 2;
     if (d < bestD) {
       bestD = d;
       best = j;
@@ -200,64 +282,51 @@ function nearestCentre(lab: Float64Array, i: number, centres: Float64Array, used
   return best;
 }
 
-// Per cluster: Lab sums in slots 0-2, sRGB sums in slots 3-5, plus pixel counts.
-type Clusters = { sums: Float64Array; sizes: Int32Array };
-
-function assignAndSum(
-  { lab, rgb, count }: Pixels,
-  centres: Float64Array,
-  used: number,
-  out: Clusters,
-) {
-  const { sums, sizes } = out;
-  sums.fill(0);
-  sizes.fill(0);
-  for (let i = 0; i < count; i++) {
-    const j = nearestCentre(lab, i, centres, used);
-    sizes[j]!++;
-    for (let c = 0; c < 3; c++) {
-      sums[j * 6 + c]! += lab[i * 3 + c]!;
-      sums[j * 6 + 3 + c]! += rgb[i * 3 + c]!;
-    }
-  }
-}
-
-// Empty clusters keep their old centre.
-function moveCentres(centres: Float64Array, { sums, sizes }: Clusters) {
-  for (let j = 0; j < sizes.length; j++) {
-    if (sizes[j]! === 0) continue;
-    for (let c = 0; c < 3; c++) centres[j * 3 + c] = sums[j * 6 + c]! / sizes[j]!;
-  }
-}
-
-function toSwatch({ sums, sizes }: Clusters, j: number, count: number): Swatch {
-  const n = sizes[j]!;
-  const mean = (c: number) => sums[j * 6 + c]! / n;
-  return {
-    hex: `#${hex(mean(3))}${hex(mean(4))}${hex(mean(5))}`,
-    share: round(n / count, 3),
-    lab: [round(mean(0), 1), round(mean(1), 1), round(mean(2), 1)],
-  };
-}
-
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 // Biggest share first; ties by hex so the order never depends on cluster numbering.
 const bySwatchOrder = (a: Swatch, b: Swatch) => b.share - a.share || compareText(a.hex, b.hex);
 
-// k-means in Lab with k-means++ seeding from a fixed seed and a fixed iteration count.
+// Swatches (docs/research/look.md "Stable swatches"): Wu boxes as seeds, then weighted k-means
+// in Lab over unique colours until nothing moves or 30 rounds. No random numbers.
 export function kmeansLab(pixels: Pixels, k = SWATCHES): Swatch[] {
   if (pixels.count === 0) return [];
-  const { centres, used } = seedCentres(pixels.lab, pixels.count, k, mulberry32(KMEANS_SEED));
-  const clusters: Clusters = { sums: new Float64Array(used * 6), sizes: new Int32Array(used) };
-  assignAndSum(pixels, centres, used, clusters);
-  for (let iter = 0; iter < KMEANS_ITERATIONS; iter++) {
-    moveCentres(centres, clusters);
-    assignAndSum(pixels, centres, used, clusters);
+  const hist = colourHistogram(pixels);
+  const centres = wuBoxes(hist, k);
+  const owner = new Int32Array(hist.size).fill(-1);
+  // Per cluster: Lab sums in slots 0-2, sRGB sums in slots 3-5, then weight.
+  const sums = new Float64Array(centres.length * 7);
+  for (let round = 0; round < KMEANS_MAX_ROUNDS; round++) {
+    let moved = false;
+    sums.fill(0);
+    for (let i = 0; i < hist.size; i++) {
+      const j = nearestCentre(hist.lab, i, centres);
+      if (j !== owner[i]) moved = true;
+      owner[i] = j;
+      const w = hist.counts[i]!;
+      for (let c = 0; c < 3; c++) {
+        sums[j * 7 + c]! += w * hist.lab[i * 3 + c]!;
+        sums[j * 7 + 3 + c]! += w * hist.rgb[i * 3 + c]!;
+      }
+      sums[j * 7 + 6]! += w;
+    }
+    if (!moved) break;
+    // Empty clusters keep their old centre; they are dropped below.
+    centres.forEach((centre, j) => {
+      const n = sums[j * 7 + 6]!;
+      if (n > 0) for (let c = 0; c < 3; c++) centre[c] = sums[j * 7 + c]! / n;
+    });
   }
   const swatches: Swatch[] = [];
-  for (let j = 0; j < used; j++) {
-    if (clusters.sizes[j]! > 0) swatches.push(toSwatch(clusters, j, pixels.count));
+  for (let j = 0; j < centres.length; j++) {
+    const n = sums[j * 7 + 6]!;
+    if (n === 0) continue;
+    const mean = (c: number) => sums[j * 7 + c]! / n;
+    swatches.push({
+      hex: `#${hex(mean(3))}${hex(mean(4))}${hex(mean(5))}`,
+      share: round(n / pixels.count, 3),
+      lab: [round(mean(0), 1), round(mean(1), 1), round(mean(2), 1)],
+    });
   }
   return swatches.sort(bySwatchOrder);
 }
