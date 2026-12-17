@@ -122,6 +122,8 @@ export {
   alignScript,
   alignScriptTokens,
   cutCandidates,
+  cutItemFrame,
+  cutItemSourceFrame,
   detectFillerRanges,
   findCandidates,
   findPauses,

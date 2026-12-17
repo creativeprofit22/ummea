@@ -4,12 +4,15 @@ import { join } from "node:path";
 import { defineTool, type AgentTool } from "@ummea/agent";
 import {
   cutCandidates,
+  cutItemFrame,
+  cutItemSourceFrame,
   detectFillerRanges,
   findCandidates,
   framesToSeconds,
   planSpeechSnap,
   summarizeFillers,
   toSpeechWords,
+  type CutItem,
   type Project,
   type TranscriptWord,
 } from "@ummea/core";
@@ -34,6 +37,15 @@ const MAX_SNAP_FRAMES = 100;
 
 type Deps = Pick<ViewFramesDeps, "analyse"> & { load: () => { project: Project } };
 
+function cutItem({ item }: PlacedItem): CutItem {
+  return {
+    in: item.range.in.value,
+    out: item.range.out.value,
+    sourceIn: item.sourceIn.value,
+    timeRatio: item.kind === "audio" ? (item.timeRatio ?? 1) : 1,
+  };
+}
+
 function cutAdvice(
   words: readonly TranscriptWord[],
   args: { fromS: number; candidates?: boolean; snapFrames?: number[] },
@@ -46,16 +58,11 @@ function cutAdvice(
     const inWindow = (startS: number) => startS >= args.fromS && startS < toS;
     let rows: string[];
     if (placed) {
-      const { sequence, item } = placed;
+      const { sequence } = placed;
       const rate = sequence.rate;
-      const range = {
-        in: item.range.in.value,
-        out: item.range.out.value,
-        sourceIn: item.sourceIn.value,
-      };
-      const shift = (range.in - range.sourceIn) / (rate.numerator / rate.denominator);
+      const range = cutItem(placed);
       rows = cutCandidates(words, { rate, item: range })
-        .filter((c) => inWindow(framesToSeconds(c.startFrame, rate) - shift))
+        .filter((c) => inWindow(framesToSeconds(cutItemSourceFrame(range, c.startFrame), rate)))
         .map((c) => `${c.kind} f${c.startFrame}-f${c.endFrame}${c.text ? ` "${c.text}"` : ""}`);
       out.push(
         `Candidates (advice; nothing is cut), sequence ${sequence.id} frames as rippleDelete startFrame-endFrame:`,
@@ -80,13 +87,13 @@ function cutAdvice(
     );
   }
   if (args.snapFrames && placed) {
-    const { sequence, item } = placed;
-    const shift = item.range.in.value - item.sourceIn.value;
+    const { sequence } = placed;
+    const range = cutItem(placed);
     const cuts = args.snapFrames.map((frame) => ({
       id: `f${frame}`,
-      frame: frame - shift,
-      minFrame: item.range.in.value - shift,
-      maxFrame: item.range.out.value - shift,
+      frame: cutItemSourceFrame(range, frame),
+      minFrame: range.sourceIn,
+      maxFrame: cutItemSourceFrame(range, range.out),
     }));
     const plan = planSpeechSnap(cuts, toSpeechWords(words), sequence.rate);
     out.push("Snapped (sequence frames):");
@@ -95,7 +102,7 @@ function cutAdvice(
       const left = plan.left.find((l) => l.cutId === cut.id);
       out.push(
         move
-          ? `${cut.id} → f${move.toFrame + shift} ${move.target}`
+          ? `${cut.id} → f${cutItemFrame(range, move.toFrame)} ${move.target}`
           : `${cut.id} stays (${left?.note ?? "unchanged"})`,
       );
     }

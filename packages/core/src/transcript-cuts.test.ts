@@ -496,6 +496,16 @@ describe("cutCandidates", () => {
     ]);
   });
 
+  it("maps through a stretched item's timeRatio", () => {
+    const rate = { numerator: 25, denominator: 1 };
+    const item = { in: 100, out: 400, sourceIn: 0, timeRatio: 2 };
+    expect(cutCandidates(TAKE, { rate, item })).toEqual([
+      { kind: "retake", text: "I went to the", startFrame: 100, endFrame: 166 },
+      { kind: "filler", text: "um", startFrame: 232, endFrame: 246 },
+      { kind: "pause", text: "", startFrame: 274, endFrame: 316 },
+    ]);
+  });
+
   it("drops ranges outside the item", () => {
     const rate = { numerator: 25, denominator: 1 };
     // Source frames 20..80 only: the retake starts before, the pause ends after.

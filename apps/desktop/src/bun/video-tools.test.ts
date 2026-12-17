@@ -822,6 +822,51 @@ describe("video tools", () => {
     journal.close();
   });
 
+  test("read_transcript maps candidates and snaps through a stretched audio item's timeRatio", async () => {
+    const { journal, call: direct, work } = setup();
+    const w = (text: string, startMs: number, endMs: number) => ({ text, startMs, endMs });
+    const words = [
+      w("I", 0, 200),
+      w("went", 250, 500),
+      w("to", 550, 650),
+      w("the", 700, 850),
+      w("I", 1300, 1450),
+      w("went", 1500, 1750),
+      w("to", 1800, 1900),
+      w("the", 1950, 2050),
+      w("store.", 2100, 2600),
+      w("Um,", 2650, 2900),
+      w("it", 2950, 3050),
+      w("was", 3100, 3300),
+      w("closed.", 4500, 5000),
+    ];
+    const cache = join(work, "cache", await sourceDigest(clip));
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(
+      join(cache, CACHE_FILES.transcript),
+      JSON.stringify({ languageCode: "en", speechModel: "universal-2", text: "", words }),
+    );
+    const commands = placeClip(400);
+    const audio = commands[3] as Extract<Command, { type: "addItem" }>;
+    if (audio.item.kind !== "audio") throw new Error("placeClip's second item is audio");
+    audio.item = { ...audio.item, range: { in: t(10), out: t(400) }, timeRatio: 2 };
+    expect((await direct("edit_timeline", { commands })).isError).toBeFalsy();
+    const read = await direct("read_transcript", {
+      assetId: CLIP,
+      itemId: id(31),
+      candidates: true,
+      fromS: 2.5,
+      toS: 3,
+      snapFrames: [170],
+    });
+    // Source frames 79-87 at 30 fps land at 10 + 2 * frame.
+    expect(read.content).toContain('filler f168-f184 "um"');
+    expect(read.content).not.toContain("retake");
+    expect(read.content).not.toContain("pause f");
+    expect(read.content).toContain("f170 → f168 word_start");
+    journal.close();
+  });
+
   test("analyse_music maps beats through a stretched audio item's timeRatio", async () => {
     const { journal, call: direct, work } = setup();
     const cache = join(work, "cache", await sourceDigest(clip));

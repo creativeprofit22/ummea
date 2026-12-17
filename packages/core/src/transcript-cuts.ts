@@ -152,11 +152,22 @@ export interface CutCandidate {
 }
 
 // The item placing the transcript's source: sequence frames `in`..`out`, starting at source
-// frame `sourceIn`, all at the sequence rate.
+// frame `sourceIn`, all at the sequence rate. timeRatio stretches an audio item (2 = twice as long).
 export interface CutItem {
   readonly in: number;
   readonly out: number;
   readonly sourceIn: number;
+  readonly timeRatio?: number;
+}
+
+// Source frame to the item's sequence frame, as itemFrameAt maps it.
+export function cutItemFrame(item: CutItem, sourceFrame: number): number {
+  return item.in + Math.round((sourceFrame - item.sourceIn) * (item.timeRatio ?? 1));
+}
+
+// Sequence frame back to the item's source frame.
+export function cutItemSourceFrame(item: CutItem, frame: number): number {
+  return item.sourceIn + Math.round((frame - item.in) / (item.timeRatio ?? 1));
 }
 
 // Candidates in the item's sequence frames; ranges not fully inside the item are dropped.
@@ -165,7 +176,6 @@ export function cutCandidates(
   { rate, item }: { rate: SpeechRate; item: CutItem },
 ): CutCandidate[] {
   const speech = toSpeechWords(words);
-  const shift = item.in - item.sourceIn;
   const out: CutCandidate[] = [];
   for (const c of findCandidates(words)) {
     let start: number;
@@ -179,8 +189,8 @@ export function cutCandidates(
       start = frameForSpeechTime(c.startUs, speech, rate, "start");
       end = frameForSpeechTime(c.endUs, speech, rate, "end");
     }
-    const startFrame = start + shift;
-    const endFrame = end + shift;
+    const startFrame = cutItemFrame(item, start);
+    const endFrame = cutItemFrame(item, end);
     if (endFrame <= startFrame || startFrame < item.in || endFrame > item.out) continue;
     out.push({ kind: c.kind, text: c.text, startFrame, endFrame });
   }
