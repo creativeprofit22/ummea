@@ -19,7 +19,7 @@ Defaults, not rules. The user's choice wins.
 - **Default** cuts land within 1 frame of a measured beat (range 0–2 frames). Preset: `pacing.beatToleranceFrames`.
 - **Override when** a cut sits on an action, a word or a breath instead; cut on the action first, then the beat.
 - Cut to the music, not like a musical: drop one or two expected beats so it isn't a metronome (Paul Machliss, Karen Pearlman; one web search, paraphrased).
-- Measure beats from the track rather than typing them in by hand. No beat tool exists yet: until the audio phase adds beat detection (Beat This!, see `docs/research/audio.md`), cut on words, breaths, and the loudness and silence data from `measure`.
+- Measure beats from the track rather than typing them in by hand: `analyse_music` (Beat This!) gives beats, downbeats, tempo, key and sections; with `itemId` its frames are ready cut points. Without music, cut on words, breaths, and the loudness and silence data from `measure`.
 
 ## Holds and silence
 
