@@ -86,14 +86,20 @@ beforeAll(async () => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test("a quiet voice dips the music by the asked depth, within 2 dB, with no note", async () => {
-  for (const depth of [6, 14]) {
-    const lines: string[] = [];
-    const result = await render(project(depth), id(10), {
-      quality: "draft",
-      outPath: join(dir, `duck${depth}.mp4`),
-      toolsDir,
-      log: (l) => lines.push(l),
-    });
+  // Side by side: the two renders are independent and this file is a long pole under --parallel.
+  const runs = await Promise.all(
+    [6, 14].map(async (depth) => {
+      const lines: string[] = [];
+      const result = await render(project(depth), id(10), {
+        quality: "draft",
+        outPath: join(dir, `duck${depth}.mp4`),
+        toolsDir,
+        log: (l) => lines.push(l),
+      });
+      return { depth, lines, result };
+    }),
+  );
+  for (const { depth, lines, result } of runs) {
     const line = lines.find((l) => l.startsWith("ducking "))!;
     const [, dip, asked, passes] = line.match(/dip (-?[\d.]+) dB \(asked (\d+)\).*, (\d) pass/)!;
     expect(Number(asked)).toBe(depth);

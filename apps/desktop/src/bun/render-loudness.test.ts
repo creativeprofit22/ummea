@@ -96,19 +96,25 @@ const loudnessOf = async (path: string) => {
 };
 
 test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {
-  for (const target of [-16, -23]) {
-    const out = join(dir, `loud${target}.mp4`);
-    await render(project(), id(10), {
-      quality: "draft",
-      outPath: out,
-      toolsDir,
-      log,
-      style: {
-        ...DEFAULT_STYLE_PRESET,
-        mix: { ...DEFAULT_STYLE_PRESET.mix, integratedLufs: target },
-      },
-    });
-    expect(Math.abs((await loudnessOf(out)) - target)).toBeLessThanOrEqual(1);
+  // Side by side: this file is the suite's long pole under --parallel.
+  const measured = await Promise.all(
+    [-16, -23].map(async (target) => {
+      const out = join(dir, `loud${target}.mp4`);
+      await render(project(), id(10), {
+        quality: "draft",
+        outPath: out,
+        toolsDir,
+        log,
+        style: {
+          ...DEFAULT_STYLE_PRESET,
+          mix: { ...DEFAULT_STYLE_PRESET.mix, integratedLufs: target },
+        },
+      });
+      return { target, lufs: await loudnessOf(out) };
+    }),
+  );
+  for (const { target, lufs } of measured) {
+    expect(Math.abs(lufs - target)).toBeLessThanOrEqual(1);
   }
   expect(lines.some((l) => /^loudness measured I=-?[\d.]+ LUFS/.test(l))).toBe(true);
   expect(lines).toContain("loudness pass 2: loudnorm linear");
