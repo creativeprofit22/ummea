@@ -343,6 +343,9 @@
       "say": "Places hits, whooshes and tonal notes on cue frames, tuned to the song's key and fitted to its bars.",
       "files": [
         "apps/desktop/src/bun/sound-tools.ts",
+        "apps/desktop/src/bun/sound-notes.ts",
+        "apps/desktop/src/bun/sound-read.ts",
+        "apps/desktop/src/bun/sound-measure.ts",
         "packages/core/src/sound-cues.ts",
         "packages/core/src/tone-score.ts"
       ],
