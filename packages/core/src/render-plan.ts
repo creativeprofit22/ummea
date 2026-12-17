@@ -23,6 +23,7 @@ import {
 import { seconds } from "./render-format";
 import type { StretchParams } from "./stretch";
 import {
+  itemInput,
   lut3d,
   transitionChains,
   videoItemChains,
@@ -381,26 +382,19 @@ function drawVisual(
   path: string,
   sourceInUs: number,
 ): void {
-  const { W, H, rateText, quality, us, lut, fit, focus } = walk.ctx;
-  const { out } = walk;
+  const { us } = walk.ctx;
   const startUs = us(item.range.in.value);
   const lenUs = us(item.range.out.value) - startUs;
-  const input =
-    item.kind === "image"
-      ? ["-loop", "1", "-t", seconds(lenUs), "-i", path]
-      : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), "-i", path];
-  const built = videoItemChains(item, out.inputs.length, {
-    W,
-    H,
-    rateText,
-    quality,
-    us,
-    input,
-    last: out.last,
-    lut,
-    fit,
-    focus,
-  });
+  const input = itemInput(item.kind, path, sourceInUs, lenUs);
+  emit(walk.out, videoItemChains(item, walk.out.inputs.length, videoCtx(walk, input)));
+}
+
+function videoCtx(walk: Walk, input: string[]): VideoContext {
+  const { dur: _dur, ...ctx } = walk.ctx;
+  return { ...ctx, input, last: walk.out.last };
+}
+
+function emit(out: Walk["out"], built: { inputs: string[][]; chains: string[]; last: string }) {
   out.inputs.push(...built.inputs);
   out.chains.push(...built.chains);
   out.last = built.last;
@@ -426,23 +420,7 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
     walk.drawn.add(m.id);
     m = outOf ? links.items.get(outOf.toItemId) : undefined;
   }
-  const { W, H, rateText, quality, us, lut, fit, focus } = walk.ctx;
-  const { out } = walk;
-  const built = transitionChains(members, out.inputs.length, {
-    W,
-    H,
-    rateText,
-    quality,
-    us,
-    input: [],
-    last: out.last,
-    lut,
-    fit,
-    focus,
-  });
-  out.inputs.push(...built.inputs);
-  out.chains.push(...built.chains);
-  out.last = built.last;
+  emit(walk.out, transitionChains(members, walk.out.inputs.length, videoCtx(walk, [])));
 }
 
 const linked = (walk: Walk, item: TimelineItem) =>

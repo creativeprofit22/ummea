@@ -221,6 +221,18 @@ function keyedBranches(
   return [...branches, movingBranch(corners, whole(moving), W, H, quality)];
 }
 
+// FFmpeg input args for one item: a still loops for its length, a clip seeks into its source.
+export function itemInput(
+  kind: "video" | "image",
+  path: string,
+  sourceInUs: number,
+  lenUs: number,
+): string[] {
+  return kind === "image"
+    ? ["-loop", "1", "-t", seconds(lenUs), "-i", path]
+    : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), "-i", path];
+}
+
 export type VideoContext = {
   W: number;
   H: number;
@@ -399,10 +411,7 @@ export function transitionChains(
         ? { keyframes: item.keyframes.map((k) => ({ ...k, frame: k.frame + head })) }
         : {}),
     };
-    const input =
-      item.kind === "image"
-        ? ["-loop", "1", "-t", seconds(extUs), "-i", m.path]
-        : ["-ss", seconds(m.sourceInUs), "-t", seconds(extUs), "-i", m.path];
+    const input = itemInput(item.kind, m.path, m.sourceInUs, extUs);
     chains.push(
       `color=c=black@0:s=${W}x${H}:r=${rateText}:d=${seconds(extUs)},format=rgba[tk${at}]`,
     );
