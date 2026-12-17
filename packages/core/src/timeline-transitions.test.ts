@@ -61,7 +61,11 @@ function check(kind: string, items: TimelineItem[], transitions: Loose[], assetF
     ],
   ]);
   const track = { id: id(20), kind, items, transitions } as Track;
-  checkTransitions(track, AT, RATE, assets, (message, path) => found.push({ message, path }));
+  checkTransitions(track, AT, {
+    rate: RATE,
+    assets,
+    issue: (message, path) => found.push({ message, path }),
+  });
   return found;
 }
 const messages = (...args: Parameters<typeof check>) => check(...args).map((i) => i.message);

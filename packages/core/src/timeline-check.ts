@@ -29,12 +29,21 @@ const assetMediaForItem = {
 } as const;
 
 export type Path = (string | number)[];
+export type Report = (message: string, path: Path) => void;
+
+// Project-wide values every sequence check shares; built once in projectSchema.
+export type ProjectCheckContext = {
+  assets: ReadonlyMap<string, Asset>;
+  sequenceIds: ReadonlySet<string>;
+  edges: Set<string>;
+  issue: Report;
+};
 
 function checkKeyframes(
   keys: readonly Keyframe[],
   length: number,
   path: Path,
-  issue: (message: string, path: Path) => void,
+  issue: Report,
 ): void {
   const last = new Map<string, number>();
   keys.forEach((key, i) => {
@@ -57,13 +66,10 @@ function checkKeyframes(
   });
 }
 
-type ItemContext = {
+type ItemContext = ProjectCheckContext & {
   sequenceId: string;
+  rate: Sequence["rate"];
   sameRate: (time: { rateNumerator: number; rateDenominator: number }) => boolean;
-  assets: ReadonlyMap<string, Asset>;
-  sequenceIds: ReadonlySet<string>;
-  edges: Set<string>;
-  issue: (message: string, path: Path) => void;
 };
 
 function checkAsset(
@@ -165,23 +171,14 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
 export function checkSequence(
   sequence: Sequence,
   sequencePath: Path,
-  assets: ReadonlyMap<string, Asset>,
-  sequenceIds: ReadonlySet<string>,
-  edges: Set<string>,
-  issue: (message: string, path: Path) => void,
+  project: ProjectCheckContext,
 ): void {
-  const rate = sequence.rate;
+  const { rate } = sequence;
+  const { issue } = project;
   const sameRate = (time: { rateNumerator: number; rateDenominator: number }) =>
     time.rateNumerator === rate.numerator && time.rateDenominator === rate.denominator;
   const audioTrackIds = new Set(sequence.tracks.filter((t) => t.kind === "audio").map((t) => t.id));
-  const ctx: ItemContext = {
-    sequenceId: sequence.id,
-    sameRate,
-    assets,
-    sequenceIds,
-    edges,
-    issue,
-  };
+  const ctx: ItemContext = { ...project, sequenceId: sequence.id, rate, sameRate };
 
   sequence.tracks.forEach((track, j) => {
     const trackPath = [...sequencePath, "tracks", j];
@@ -210,7 +207,7 @@ export function checkSequence(
 
       checkItem(item, itemPath, ctx);
     });
-    checkTransitions(track, trackPath, rate, assets, issue);
+    checkTransitions(track, trackPath, ctx);
   });
 }
 

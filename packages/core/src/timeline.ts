@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { checkSequence, findCycle, type Path } from "./timeline-check";
+import { checkSequence, findCycle, type Path, type ProjectCheckContext } from "./timeline-check";
 import {
   assetSchema,
   hasTransitions,
@@ -135,9 +135,8 @@ export const projectSchema = z
     const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
     const sequenceIds = new Set(project.sequences.map((sequence) => sequence.id));
     const edges = new Set<string>();
-    project.sequences.forEach((sequence, i) =>
-      checkSequence(sequence, ["sequences", i], assets, sequenceIds, edges, issue),
-    );
+    const checks: ProjectCheckContext = { assets, sequenceIds, edges, issue };
+    project.sequences.forEach((sequence, i) => checkSequence(sequence, ["sequences", i], checks));
     const cyclic = findCycle(project.sequences, edges);
     if (cyclic >= 0) issue("Nested sequences form a cycle", ["sequences", cyclic]);
 

@@ -1,9 +1,8 @@
 import { z } from "zod";
 import type { Sequence, Track } from "./timeline";
-import type { Path } from "./timeline-check";
+import type { Path, ProjectCheckContext } from "./timeline-check";
 import { type FrameRate, microsecondsToFrames } from "./time";
 import {
-  type Asset,
   hasTransitions,
   int,
   isPlayable,
@@ -71,7 +70,10 @@ export const shortfall = (need: number, have: number, side: "before" | "after", 
 
 const REMOVE_FIRST = "remove the transition first";
 
-type Report = (message: string, path: Path) => void;
+export type TransitionCheckContext = Pick<ProjectCheckContext, "assets" | "issue"> & {
+  rate: Sequence["rate"];
+};
+type TransitionAt = TransitionCheckContext & { path: Path };
 
 const isNested = (item: TimelineItem) => isPlayable(item) && item.source.kind === "sequence";
 
@@ -102,8 +104,7 @@ function checkWindowLengths(
   tr: Transition,
   halves: readonly (readonly [TimelineItem, number])[],
   used: Map<string, number>,
-  path: Path,
-  issue: Report,
+  { path, issue }: Pick<TransitionAt, "path" | "issue">,
 ): void {
   for (const [item, frames] of halves) {
     const total = (used.get(item.id) ?? 0) + frames;
@@ -121,7 +122,7 @@ function checkHandles(
   from: TimelineItem,
   to: TimelineItem,
   window: { head: number; tail: number },
-  ctx: { rate: Sequence["rate"]; assets: ReadonlyMap<string, Asset>; path: Path; issue: Report },
+  ctx: TransitionAt,
 ): void {
   const { head, tail } = window;
   if (isPlayable(to)) {
@@ -135,14 +136,9 @@ function checkHandles(
   if (have !== null && have < tail) ctx.issue(shortfall(tail, have, "after", from.id), ctx.path);
 }
 
-export function checkTransitions(
-  track: Track,
-  trackPath: Path,
-  rate: Sequence["rate"],
-  assets: ReadonlyMap<string, Asset>,
-  issue: Report,
-): void {
+export function checkTransitions(track: Track, trackPath: Path, ctx: TransitionCheckContext): void {
   if (!hasTransitions(track)) return;
+  const { issue } = ctx;
   const trackKind = track.kind;
   const items = new Map(track.items.map((item) => [item.id, item]));
   const joinable: readonly string[] = trackKind === "video" ? ["video", "image"] : ["audio"];
@@ -178,14 +174,13 @@ export function checkTransitions(
         [to, window.tail],
       ],
       used,
-      path,
-      issue,
+      { path, issue },
     );
     const nested = [from, to].find(isNested);
     if (nested) {
       issue(`Transitions can't use nested-sequence items yet (item ${nested.id})`, path);
       return;
     }
-    checkHandles(from, to, window, { rate, assets, path, issue });
+    checkHandles(from, to, window, { ...ctx, path });
   });
 }
