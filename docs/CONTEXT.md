@@ -1,6 +1,6 @@
 # Glossary
 
-One name per idea, in code, docs, tool text and the agent's prompt. Types live in `packages/core/src/timeline.ts` unless noted.
+One name per idea, in code, docs, tool text and the agent's prompt. Types live in `packages/core/src/timeline.ts` or `packages/core/src/timeline-items.ts` unless noted.
 
 | Term           | Meaning                                                                                                                        | Not               |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
@@ -12,11 +12,11 @@ One name per idea, in code, docs, tool text and the agent's prompt. Types live i
 | Item source    | What an item plays: an asset or another sequence (`itemSourceSchema`).                                                         |                   |
 | Graphics layer | A text or rect shape inside a graphics item (`GraphicsLayer`).                                                                 | layer for a track |
 | Keyframe       | A property value at a frame offset from the item start, eased into the next key (`Keyframe`).                                  |                   |
-| Command        | One undoable timeline change (`Command`, `packages/core/src/commands.ts`).                                                     |                   |
+| Command        | One undoable timeline change (`Command`, `packages/core/src/command-schema.ts`).                                               |                   |
 | Journal        | The undo history: every command applied, by the user or the agent (`apps/desktop/src/bun/journal.ts`).                         | log               |
 | Easing         | How a value moves between keys: a name (`EasingName`, `packages/core/src/motion.ts`) or a cubicBezier/spring/steps descriptor. | preset            |
 | Motion preset  | A named entrance or exit motion keyed onto an item, e.g. `slam` (`packages/core/src/motion-presets.ts`).                       |                   |
-| Style preset   | The look and mix defaults for a video: type, colour, motion, loudness (`StylePreset`).                                         |                   |
+| Style preset   | The look and mix defaults for a video: type, colour, motion, loudness (`StylePreset`, `packages/core/src/style-preset.ts`).    |                   |
 | Draft          | A fast, small render for checking (short side 540).                                                                            | preview           |
 | Export         | The final full-quality render.                                                                                                 |                   |
 
