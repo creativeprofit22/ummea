@@ -152,9 +152,37 @@ describe("journal", () => {
     expect(j.history(PROJECT).map((e) => e.undone)).toEqual([false, true, true, true]);
     expect(() => j.restoreBeforeRun(PROJECT, "r1", 5)).toThrow(JournalError);
 
-    let revision = 5;
-    for (let i = 0; i < 3; i++) revision = j.redo(PROJECT, revision).revision;
-    expect(j.load(PROJECT)).toEqual({ project: afterRun, revision: 8 });
+    expect(j.redo(PROJECT, 5)).toEqual({ project: afterRun, revision: 6 });
+    expect(j.history(PROJECT).map((e) => e.undone)).toEqual([false, false, false, false]);
+    expect(() => j.redo(PROJECT, 6)).toThrow(JournalError);
+  });
+
+  test("one redo reverses a restore of a three-edit run, and plain undos stay single steps", () => {
+    const j = fresh();
+    j.apply(PROJECT, { baseRevision: 0, commands: rename("Before"), actor: "user", label: "u1" });
+    const beforeRun = j.load(PROJECT).project;
+    for (let i = 0; i < 3; i++) {
+      const commands = [...addTrack(40 + i), ...rename(`Run ${i}`)];
+      j.apply(PROJECT, {
+        baseRevision: 1 + i,
+        commands,
+        actor: "agent",
+        runId: "r1",
+        label: `a${i}`,
+      });
+    }
+    const afterRun = j.load(PROJECT).project;
+
+    expect(j.restoreBeforeRun(PROJECT, "r1", 4).project).toEqual(beforeRun);
+    // An undo after the restore is its own step, redone first.
+    expect(j.undo(PROJECT, 5).project).toEqual(project());
+    expect(j.redo(PROJECT, 6).project).toEqual(beforeRun);
+    expect(j.redo(PROJECT, 7)).toEqual({ project: afterRun, revision: 8 });
+
+    expect(j.undo(PROJECT, 8).revision).toBe(9);
+    expect(j.undo(PROJECT, 9).revision).toBe(10);
+    expect(j.redo(PROJECT, 10).project.name).toBe("Run 1");
+    expect(j.redo(PROJECT, 11).project).toEqual(afterRun);
   });
 
   test("restoreBeforeRun also undoes user edits made after the run started", () => {
@@ -174,8 +202,7 @@ describe("journal", () => {
       ["agent", true],
       ["user", true],
     ]);
-    j.redo(PROJECT, 3);
-    expect(j.redo(PROJECT, 4).project).toEqual(withUserEdit);
+    expect(j.redo(PROJECT, 3).project).toEqual(withUserEdit);
   });
 
   test("an unknown run errors", () => {
@@ -195,7 +222,7 @@ describe("journal", () => {
     temps.push(dir);
     const path = join(dir, "ummea.db");
     const first = openJournal(path);
-    expect(first.applied).toEqual([1, 2, 3]);
+    expect(first.applied).toEqual([1, 2, 3, 4]);
     first.createProject(project());
     first.apply(PROJECT, { baseRevision: 0, commands: rename("Saved"), actor: "user", label: "A" });
     first.close();
@@ -233,10 +260,11 @@ describe("journal", () => {
     for (const column of ["folder", "created_at", "opened_at"]) {
       db.run(`ALTER TABLE projects DROP COLUMN ${column}`);
     }
+    db.run("ALTER TABLE entries DROP COLUMN undo_group");
     db.run("PRAGMA user_version = 2");
     db.close();
     const j = journal(path);
-    expect(j.applied).toEqual([3]);
+    expect(j.applied).toEqual([3, 4]);
     j.createProject(project());
     expect(j.listProjects(10)).toEqual([
       expect.objectContaining({ id: PROJECT }),

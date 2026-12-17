@@ -102,6 +102,11 @@ ALTER TABLE projects ADD COLUMN opened_at TEXT;
 CREATE INDEX projects_opened ON projects(opened_at);
 `,
   },
+  {
+    version: 4,
+    // Entries undone together (one restore) share a group so one redo brings them all back.
+    sql: `ALTER TABLE entries ADD COLUMN undo_group INTEGER;`,
+  },
 ];
 
 function migrate(db: Database): number[] {
@@ -150,8 +155,9 @@ export interface Journal {
     },
   ): Snapshot & { seq: number };
   undo(projectId: string, baseRevision: number): Snapshot;
+  /** Redoes the last undo step: one entry, or a whole restoreBeforeRun. */
   redo(projectId: string, baseRevision: number): Snapshot;
-  /** Restores the whole project to before the run, user edits after it included (they stay redoable). */
+  /** Restores the whole project to before the run, user edits after it included; one redo reverses it. */
   restoreBeforeRun(projectId: string, runId: string, baseRevision: number): Snapshot;
   history(projectId: string): HistoryEntry[];
   setBudget(projectId: string, limitMicroUsd: number): Budget;
@@ -183,7 +189,10 @@ export function openJournal(path: string): Journal {
     "UPDATE projects SET state = ?, revision = ? WHERE id = ?",
   );
   const markUndone = db.query<unknown, [number, number]>(
-    "UPDATE entries SET undone = ? WHERE seq = ?",
+    "UPDATE entries SET undone = 1, undo_group = ? WHERE seq = ?",
+  );
+  const markRedone = db.query<unknown, [number]>(
+    "UPDATE entries SET undone = 0, undo_group = NULL WHERE seq = ?",
   );
 
   // Strict parse, no JSON migrations yet: fixtures/journal-v1.json fails the tests on a breaking schema change; add migrations then.
@@ -212,7 +221,7 @@ export function openJournal(path: string): Journal {
     return list.map((command) => commandSchema.parse(command));
   };
 
-  // Undoes active entries newest first, down to and including `fromSeq`.
+  // Undoes active entries newest first, down to and including `fromSeq`, as one redo group.
   const undoFrom = (projectId: string, project: Project, fromSeq: number): Project => {
     const rows = db
       .query<EntryRow, [string, number]>(
@@ -221,7 +230,7 @@ export function openJournal(path: string): Journal {
       .all(projectId, fromSeq);
     for (const row of rows) {
       project = applyCommands(project, commands(row.inverse)).project;
-      markUndone.run(1, row.seq);
+      markUndone.run(fromSeq, row.seq);
     }
     return project;
   };
@@ -330,14 +339,23 @@ export function openJournal(path: string): Journal {
       db
         .transaction(() => {
           const base = checked(projectId, baseRevision);
-          const row = db
-            .query<EntryRow, [string]>(
-              "SELECT seq, forward, inverse FROM entries WHERE project_id = ? AND undone = 1 ORDER BY seq ASC LIMIT 1",
+          // Undone entries are always a suffix; redo the oldest group whole. Pre-v4 rows have no group.
+          const group = db
+            .query<{ g: number }, [string]>(
+              "SELECT COALESCE(undo_group, seq) AS g FROM entries WHERE project_id = ? AND undone = 1 ORDER BY seq ASC LIMIT 1",
             )
-            .get(projectId);
-          if (!row) throw new JournalError("nothing_to_redo", "Nothing to redo");
-          const project = applyCommands(base.project, commands(row.forward)).project;
-          markUndone.run(0, row.seq);
+            .get(projectId)?.g;
+          if (group == null) throw new JournalError("nothing_to_redo", "Nothing to redo");
+          const rows = db
+            .query<EntryRow, [string, number]>(
+              "SELECT seq, forward, inverse FROM entries WHERE project_id = ? AND undone = 1 AND COALESCE(undo_group, seq) = ? ORDER BY seq ASC",
+            )
+            .all(projectId, group);
+          let project = base.project;
+          for (const row of rows) {
+            project = applyCommands(project, commands(row.forward)).project;
+            markRedone.run(row.seq);
+          }
           return save(projectId, project, base.revision + 1);
         })
         .immediate(),
