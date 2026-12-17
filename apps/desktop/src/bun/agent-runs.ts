@@ -1,6 +1,6 @@
 // Agent runs on a project, started from the window: one live run per project, events streamed
 // back through `send`, and restore-to-before-run through the journal.
-import { createPolicy, VIDEO_AGENT_PROMPT, type RunResult } from "@ummea/agent";
+import { createPolicy, errorText, VIDEO_AGENT_PROMPT, type RunResult } from "@ummea/agent";
 import type { ProjectBudget, RunEvent } from "../shared/rpc-schema";
 import type { AgentRequest } from "./agent-transport";
 import type { Log } from "./ffmpeg";
@@ -88,7 +88,7 @@ export function createRunManager(options: RunManagerOptions): RunManager {
           };
     } catch (error) {
       // Usually a missing Claude Code binary or sign-in; claude-code.ts's message names the fix.
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       log(`agent run ${runId} could not start: ${message}`);
       final = { ...ids, type: "failed", stop: "error", error: message, costMicroUsd: 0 };
     } finally {
@@ -140,7 +140,7 @@ export function createRunManager(options: RunManagerOptions): RunManager {
         onTurn: (turn) =>
           send({ ...ids, type: "turn", turn: turn.turn, costMicroUsd: turn.costMicroUsd }),
       }).catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
         log(`agent run ${runId} final event failed: ${message}`);
       });
       return { runId };

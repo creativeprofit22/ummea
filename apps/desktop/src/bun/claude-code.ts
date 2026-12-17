@@ -2,6 +2,7 @@
 // data, run with argument arrays only. ummea never reads, logs or returns the sign-in token.
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { errorText } from "@ummea/agent";
 
 export const CLAUDE_AGENT_SDK_VERSION = "0.3.329";
 const SDK = "@anthropic-ai/claude-agent-sdk";
@@ -113,7 +114,7 @@ export async function resolveClaudeCodeBinary(fromDir = import.meta.dir): Promis
     return await binaryIn(await claudeCodePackageDir(fromDir));
   } catch (error) {
     throw new Error(
-      `${(error as Error).message} The app ships Claude Code in ${shipped}; rebuild it if that folder is missing.`,
+      `${errorText(error)} The app ships Claude Code in ${shipped}; rebuild it if that folder is missing.`,
     );
   }
 }
@@ -183,7 +184,7 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       return parseStatus(stdout);
     } catch (error) {
       const detail = lastLine(stderr);
-      throw new Error(`${(error as Error).message} (exit ${code})${detail ? `: ${detail}` : ""}`);
+      throw new Error(`${errorText(error)} (exit ${code})${detail ? `: ${detail}` : ""}`);
     }
   }
 

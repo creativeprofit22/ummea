@@ -6,4 +6,5 @@ export { runAgent } from "./run";
 export type { QueryFn, QueryParams, RunResult, TurnReport } from "./run";
 export type { ToolCallEvent } from "./tool-server";
 export { defineTool } from "./tool";
+export { errorText } from "./util";
 export type { AgentTool, ToolImage, ToolReturn } from "./tool";

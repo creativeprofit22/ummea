@@ -85,6 +85,12 @@ const { createClaudeCode } = await load<{
   createClaudeCode(options: { userDataDir: string }): Promise<ClaudeCode>;
 }>("apps/desktop/src/bun/claude-code.ts");
 
+const { VIDEO_AGENT_PROMPT, formatUsd, errorText } = await load<{
+  VIDEO_AGENT_PROMPT: string;
+  formatUsd(micro: number): string;
+  errorText(error: unknown): string;
+}>("packages/agent/src/index.ts");
+
 let claude: ClaudeCode;
 try {
   claude = await createClaudeCode({ userDataDir: claudeDir() });
@@ -98,16 +104,10 @@ try {
     process.exit(0);
   }
 } catch (error) {
-  console.log(`Claude Code isn't usable: ${(error as Error).message}`);
+  console.log(`Claude Code isn't usable: ${errorText(error)}`);
   process.exit(checkOnly ? 1 : 2);
 }
 
-const { VIDEO_AGENT_PROMPT } = await load<{ VIDEO_AGENT_PROMPT: string }>(
-  "packages/agent/src/index.ts",
-);
-const { formatUsd } = await load<{ formatUsd(micro: number): string }>(
-  "packages/agent/src/index.ts",
-);
 const { DEFAULT_BUILD, projectStyle, sequenceEndFrame } = await load<{
   DEFAULT_BUILD: string;
   projectStyle(project: Project): unknown;
@@ -219,7 +219,7 @@ try {
   ffmpeg = await toolsFor(DEFAULT_BUILD, toolsDir);
   await fixtures(ffmpeg.ffmpeg);
 } catch (error) {
-  log(`FFmpeg setup failed: ${(error as Error).message} (run bun scripts/bootstrap-ffmpeg.ts)`);
+  log(`FFmpeg setup failed: ${errorText(error)} (run bun scripts/bootstrap-ffmpeg.ts)`);
   process.exit(2);
 }
 
@@ -266,7 +266,7 @@ try {
   if (failures.length) process.exitCode = 1;
 } catch (error) {
   if ((error as Error).message !== "setup") {
-    log(`agent bench failed: ${(error as Error).message}`);
+    log(`agent bench failed: ${errorText(error)}`);
     process.exitCode = 2;
   }
 } finally {
