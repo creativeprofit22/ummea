@@ -34,7 +34,17 @@ describe("journaled agent tools", () => {
   test("a scripted 20-step local editing session asks nothing and undoes in one step", async () => {
     const journal = openJournal(":memory:");
     journal.createProject(start);
-    const target = { journal, projectId: PROJECT, runId: "run-1" };
+    // Record the state after every journaled write to check each undo step against it.
+    const states: Project[] = [start];
+    const recording: typeof journal = {
+      ...journal,
+      apply: (projectId, edit) => {
+        const done = journal.apply(projectId, edit);
+        states.push(structuredClone(done.project));
+        return done;
+      },
+    };
+    const target = { journal: recording, projectId: PROJECT, runId: "run-1" };
     const uuid = z.uuid();
     const frame = z.int().nonnegative();
     const tools = [
@@ -178,7 +188,22 @@ describe("journaled agent tools", () => {
     expect(history.every((entry) => entry.actor === "agent" && entry.runId === "run-1")).toBe(true);
     const end = journal.load(PROJECT);
     expect(end.project.name).toBe("Cut 2");
-    expect(journal.restoreBeforeRun(PROJECT, "run-1", end.revision).project).toEqual(start);
+    expect(states).toHaveLength(19);
+    expect(end.project).toEqual(states[18]!);
+    // Each tool call is exactly one undo step back to the exact previous state, and redo returns.
+    let revision = end.revision;
+    for (let k = 17; k >= 0; k--) {
+      const undone = journal.undo(PROJECT, revision);
+      expect(undone.project).toEqual(states[k]!);
+      revision = undone.revision;
+    }
+    expect(() => journal.undo(PROJECT, revision)).toThrow("Nothing to undo");
+    for (let k = 1; k <= 18; k++) {
+      const redone = journal.redo(PROJECT, revision);
+      expect(redone.project).toEqual(states[k]!);
+      revision = redone.revision;
+    }
+    expect(journal.restoreBeforeRun(PROJECT, "run-1", revision).project).toEqual(start);
     journal.close();
   });
 
