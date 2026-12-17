@@ -155,7 +155,7 @@ Ship no third-party LUT packs. ummea's looks generate their LUTs from grade para
 | Caption pages    | Count, characters, pauses and phrase ends ([claude-code-video-toolkit](https://github.com/digitalsamba/claude-code-video-toolkit/blob/b8490b57410d042b032508fecf35c0a376584ef5/lib/components/Captions.tsx#L82-L133)) | A fixed time window per page, 1–2 words ([claude-shorts](https://github.com/AgriciDaniel/claude-shorts/blob/a369fad9d84287edbb8fa3ab515f268e770f683b/remotion/src/components/BounceCaptions.tsx#L25)) | readable captions, widescreen, longer pages              | punchy one-word pop captions                           |
 | Finding cuts     | FFmpeg scene score ([capcut-cli](https://github.com/renezander030/capcut-cli/blob/250ebb723373440bbcac77dd539a153407b11405/src/scenes.ts#L184))                                                                       | A learned model (TransNet in `9186df4:tools/reference/analyse_reference.py:176`)                                                                                                                      | lean: no Python, no GPU; hard cuts                       | dissolves and wipes, where the scene score misses cuts |
 
-ummea uses both A and B for the grade (export and preview share LUT data), A for finding cuts, and planned both caption pagers as options of the caption look (not built; paging today comes from the `caption` group's word, line and time limits).
+ummea uses A for the grade on export (B, the same LUT as a preview shader, is planned, not built), A for finding cuts, and planned both caption pagers as options of the caption look (not built; paging today comes from the `caption` group's word, line and time limits).
 
 ## /steroids run
 
