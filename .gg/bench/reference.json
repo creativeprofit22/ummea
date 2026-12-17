@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "ffmpeg-pass", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --ffmpeg"] },
+    { "name": "reference", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts"] }
+  ],
+  "items": ["reference-60s-1920x1080"],
+  "metric": "referenceMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

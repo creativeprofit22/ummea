@@ -426,3 +426,33 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 7 runs re-done because the machine was busy.
 ```
+
+## LOOK-7: measuring a reference video
+
+[`reference.json`](../../.gg/bench/reference.json) times `measureReference` uncached on a 60 s 1920x1080 30 fps libx264 clip with ten uneven shots (`scripts/reference-bench.ts`, built once into `.gg/tmp/reference-bench/`): one FFmpeg decode that logs scene cuts and writes 64x64 frames at 4 fps, then Lab k-means, grade hints and motion energy in TypeScript. `ffmpeg-pass` is the same FFmpeg pass alone, so the gap is the TypeScript maths. Recorded 2026-12-17. Output as printed:
+
+```text
+**No clear answer: reference is between 54% higher and 24% lower on referenceMs than ffmpeg-pass (not sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 3.45 s | ❔ not sure (−54 to 24%) |
+| reference-60s-1920x1080 | 3.45 s | ⚪ about even (ffmpeg-pass 3.03 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 3.15 s | 3.62 s |
+| CPU time | 23 s | 24 s |
+| Peak memory | 190 MB | 190 MB |
+
+Stopped after 9 of 10 runs.
+41 runs re-done because the machine was busy. 2 runs skipped because the machine stayed busy.
+```
