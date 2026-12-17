@@ -93,7 +93,8 @@
         "frame-viewer",
         "sound-effects",
         "music-analysis",
-        "final-export"
+        "final-export",
+        "captions"
       ]
     },
     {
@@ -206,8 +207,9 @@
       "id": "captions",
       "name": "Captions",
       "area": "Editing",
-      "say": "Splits speech into readable caption lines and highlights each word as it is spoken.",
+      "say": "Splits speech into readable caption lines, highlights each word as it is spoken, and lets the agent add captions from the transcript.",
       "files": [
+        "apps/desktop/src/bun/caption-tools.ts",
         "packages/core/src/captions.ts",
         "packages/core/src/caption-rules.ts",
         "packages/core/src/caption-chunking.ts",
@@ -216,7 +218,7 @@
         "packages/core/src/caption-style.ts",
         "packages/core/src/captions.fixtures.json"
       ],
-      "links": ["transcription", "motion-graphics", "style-presets", "render-export"]
+      "links": ["transcription", "motion-graphics", "style-presets", "render-export", "agent-tools"]
     },
     {
       "id": "transcript-cuts",
@@ -379,6 +381,9 @@
     "scripts/audio-analysis-bench.ts",
     "scripts/beats-bench.ts",
     "tools/beat-detect/tests/",
-    "tools/beat-detect/target/"
+    "tools/beat-detect/target/",
+    "scripts/bench-song.ts",
+    "scripts/agent-bench.ts",
+    "scripts/agent-request-size.ts"
   ]
 }
