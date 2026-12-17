@@ -42,6 +42,7 @@ export {
   inputPath,
   needsOlderNvenc,
   parseProbe,
+  PROBE_VERSION,
   parseProgress,
   pickEncoder,
   settingsSchema,

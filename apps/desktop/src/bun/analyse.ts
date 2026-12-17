@@ -19,7 +19,8 @@ export type Loudness = {
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" };
 export type Still = { path: string; t: number };
 
-// Changing either: bump CACHE_FILES.video in media-cache.ts.
+// Part of the scene-cut cache name: bump when these scores or the cut parser change.
+export const VIDEO_PASS_VERSION = 1;
 const HARD_CUT_SCORE = 10;
 const SOFT_CUT_SCORE = 6;
 const SILENT_LUFS = -70;
@@ -121,6 +122,9 @@ function stderrSink() {
 // Shared with transcribe.ts so silences, loudness and the transcript read the same stream.
 export const audioInput = (source: string) => ["-i", inputPath(source), "-map", "0:a:0", "-vn"];
 
+// Part of the silences and loudness cache name: bump when the filter or its parsers change.
+export const AUDIO_PASS_VERSION = 1;
+
 export async function analyseAudio(
   ffmpeg: string,
   source: string,
@@ -128,7 +132,7 @@ export async function analyseAudio(
 ): Promise<{ silences: Silence[]; loudness: Loudness }> {
   const { run = runFfmpeg, signal, log } = options;
   const sink = stderrSink();
-  // Changing this or its parsers: bump CACHE_FILES.audio in media-cache.ts.
+  // Changing this or its parsers: bump AUDIO_PASS_VERSION.
   const filter = "silencedetect=noise=-35dB:d=0.4,ebur128=peak=true:framelog=info";
   await run(ffmpeg, [...audioInput(source), "-af", filter, "-f", "null", "-"], {
     label: "analyse audio",
@@ -169,7 +173,8 @@ export async function analyseVideo(
   return { sceneCuts: parseSceneCuts(sink.text()) };
 }
 
-// Changing this or the sheet filter: bump CACHE_FILES.contactSheet in media-cache.ts.
+// Part of the contact sheet cache name: bump when the grid or the sheet filter changes.
+export const CONTACT_SHEET_VERSION = 1;
 export const SHEET_GRID = { cols: 4, rows: 4 } as const;
 
 // One JPEG grid of evenly spaced frames, long edge at most 1568 px.
@@ -248,7 +253,8 @@ export function pickStills(times: number[], max: number, minGapS: number): numbe
   return Array.from({ length: max }, (_, k) => spaced[Math.floor((k * spaced.length) / max)]!);
 }
 
-// Changing this or the max default: bump CACHE_FILES.stills in media-cache.ts.
+// Part of the stills cache name: bump when this threshold, the max default or the frame picking changes.
+export const STILLS_VERSION = 2;
 const SCENE_THRESHOLD = 0.3;
 
 // Scene-aware stills at 768 px: every scene change plus a density floor, near-duplicates dropped.

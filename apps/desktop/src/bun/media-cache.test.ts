@@ -9,6 +9,8 @@ import {
   AnalysisCancelled,
   analyseMedia,
   CACHE_FILES,
+  CACHE_INPUTS,
+  cacheFiles,
   sourceDigest,
   type AnalyseOptions,
   type Part,
@@ -274,17 +276,23 @@ test("size is the upright frame, so a quarter-turned clip swaps width and height
 test("each part is cached under its versioned file name", async () => {
   const out = await analyseMedia(source, options());
   const cache = join(dir, "cache", out.digest);
+  for (const part of [
+    "probe",
+    "transcript",
+    "audio",
+    "video",
+    "contactSheet",
+    "stills",
+    "music",
+  ] as const)
+    expect(existsSync(join(cache, CACHE_FILES[part]))).toBe(true);
   for (const file of [
+    "transcript.json",
+    "audio.json",
+    "video.json",
+    "stills.json",
     "probe-v2.json",
-    "transcript-v1.json",
-    "audio-v1.json",
-    "video-v1.json",
-    "contact-sheet-v1.jpg",
-    "stills-v2.json",
-    `music-tone-v1-superflux-v1-foote-v1-music-v1-ffmpeg-${DEFAULT_BUILD}.json`,
   ])
-    expect(existsSync(join(cache, file))).toBe(true);
-  for (const file of ["transcript.json", "audio.json", "video.json", "stills.json"])
     expect(existsSync(join(cache, file))).toBe(false);
 });
 
@@ -321,7 +329,7 @@ test("beats run once through the runner, then read from beats-rs-1.1.0-8cb481e8.
     tempoBpm: 120,
     device: "cpu",
   });
-  expect(existsSync(join(dir, "cache", first.digest, "beats-rs-1.1.0-8cb481e8.json"))).toBe(true);
+  expect(existsSync(join(dir, "cache", first.digest, CACHE_FILES.beats))).toBe(true);
   runs.length = 0;
   const second = await analyseMedia(source, beatOptions);
   expect(second.beats).toEqual(first.beats);
@@ -329,7 +337,33 @@ test("beats run once through the runner, then read from beats-rs-1.1.0-8cb481e8.
   expect(resolved).toBe(1);
 });
 
-test("the music cache name changes with the decode pipeline and the FFmpeg build", () => {
+// Regression: five fixes were stale results served after a parser, pipeline, runner or FFmpeg change
+// because a hand-kept cache name missed it. Every input must re-key exactly the parts it feeds.
+test("changing any analysis input renames exactly the cache files it feeds", () => {
+  const all = Object.keys(CACHE_FILES);
+  const feeds: Record<keyof typeof CACHE_INPUTS, string[]> = {
+    ffmpeg: all.filter((part) => part !== "transcript"),
+    probe: ["probe"],
+    transcript: ["transcript"],
+    audio: ["audio"],
+    video: ["video"],
+    contactSheet: ["contactSheet"],
+    stills: ["stills"],
+    music: ["music"],
+    beats: ["beats"],
+  };
+  expect(Object.keys(feeds).sort()).toEqual(Object.keys(CACHE_INPUTS).sort());
+  for (const [input, parts] of Object.entries(feeds)) {
+    const bumped = {
+      ...CACHE_INPUTS,
+      [input]: `${String(CACHE_INPUTS[input as keyof typeof CACHE_INPUTS])}x`,
+    };
+    const renamed = Object.entries(cacheFiles(bumped))
+      .filter(([part, file]) => file !== CACHE_FILES[part as keyof typeof CACHE_FILES])
+      .map(([part]) => part);
+    expect(renamed.sort(), input).toEqual([...parts].sort());
+  }
+  expect(new Set(Object.values(CACHE_FILES)).size).toBe(all.length);
   expect(CACHE_FILES.music).toContain(MUSIC_PIPELINE_VERSION);
   expect(CACHE_FILES.music).toContain(DEFAULT_BUILD);
 });

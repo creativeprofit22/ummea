@@ -14,11 +14,16 @@ import { basename, join } from "node:path";
 import {
   DEFAULT_BUILD,
   ONSET_DETECTOR_VERSION,
+  PROBE_VERSION,
   SECTIONS_VERSION,
   TONE_ANALYZER_VERSION,
   type MediaInfo,
 } from "@ummea/core";
 import {
+  AUDIO_PASS_VERSION,
+  CONTACT_SHEET_VERSION,
+  STILLS_VERSION,
+  VIDEO_PASS_VERSION,
   analyseAudio,
   analyseVideo,
   contactSheet,
@@ -34,6 +39,7 @@ import { BeatError, detectBeats, type Beats } from "./beats";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
+  TRANSCRIPT_VERSION,
   TranscriptError,
   extractFlac,
   transcribe,
@@ -199,20 +205,37 @@ function toPartError(error: unknown): PartError {
   return { error: "analysis_failed", message: (error as Error).message };
 }
 
-// Bump a part's version when its filter, threshold, model or parser changes, so old results stop being read.
-export const CACHE_FILES = {
-  probe: "probe-v2.json",
-  transcript: "transcript-v1.json",
-  audio: "audio-v1.json",
-  video: "video-v1.json",
-  contactSheet: "contact-sheet-v1.jpg",
-  stills: "stills-v2.json",
-  // Named from the detector, decode and FFmpeg versions, so bumping any one re-runs the analysis.
-  music: `music-${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}-ffmpeg-${DEFAULT_BUILD}.json`,
+// Everything that decides a cached part's output. Versions live beside the code they describe, and
+// FFmpeg-made parts carry the FFmpeg build, so a change there re-runs analysis without editing this file.
+export const CACHE_INPUTS = {
+  ffmpeg: DEFAULT_BUILD,
+  probe: PROBE_VERSION,
+  transcript: TRANSCRIPT_VERSION,
+  audio: AUDIO_PASS_VERSION,
+  video: VIDEO_PASS_VERSION,
+  contactSheet: CONTACT_SHEET_VERSION,
+  stills: STILLS_VERSION,
+  music: `${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}`,
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
-  // The exe hash is in the key so a new runner build re-runs analysis even if version isn't bumped.
-  beats: `beats-${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}.json`,
-} as const;
+  beats: `${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}`,
+};
+
+export function cacheFiles(v: typeof CACHE_INPUTS) {
+  const ff = `ffmpeg-${v.ffmpeg}`;
+  return {
+    probe: `probe-v${v.probe}-${ff}.json`,
+    // The FLAC sent is lossless, so the FFmpeg build can't change a transcript; keeping it out avoids a paid re-run.
+    transcript: `transcript-v${v.transcript}.json`,
+    audio: `audio-v${v.audio}-${ff}.json`,
+    video: `video-v${v.video}-${ff}.json`,
+    contactSheet: `contact-sheet-v${v.contactSheet}-${ff}.jpg`,
+    stills: `stills-v${v.stills}-${ff}.json`,
+    music: `music-${v.music}-${ff}.json`,
+    beats: `beats-${v.beats}-${ff}.json`,
+  } as const;
+}
+
+export const CACHE_FILES = cacheFiles(CACHE_INPUTS);
 
 function probeSummary(info: MediaInfo) {
   const durationS = info.durationUs === null ? null : info.durationUs / 1e6;

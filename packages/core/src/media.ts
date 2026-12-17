@@ -194,7 +194,8 @@ const rate = (text: string | undefined): FrameRate | null => {
 };
 
 // ffprobe -print_format json -show_format -show_streams output → what the timeline needs.
-// Changing MediaInfo or this parser: bump CACHE_FILES.probe in apps/desktop/src/bun/media-cache.ts.
+// Part of the probe cache name: bump when MediaInfo or this parser changes.
+export const PROBE_VERSION = 2;
 export function parseProbe(json: unknown): MediaInfo {
   const probe = probeSchema.parse(json);
   const seconds = num(probe.format?.duration);
