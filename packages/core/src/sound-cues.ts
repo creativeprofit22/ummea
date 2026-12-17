@@ -33,7 +33,7 @@ const SOUND_TAIL_MAX_US: Readonly<Record<SoundKind, number>> = {
 export const SOUND_MAX_CUES = 48;
 const TRIM_FADE_FRAMES = 3;
 export const MIN_KEY_CONFIDENCE = 0.5;
-const BEATS_PER_BAR = 4;
+export const BEATS_PER_BAR = 4;
 
 const mod12 = (n: number) => ((n % 12) + 12) % 12;
 export const pitchIndex = (name: string): number | null => {

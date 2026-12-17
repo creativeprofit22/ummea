@@ -3,6 +3,7 @@
 // supa-video-produzah @7de30c35 packages/video-music/src/tone-score.ts. Pure and deterministic.
 import { median } from "./ducking";
 import {
+  BEATS_PER_BAR,
   MIN_KEY_CONFIDENCE,
   chordTones,
   pitchIndex,
@@ -16,7 +17,6 @@ export const TONE_SCORE_TEXTURE_MIN_US = 2_000_000;
 const TONE_SCORE_PHRASE_GAP_US = 250_000;
 const TONE_SCORE_STRESS_RATIO = 1.3;
 export const TONE_SCORE_STRESS_GUARD_US = 80_000;
-const BEATS_PER_BAR = 4;
 
 const FUNCTION_WORDS: ReadonlySet<string> = new Set(
   (
