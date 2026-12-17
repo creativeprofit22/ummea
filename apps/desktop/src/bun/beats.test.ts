@@ -57,7 +57,9 @@ test("the runner gets argv arrays and its JSON becomes beats, downbeats and temp
     tempoBpm: 120,
     device: "cpu",
   });
-  expect(calls[0]!.slice(2, 13)).toEqual([
+  expect(calls[0]!.slice(2, 15)).toEqual([
+    "-t",
+    "3600",
     "-map",
     "0:a:0",
     "-ac",

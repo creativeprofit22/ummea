@@ -38,6 +38,8 @@ type BeatOptions = {
 };
 
 const BEAT_SAMPLE_RATE = 22_050;
+// Beats cover the first hour; the runner rejects longer WAVs (MAX_SECONDS in tools/beat-detect/src/wav.rs).
+const BEAT_MAX_SECONDS = 3600;
 
 // Mirrors DetectOutput in tools/beat-detect/src/cli.rs; a bad shape must not reach the media cache.
 const detectOutput = z.object({
@@ -100,6 +102,8 @@ export async function detectBeats(
       [
         "-i",
         inputPath(source),
+        "-t",
+        String(BEAT_MAX_SECONDS),
         "-map",
         "0:a:0",
         "-ac",

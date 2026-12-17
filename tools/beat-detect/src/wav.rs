@@ -12,7 +12,8 @@ use std::path::Path;
 /// The only sample rate the model accepts without resampling.
 pub const SAMPLE_RATE: u32 = 22_050;
 
-/// One hour (the app's analysis limit) plus one second of slack.
+/// One hour (the app decodes at most that, BEAT_MAX_SECONDS in apps/desktop/src/bun/beats.ts) plus
+/// one second of slack.
 pub const MAX_SECONDS: u32 = 3_601;
 
 /// [`MAX_SECONDS`] at the beat model's rate.
