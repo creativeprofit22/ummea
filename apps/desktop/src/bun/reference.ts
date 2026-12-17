@@ -20,8 +20,8 @@ const SWATCHES = 6;
 const KMEANS_ITERATIONS = 20;
 const KMEANS_SEED = 0x7e7e;
 // ummea defaults for mean |ΔL*| between sampled frames: taste, not standards; overridable later.
-export const CALM_MAX = 3;
-export const HIGH_MIN = 12;
+const CALM_MAX = 3;
+const HIGH_MIN = 12;
 
 export type Lab = [number, number, number];
 export type Swatch = { hex: string; share: number; lab: Lab };
@@ -262,7 +262,7 @@ export function kmeansLab(pixels: Pixels, k = SWATCHES): Swatch[] {
   return swatches.sort(bySwatchOrder);
 }
 
-export function gradeHints({ lab, count }: Pixels): GradeHints {
+function gradeHints({ lab, count }: Pixels): GradeHints {
   if (count === 0) return { meanL: 0, spreadL: 0, meanChroma: 0, tintA: 0, warmthB: 0 };
   let L = 0;
   let L2 = 0;
