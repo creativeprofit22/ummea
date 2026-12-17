@@ -202,3 +202,27 @@ describe("videoItemChains, keyed", () => {
     expect(built.chains[1]).toContain(SPAN);
   });
 });
+
+describe("videoItemChains, delivery fit", () => {
+  const head = (extra: Partial<VideoContext>) =>
+    videoItemChains(video(), 1, { ...ctx, W: 1080, H: 1920, ...extra }).chains[0]!;
+  const cropAt = (x: string, y: string) =>
+    `crop=w='min(iw\\,ih*1080/1920)':h='min(ih\\,iw*1920/1080)':x='clip(iw*${x}-ow/2\\,0\\,iw-ow)':y='clip(ih*${y}-oh/2\\,0\\,ih-oh)',scale=1080:1920:flags=lanczos`;
+
+  test("crop fills the frame around the focus point, clamped at the edges", () => {
+    for (const [focus, x, y] of [
+      [0, "0", "0"],
+      [500, "0.5", "0.5"],
+      [1000, "1", "1"],
+    ] as const)
+      expect(head({ fit: "crop", focus: { xPermille: focus, yPermille: focus } })).toContain(
+        `setpts=PTS-STARTPTS,${cropAt(x, y)},format=rgba,`,
+      );
+  });
+
+  test("pad and no fit letterbox exactly as before", () => {
+    const letterbox = head({});
+    expect(letterbox).toContain("scale=1080:1920:force_original_aspect_ratio=decrease");
+    expect(head({ fit: "pad", focus: { xPermille: 0, yPermille: 0 } })).toBe(letterbox);
+  });
+});

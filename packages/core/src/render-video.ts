@@ -231,7 +231,25 @@ export type VideoContext = {
   last: string;
   // Grade LUT file applied to every branch, or null for no grade.
   lut: string | null;
+  // Unset or "pad" letterboxes each layer; "crop" fills the frame, keeping `focus` in view.
+  fit?: "crop" | "pad";
+  focus?: Focus;
 };
+
+// A point in the source frame, 0-1000 across and down.
+export type Focus = { xPermille: number; yPermille: number };
+
+// Cut the source to the W:H shape with the focus point centred (as near as the edges allow), then
+// scale, so only the kept pixels are scaled.
+function fitFilters(W: number, H: number, fit: VideoContext["fit"], focus?: Focus): string[] {
+  if (fit !== "crop") return [`scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`];
+  const fx = permille(focus?.xPermille ?? 500);
+  const fy = permille(focus?.yPermille ?? 500);
+  return [
+    `crop=w='min(iw\\,ih*${W}/${H})':h='min(ih\\,iw*${H}/${W})':x='clip(iw*${fx}-ow/2\\,0\\,iw-ow)':y='clip(ih*${fy}-oh/2\\,0\\,ih-oh)'`,
+    `scale=${W}:${H}:flags=lanczos`,
+  ];
+}
 
 // Unkeyed layers sit centred, offset by their position.
 const unkeyedXy = (t: Transform) =>
@@ -274,7 +292,7 @@ function branchFilters(
   return [
     "setpts=PTS-STARTPTS",
     ...select,
-    `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`,
+    ...fitFilters(W, H, ctx.fit, ctx.focus),
     ...(branch.zoom ? [branch.zoom] : []),
     "format=rgba",
     ...(ctx.lut ? [lut3d(ctx.lut)] : []),

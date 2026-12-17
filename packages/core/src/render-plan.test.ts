@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ASPECT_PRESETS,
   RenderPlanError,
   compileRenderPlan,
   encoderArgs,
   loudnessPath,
   parseLoudnorm,
   renderSize,
+  type Aspect,
   type Keyframe,
   type MediaInfo,
   type Project,
@@ -974,5 +976,44 @@ describe("pitch and time stretch", () => {
     const p = compile([stretched({ pitchSemitones: 0, timeRatio: 1 })]);
     expect(p.stretchJobs).toEqual([]);
     expect(p.audio!.inputs[0]).toContain("C:/m/song.wav");
+  });
+});
+
+describe("delivery frame", () => {
+  const track: Track = { id: id(20), kind: "video", items: [clip(30, 0, 60)] };
+  const framed = (frame?: Parameters<typeof compileRenderPlan>[0]["frame"]) =>
+    compileRenderPlan({
+      project: project([track]),
+      sequenceId: SEQ,
+      media,
+      quality: "export",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+      frame,
+    });
+
+  test("every aspect preset renders at its size", () => {
+    const sizes = Object.entries(ASPECT_PRESETS).map(([aspect, size]) => {
+      const p = framed({
+        aspect: aspect as Aspect,
+        fit: "crop",
+        focus: { xPermille: 500, yPermille: 500 },
+      });
+      expect(p.videoFilter).toContain(`,scale=${size.width}:${size.height}:flags=lanczos,`);
+      return [aspect, p.width, p.height];
+    });
+    expect(sizes).toEqual([
+      ["16:9", 1920, 1080],
+      ["9:16", 1080, 1920],
+      ["1:1", 1080, 1080],
+      ["4:5", 1080, 1350],
+    ]);
+  });
+
+  test("no frame gives the same args as before; pad keeps the letterbox", () => {
+    expect(framed().args()).toEqual(plan([track], "export").args());
+    const padded = framed({ aspect: "1:1", fit: "pad", focus: { xPermille: 0, yPermille: 0 } });
+    expect(padded.videoFilter).toContain("scale=1080:1080:force_original_aspect_ratio=decrease");
+    expect(padded.videoFilter).not.toContain("crop=");
   });
 });

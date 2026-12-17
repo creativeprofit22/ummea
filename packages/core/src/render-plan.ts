@@ -27,6 +27,7 @@ import {
   transitionChains,
   videoItemChains,
   type ChainMember,
+  type Focus,
   type VideoContext,
 } from "./render-video";
 import { framesToMicroseconds, rationalTimeToMicroseconds } from "./time";
@@ -44,6 +45,17 @@ import type { Project, Sequence, TimelineItem, Track, Transition } from "./timel
 export const RENDER_RECIPE_VERSION = 6;
 
 export type RenderQuality = "draft" | "export";
+
+// Delivery frame sizes (supa 7de30c35 docs/features/delivery.md 77-85).
+export const ASPECT_PRESETS = {
+  "16:9": { width: 1920, height: 1080 },
+  "9:16": { width: 1080, height: 1920 },
+  "1:1": { width: 1080, height: 1080 },
+  "4:5": { width: 1080, height: 1350 },
+} as const;
+export type Aspect = keyof typeof ASPECT_PRESETS;
+// Render at a preset size instead of the sequence's own, cropping around `focus` or padding.
+export type DeliveryFrame = { aspect: Aspect; fit: "crop" | "pad"; focus: Focus };
 
 const DRAFT_SHORT_SIDE = 540;
 const AUDIO_BITRATE = "192k";
@@ -120,6 +132,7 @@ type CompileOptions = {
   grade?: { lutPath: string; graphics: boolean } | null;
   // Prepared stretch output by item id: a WAV of the job's played length, read from 0.
   stretched?: ReadonlyMap<string, string>;
+  frame?: DeliveryFrame | null;
 };
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
@@ -368,7 +381,7 @@ function drawVisual(
   path: string,
   sourceInUs: number,
 ): void {
-  const { W, H, rateText, quality, us, lut } = walk.ctx;
+  const { W, H, rateText, quality, us, lut, fit, focus } = walk.ctx;
   const { out } = walk;
   const startUs = us(item.range.in.value);
   const lenUs = us(item.range.out.value) - startUs;
@@ -385,6 +398,8 @@ function drawVisual(
     input,
     last: out.last,
     lut,
+    fit,
+    focus,
   });
   out.inputs.push(...built.inputs);
   out.chains.push(...built.chains);
@@ -411,7 +426,7 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
     walk.drawn.add(m.id);
     m = outOf ? links.items.get(outOf.toItemId) : undefined;
   }
-  const { W, H, rateText, quality, us, lut } = walk.ctx;
+  const { W, H, rateText, quality, us, lut, fit, focus } = walk.ctx;
   const { out } = walk;
   const built = transitionChains(members, out.inputs.length, {
     W,
@@ -422,6 +437,8 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
     input: [],
     last: out.last,
     lut,
+    fit,
+    focus,
   });
   out.inputs.push(...built.inputs);
   out.chains.push(...built.chains);
@@ -541,10 +558,13 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   if (durationFrames === 0)
     throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
   const dur = seconds(us(durationFrames));
-  const { width: W, height: H } = renderSize(sequence.width, sequence.height, quality);
+  const frame = options.frame ?? null;
+  const base = frame ? ASPECT_PRESETS[frame.aspect] : sequence;
+  const { width: W, height: H } = renderSize(base.width, base.height, quality);
 
   const lut = options.grade?.lutPath ?? null;
-  const ctx = { W, H, rateText, quality, us, dur, lut };
+  const fit = frame ? { fit: frame.fit, focus: frame.focus } : {};
+  const ctx = { W, H, rateText, quality, us, dur, lut, ...fit };
   const collected = collectItems(sequence, project, media, ctx, options.stretched ?? new Map());
   const { inputs, chains, overlays, audioSources } = collected;
   let last = collected.last;
