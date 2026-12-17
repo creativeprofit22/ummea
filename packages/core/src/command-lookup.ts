@@ -45,7 +45,7 @@ export function findTarget(
 ): Record<string, unknown> {
   if (target === "project") {
     if (project.id !== id)
-      throw new CommandError("unknown_project", `Project ${id} does not match`);
+      throw new CommandError("project_mismatch", `Project ${id} does not match`);
     return project;
   }
   for (const sequence of project.sequences) {

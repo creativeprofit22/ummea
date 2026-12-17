@@ -4,7 +4,7 @@ export type CommandErrorCode =
   | "unknown_track"
   | "unknown_item"
   | "unknown_transition"
-  | "unknown_project"
+  | "project_mismatch"
   | "unknown_asset"
   | "asset_in_use"
   | "bad_index"
