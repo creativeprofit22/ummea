@@ -1,5 +1,4 @@
 //! Shared helpers for the sidecar's integration tests.
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -38,10 +37,6 @@ pub fn cuda_dir() -> PathBuf {
 
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-pub fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
 pub fn sidecar(args: &[&std::ffi::OsStr]) -> Output {
