@@ -302,7 +302,7 @@ test("aborting during the probe throws a neutral cancellation, not a transcript 
   expect((error as Error).message).not.toMatch(/transcri/i);
 });
 
-test("beats run once through the runner, then read from beats-rs-1.1.0.json", async () => {
+test("beats run once through the runner, then read from beats-rs-1.1.0-8cb481e8.json", async () => {
   const beatRun: Runner = async (exe, args, opts) => {
     await run(exe, args, opts);
     if (opts.label === "beats audio") writeFileSync(args.at(-1)!, "ok");
@@ -321,7 +321,7 @@ test("beats run once through the runner, then read from beats-rs-1.1.0.json", as
     tempoBpm: 120,
     device: "cpu",
   });
-  expect(existsSync(join(dir, "cache", first.digest, "beats-rs-1.1.0.json"))).toBe(true);
+  expect(existsSync(join(dir, "cache", first.digest, "beats-rs-1.1.0-8cb481e8.json"))).toBe(true);
   runs.length = 0;
   const second = await analyseMedia(source, beatOptions);
   expect(second.beats).toEqual(first.beats);

@@ -210,7 +210,8 @@ export const CACHE_FILES = {
   // Named from the detector, decode and FFmpeg versions, so bumping any one re-runs the analysis.
   music: `music-${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}-ffmpeg-${DEFAULT_BUILD}.json`,
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
-  beats: `beats-${BEAT_RUNTIME.version}.json`,
+  // The exe hash is in the key so a new runner build re-runs analysis even if version isn't bumped.
+  beats: `beats-${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}.json`,
 } as const;
 
 function probeSummary(info: MediaInfo) {
