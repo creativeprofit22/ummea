@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_STYLE_PRESET, typeSize } from "./index";
+import { DEFAULT_STYLE_PRESET } from "./index";
+import { typeSize } from "./type-scale";
 
 // docs/research/look.md "Type scale defaults": [step, vertical px, wide px].
 const TABLE: [number, number, number][] = [

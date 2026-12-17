@@ -3,14 +3,13 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_STYLE_PRESET,
-  LOOK_NAMES,
-  LOOKS,
   lookPreset,
   motionBlurFrom,
   projectStyle,
   resolveStylePreset,
 } from "./index";
-import { stylePresetSchema, type StylePresetOverrides } from "./style-preset";
+import { LOOKS, stylePresetSchema, type StylePresetOverrides } from "./style-preset";
+import { LOOK_NAMES } from "./timeline";
 
 describe("style preset", () => {
   test("the default is frozen in type and at runtime", () => {

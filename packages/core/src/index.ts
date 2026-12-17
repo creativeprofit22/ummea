@@ -1,5 +1,5 @@
 export { framesToMicroseconds, framesToSeconds } from "./time";
-export type { CaptionWord, Keyframe, LookName, Project, Sequence, Track } from "./timeline";
+export type { Keyframe, Project, Sequence, Track } from "./timeline";
 export type { TimelineItem } from "./timeline-items";
 export {
   AUDIO_TIME_RATIO_MAX,
@@ -8,9 +8,7 @@ export {
   ITEM_GAIN_DB_MIN,
 } from "./timeline-items";
 export {
-  LOOK_NAMES,
   TRANSITION_KINDS,
-  lookNameSchema,
   itemAssetId,
   projectSchema,
   resolveSequence,
@@ -49,11 +47,11 @@ export {
   settingsSchema,
 } from "./media";
 export type { OverlayItem } from "./draw";
-export { captionBox, captionLookFor, drawGraphicsFrame } from "./draw";
+export { captionLookFor, drawGraphicsFrame } from "./draw";
 export type { CaptionLook } from "./caption-style";
 export { captionStateKey } from "./caption-style";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
-export type { Fit, Focus } from "./render-video";
+export type { Fit } from "./render-video";
 export { FITS } from "./render-video";
 export {
   ASPECT_PRESETS,
@@ -63,14 +61,13 @@ export {
   compileRenderPlan,
   renderSize,
 } from "./render-plan";
-export type { LoudnessMeasured, LoudnessPath } from "./render-audio";
+export type { LoudnessMeasured } from "./render-audio";
 export { captionSrt } from "./srt";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
 export { loudnessPath, parseLoudnorm } from "./render-audio";
-export type { Grade, Layout, MotionBlur, Palette, ReadonlyStylePreset } from "./style-preset";
+export type { Grade, MotionBlur, ReadonlyStylePreset } from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
-  LOOKS,
   NO_MOTION_BLUR,
   lookPreset,
   motionBlurFrom,
@@ -81,18 +78,9 @@ export {
 export { sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";
-export { MOTION_PRESET_NAMES, motionChoiceSchema, motionPresetCommands } from "./motion-presets";
-export type { FontFamily, TypeRole, TypeScale } from "./type-scale";
-export { BUNDLED_FONT_FAMILIES, TYPE_ROLES, fontFamilySchema, typeSize } from "./type-scale";
-export type { Cube } from "./lut";
-export {
-  GRADE_LUT_SIZE,
-  applyCube,
-  gradeToCube,
-  isNeutralGrade,
-  parseCube,
-  writeCube,
-} from "./lut";
+export { motionChoiceSchema, motionPresetCommands } from "./motion-presets";
+export { BUNDLED_FONT_FAMILIES } from "./type-scale";
+export { applyCube, gradeToCube, isNeutralGrade, parseCube } from "./lut";
 export type { CutItem } from "./transcript-cuts";
 export { cutCandidates, cutItemFrame, cutItemSourceFrame, findCandidates } from "./transcript-cuts";
 export { detectFillerRanges, summarizeFillers } from "./fillers";

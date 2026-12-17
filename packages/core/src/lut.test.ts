@@ -1,14 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  DEFAULT_STYLE_PRESET,
-  GRADE_LUT_SIZE,
-  applyCube,
-  gradeToCube,
-  isNeutralGrade,
-  parseCube,
-  writeCube,
-} from "./index";
-import type { Cube } from "./index";
+import { DEFAULT_STYLE_PRESET, applyCube, gradeToCube, isNeutralGrade, parseCube } from "./index";
+import { GRADE_LUT_SIZE, writeCube, type Cube } from "./lut";
 
 const neutral = DEFAULT_STYLE_PRESET.colour.grade;
 const n = GRADE_LUT_SIZE;

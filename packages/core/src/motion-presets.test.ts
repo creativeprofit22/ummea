@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_STYLE_PRESET,
-  MOTION_PRESET_NAMES,
   applyCommands,
   compileRenderPlan,
   motionPresetCommands,
@@ -11,6 +10,7 @@ import {
   type MediaInfo,
   type Project,
 } from "./index";
+import { MOTION_PRESET_NAMES } from "./motion-presets";
 import { createFrameRate } from "./time";
 import type { TimelineItem, Transform } from "./timeline";
 import { parseEasing } from "./motion";
