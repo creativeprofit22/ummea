@@ -11,6 +11,7 @@ This file is the dated decision record. The code is current: `apps/desktop/src/b
 - No `-hwaccel d3d11va`: sources are decoded in software.
 - The log line is `render export done in N ms, WxH, encoder X, N graphics draws`.
 - Motion blur is built: on by default for export (8 samples, 180° centred shutter, from the style preset's `motion`), off for drafts.
+- Not built yet (deferred): the WebCodecs `VideoDecoder` + mp4box.js live preview and WebGPU shaders with the `gpu_unavailable` error.
 - The encoder ladder is `encoderLadder` in `media.ts` (NVENC, then 7.1 NVENC, then `h264_mf` on Windows, then libx264), not h264_mf → libx264.
 
 Researched 2026-12-12 with /steroids then /research2 in decision mode. Machine: Windows 10, i7-8700 (6 cores), GTX 1080 (Pascal), driver 561, spinning E: drive. Research only: nothing here was run or benchmarked on this PC. Every "unverified" item needs a local test in a later phase.
@@ -163,7 +164,7 @@ Save with /unbox2 learn.
 
 ## Open items (need a local test in a later phase)
 
-- `@napi-rs/canvas` and `webgpu` (dawn.node) loading under Bun on Windows (Node-API support).
+- `webgpu` (dawn.node) loading under Bun on Windows (Node-API support). `@napi-rs/canvas` is settled: adopted, CPU Skia on one thread.
 - Electrobun WebGPU on this GTX 1080 / Windows 10: the docs page `blackboard.sh/electrobun/docs/apis/webgpu` returned 404 on 2026-12-12, so this rests on the source code above.
 - NVENC with an FFmpeg build on n12.2 headers (test above).
 - Speed of CPU Skia export frames per second on this PC, measured with `/bench`.
