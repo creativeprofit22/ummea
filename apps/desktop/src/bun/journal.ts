@@ -184,6 +184,7 @@ export function openJournal(path: string): Journal {
   const writeState = db.query<unknown, [string, number, string]>(
     "UPDATE projects SET state = ?, revision = ? WHERE id = ?",
   );
+  const projectExists = db.query<unknown, [string]>("SELECT 1 FROM projects WHERE id = ?");
   const markUndone = db.query<unknown, [number, number]>(
     "UPDATE entries SET undone = 1, undo_group = ? WHERE seq = ?",
   );
@@ -192,9 +193,14 @@ export function openJournal(path: string): Journal {
   );
 
   // Strict parse, no JSON migrations yet: fixtures/journal-v1.json fails the tests on a breaking schema change; add migrations then.
+  const unknownProject = (projectId: string) =>
+    new JournalError("unknown_project", `Project ${projectId} does not exist`);
+  const requireProject = (projectId: string): void => {
+    if (!projectExists.get(projectId)) throw unknownProject(projectId);
+  };
   const current = (projectId: string): Snapshot => {
     const row = readState.get(projectId);
-    if (!row) throw new JournalError("unknown_project", `Project ${projectId} does not exist`);
+    if (!row) throw unknownProject(projectId);
     return { project: projectSchema.parse(JSON.parse(row.state)), revision: row.revision };
   };
 
@@ -283,7 +289,7 @@ export function openJournal(path: string): Journal {
           "UPDATE projects SET opened_at = ? WHERE id = ? RETURNING folder",
         )
         .get(new Date().toISOString(), projectId);
-      if (!row) throw new JournalError("unknown_project", `Project ${projectId} does not exist`);
+      if (!row) throw unknownProject(projectId);
       return row.folder;
     },
 
@@ -409,7 +415,7 @@ export function openJournal(path: string): Journal {
     setBudget: (projectId, limitMicroUsd) =>
       db
         .transaction(() => {
-          current(projectId);
+          requireProject(projectId);
           db.query(
             `INSERT INTO budgets (project_id, limit_micro_usd) VALUES (?, ?)
              ON CONFLICT (project_id) DO UPDATE SET limit_micro_usd = excluded.limit_micro_usd`,
@@ -423,7 +429,7 @@ export function openJournal(path: string): Journal {
     charge: (projectId, amount) =>
       db
         .transaction(() => {
-          current(projectId);
+          requireProject(projectId);
           db.query(
             `INSERT INTO budgets (project_id, limit_micro_usd, spent_micro_usd) VALUES (?, 0, ?)
              ON CONFLICT (project_id) DO UPDATE SET spent_micro_usd = spent_micro_usd + excluded.spent_micro_usd`,
