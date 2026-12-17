@@ -69,8 +69,7 @@ export {
   renderSize,
 } from "./render-plan";
 export type { LoudnessMeasured, LoudnessPath } from "./render-audio";
-export type { SrtCue } from "./srt";
-export { buildSrt, captionSrt, msToSrtTime } from "./srt";
+export { captionSrt } from "./srt";
 export type { DuckingWindow } from "./ducking";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
 export { loudnessPath, parseLoudnorm } from "./render-audio";
