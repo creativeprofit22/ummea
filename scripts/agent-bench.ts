@@ -65,6 +65,11 @@ const root = resolve(args.find((a) => !a.startsWith("--")) ?? ROOT);
 const load = <T>(path: string) => import(join(root, path)) as Promise<T>;
 const log = (line: string) => console.error(line);
 
+// The app identifier, which names the userData folder; one source of truth with the keychain.
+const { SECRETS_SERVICE } = await load<{ SECRETS_SERVICE: string }>(
+  "apps/desktop/src/bun/secrets.ts",
+);
+
 // Same folder as the dev app's sign-in (Electrobun userData: app data / identifier / channel).
 function claudeDir(): string {
   if (process.env.UMMEA_CLAUDE_DIR) return process.env.UMMEA_CLAUDE_DIR;
@@ -75,7 +80,7 @@ function claudeDir(): string {
       : process.platform === "darwin"
         ? join(home, "Library/Application Support")
         : (process.env.XDG_DATA_HOME ?? join(home, ".local/share"));
-  return join(appData, "com.ummea.desktop", "dev");
+  return join(appData, SECRETS_SERVICE, "dev");
 }
 
 const BRIEF =
@@ -223,53 +228,64 @@ try {
   process.exit(2);
 }
 
-const work = mkdtempSync(join(tmpdir(), "ummea-agent-bench-"));
-const appDataDir = join(work, "app");
-mkdirSync(appDataDir, { recursive: true });
-const journal = openJournal(join(appDataDir, "ummea.db"));
-try {
-  const projects = createProjectStore({
-    journal,
-    projectsDir: join(work, "projects"),
-    probe: (path: string) => probeMedia(ffmpeg.ffprobe, path, { log }),
-    log,
-  });
-  const { project, folder } = projects.create("Agent bench");
-  const imported = await projects.import(project.id, [files.a, files.b, files.music]);
-  if (imported.failed.length > 0) {
-    log(`fixture import failed: ${JSON.stringify(imported.failed)}`);
-    process.exitCode = 2;
-    throw new Error("setup");
-  }
-  // createRunManager.start's own setup; the bench runs the transport itself to keep token usage.
-  const { tools, policy } = buildRunSetup({
-    toolsContext: { appDataDir, toolsDir, cacheDir: join(work, "cache"), getKey: async () => null },
-    journal,
-    projectId: project.id,
-    runId: crypto.randomUUID(),
-    folder,
-    log,
-  });
-  const transport = createAgentTransport({ claudeCode: claude, log });
-  const result = await transport.run({ system: VIDEO_AGENT_PROMPT, prompt: BRIEF, tools, policy });
-  const failures = check(journal.load(project.id), appDataDir, project.id, result);
-  for (const failure of failures) log(`check failed: ${failure}`);
-  const { usage } = result;
-  console.log(`BENCH inputTokens=${usage.input}`);
-  console.log(`BENCH outputTokens=${usage.output}`);
-  console.log(`BENCH cacheReadTokens=${usage.cacheRead}`);
-  console.log(`BENCH cacheWriteTokens=${usage.cacheWrite5m + usage.cacheWrite1h}`);
-  console.log(`BENCH costMicroUsd=${result.costMicroUsd}`);
-  log(
-    `agent bench done in ${result.durationMs} ms, ${result.turns} turns, ~${formatUsd(result.costMicroUsd)} USD (estimate), check ${failures.length ? "failed" : "passed"}`,
-  );
-  if (failures.length) process.exitCode = 1;
-} catch (error) {
-  if ((error as Error).message !== "setup") {
+async function main(): Promise<number> {
+  const work = mkdtempSync(join(tmpdir(), "ummea-agent-bench-"));
+  const appDataDir = join(work, "app");
+  mkdirSync(appDataDir, { recursive: true });
+  const journal = openJournal(join(appDataDir, "ummea.db"));
+  try {
+    const projects = createProjectStore({
+      journal,
+      projectsDir: join(work, "projects"),
+      probe: (path: string) => probeMedia(ffmpeg.ffprobe, path, { log }),
+      log,
+    });
+    const { project, folder } = projects.create("Agent bench");
+    const imported = await projects.import(project.id, [files.a, files.b, files.music]);
+    if (imported.failed.length > 0) {
+      log(`fixture import failed: ${JSON.stringify(imported.failed)}`);
+      return 2;
+    }
+    // createRunManager.start's own setup; the bench runs the transport itself to keep token usage.
+    const { tools, policy } = buildRunSetup({
+      toolsContext: {
+        appDataDir,
+        toolsDir,
+        cacheDir: join(work, "cache"),
+        getKey: async () => null,
+      },
+      journal,
+      projectId: project.id,
+      runId: crypto.randomUUID(),
+      folder,
+      log,
+    });
+    const transport = createAgentTransport({ claudeCode: claude, log });
+    const result = await transport.run({
+      system: VIDEO_AGENT_PROMPT,
+      prompt: BRIEF,
+      tools,
+      policy,
+    });
+    const failures = check(journal.load(project.id), appDataDir, project.id, result);
+    for (const failure of failures) log(`check failed: ${failure}`);
+    const { usage } = result;
+    console.log(`BENCH inputTokens=${usage.input}`);
+    console.log(`BENCH outputTokens=${usage.output}`);
+    console.log(`BENCH cacheReadTokens=${usage.cacheRead}`);
+    console.log(`BENCH cacheWriteTokens=${usage.cacheWrite5m + usage.cacheWrite1h}`);
+    console.log(`BENCH costMicroUsd=${result.costMicroUsd}`);
+    log(
+      `agent bench done in ${result.durationMs} ms, ${result.turns} turns, ~${formatUsd(result.costMicroUsd)} USD (estimate), check ${failures.length ? "failed" : "passed"}`,
+    );
+    return failures.length ? 1 : 0;
+  } catch (error) {
     log(`agent bench failed: ${errorText(error)}`);
-    process.exitCode = 2;
+    return 2;
+  } finally {
+    journal.close();
+    rmSync(work, { recursive: true, force: true });
   }
-} finally {
-  journal.close();
-  rmSync(work, { recursive: true, force: true });
 }
+
+process.exitCode = await main();
