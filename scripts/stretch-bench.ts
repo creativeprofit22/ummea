@@ -2,43 +2,18 @@
 // +3 semitones and time x1.1 with Signalsmith Stretch, or with --ffmpeg FFmpeg's asetrate+atempo
 // baseline (decode included, output discarded). Fixture build stays outside the timing.
 // Prints BENCH stretchMs=.
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { DEFAULT_BUILD, stretchAudio } from "../packages/core/src/index";
 import { runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
+import { BENCH_SONG_SR as SR, ensureBenchSong } from "./bench-song";
 
 const ROOT = resolve(import.meta.dir, "..");
-const dir = join(ROOT, ".gg/tmp/stretch-bench");
-const song = join(dir, "song.wav");
-const SR = 48_000;
-const SECONDS = 180;
 const log = (line: string) => console.error(line);
 
 const tools = await toolsFor(DEFAULT_BUILD, join(ROOT, ".gg/tools"));
-mkdirSync(dir, { recursive: true });
-if (!existsSync(song)) {
-  const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
-  const sine = (hz: number) => lavfi(`sine=frequency=${hz}:sample_rate=${SR}:duration=${SECONDS}`);
-  await runFfmpeg(
-    tools.ffmpeg,
-    [
-      ...sine(261.63),
-      ...sine(329.63),
-      ...sine(392),
-      ...sine(65.41),
-      ...lavfi(`aevalsrc='0.6*sin(2*PI*55*t)*exp(-8*mod(t\\,0.5))':s=${SR}:d=${SECONDS}`),
-      ...lavfi(`anoisesrc=color=pink:amplitude=0.05:sample_rate=${SR}:duration=${SECONDS}:seed=1`),
-      "-filter_complex",
-      "[0][1][2]amix=inputs=3:normalize=0,volume=0.3,apulsator=hz=0.5[chord];[3]volume=0.4[bass];" +
-        "[chord][bass][4][5]amix=inputs=4:normalize=0,volume=-6dB,aformat=channel_layouts=stereo",
-      "-c:a",
-      "pcm_s16le",
-      "-y",
-      song,
-    ],
-    { label: "fixture song", log },
-  );
-}
+const song = await ensureBenchSong(tools.ffmpeg, log);
+const dir = dirname(song);
 
 if (process.argv.includes("--ffmpeg")) {
   const pitch = 2 ** (3 / 12);
