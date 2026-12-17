@@ -189,6 +189,21 @@ describe("applyCommand", () => {
       "structural_key",
     ],
     [
+      "sourceIn set directly",
+      { type: "setProperty", target: "item", id: CLIP, key: "sourceIn", value: 0 },
+      "structural_key",
+    ],
+    [
+      "source set directly",
+      { type: "setProperty", target: "item", id: CLIP, key: "source", value: null },
+      "structural_key",
+    ],
+    [
+      "sequences set directly",
+      { type: "setProperty", target: "project", id: id(99), key: "sequences", value: [] },
+      "structural_key",
+    ],
+    [
       "index past the end",
       { type: "moveItem", sequenceId: SEQ, itemId: CLIP, toTrackId: V2, toIndex: 3, start: 0 },
       "bad_index",

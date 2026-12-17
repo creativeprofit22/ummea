@@ -18,8 +18,19 @@ export { commandSchema, type Command } from "./command-schema";
 export { CommandError } from "./command-error";
 export { derivedItemId } from "./derived-id";
 
-// These change shape or identity; dedicated commands handle them.
-const structuralKeys = new Set(["id", "kind", "tracks", "items", "range", "transitions", "assets"]);
+// These change shape, identity or the source offset; dedicated commands handle them.
+const structuralKeys = new Set([
+  "id",
+  "kind",
+  "sequences",
+  "tracks",
+  "items",
+  "source",
+  "range",
+  "sourceIn",
+  "transitions",
+  "assets",
+]);
 
 type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
 type Handler<T extends Command["type"]> = (draft: Project, command: Of<T>) => Command[];
