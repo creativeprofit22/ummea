@@ -147,11 +147,8 @@ const dist2 = (lab: Float64Array, i: number, c: Float64Array, j: number) => {
 
 const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0");
 
-// k-means in Lab with k-means++ seeding from a fixed seed and a fixed iteration count.
-export function kmeansLab(pixels: Pixels, k = SWATCHES): Swatch[] {
-  const { lab, rgb, count } = pixels;
-  if (count === 0) return [];
-  const rand = mulberry32(KMEANS_SEED);
+// k-means++: each next centre is a pixel picked with odds proportional to its squared distance.
+function seedCentres(lab: Float64Array, count: number, k: number, rand: () => number) {
   const centres = new Float64Array(k * 3);
   const near = new Float64Array(count).fill(Infinity);
   let used = 0;
@@ -159,66 +156,110 @@ export function kmeansLab(pixels: Pixels, k = SWATCHES): Swatch[] {
   while (used < k) {
     centres.set(lab.subarray(pick * 3, pick * 3 + 3), used * 3);
     used++;
-    let sum = 0;
-    for (let i = 0; i < count; i++) {
-      near[i] = Math.min(near[i]!, dist2(lab, i, centres, used - 1));
-      sum += near[i]!;
-    }
+    const sum = updateNearest(lab, count, centres, used - 1, near);
     // Every pixel already sits on a centre: fewer colours than k.
     if (sum === 0 || used === k) break;
-    let target = rand() * sum;
-    pick = count - 1;
-    for (let i = 0; i < count; i++) {
-      target -= near[i]!;
-      if (target < 0 && near[i]! > 0) {
-        pick = i;
-        break;
-      }
+    pick = weightedPick(near, rand() * sum);
+  }
+  return { centres, used };
+}
+
+function updateNearest(
+  lab: Float64Array,
+  count: number,
+  centres: Float64Array,
+  j: number,
+  near: Float64Array,
+) {
+  let sum = 0;
+  for (let i = 0; i < count; i++) {
+    near[i] = Math.min(near[i]!, dist2(lab, i, centres, j));
+    sum += near[i]!;
+  }
+  return sum;
+}
+
+function weightedPick(near: Float64Array, target: number) {
+  for (let i = 0; i < near.length; i++) {
+    target -= near[i]!;
+    if (target < 0 && near[i]! > 0) return i;
+  }
+  return near.length - 1;
+}
+
+function nearestCentre(lab: Float64Array, i: number, centres: Float64Array, used: number) {
+  let best = 0;
+  let bestD = Infinity;
+  for (let j = 0; j < used; j++) {
+    const d = dist2(lab, i, centres, j);
+    if (d < bestD) {
+      bestD = d;
+      best = j;
     }
   }
-  const owner = new Int32Array(count);
-  const sums = new Float64Array(used * 6);
-  const sizes = new Int32Array(used);
-  for (let iter = 0; iter <= KMEANS_ITERATIONS; iter++) {
-    for (let i = 0; i < count; i++) {
-      let best = 0;
-      let bestD = Infinity;
-      for (let j = 0; j < used; j++) {
-        const d = dist2(lab, i, centres, j);
-        if (d < bestD) {
-          bestD = d;
-          best = j;
-        }
-      }
-      owner[i] = best;
+  return best;
+}
+
+// Per cluster: Lab sums in slots 0-2, sRGB sums in slots 3-5, plus pixel counts.
+type Clusters = { sums: Float64Array; sizes: Int32Array };
+
+function assignAndSum(
+  { lab, rgb, count }: Pixels,
+  centres: Float64Array,
+  used: number,
+  out: Clusters,
+) {
+  const { sums, sizes } = out;
+  sums.fill(0);
+  sizes.fill(0);
+  for (let i = 0; i < count; i++) {
+    const j = nearestCentre(lab, i, centres, used);
+    sizes[j]!++;
+    for (let c = 0; c < 3; c++) {
+      sums[j * 6 + c]! += lab[i * 3 + c]!;
+      sums[j * 6 + 3 + c]! += rgb[i * 3 + c]!;
     }
-    sums.fill(0);
-    sizes.fill(0);
-    for (let i = 0; i < count; i++) {
-      const j = owner[i]!;
-      sizes[j]!++;
-      for (let c = 0; c < 3; c++) {
-        sums[j * 6 + c]! += lab[i * 3 + c]!;
-        sums[j * 6 + 3 + c]! += rgb[i * 3 + c]!;
-      }
-    }
-    if (iter === KMEANS_ITERATIONS) break;
-    for (let j = 0; j < used; j++)
-      if (sizes[j]! > 0)
-        for (let c = 0; c < 3; c++) centres[j * 3 + c] = sums[j * 6 + c]! / sizes[j]!;
+  }
+}
+
+// Empty clusters keep their old centre.
+function moveCentres(centres: Float64Array, { sums, sizes }: Clusters) {
+  for (let j = 0; j < sizes.length; j++) {
+    if (sizes[j]! === 0) continue;
+    for (let c = 0; c < 3; c++) centres[j * 3 + c] = sums[j * 6 + c]! / sizes[j]!;
+  }
+}
+
+function toSwatch({ sums, sizes }: Clusters, j: number, count: number): Swatch {
+  const n = sizes[j]!;
+  const mean = (c: number) => sums[j * 6 + c]! / n;
+  return {
+    hex: `#${hex(mean(3))}${hex(mean(4))}${hex(mean(5))}`,
+    share: round(n / count, 3),
+    lab: [round(mean(0), 1), round(mean(1), 1), round(mean(2), 1)],
+  };
+}
+
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+// Biggest share first; ties by hex so the order never depends on cluster numbering.
+const bySwatchOrder = (a: Swatch, b: Swatch) => b.share - a.share || compareText(a.hex, b.hex);
+
+// k-means in Lab with k-means++ seeding from a fixed seed and a fixed iteration count.
+export function kmeansLab(pixels: Pixels, k = SWATCHES): Swatch[] {
+  if (pixels.count === 0) return [];
+  const { centres, used } = seedCentres(pixels.lab, pixels.count, k, mulberry32(KMEANS_SEED));
+  const clusters: Clusters = { sums: new Float64Array(used * 6), sizes: new Int32Array(used) };
+  assignAndSum(pixels, centres, used, clusters);
+  for (let iter = 0; iter < KMEANS_ITERATIONS; iter++) {
+    moveCentres(centres, clusters);
+    assignAndSum(pixels, centres, used, clusters);
   }
   const swatches: Swatch[] = [];
   for (let j = 0; j < used; j++) {
-    const n = sizes[j]!;
-    if (n === 0) continue;
-    const mean = (c: number) => sums[j * 6 + c]! / n;
-    swatches.push({
-      hex: `#${hex(mean(3))}${hex(mean(4))}${hex(mean(5))}`,
-      share: round(n / count, 3),
-      lab: [round(mean(0), 1), round(mean(1), 1), round(mean(2), 1)],
-    });
+    if (clusters.sizes[j]! > 0) swatches.push(toSwatch(clusters, j, pixels.count));
   }
-  return swatches.sort((a, b) => b.share - a.share || (a.hex < b.hex ? -1 : a.hex > b.hex ? 1 : 0));
+  return swatches.sort(bySwatchOrder);
 }
 
 export function gradeHints({ lab, count }: Pixels): GradeHints {

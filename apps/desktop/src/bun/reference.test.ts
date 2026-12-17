@@ -144,3 +144,17 @@ describe("reference measurements with the pinned FFmpeg", () => {
     expect(await measure(cuts, 4.5)).toEqual(cutsFirst);
   });
 });
+
+test("k-means handles no pixels, a single centre and tied shares", () => {
+  expect(kmeansLab(samplePixels(new Uint8Array(0)))).toEqual([]);
+  const rgb = new Uint8Array(600);
+  for (let i = 0; i < 200; i++) rgb.set(i % 2 ? [255, 255, 255] : [0, 0, 0], i * 3);
+  const one = kmeansLab(samplePixels(rgb), 1);
+  expect(one.map((s) => s.share)).toEqual([1]);
+  expect(one[0]!.hex).toBe("#808080");
+  // Equal shares fall back to hex order, so black comes first.
+  expect(kmeansLab(samplePixels(rgb)).map((s) => [s.hex, s.share])).toEqual([
+    ["#000000", 0.5],
+    ["#ffffff", 0.5],
+  ]);
+});
