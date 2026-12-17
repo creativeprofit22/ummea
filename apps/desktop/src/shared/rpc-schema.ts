@@ -33,6 +33,25 @@ export type MediaImported = {
   failed: { path: string; reason: string }[];
 };
 
+/** Every event names its run and project; costMicroUsd is an estimate at API list prices. */
+export type RunEvent = { runId: string; projectId: string } & (
+  | { type: "text"; delta: string }
+  | { type: "tool"; name: string; ms: number; isError: boolean; summary: string }
+  | { type: "turn"; turn: number; costMicroUsd: number }
+  | { type: "done"; text: string; turns: number; costMicroUsd: number; durationMs: number }
+  | {
+      type: "failed";
+      stop: "max_turns" | "aborted" | "error";
+      error: string;
+      costMicroUsd: number;
+    }
+);
+
+export type KeyProvider = "assemblyai";
+
+/** Never carries the key itself. */
+export type KeyStatus = { provider: KeyProvider; status: "ok" | "rejected" | "missing" };
+
 export type ShellRPC = {
   bun: RPCSchema<{
     requests: {
@@ -53,6 +72,15 @@ export type ShellRPC = {
         params: { projectId: string; paths: string[]; baseRevision?: number };
         response: MediaImported;
       };
+      startRun: { params: { projectId: string; brief: string }; response: { runId: string } };
+      cancelRun: { params: { runId: string }; response: undefined };
+      restoreBeforeRun: {
+        params: { projectId: string; runId: string; baseRevision: number };
+        response: { project: Project; revision: number };
+      };
+      setKey: { params: { provider: KeyProvider; value: string }; response: KeyStatus };
+      checkKey: { params: { provider: KeyProvider }; response: KeyStatus };
+      removeKey: { params: { provider: KeyProvider }; response: KeyStatus };
     };
     messages: {
       viewReady: ViewReady;
@@ -62,6 +90,7 @@ export type ShellRPC = {
     requests: Record<never, never>;
     messages: {
       claudeSignInDone: ClaudeSignInResult;
+      runEvent: RunEvent;
     };
   }>;
 };

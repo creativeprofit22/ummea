@@ -1,7 +1,9 @@
 import { expect, mock, test } from "bun:test";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
+import type { RunManager } from "../bun/agent-runs";
 import { COMMAND_TIMEOUT_MS } from "../bun/claude-code";
 import type { ProjectStore } from "../bun/projects";
+import type { ProviderKeys } from "../bun/secrets";
 import { claudeAccount, readyMarker, readyTime, shellBunRPCConfig } from "../bun/rpc";
 import {
   afterSignIn,
@@ -46,6 +48,8 @@ function setup() {
         log: () => {},
       }),
       projects: {} as ProjectStore,
+      runs: {} as RunManager,
+      keys: {} as ProviderKeys,
     }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">(

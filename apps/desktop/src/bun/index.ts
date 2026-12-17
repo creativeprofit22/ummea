@@ -2,12 +2,15 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BrowserView, BrowserWindow, Utils } from "electrobun/main";
 import type { ShellRPC } from "../shared/rpc-schema";
+import { createRunManager } from "./agent-runs";
+import { createAgentTransport } from "./agent-transport";
 import { createClaudeCode, type ClaudeCode } from "./claude-code";
 import { DEFAULT_BUILD } from "@ummea/core";
 import { chooseEncoder, loadSettings, probeMedia, toolsFor } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { createProjectStore } from "./projects";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
+import { ASSEMBLYAI_KEY, createProviderKeys, createSecrets } from "./secrets";
 
 const logs = join(Utils.paths.userData, "logs");
 mkdirSync(logs, { recursive: true });
@@ -44,6 +47,21 @@ const claude = () =>
     throw error;
   }));
 
+const secrets = createSecrets();
+const runs = createRunManager({
+  journal,
+  projects,
+  transport: async () => createAgentTransport({ claudeCode: await claude(), log }),
+  toolsContext: {
+    appDataDir: Utils.paths.userData,
+    toolsDir,
+    cacheDir: join(Utils.paths.userData, "cache"),
+    getKey: () => secrets.get(ASSEMBLYAI_KEY),
+  },
+  send: (event) => rpc.send.runEvent(event),
+  log,
+});
+
 const rpc = BrowserView.defineRPC<ShellRPC>(
   shellBunRPCConfig({
     sampleVideo: () => ({
@@ -57,6 +75,8 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
       log,
     }),
     projects,
+    runs,
+    keys: createProviderKeys({ secrets, log }),
     onReady: (ready) => {
       log(`window ready in ${sinceStart()} ms (view ${Math.round(ready.ms)} ms)`);
       log(ready.videoOk ? "video ok" : `video failed: ${ready.error ?? "unknown"}`);

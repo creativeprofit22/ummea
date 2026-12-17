@@ -1,0 +1,328 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createFakeClaudeCode, type FakeTurn } from "@ummea/agent/testing";
+import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
+import type { RunEvent, ShellRPC } from "../shared/rpc-schema";
+import { createRunManager } from "./agent-runs";
+import { createAgentTransport } from "./agent-transport";
+import { openJournal } from "./journal";
+import { createProjectStore } from "./projects";
+import { claudeAccount, shellBunRPCConfig } from "./rpc";
+import { createProviderKeys, createSecrets, type SecretStore } from "./secrets";
+
+type Handler = (message: unknown) => void;
+
+function linkedTransports(): [RPCTransport, RPCTransport] {
+  const handlers: [Handler | undefined, Handler | undefined] = [undefined, undefined];
+  const side = (self: 0 | 1): RPCTransport => ({
+    send: (data) => queueMicrotask(() => handlers[self === 0 ? 1 : 0]?.(structuredClone(data))),
+    registerHandler: (handler) => {
+      handlers[self] = handler;
+    },
+  });
+  return [side(0), side(1)];
+}
+
+const root = mkdtempSync(join(tmpdir(), "ummea-runs-"));
+const journal = openJournal(":memory:");
+const projects = createProjectStore({
+  journal,
+  projectsDir: join(root, "projects"),
+  probe: async () => {
+    throw new Error("no probing in this test");
+  },
+  log: () => {},
+});
+afterAll(() => {
+  journal.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const failure = (promise: Promise<unknown>) =>
+  promise.then(
+    () => "resolved",
+    (error: Error) => error.message,
+  );
+
+const memoryStore = (): SecretStore => {
+  const values = new Map<string, string>();
+  return {
+    get: async (o) => values.get(o.name) ?? null,
+    set: async (o) => void values.set(o.name, o.value),
+    delete: async (o) => values.delete(o.name),
+  };
+};
+
+const GOOD_KEY = "fake-good-key";
+const WRONG_KEY = "fake-wrong-key";
+const OFFLINE_KEY = "fake-offline-key";
+
+// AssemblyAI stand-in: the good key gets 200, the offline key a network error, anything else 401.
+const fakeFetch = (async (_url: string, init?: RequestInit) => {
+  const key = new Headers(init?.headers).get("authorization");
+  if (key === OFFLINE_KEY) throw new Error(`connect failed for ${key}`);
+  return new Response("{}", { status: key === GOOD_KEY ? 200 : 401 });
+}) as typeof fetch;
+
+function setup(script: readonly FakeTurn[] = [], missingClaude?: string) {
+  const fake = createFakeClaudeCode(script);
+  const logs: string[] = [];
+  const log = (line: string) => logs.push(line);
+  const events: RunEvent[] = [];
+  const waiters: (() => void)[] = [];
+  const runs = createRunManager({
+    journal,
+    projects,
+    transport: async () => {
+      if (missingClaude) throw new Error(missingClaude);
+      return createAgentTransport({
+        claudeCode: { executable: "claude", env: {}, cwd: root },
+        log,
+        query: fake.query,
+      });
+    },
+    toolsContext: {
+      appDataDir: root,
+      toolsDir: join(root, "tools"),
+      cacheDir: join(root, "cache"),
+      getKey: async () => null,
+    },
+    // The run's events reach the view through the same RPC as the requests.
+    send: (event) => bun.send.runEvent(event),
+    log,
+  });
+  const unused = () => {
+    throw new Error("not used in this test");
+  };
+  const bun = defineElectrobunRPC<ShellRPC, "bun">(
+    "bun",
+    shellBunRPCConfig({
+      sampleVideo: () => ({ url: "" }),
+      onReady: () => {},
+      account: claudeAccount({
+        claude: unused,
+        openUrl: () => false,
+        signInDone: () => {},
+        log,
+      }),
+      projects,
+      runs,
+      keys: createProviderKeys({
+        secrets: createSecrets("test", memoryStore()),
+        fetch: fakeFetch,
+        log,
+      }),
+    }),
+  );
+  const view = defineElectrobunRPC<ShellRPC, "webview">("webview", {
+    handlers: {
+      requests: {},
+      messages: {
+        runEvent: (event) => {
+          events.push(event);
+          for (const wake of waiters.splice(0)) wake();
+        },
+      },
+    },
+  });
+  const [a, b] = linkedTransports();
+  bun.setTransport(a);
+  view.setTransport(b);
+  const finished = async (runId: string) => {
+    const last = () =>
+      events.find((e) => e.runId === runId && (e.type === "done" || e.type === "failed"));
+    while (!last()) await new Promise<void>((resolve) => waiters.push(resolve));
+    return last()!;
+  };
+  return { view, bun, events, logs, fake, finished };
+}
+
+const captionEdit = (sequenceId: string) => {
+  const trackId = crypto.randomUUID();
+  const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  return {
+    commands: [
+      {
+        type: "addTrack",
+        sequenceId,
+        index: 0,
+        track: { id: trackId, kind: "caption", items: [] },
+      },
+      {
+        type: "addItem",
+        sequenceId,
+        trackId,
+        index: 0,
+        item: {
+          id: crypto.randomUUID(),
+          kind: "caption",
+          range: { in: t(0), out: t(60) },
+          text: "Hello",
+        },
+      },
+    ],
+  };
+};
+
+test("a run streams text, tool rows, turn costs and done over RPC; its edit is tagged", async () => {
+  const made = projects.create("Run me");
+  const projectId = made.project.id;
+  const sequenceId = made.project.activeSequenceId!;
+  const usage = { input_tokens: 1000, output_tokens: 50 };
+  const { view, events, fake, finished } = setup([
+    { text: "Looking.", tool: { name: "mcp__ummea__read_project" }, usage },
+    { tool: { name: "mcp__ummea__edit_timeline", input: captionEdit(sequenceId) }, usage },
+    { text: "Added a caption.", usage },
+  ]);
+  const { runId } = await view.request.startRun({ projectId, brief: "Add a caption" });
+  const done = await finished(runId);
+
+  expect(fake.runs[0]?.prompt).toBe("Add a caption");
+  expect(fake.runs[0]?.denied).toEqual([]);
+  expect(done).toMatchObject({
+    type: "done",
+    runId,
+    projectId,
+    text: "Added a caption.",
+    turns: 3,
+  });
+  expect(events.every((e) => e.runId === runId && e.projectId === projectId)).toBe(true);
+  expect(events.map((e) => e.type)).toEqual([
+    "text",
+    "text",
+    "tool",
+    "turn",
+    "tool",
+    // A turn is counted when the next message starts, so the edit turn closes after its text.
+    "text",
+    "text",
+    "turn",
+    "turn",
+    "done",
+  ]);
+  const tools = events.filter((e) => e.type === "tool");
+  expect(tools.map((e) => [e.name, e.isError])).toEqual([
+    ["read_project", false],
+    ["edit_timeline", false],
+  ]);
+  expect(tools[0]?.summary.length).toBeGreaterThan(0);
+  expect(tools[0]?.summary.length).toBeLessThanOrEqual(160);
+  // Sonnet 5.5: 1000 × $2 + 50 × $10 per million = 2500 micro-USD a turn.
+  const turns = events.filter((e) => e.type === "turn");
+  expect(turns.map((e) => e.costMicroUsd)).toEqual([2500, 2500, 2500]);
+  expect(done).toMatchObject({ costMicroUsd: 7500 });
+  const history = journal.history(projectId);
+  expect(history.at(-1)).toMatchObject({ actor: "agent", runId, undone: false });
+});
+
+test("one run per project; cancel stops it fast; restore waits for the run to end", async () => {
+  const made = projects.create("Busy");
+  const projectId = made.project.id;
+  const { view, finished } = setup([{ hang: true }]);
+  const { runId } = await view.request.startRun({ projectId, brief: "Take your time" });
+  expect(await failure(view.request.startRun({ projectId, brief: "Another" }))).toBe(
+    "A run is already going on this project. Cancel it or wait for it to finish.",
+  );
+  expect(await failure(view.request.restoreBeforeRun({ projectId, runId, baseRevision: 0 }))).toBe(
+    `Run ${runId} is still going. Cancel the run first.`,
+  );
+
+  const started = performance.now();
+  await view.request.cancelRun({ runId });
+  expect(await finished(runId)).toMatchObject({ type: "failed", stop: "aborted" });
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(await failure(view.request.cancelRun({ runId }))).toBe(
+    `Run ${runId} isn't going; it may have finished already.`,
+  );
+
+  // The slot is free again.
+  const next = await view.request.startRun({ projectId, brief: "Again" });
+  await view.request.cancelRun({ runId: next.runId });
+  await finished(next.runId);
+});
+
+test("restore before a run brings back the project as it was, one revision on", async () => {
+  const made = projects.create("Undo me");
+  const projectId = made.project.id;
+  const before = journal.load(projectId);
+  const { view, finished } = setup([
+    {
+      tool: {
+        name: "mcp__ummea__edit_timeline",
+        input: captionEdit(made.project.activeSequenceId!),
+      },
+    },
+    { text: "Done." },
+  ]);
+  const { runId } = await view.request.startRun({ projectId, brief: "Edit" });
+  expect((await finished(runId)).type).toBe("done");
+  const after = journal.load(projectId);
+  expect(after.revision).toBe(before.revision + 1);
+
+  const restored = await view.request.restoreBeforeRun({
+    projectId,
+    runId,
+    baseRevision: after.revision,
+  });
+  expect(restored).toEqual({ project: before.project, revision: after.revision + 1 });
+  expect(
+    await failure(
+      view.request.restoreBeforeRun({ projectId, runId, baseRevision: after.revision + 1 }),
+    ),
+  ).toBe(`Run ${runId} has no edits to undo`);
+  expect(
+    await failure(view.request.restoreBeforeRun({ projectId, runId: "x", baseRevision: 0 })),
+  ).toStartWith("Bad request");
+});
+
+test("a run that can't reach Claude Code ends with a failed event, not a hang", async () => {
+  const made = projects.create("No Claude");
+  const missing = "Claude Code binary is missing: x. Reinstall ummea.";
+  const { view, finished } = setup([], missing);
+  const projectId = made.project.id;
+  const { runId } = await view.request.startRun({ projectId, brief: "Go" });
+  expect(await finished(runId)).toMatchObject({ type: "failed", stop: "error", error: missing });
+  const again = await view.request.startRun({ projectId, brief: "Go" });
+  await finished(again.runId);
+  expect(await failure(view.request.startRun({ projectId, brief: "" }))).toStartWith("Bad request");
+});
+
+test("keys: missing, set, rejected, unreachable and removed; the value never leaves", async () => {
+  const { view, logs } = setup();
+  const provider = "assemblyai" as const;
+  const replies: unknown[] = [];
+  const keep = <T>(reply: T) => {
+    replies.push(reply);
+    return reply;
+  };
+  expect(keep(await view.request.checkKey({ provider }))).toEqual({ provider, status: "missing" });
+  expect(keep(await view.request.setKey({ provider, value: ` ${GOOD_KEY}\n` }))).toEqual({
+    provider,
+    status: "ok",
+  });
+  expect(keep(await view.request.setKey({ provider, value: WRONG_KEY }))).toEqual({
+    provider,
+    status: "rejected",
+  });
+  expect(keep(await failure(view.request.setKey({ provider, value: OFFLINE_KEY })))).toBe(
+    "Couldn't reach AssemblyAI to check the key. Check the connection and try again.",
+  );
+  expect(keep(await failure(view.request.setKey({ provider, value: "has space" })))).toBe(
+    "That doesn't look like an AssemblyAI key. Paste the whole key: 1-200 characters, no spaces.",
+  );
+  expect(keep(await view.request.removeKey({ provider }))).toEqual({ provider, status: "missing" });
+  expect(keep(await view.request.checkKey({ provider }))).toEqual({ provider, status: "missing" });
+  expect(
+    keep(
+      await failure(
+        view.request.checkKey({ provider: "openai" } as unknown as { provider: typeof provider }),
+      ),
+    ),
+  ).toStartWith("Bad request");
+
+  const seen = JSON.stringify([replies, logs]);
+  for (const secret of [GOOD_KEY, WRONG_KEY, OFFLINE_KEY]) expect(seen).not.toContain(secret);
+  expect(logs).toContain("key assemblyai removed");
+});

@@ -7,8 +7,10 @@ import type {
   ShellRPC,
   ViewReady,
 } from "../shared/rpc-schema";
+import type { RunManager } from "./agent-runs";
 import type { ClaudeCode, SignIn } from "./claude-code";
 import type { ProjectStore } from "./projects";
+import type { ProviderKeys } from "./secrets";
 
 type ClaudeAccountDeps = {
   // Lazy: the pinned binary is only resolved when the account is first used.
@@ -125,11 +127,14 @@ type ShellDeps = {
   onReady: (ready: ViewReady) => void;
   account: ClaudeAccount;
   projects: ProjectStore;
+  runs: RunManager;
+  keys: ProviderKeys;
 };
 
 // The view is a separate process; its params are checked before they reach the journal.
 const projectId = z.uuid();
 const revision = z.int().nonnegative();
+const provider = z.enum(["assemblyai"]);
 const params = {
   create: z.object({ name: z.string().max(200).optional() }).optional(),
   open: z.object({ projectId }),
@@ -139,6 +144,11 @@ const params = {
     paths: z.array(z.string().min(1)).min(1).max(500),
     baseRevision: revision.optional(),
   }),
+  startRun: z.object({ projectId, brief: z.string().trim().min(1).max(20_000) }),
+  cancelRun: z.object({ runId: z.uuid() }),
+  restoreBeforeRun: z.object({ projectId, runId: z.uuid(), baseRevision: revision }),
+  setKey: z.object({ provider, value: z.string().max(200) }),
+  key: z.object({ provider }),
 };
 
 function checked<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
@@ -175,6 +185,24 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
           const { projectId, paths, baseRevision } = checked(params.import, p);
           return deps.projects.import(projectId, paths, baseRevision);
         },
+        startRun: (p) => {
+          const { projectId, brief } = checked(params.startRun, p);
+          return deps.runs.start(projectId, brief);
+        },
+        cancelRun: (p) => {
+          deps.runs.cancel(checked(params.cancelRun, p).runId);
+          return undefined;
+        },
+        restoreBeforeRun: (p) => {
+          const { projectId, runId, baseRevision } = checked(params.restoreBeforeRun, p);
+          return deps.runs.restoreBeforeRun(projectId, runId, baseRevision);
+        },
+        setKey: (p) => {
+          const { provider, value } = checked(params.setKey, p);
+          return deps.keys.set(provider, value);
+        },
+        checkKey: (p) => deps.keys.check(checked(params.key, p).provider),
+        removeKey: (p) => deps.keys.remove(checked(params.key, p).provider),
       },
       messages: {
         viewReady: (ready) => {

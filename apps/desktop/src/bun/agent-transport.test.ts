@@ -51,3 +51,29 @@ test("logs a failed run with its reason", async () => {
   expect((await transport.run({ system: "", prompt: "", tools: [appInfo] })).ok).toBe(false);
   expect(lines.at(-1)).toMatch(/^agent run error in \d+ ms, ~0\.0000 USD: Not logged in/);
 });
+
+test("passes tool calls and turns on to the caller after logging them", async () => {
+  const fake = createFakeClaudeCode([
+    { tool: { name: "mcp__ummea__app_info" }, usage: { input_tokens: 10, output_tokens: 5 } },
+    { text: "ok" },
+  ]);
+  const seen: string[] = [];
+  const transport = createAgentTransport({
+    claudeCode,
+    log: (line) => seen.push(`log ${line.split(":")[0]}`),
+    query: fake.query,
+  });
+  await transport.run({
+    system: "",
+    prompt: "",
+    tools: [appInfo],
+    onTool: (call) => seen.push(`tool ${call.name} ${call.summary}`),
+    onTurn: (turn) => seen.push(`turn ${turn.turn}`),
+  });
+  expect(seen.slice(0, 4)).toEqual([
+    "log agent tool app_info",
+    'tool app_info {"name":"ummea","version":"0.0.0"}',
+    "log agent turn 1",
+    "turn 1",
+  ]);
+});

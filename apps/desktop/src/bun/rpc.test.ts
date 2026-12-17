@@ -42,6 +42,11 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
+// Runs and keys have their own suite (agent-runs.test.ts).
+const unused = () => {
+  throw new Error("not used in this test");
+};
+
 const fakeCli = [process.execPath, join(import.meta.dir, "fake-claude-cli.ts")];
 
 // `expect(p).rejects` stalls on a promise that already has a catch handler.
@@ -86,6 +91,8 @@ function setup(
       onReady: () => {},
       account,
       projects,
+      runs: { start: unused, cancel: unused, restoreBeforeRun: unused },
+      keys: { set: unused, check: unused, remove: unused },
     }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">("webview", {

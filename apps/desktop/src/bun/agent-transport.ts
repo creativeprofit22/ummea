@@ -10,6 +10,8 @@ import {
   type QueryFn,
   type QueryParams,
   type RunResult,
+  type ToolCallEvent,
+  type TurnReport,
 } from "@ummea/agent";
 import type { ClaudeCode } from "./claude-code";
 
@@ -36,6 +38,8 @@ export interface AgentRequest {
   readonly maxTurns?: number;
   readonly signal?: AbortSignal;
   readonly onText?: (text: string) => void;
+  readonly onTool?: (call: ToolCallEvent) => void;
+  readonly onTurn?: (turn: TurnReport) => void;
 }
 
 export interface AgentTransportOptions {
@@ -61,12 +65,16 @@ export function createAgentTransport(options: AgentTransportOptions) {
         ...(request.maxTurns !== undefined ? { maxTurns: request.maxTurns } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
         ...(request.onText ? { onText: request.onText } : {}),
-        onTurn: (turn) =>
+        onTurn: (turn) => {
           log(
             `agent turn ${turn.turn}: ${promptTokens(turn.usage)} in / ${turn.usage.output} out, ~${formatUsd(turn.costMicroUsd)} USD`,
-          ),
-        onTool: (call) =>
-          log(`agent tool ${call.name}: ${call.ms} ms${call.isError ? " (error)" : ""}`),
+          );
+          request.onTurn?.(turn);
+        },
+        onTool: (call) => {
+          log(`agent tool ${call.name}: ${call.ms} ms${call.isError ? " (error)" : ""}`);
+          request.onTool?.(call);
+        },
       });
       const cost = `~${formatUsd(result.costMicroUsd)} USD`;
       log(
