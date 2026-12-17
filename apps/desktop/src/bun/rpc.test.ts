@@ -91,7 +91,7 @@ function setup(
       onReady: () => {},
       account,
       projects,
-      runs: { start: unused, cancel: unused, restoreBeforeRun: unused },
+      runs: { start: unused, cancel: unused, restoreBeforeRun: unused, setBudget: unused },
       keys: { set: unused, check: unused, remove: unused },
     }),
   );

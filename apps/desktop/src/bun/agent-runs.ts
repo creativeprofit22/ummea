@@ -1,7 +1,7 @@
 // Agent runs on a project, started from the window: one live run per project, events streamed
 // back through `send`, and restore-to-before-run through the journal.
 import { createPolicy, VIDEO_AGENT_PROMPT, type RunResult } from "@ummea/agent";
-import type { RunEvent } from "../shared/rpc-schema";
+import type { ProjectBudget, RunEvent } from "../shared/rpc-schema";
 import type { AgentRequest } from "./agent-transport";
 import type { Log } from "./ffmpeg";
 import type { Journal, Snapshot } from "./journal";
@@ -30,7 +30,11 @@ export interface RunManager {
   start(projectId: string, brief: string): { runId: string };
   cancel(runId: string): void;
   restoreBeforeRun(projectId: string, runId: string, baseRevision: number): Snapshot;
+  setBudget(projectId: string, limitMicroUsd: number): ProjectBudget;
 }
+
+// Paid jobs run inside this until the user sets their own: $5, about 21 hours of transcripts.
+export const DEFAULT_BUDGET_MICRO_USD = 5_000_000;
 
 type LiveRun = { projectId: string; controller: AbortController };
 
@@ -83,6 +87,7 @@ export function createRunManager(options: RunManagerOptions): RunManager {
         }
       }
       const { folder } = options.projects.open(projectId);
+      if (!journal.budget(projectId)) journal.setBudget(projectId, DEFAULT_BUDGET_MICRO_USD);
       const runId = crypto.randomUUID();
       const controller = new AbortController();
       const ctx = options.toolsContext;
@@ -136,6 +141,11 @@ export function createRunManager(options: RunManagerOptions): RunManager {
       const { project, revision } = journal.restoreBeforeRun(projectId, runId, baseRevision);
       log(`project ${projectId} restored to before run ${runId} (revision ${revision})`);
       return { project, revision };
+    },
+    setBudget(projectId, limitMicroUsd) {
+      const set = journal.setBudget(projectId, limitMicroUsd);
+      log(`project ${projectId} budget set to ${set.limitMicroUsd} micro-USD`);
+      return set;
     },
   };
 }

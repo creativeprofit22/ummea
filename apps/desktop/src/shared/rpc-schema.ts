@@ -47,6 +47,9 @@ export type RunEvent = { runId: string; projectId: string } & (
     }
 );
 
+/** Paid-job budget for one project, in micro-USD (1 USD = 1,000,000). */
+export type ProjectBudget = { limitMicroUsd: number; spentMicroUsd: number };
+
 export type KeyProvider = "assemblyai";
 
 /** Never carries the key itself. */
@@ -77,6 +80,10 @@ export type ShellRPC = {
       restoreBeforeRun: {
         params: { projectId: string; runId: string; baseRevision: number };
         response: { project: Project; revision: number };
+      };
+      setBudget: {
+        params: { projectId: string; limitMicroUsd: number };
+        response: ProjectBudget;
       };
       setKey: { params: { provider: KeyProvider; value: string }; response: KeyStatus };
       checkKey: { params: { provider: KeyProvider }; response: KeyStatus };

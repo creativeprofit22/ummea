@@ -1,13 +1,17 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createFakeClaudeCode, type FakeTurn } from "@ummea/agent/testing";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
 import type { RunEvent, ShellRPC } from "../shared/rpc-schema";
-import { createRunManager } from "./agent-runs";
+import { DEFAULT_BUDGET_MICRO_USD, createRunManager } from "./agent-runs";
 import { createAgentTransport } from "./agent-transport";
+import { DEFAULT_BUILD } from "@ummea/core";
+import { runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
+import { resolveTools } from "./toolchain";
+import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 import { createProjectStore } from "./projects";
 import { claudeAccount, shellBunRPCConfig } from "./rpc";
 import { createProviderKeys, createSecrets, type SecretStore } from "./secrets";
@@ -66,7 +70,9 @@ const fakeFetch = (async (_url: string, init?: RequestInit) => {
   return new Response("{}", { status: key === GOOD_KEY ? 200 : 401 });
 }) as typeof fetch;
 
-function setup(script: readonly FakeTurn[] = [], missingClaude?: string) {
+const realToolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+
+function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDir?: string) {
   const fake = createFakeClaudeCode(script);
   const logs: string[] = [];
   const log = (line: string) => logs.push(line);
@@ -85,7 +91,7 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string) {
     },
     toolsContext: {
       appDataDir: root,
-      toolsDir: join(root, "tools"),
+      toolsDir: toolsDir ?? join(root, "tools"),
       cacheDir: join(root, "cache"),
       getKey: async () => null,
     },
@@ -325,4 +331,71 @@ test("keys: missing, set, rejected, unreachable and removed; the value never lea
   const seen = JSON.stringify([replies, logs]);
   for (const secret of [GOOD_KEY, WRONG_KEY, OFFLINE_KEY]) expect(seen).not.toContain(secret);
   expect(logs).toContain("key assemblyai removed");
+});
+
+test("budget: runs get a default; set over RPC, a paid read_transcript is allowed and charged", async () => {
+  const fresh = projects.create("Default budget");
+  const first = setup([{ text: "Hi." }]);
+  const started = await first.view.request.startRun({ projectId: fresh.project.id, brief: "Hi" });
+  await first.finished(started.runId);
+  expect(journal.budget(fresh.project.id)).toEqual({
+    limitMicroUsd: DEFAULT_BUDGET_MICRO_USD,
+    spentMicroUsd: 0,
+  });
+
+  const { ffmpeg } = await resolveTools(DEFAULT_BUILD, realToolsDir);
+  const clip = join(root, "talk.mp4");
+  await runFfmpeg(
+    ffmpeg,
+    [
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:sample_rate=48000:duration=1",
+      "-c:a",
+      "aac",
+      "-y",
+      clip,
+    ],
+    { label: "talk fixture" },
+  );
+  const projectId = crypto.randomUUID();
+  const assetId = crypto.randomUUID();
+  const sequenceId = crypto.randomUUID();
+  journal.createProject({
+    id: projectId,
+    name: "Paid",
+    assets: [{ id: assetId, name: "talk", path: clip, media: "audio" }],
+    sequences: [
+      {
+        id: sequenceId,
+        name: "Main",
+        rate: { numerator: 30, denominator: 1 },
+        width: 160,
+        height: 90,
+        audioSampleRate: 48_000,
+        tracks: [],
+      },
+    ],
+    activeSequenceId: sequenceId,
+  });
+  const { view, fake, finished } = setup(
+    [{ tool: { name: "mcp__ummea__read_transcript", input: { assetId } } }, { text: "Read it." }],
+    undefined,
+    realToolsDir,
+  );
+  expect(await view.request.setBudget({ projectId, limitMicroUsd: 1_000_000 })).toEqual({
+    limitMicroUsd: 1_000_000,
+    spentMicroUsd: 0,
+  });
+  expect(await failure(view.request.setBudget({ projectId, limitMicroUsd: -1 }))).toStartWith(
+    "Bad request",
+  );
+  const { runId } = await view.request.startRun({ projectId, brief: "Read the talk" });
+  expect((await finished(runId)).type).toBe("done");
+  expect(fake.runs[0]?.denied).toEqual([]);
+  expect(journal.budget(projectId)).toEqual({
+    limitMicroUsd: 1_000_000,
+    spentMicroUsd: Math.ceil((1 / 3600) * ASSEMBLYAI_MICRO_USD_PER_HOUR),
+  });
 });

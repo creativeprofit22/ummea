@@ -147,6 +147,7 @@ const params = {
   startRun: z.object({ projectId, brief: z.string().trim().min(1).max(20_000) }),
   cancelRun: z.object({ runId: z.uuid() }),
   restoreBeforeRun: z.object({ projectId, runId: z.uuid(), baseRevision: revision }),
+  setBudget: z.object({ projectId, limitMicroUsd: z.int().nonnegative() }),
   setKey: z.object({ provider, value: z.string().max(200) }),
   key: z.object({ provider }),
 };
@@ -196,6 +197,10 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
         restoreBeforeRun: (p) => {
           const { projectId, runId, baseRevision } = checked(params.restoreBeforeRun, p);
           return deps.runs.restoreBeforeRun(projectId, runId, baseRevision);
+        },
+        setBudget: (p) => {
+          const { projectId, limitMicroUsd } = checked(params.setBudget, p);
+          return deps.runs.setBudget(projectId, limitMicroUsd);
         },
         setKey: (p) => {
           const { provider, value } = checked(params.setKey, p);
