@@ -133,6 +133,7 @@ Keep `ModelTransport` (`send(body, signal, context, onDelta)`, `7de30c35:package
 | `import_media`    | auto   | Probes files and adds them as assets in one undo step; paths must sit inside the project or app data folder.    |
 | `punch_in`        | auto   | Zooms every other segment between jump cuts on a track, journaled as one undo step.                             |
 | `motion_preset`   | auto   | Keys a named entrance and/or exit on an item, sized to its box, journaled as one undo step.                     |
+| `make_captions`   | auto   | Caption cues from cached transcripts under given items, timed by the `caption` preset; refits, one undo step.   |
 | `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                  |
 | `render_draft`    | auto   | Draft MP4 of a sequence at the current revision, reused until the next edit.                                    |
 

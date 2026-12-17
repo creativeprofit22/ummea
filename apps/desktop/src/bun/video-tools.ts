@@ -23,6 +23,7 @@ import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "t
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { guarded } from "./agent-tools";
 import { beatRunnerFor } from "./beats";
+import { createMakeCaptionsTool } from "./caption-tools";
 import { createDraftRenderer } from "./draft-render";
 import { createEditTools } from "./edit-tools";
 import { createExportTool } from "./export-tools";
@@ -277,6 +278,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     edits.editTimeline,
     edits.punchIn,
     edits.motionPreset,
+    createMakeCaptionsTool(ctx, { analyse, load, styleOf }),
     ...soundTools,
     edits.undo,
     renderDraft,

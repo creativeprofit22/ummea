@@ -123,7 +123,8 @@ the 100-frame cap checked on call), and the prompt line explains them. CAPTION-1
 AUDIO-2 raised it to 21,500, 23,000 and 23,500 as `edit_timeline` grew. AUDIO-4's `analyse_music`
 (480 characters with a short description) took the list to 23,673, so the ceiling rose to 24,000. AUDIO-5's `place_sounds` and `score_tones`
 (1,979 characters together) took it to 25,654; the owner chose two clear tools over squeezing
-them into the 327 characters left, and the ceiling rose to 26,000.
+them into the 327 characters left, and the ceiling rose to 26,000. `make_captions` (wiring the core
+caption rules to the agent) took the list to 27,826, under the 28,000 ceiling.
 
 ## How the schema got under the ceiling
 

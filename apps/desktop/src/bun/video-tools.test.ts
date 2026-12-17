@@ -327,6 +327,7 @@ describe("video tools", () => {
       edit_timeline: "auto",
       punch_in: "auto",
       motion_preset: "auto",
+      make_captions: "auto",
       place_sounds: "auto",
       score_tones: "auto",
       undo: "auto",
@@ -944,10 +945,55 @@ describe("video tools", () => {
     }
   }, 30_000);
 
+  test("make_captions builds cues from the cached transcript, refits in place, and undoes in one step", async () => {
+    const { journal, call, work } = setup();
+    const args = { sequenceId: SEQ, trackId: id(40), itemIds: [id(30)] };
+    await call("edit_timeline", { commands: placeClip(120) });
+    const missing = await call("make_captions", args);
+    expect(missing.isError).toBe(true);
+    expect(missing.content).toContain("Call read_transcript on it first.");
+
+    const w = (text: string, startMs: number, endMs: number) => ({ text, startMs, endMs });
+    const words = [
+      w("Hello", 0, 300),
+      w("there", 350, 600),
+      w("everyone.", 650, 1100),
+      w("This", 1800, 2000),
+      w("is", 2050, 2150),
+      w("a", 2200, 2250),
+      w("caption", 2300, 2700),
+      w("test.", 2750, 3200),
+    ];
+    const cache = join(work, "cache", await sourceDigest(clip));
+    mkdirSync(cache, { recursive: true });
+    const transcript = { languageCode: "en", speechModel: "universal-2", text: "", words };
+    writeFileSync(join(cache, CACHE_FILES.transcript), JSON.stringify(transcript));
+
+    const cues = () =>
+      journal.load(PROJECT).project.sequences[0]!.tracks.find((tr) => tr.id === id(40))?.items ??
+      [];
+    const made = await call("make_captions", args);
+    expect(made.content).toMatch(/^Added \d+ caption cues on track /);
+    const first = cues();
+    expect(first.length).toBeGreaterThan(0);
+    const text = first.map((c) => (c.kind === "caption" ? c.text : "")).join(" ");
+    expect(text.replace(/\s+/g, " ")).toBe(words.map((x) => x.text).join(" "));
+    const again = await call("make_captions", args);
+    expect(again.content).toContain(`replacing ${first.length}`);
+    expect(cues()).toEqual(first);
+    expect((await call("undo", { steps: 2 })).content).toStartWith("Undid 2 steps.");
+    expect(cues()).toEqual([]);
+
+    const videoTrack = await call("make_captions", { ...args, trackId: id(20) });
+    expect(videoTrack.isError).toBe(true);
+    expect(videoTrack.content).toContain("is a video track");
+    journal.close();
+  });
+
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(15);
+    expect(listed.map((tool) => tool.name)).toHaveLength(16);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for

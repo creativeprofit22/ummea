@@ -19,7 +19,7 @@ const WORK_ORDER = [
   "- Punch-in: punch_in zooms alternate segments between jump cuts to hide them.",
   "- Sound: edit_timeline adds audio tracks and items (addTrack, addItem); setProperty sets gain, fades, ducking, mute and voiceCleanup (true on an audio or video item: rumble cut plus denoise for speech); on an audio item pitchSemitones, formant ({ semitones, compensate }) and timeRatio (2 = twice as long) shift pitch and length independently. analyse_music gives beats, downbeats, tempo, key and sections; with itemId its frames are ready cut points, so cut music on downbeats.",
   "- Sound effects: place_sounds puts each effect's attack on a frame (snap to beat or downbeat with musicItemId), tuned to the song key and stretched to whole bars; score_tones lays a tuned melody of short tonal sounds in the voice's pauses (call read_transcript on the voice first). Notes report misses; adjust and call again or undo.",
-  "- Captions: edit_timeline adds a caption track and caption items timed to the transcript words.",
+  "- Captions: make_captions builds caption cues from the transcript under given items, timed by the style preset; call it again after cuts move. edit_timeline fine-tunes cue text and look.",
   "- Motion: motion_preset keys a named entrance or exit (slam, pop, tiltIn, cursorDrag, rockSlide) on an item; the style preset picks one when unset.",
   "- Look: view_frames shows the draft at given frames or an asset at given seconds, or an asset contact sheet to scan footage; pass a region to zoom in. Images are limited per run, so pick the frames that matter.",
   "- Check: render_draft, then measure the draft (loudness, silences, cuts) and view_frames where it counts. Fix what is broken; weigh the notes.",

@@ -30,14 +30,14 @@ Defaults, not rules. The user's choice wins.
 - **Default** 2 frames between cues (range 0–4). Preset: `caption.minGapFrames`.
 - **Default** cues start and end on a cut or at least 4 frames clear of it (range 2–8). Preset: `caption.cutClearanceFrames`.
 - **Override when** a cue spans a cut on purpose, such as one line of voice over a fast montage.
-- After cuts move, refit the captions to the new cuts.
+- After cuts move, run make_captions again on the same items to refit the captions to the new cuts.
 
 ## Breaking lines
 
 - Break at phrase ends first, then at pauses of about 250 ms; a pause of 1 s or more usually ends a cue.
 - Keep words whole; break long lines by sense ("The only coding agent / you can walk away from").
 - Captions match the voice; on-screen graphics text matches the voice or sits in a gap in it.
-- Make captions from the transcript as captions, not drawn as graphics, so the user can edit them.
+- Make captions from the transcript with make_captions (caption items, not graphics, so the user can edit them); it applies the `caption` preset's line, timing and gap rules.
 
 ## Look and keyword lifts
 
