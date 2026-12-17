@@ -5,7 +5,7 @@ import { timelineItemSchema, trackSchema, transitionSchema } from "./timeline";
 
 const index = nonNegativeInt;
 
-export const setTargetSchema = z.enum(["project", "sequence", "track", "item"]);
+const setTargetSchema = z.enum(["project", "sequence", "track", "item"]);
 export type SetTarget = z.infer<typeof setTargetSchema>;
 
 export const commandSchema = z.discriminatedUnion("type", [

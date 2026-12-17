@@ -37,7 +37,7 @@ export function isReducedRate(numerator: number, denominator: number): boolean {
   return gcd(numerator, denominator) === 1;
 }
 
-export function gcd(left: number, right: number): number {
+function gcd(left: number, right: number): number {
   let a = Math.abs(left);
   let b = Math.abs(right);
   while (b !== 0) {

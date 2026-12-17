@@ -36,7 +36,7 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
 }
 
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
-export const SLICED_KEYS = ["keyframes", "fades", "words", "text"] as const;
+const SLICED_KEYS = ["keyframes", "fades", "words", "text"] as const;
 
 // The part of an item between two offsets from its start, as if it had been trimmed there.
 export function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
