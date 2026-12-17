@@ -3,6 +3,7 @@ import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
 import { sampleKeyframes } from "./keyframes";
+import { isPlayable } from "./timeline-items";
 import {
   sourceFrames,
   type Keyframe,
@@ -51,7 +52,7 @@ export function sliceItem(item: TimelineItem, from: number, to: number): Timelin
     in: { ...item.range.in, value: start + from },
     out: { ...item.range.out, value: start + to },
   };
-  if (next.kind === "video" || next.kind === "audio") {
+  if (isPlayable(next)) {
     next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + sourceFrames(item, from) };
   }
   if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
@@ -83,11 +84,7 @@ export function reshape(
   next: TimelineItem,
 ): void {
   const trim: Command = { type: "trimItem", sequenceId, itemId: item.id, range: next.range };
-  if (
-    (item.kind === "video" || item.kind === "audio") &&
-    (next.kind === "video" || next.kind === "audio") &&
-    item.sourceIn.value !== next.sourceIn.value
-  ) {
+  if (isPlayable(item) && isPlayable(next) && item.sourceIn.value !== next.sourceIn.value) {
     trim.sourceIn = next.sourceIn;
   }
   const before = item as Record<string, unknown>;

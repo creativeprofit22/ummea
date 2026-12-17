@@ -225,6 +225,18 @@ export type GraphicsItem = z.infer<typeof graphicsItemSchema>;
 export type MidiItem = z.infer<typeof midiItemSchema>;
 export type TimelineItem = z.infer<typeof timelineItemSchema>;
 
+type PlayableKind = "video" | "audio";
+
+export const isPlayable = (
+  item: TimelineItem,
+): item is Extract<TimelineItem, { kind: PlayableKind }> =>
+  item.kind === "video" || item.kind === "audio";
+
+// Generic over the track type so timeline-transitions.ts needs no value import from timeline.ts.
+export const hasTransitions = <T extends { kind: string }>(
+  track: T,
+): track is Extract<T, { kind: PlayableKind }> => track.kind === "video" || track.kind === "audio";
+
 export const itemLength = (item: TimelineItem) => item.range.out.value - item.range.in.value;
 
 // Source frames played over `frames` timeline frames (differs only for time-stretched audio).
@@ -236,7 +248,6 @@ export const sourceFrames = (item: TimelineItem, frames: number) =>
 // The asset an item plays, or null for items without media and nested-sequence sources.
 export function itemAssetId(item: TimelineItem): string | null {
   if (item.kind === "image") return item.assetId;
-  if ((item.kind === "video" || item.kind === "audio") && item.source.kind === "asset")
-    return item.source.assetId;
+  if (isPlayable(item) && item.source.kind === "asset") return item.source.assetId;
   return null;
 }

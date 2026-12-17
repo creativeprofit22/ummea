@@ -1,7 +1,15 @@
 import { z } from "zod";
 import type { Sequence, Track } from "./timeline";
 import type { Path } from "./timeline-check";
-import { type Asset, int, itemLength, sourceFrames, type TimelineItem } from "./timeline-items";
+import {
+  type Asset,
+  hasTransitions,
+  int,
+  isPlayable,
+  itemLength,
+  sourceFrames,
+  type TimelineItem,
+} from "./timeline-items";
 
 // FFmpeg xfade names present in 6.1 too (CI runs Ubuntu's FFmpeg); directions are in the name.
 export const TRANSITION_KINDS = [
@@ -51,7 +59,7 @@ export function tailHandleFrames(
   durationUs: number | null | undefined,
   rate: { numerator: number; denominator: number },
 ): number | null {
-  if ((item.kind !== "video" && item.kind !== "audio") || durationUs == null) return null;
+  if (!isPlayable(item) || durationUs == null) return null;
   const frames = Number(
     (BigInt(durationUs) * BigInt(rate.numerator)) / (BigInt(rate.denominator) * 1_000_000n),
   );
@@ -65,12 +73,7 @@ export const shortfall = (need: number, have: number, side: "before" | "after", 
 
 const REMOVE_FIRST = "remove the transition first";
 
-type PlayableKind = "video" | "audio";
-type Playable = Extract<TimelineItem, { kind: PlayableKind }>;
 type Report = (message: string, path: Path) => void;
-
-const isPlayable = (item: TimelineItem): item is Playable =>
-  item.kind === "video" || item.kind === "audio";
 
 const isNested = (item: TimelineItem) => isPlayable(item) && item.source.kind === "sequence";
 
@@ -78,7 +81,7 @@ const isNested = (item: TimelineItem) => isPlayable(item) && item.source.kind ==
 function resolveLink(
   tr: Transition,
   items: ReadonlyMap<string, TimelineItem>,
-  trackKind: PlayableKind,
+  trackKind: "video" | "audio",
   joinable: readonly string[],
 ): string | readonly [TimelineItem, TimelineItem] {
   const from = items.get(tr.fromItemId);
@@ -141,7 +144,7 @@ export function checkTransitions(
   assets: ReadonlyMap<string, Asset>,
   issue: Report,
 ): void {
-  if (track.kind !== "video" && track.kind !== "audio") return;
+  if (!hasTransitions(track)) return;
   const trackKind = track.kind;
   const items = new Map(track.items.map((item) => [item.id, item]));
   const joinable: readonly string[] = trackKind === "video" ? ["video", "image"] : ["audio"];

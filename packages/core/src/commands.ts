@@ -11,7 +11,7 @@ import {
 import { rippleDelete } from "./command-ripple";
 import { commandSchema, type Command } from "./command-schema";
 import { splitItem, type Step } from "./command-split";
-import { itemAssetId } from "./timeline-items";
+import { hasTransitions, isPlayable, itemAssetId } from "./timeline-items";
 import { projectSchema, type Project, type TimelineItem, type Transition } from "./timeline";
 
 export { commandSchema, type Command } from "./command-schema";
@@ -116,7 +116,7 @@ function trimItem(draft: Project, command: Of<"trimItem">): Command[] {
   };
   item.range = command.range;
   if (!command.sourceIn) return [inverse];
-  if (item.kind !== "video" && item.kind !== "audio") {
+  if (!isPlayable(item)) {
     throw new CommandError("invalid_command", `A ${item.kind} item has no sourceIn`);
   }
   inverse.sourceIn = item.sourceIn;
@@ -127,7 +127,7 @@ function trimItem(draft: Project, command: Of<"trimItem">): Command[] {
 function addTransition(draft: Project, command: Of<"addTransition">): Command[] {
   const sequence = findSequence(draft, command.sequenceId);
   const track = findTrack(sequence, command.trackId);
-  if (track.kind !== "video" && track.kind !== "audio") {
+  if (!hasTransitions(track)) {
     throw new CommandError("invalid_command", `A ${track.kind} track has no transitions`);
   }
   const list = (track.transitions ??= []);

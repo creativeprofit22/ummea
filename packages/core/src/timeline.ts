@@ -2,6 +2,7 @@ import { z } from "zod";
 import { checkSequence, findCycle, type Path } from "./timeline-check";
 import {
   assetSchema,
+  hasTransitions,
   int,
   itemAssetId,
   name,
@@ -125,7 +126,7 @@ export const projectSchema = z
         track.items.forEach((item, k) =>
           claim(item.id, ["sequences", i, "tracks", j, "items", k, "id"]),
         );
-        if (track.kind === "video" || track.kind === "audio")
+        if (hasTransitions(track))
           track.transitions?.forEach((tr, n) =>
             claim(tr.id, ["sequences", i, "tracks", j, "transitions", n, "id"]),
           );

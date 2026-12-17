@@ -42,6 +42,7 @@ import {
   transitionWindow,
 } from "./timeline";
 import type { Project, Sequence, TimelineItem, Track, Transition } from "./timeline";
+import { hasTransitions } from "./timeline-items";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
 export const RENDER_RECIPE_VERSION = 7;
@@ -245,7 +246,7 @@ const checkMidi: Collect<"midi"> = (walk, track, item) => {
 };
 
 function trackLinks(track: Track): Links {
-  const transitions = track.kind === "video" || track.kind === "audio" ? track.transitions : [];
+  const transitions = hasTransitions(track) ? track.transitions : [];
   return {
     items: new Map(track.items.map((item) => [item.id, item])),
     outgoing: new Map(transitions?.map((t) => [t.fromItemId, t])),

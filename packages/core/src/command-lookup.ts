@@ -1,5 +1,6 @@
 import { CommandError, type CommandErrorCode } from "./command-error";
 import type { Project, Sequence, Track, Transition } from "./timeline";
+import { hasTransitions } from "./timeline-items";
 
 export function findSequence(project: Project, id: string): Sequence {
   const sequence = project.sequences.find((s) => s.id === id);
@@ -21,14 +22,9 @@ export function findItem(sequence: Sequence, id: string): { track: Track; index:
   throw new CommandError("unknown_item", `Item ${id} does not exist`);
 }
 
-type MediaTrack = Extract<Track, { kind: "video" | "audio" }>;
-
-export function findTransition(
-  sequence: Sequence,
-  id: string,
-): { track: MediaTrack; index: number } {
+export function findTransition(sequence: Sequence, id: string) {
   for (const track of sequence.tracks) {
-    if (track.kind !== "video" && track.kind !== "audio") continue;
+    if (!hasTransitions(track)) continue;
     const index = track.transitions?.findIndex((t) => t.id === id) ?? -1;
     if (index >= 0) return { track, index };
   }
@@ -68,4 +64,4 @@ export function findTarget(
 }
 
 export const transitionsOf = (track: Track): Transition[] =>
-  track.kind === "video" || track.kind === "audio" ? [...(track.transitions ?? [])] : [];
+  hasTransitions(track) ? [...(track.transitions ?? [])] : [];
