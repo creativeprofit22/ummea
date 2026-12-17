@@ -39,7 +39,7 @@ const sure = (tone: ToneReading | null) =>
     ? tone.key
     : null;
 export const unclearKey = `No clear key measured for the song (confidence below ${MIN_KEY_CONFIDENCE})`;
-export const keyText = (key: KeyLike) => `${key.tonic} ${key.mode}`;
+const keyText = (key: KeyLike) => `${key.tonic} ${key.mode}`;
 export const frameUsOf = (sequence: Sequence) =>
   (1e6 * sequence.rate.denominator) / sequence.rate.numerator;
 export const cueLabel = (cue: SoundCue) => `f${cue.cueFrame} ${cue.assetId}`;
