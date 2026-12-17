@@ -249,3 +249,187 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 14 of 30 runs.
 12 runs re-done because the machine was busy.
 ```
+
+## BENCH-4: FFmpeg thread cap and test workers (2026-12-17)
+
+Test runs set `UMMEA_FFMPEG_THREADS=2` (root `bunfig.toml` preload `scripts/test-env.ts`), which caps each test FFmpeg at 2 threads; the app and exports are unchanged. The cap made no measurable difference: the suite is limited by total CPU (FFmpeg render work, mostly loudness measuring, plus per-file code loading), not by FFmpeg threads fighting. The `test` script now runs `bun test --parallel=6` (one worker per physical core of this i7-8700), the one setting that measured faster. It still sits near the 10 s budget; the budget item stays open.
+
+Before: `test.json` in a worktree of `4429a2e` (HEAD before BENCH-4), raced against itself. Output as printed:
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**yours and base are the same speed: any difference is under 5% (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 23 s | ⚪ about even |
+| all | 23 s | ⚪ about even (base 23 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 29 s | 29 s |
+| Peak memory | 321 MB | 319 MB |
+
+Stopped after 14 of 30 runs.
+```
+
+Thread pick: scratch config, `bun test --parallel` (12 workers) with `UMMEA_FFMPEG_THREADS` 0 (no cap), 1, 2, 3. Output as printed:
+
+```text
+bench: comparing t3 with uncapped, t1, t2, up to 30 runs, seed 1
+**t3 and uncapped are the same speed: any difference is under 5% (sure). t3 and t1 are the same speed: any difference is under 5% (sure). t3 and t2 are the same speed: any difference is under 5% (sure).**
+
+🟢 = t3 better · ⚪ = about even · 🔴 = t3 worse · ❔ = not sure. "67% less" means t3 needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | t3 | vs uncapped | vs t1 | vs t2 |
+|---|---|---|---|---|
+| All items (tested) | 11 s | ⚪ about even | ⚪ about even | ⚪ about even |
+| all | 11 s | ⚪ about even (uncapped 11 s) | ⚪ about even (t1 11 s) | ⚪ about even (t2 11 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | uncapped | t1 | t2 | t3 |
+|---|---|---|---|---|
+| CPU time | 56 s | 55 s | 55 s | 55 s |
+| Peak memory | 1,610 MB | 1,645 MB | 1,625 MB | 1,610 MB |
+
+vs uncapped: Stopped after 11 of 30 runs.
+vs t1: Stopped after 11 of 30 runs.
+vs t2: Stopped after 11 of 30 runs.
+14 runs re-done because the machine was busy.
+```
+
+Worker count: scratch config, `bun test --parallel` (default, 12 workers) against `--parallel=4`, `8` and `6`. Output as printed:
+
+```text
+bench: comparing p6 with p-default, p4, p8, up to 30 runs, seed 1
+**p6 is 1.4–18% faster than p-default (sure). p6 is 8.7–18% faster than p4 (sure). p6 is 1.4–13% faster than p8 (sure).**
+
+🟢 = p6 better · ⚪ = about even · 🔴 = p6 worse · ❔ = not sure. "67% less" means p6 needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | p6 | vs p-default | vs p4 | vs p8 |
+|---|---|---|---|---|
+| All items (tested) | 9.74 s | 🟢 **1.4–18% less time** | 🟢 **8.7–18% less time** (1.1–1.2x faster) | 🟢 **1.4–13% less time** |
+| all | 9.74 s | 🟢 **9.2% less** (1.1x faster) (p-default 11 s) | 🟢 **13% less** (1.1x faster) (p4 11 s) | 🟢 **8.1% less** (1.1x faster) (p8 11 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | p-default | p4 | p8 | p6 |
+|---|---|---|---|---|
+| CPU time | 55 s | 48 s | 54 s | 52 s |
+| Peak memory | 1,644 MB | 893 MB | 1,281 MB | 1,098 MB |
+
+vs p-default: Stopped after 10 of 30 runs.
+vs p4: Stopped after 10 of 30 runs.
+vs p8: Stopped after 13 of 30 runs.
+13 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
+```
+
+At 6 workers: the cap at 0, 1 and 2, and `--no-isolate` (not adopted: test files would share leftover state). Output as printed:
+
+```text
+bench: comparing p6-cap2 with p6-cap0, p6-cap1, p6-noiso, up to 30 runs, seed 1
+**No clear answer: p6-cap2 is between 3.6% slower and 4.5% faster than p6-cap0 (not sure). p6-cap2 and p6-cap1 are the same speed: any difference is under 3.8% (sure). p6-cap2 is 1.6–9% slower than p6-noiso (sure).**
+
+🟢 = p6-cap2 better · ⚪ = about even · 🔴 = p6-cap2 worse · ❔ = not sure. "67% less" means p6-cap2 needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | p6-cap2 | vs p6-cap0 | vs p6-cap1 | vs p6-noiso |
+|---|---|---|---|---|
+| All items (tested) | 9.86 s | ❔ not sure (−3.6 to 4.5%) | ⚪ about even | 🔴 **1.6–9% more time** |
+| all | 9.86 s | ⚪ about even (p6-cap0 9.92 s) | ⚪ about even (p6-cap1 9.86 s) | 🔴 **5.6% more** (p6-noiso 9.33 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | p6-cap0 | p6-cap1 | p6-noiso | p6-cap2 |
+|---|---|---|---|---|
+| CPU time | 54 s | 53 s | 50 s | 53 s |
+| Peak memory | 1,107 MB | 1,131 MB | 1,083 MB | 1,078 MB |
+
+vs p6-cap0: Stopped after 30 of 30 runs.
+vs p6-cap1: Stopped after 18 of 30 runs.
+vs p6-noiso: Stopped after 13 of 30 runs.
+65 runs re-done because the machine was busy. 3 runs skipped because the machine stayed busy.
+```
+
+After: `test.json`, `base` the `4429a2e` worktree (with `electrobun prepare` and the pinned FFmpeg copied in), `yours` the BENCH-4 tree. It runs plain `bun test` (serial), so it shows the cap only, not the worker change. Output as printed:
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**yours and base are the same speed: any difference is under 5% (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 24 s | ⚪ about even |
+| all | 24 s | ⚪ about even (base 24 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 31 s | 30 s |
+| Peak memory | 329 MB | 319 MB |
+
+Stopped after 14 of 30 runs.
+5 runs re-done because the machine was busy.
+```
+
+`flaky.json` on the BENCH-4 tree. Output as printed:
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**No clear answer: yours is between 1.5% slower and 0.8% faster than base (not sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 25 s | ❔ not sure (−1.5 to 0.8%) |
+| all | 25 s | 🟢 **0.1% less** (base 25 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## ✅ Runs that worked
+
+| Item | base | yours |
+|---|---|---|
+| all | ✅ 30 of 30 | ✅ 30 of 30 |
+| 🏆 Score | 30 of 30 | 30 of 30 |
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 30 s | 30 s |
+| Peak memory | 321 MB | 326 MB |
+
+Stopped after 30 of 30 runs.
+7 runs re-done because the machine was busy.
+```
