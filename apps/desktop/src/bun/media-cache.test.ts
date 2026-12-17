@@ -412,15 +412,17 @@ test("a cuda reference run that falls back is cached and logged as cpu", async (
     writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
   };
   const lines: string[] = [];
+  const opts = {
+    tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
+    cacheDir: join(dir, "cache"),
+    run: reference,
+    probe: async () => info,
+    log: (l: string) => lines.push(l),
+    decode: "cuda" as const,
+  };
+  let first;
   try {
-    await readReference(source, {
-      tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
-      cacheDir: join(dir, "cache"),
-      run: reference,
-      probe: async () => info,
-      log: (l: string) => lines.push(l),
-      decode: "cuda",
-    });
+    first = await readReference(source, opts);
   } finally {
     resetReferenceDecode();
   }
@@ -429,5 +431,12 @@ test("a cuda reference run that falls back is cached and logged as cpu", async (
   expect(existsSync(join(cache, CACHE_FILES.reference))).toBe(true);
   expect(existsSync(join(cache, CACHE_FILES.referenceCuda))).toBe(false);
   expect(lines.filter((l) => l.includes("retrying on cpu"))).toHaveLength(1);
+  expect(lines.at(-1)).toMatch(/, cpu\)$/);
+
+  // A new launch tries cuda again; the saved cpu result must be reused, not re-measured.
+  runs.length = 0;
+  const again = await readReference(source, opts);
+  expect(runs).toEqual([]);
+  expect(again).toEqual(first);
   expect(lines.at(-1)).toMatch(/, cpu\)$/);
 });

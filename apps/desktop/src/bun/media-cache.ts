@@ -542,26 +542,35 @@ export async function readReference(
   if (!hasVideo) throw new Error("no_video");
   if (durationS === null) throw new Error("duration_unknown");
   const first = options.decode ?? referenceDecode();
-  const hit = await readJson<ReferenceMeasure>(join(dir, referenceFile(first)));
   // A cuda run that fell back is saved under the cpu name: the file always names the path that ran.
-  const { measure, decode } = hit
-    ? { measure: hit, decode: first }
-    : await once(
-        `${digest}|reference`,
-        async (signal, log) => {
-          const result = await measureReference(tools.ffmpeg, path, {
-            durationS,
-            tmpDir: dir,
-            run: options.run,
-            signal,
-            log,
-            decode: first,
-          });
-          writeJson(join(dir, referenceFile(result.decode)), result.measure);
-          return result;
-        },
-        caller,
-      );
+  // cudaFailed is in memory only, so a later launch tries cuda first and must reuse that cpu file.
+  const cudaHit =
+    first === "cuda"
+      ? await readJson<ReferenceMeasure>(join(dir, CACHE_FILES.referenceCuda))
+      : null;
+  const cpuHit = cudaHit
+    ? null
+    : await readJson<ReferenceMeasure>(join(dir, CACHE_FILES.reference));
+  const { measure, decode } = cudaHit
+    ? { measure: cudaHit, decode: "cuda" as Decode }
+    : cpuHit
+      ? { measure: cpuHit, decode: "cpu" as Decode }
+      : await once(
+          `${digest}|reference`,
+          async (signal, log) => {
+            const result = await measureReference(tools.ffmpeg, path, {
+              durationS,
+              tmpDir: dir,
+              run: options.run,
+              signal,
+              log,
+              decode: first,
+            });
+            writeJson(join(dir, referenceFile(result.decode)), result.measure);
+            return result;
+          },
+          caller,
+        );
   log?.(
     `reference ${digest.slice(0, 12)} done in ${elapsed(started)} ms ` +
       `(${measure.shotsS.length} shots, energy ${measure.energy.level}, ${decode})`,
