@@ -186,6 +186,7 @@ export function openJournal(path: string): Journal {
     "UPDATE entries SET undone = ? WHERE seq = ?",
   );
 
+  // Strict parse, no JSON migrations yet: fixtures/journal-v1.json fails the tests on a breaking schema change; add migrations then.
   const current = (projectId: string): Snapshot => {
     const row = readState.get(projectId);
     if (!row) throw new JournalError("unknown_project", `Project ${projectId} does not exist`);

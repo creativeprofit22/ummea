@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command, Project } from "@ummea/core";
@@ -361,5 +361,68 @@ describe("journal with split and ripple delete", () => {
     expect(j.undo(PROJECT, 1)).toEqual({ project: original, revision: 2 });
     expect(j.redo(PROJECT, 2)).toEqual({ project: applied.project, revision: 3 });
     expect(j.history(PROJECT)).toHaveLength(1);
+  });
+});
+
+// A frozen save from an earlier build: a core schema change that breaks it needs a migration.
+describe("journal saved before the current schemas", () => {
+  const fixture = (): {
+    project: Project;
+    revision: number;
+    entries: {
+      actor: string;
+      run_id: string | null;
+      label: string;
+      forward: unknown;
+      inverse: unknown;
+      undone: number;
+      at: string;
+    }[];
+  } => JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "journal-v1.json"), "utf8"));
+
+  function seeded(): { j: Journal; saved: ReturnType<typeof fixture> } {
+    const saved = fixture();
+    const dir = mkdtempSync(join(tmpdir(), "ummea-journal-"));
+    temps.push(dir);
+    const path = join(dir, "journal.db");
+    openJournal(path).close();
+    const db = new Database(path, { strict: true });
+    db.run("INSERT INTO projects (id, state, revision) VALUES (?, ?, ?)", [
+      saved.project.id,
+      JSON.stringify(saved.project),
+      saved.revision,
+    ]);
+    for (const e of saved.entries)
+      db.run(
+        "INSERT INTO entries (project_id, actor, run_id, label, forward, inverse, undone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          saved.project.id,
+          e.actor,
+          e.run_id,
+          e.label,
+          JSON.stringify(e.forward),
+          JSON.stringify(e.inverse),
+          e.undone,
+          e.at,
+        ],
+      );
+    db.close();
+    return { j: journal(path), saved };
+  }
+
+  test("still loads, undoes every step and redoes back", () => {
+    const { j, saved } = seeded();
+    const id = saved.project.id;
+    expect(j.load(id)).toEqual({ project: saved.project, revision: saved.revision });
+    expect(j.history(id)).toHaveLength(saved.entries.length);
+
+    let revision = saved.revision;
+    const active = saved.entries.filter((e) => e.undone === 0).length;
+    for (let i = 0; i < active; i++) revision = j.undo(id, revision).revision;
+    expect(() => j.undo(id, revision)).toThrow(JournalError);
+    for (let i = 0; i < saved.entries.length; i++) revision = j.redo(id, revision).revision;
+    expect(() => j.redo(id, revision)).toThrow(JournalError);
+    for (let i = saved.entries.length; i > active; i--) revision = j.undo(id, revision).revision;
+    expect(j.load(id).project).toEqual(saved.project);
   });
 });

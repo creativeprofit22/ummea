@@ -1,0 +1,1069 @@
+{
+  "project": {
+    "id": "00000000-0000-4000-8000-000000000099",
+    "name": "Launch teaser",
+    "look": "punch",
+    "assets": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "interview",
+        "path": "media/interview.mp4",
+        "media": "video",
+        "durationUs": 60000000
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "bed",
+        "path": "media/bed.wav",
+        "media": "audio",
+        "durationUs": 90000000
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "logo",
+        "path": "media/logo.png",
+        "media": "image"
+      }
+    ],
+    "sequences": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "name": "Main",
+        "rate": {
+          "numerator": 30,
+          "denominator": 1
+        },
+        "width": 1080,
+        "height": 1920,
+        "audioSampleRate": 48000,
+        "tracks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000020",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000040",
+                "range": {
+                  "in": {
+                    "value": 0,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 90,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "video",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000001"
+                },
+                "sourceIn": {
+                  "value": 30,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "transform": {
+                  "positionXPermille": 0,
+                  "positionYPermille": 0,
+                  "scaleXPermille": 1000,
+                  "scaleYPermille": 1000,
+                  "rotationMilliDegrees": 0,
+                  "opacityPermille": 1000
+                },
+                "gainMilliDecibels": 0,
+                "keyframes": [
+                  {
+                    "property": "scaleXPermille",
+                    "frame": 0,
+                    "value": 1000,
+                    "easing": "snappy"
+                  },
+                  {
+                    "property": "scaleXPermille",
+                    "frame": 30,
+                    "value": 1100
+                  }
+                ]
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000041",
+                "range": {
+                  "in": {
+                    "value": 90,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 180,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "video",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000001"
+                },
+                "sourceIn": {
+                  "value": 300,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "transform": {
+                  "positionXPermille": 0,
+                  "positionYPermille": 0,
+                  "scaleXPermille": 1000,
+                  "scaleYPermille": 1000,
+                  "rotationMilliDegrees": 0,
+                  "opacityPermille": 1000
+                },
+                "gainMilliDecibels": 0,
+                "voiceCleanup": true
+              }
+            ],
+            "label": "A-roll",
+            "kind": "video",
+            "transitions": [
+              {
+                "id": "00000000-0000-4000-8000-000000000050",
+                "fromItemId": "00000000-0000-4000-8000-000000000040",
+                "toItemId": "00000000-0000-4000-8000-000000000041",
+                "kind": "dissolve",
+                "durationFrames": 12
+              }
+            ]
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000024",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000032",
+                "range": {
+                  "in": {
+                    "value": 140,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 170,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "image",
+                "assetId": "00000000-0000-4000-8000-000000000003",
+                "transform": {
+                  "positionXPermille": 0,
+                  "positionYPermille": 0,
+                  "scaleXPermille": 1000,
+                  "scaleYPermille": 1000,
+                  "rotationMilliDegrees": 0,
+                  "opacityPermille": 1000
+                }
+              }
+            ],
+            "kind": "video",
+            "hidden": false
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000021",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000042",
+                "range": {
+                  "in": {
+                    "value": 0,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 120,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "audio",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000002"
+                },
+                "sourceIn": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "gainMilliDecibels": -10000,
+                "fades": {
+                  "inFrames": 15,
+                  "outFrames": 0
+                },
+                "pitchSemitones": 0,
+                "timeRatio": 1
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000043",
+                "range": {
+                  "in": {
+                    "value": 120,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 160,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "audio",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000002"
+                },
+                "sourceIn": {
+                  "value": 120,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "gainMilliDecibels": -10000,
+                "pitchSemitones": 0,
+                "timeRatio": 1
+              },
+              {
+                "id": "b70af6ac-790f-4c1a-be3f-1099d2ee95d6",
+                "range": {
+                  "in": {
+                    "value": 160,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 165,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "audio",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000002"
+                },
+                "sourceIn": {
+                  "value": 165,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "gainMilliDecibels": -10000,
+                "fades": {
+                  "inFrames": 0,
+                  "outFrames": 5
+                },
+                "pitchSemitones": 0,
+                "timeRatio": 1
+              }
+            ],
+            "kind": "audio",
+            "ducking": {
+              "sidechainTrackIds": ["00000000-0000-4000-8000-000000000025"],
+              "depthMilliDecibels": -9000,
+              "attackMs": 50,
+              "releaseMs": 300
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000022",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000030",
+                "range": {
+                  "in": {
+                    "value": 0,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 45,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "caption",
+                "text": "Ship it today",
+                "language": "en",
+                "words": [
+                  {
+                    "text": "Ship",
+                    "startFrame": 0,
+                    "endFrame": 10,
+                    "lift": true
+                  },
+                  {
+                    "text": "it",
+                    "startFrame": 10,
+                    "endFrame": 18
+                  },
+                  {
+                    "text": "today",
+                    "startFrame": 18,
+                    "endFrame": 40
+                  }
+                ],
+                "look": {
+                  "weight": 700
+                }
+              }
+            ],
+            "kind": "caption"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000023",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000031",
+                "range": {
+                  "in": {
+                    "value": 0,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  },
+                  "out": {
+                    "value": 60,
+                    "rateNumerator": 30,
+                    "rateDenominator": 1
+                  }
+                },
+                "kind": "graphics",
+                "transform": {
+                  "positionXPermille": 0,
+                  "positionYPermille": 0,
+                  "scaleXPermille": 1000,
+                  "scaleYPermille": 1000,
+                  "rotationMilliDegrees": 0,
+                  "opacityPermille": 1000
+                },
+                "layers": [
+                  {
+                    "kind": "rect",
+                    "box": {
+                      "xPermille": 0,
+                      "yPermille": 800,
+                      "widthPermille": 1000,
+                      "heightPermille": 200
+                    },
+                    "color": "#101010cc"
+                  },
+                  {
+                    "kind": "text",
+                    "box": {
+                      "xPermille": 50,
+                      "yPermille": 820,
+                      "widthPermille": 900,
+                      "heightPermille": 160
+                    },
+                    "text": "Launch day",
+                    "color": "#ffffff",
+                    "role": "display",
+                    "step": 4,
+                    "align": "centre"
+                  }
+                ]
+              }
+            ],
+            "kind": "graphics"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000025",
+            "items": [],
+            "label": "Voice",
+            "kind": "audio",
+            "muted": false,
+            "gainMilliDecibels": 0
+          }
+        ]
+      }
+    ],
+    "activeSequenceId": "00000000-0000-4000-8000-000000000010"
+  },
+  "revision": 11,
+  "entries": [
+    {
+      "actor": "user",
+      "run_id": null,
+      "label": "Import media",
+      "forward": [
+        {
+          "type": "addAsset",
+          "asset": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "bed",
+            "path": "media/bed.wav",
+            "media": "audio",
+            "durationUs": 90000000
+          }
+        },
+        {
+          "type": "addAsset",
+          "asset": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "name": "logo",
+            "path": "media/logo.png",
+            "media": "image"
+          }
+        }
+      ],
+      "inverse": [
+        {
+          "type": "removeAsset",
+          "assetId": "00000000-0000-4000-8000-000000000003"
+        },
+        {
+          "type": "removeAsset",
+          "assetId": "00000000-0000-4000-8000-000000000002"
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:39.940Z"
+    },
+    {
+      "actor": "user",
+      "run_id": null,
+      "label": "Rough cut",
+      "forward": [
+        {
+          "type": "addItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000020",
+          "index": 0,
+          "item": {
+            "id": "00000000-0000-4000-8000-000000000040",
+            "kind": "video",
+            "range": {
+              "in": {
+                "value": 0,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              },
+              "out": {
+                "value": 90,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              }
+            },
+            "source": {
+              "kind": "asset",
+              "assetId": "00000000-0000-4000-8000-000000000001"
+            },
+            "sourceIn": {
+              "value": 30,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            },
+            "transform": {
+              "positionXPermille": 0,
+              "positionYPermille": 0,
+              "scaleXPermille": 1000,
+              "scaleYPermille": 1000,
+              "rotationMilliDegrees": 0,
+              "opacityPermille": 1000
+            },
+            "gainMilliDecibels": 0,
+            "keyframes": [
+              {
+                "property": "scaleXPermille",
+                "frame": 0,
+                "value": 1000,
+                "easing": "snappy"
+              },
+              {
+                "property": "scaleXPermille",
+                "frame": 30,
+                "value": 1100
+              }
+            ]
+          }
+        },
+        {
+          "type": "addItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000020",
+          "index": 1,
+          "item": {
+            "id": "00000000-0000-4000-8000-000000000041",
+            "kind": "video",
+            "range": {
+              "in": {
+                "value": 90,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              },
+              "out": {
+                "value": 180,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              }
+            },
+            "source": {
+              "kind": "asset",
+              "assetId": "00000000-0000-4000-8000-000000000001"
+            },
+            "sourceIn": {
+              "value": 300,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            },
+            "transform": {
+              "positionXPermille": 0,
+              "positionYPermille": 0,
+              "scaleXPermille": 1000,
+              "scaleYPermille": 1000,
+              "rotationMilliDegrees": 0,
+              "opacityPermille": 1000
+            },
+            "gainMilliDecibels": 0,
+            "voiceCleanup": true
+          }
+        },
+        {
+          "type": "addItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000021",
+          "index": 0,
+          "item": {
+            "id": "00000000-0000-4000-8000-000000000042",
+            "kind": "audio",
+            "range": {
+              "in": {
+                "value": 0,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              },
+              "out": {
+                "value": 180,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              }
+            },
+            "source": {
+              "kind": "asset",
+              "assetId": "00000000-0000-4000-8000-000000000002"
+            },
+            "sourceIn": {
+              "value": 0,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            },
+            "gainMilliDecibels": -12000,
+            "fades": {
+              "inFrames": 15,
+              "outFrames": 30
+            },
+            "pitchSemitones": 0,
+            "timeRatio": 1
+          }
+        }
+      ],
+      "inverse": [
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000042"
+        },
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000041"
+        },
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000040"
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.005Z"
+    },
+    {
+      "actor": "agent",
+      "run_id": "run-1",
+      "label": "Add captions",
+      "forward": [
+        {
+          "type": "addTrack",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "index": 2,
+          "track": {
+            "id": "00000000-0000-4000-8000-000000000022",
+            "kind": "caption",
+            "items": []
+          }
+        },
+        {
+          "type": "addItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000022",
+          "index": 0,
+          "item": {
+            "id": "00000000-0000-4000-8000-000000000030",
+            "kind": "caption",
+            "range": {
+              "in": {
+                "value": 0,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              },
+              "out": {
+                "value": 45,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              }
+            },
+            "text": "Ship it today",
+            "language": "en",
+            "words": [
+              {
+                "text": "Ship",
+                "startFrame": 0,
+                "endFrame": 10,
+                "lift": true
+              },
+              {
+                "text": "it",
+                "startFrame": 10,
+                "endFrame": 18
+              },
+              {
+                "text": "today",
+                "startFrame": 18,
+                "endFrame": 40
+              }
+            ],
+            "look": {
+              "weight": 700
+            }
+          }
+        }
+      ],
+      "inverse": [
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000030"
+        },
+        {
+          "type": "removeTrack",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000022"
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.034Z"
+    },
+    {
+      "actor": "agent",
+      "run_id": "run-1",
+      "label": "Title card",
+      "forward": [
+        {
+          "type": "addTrack",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "index": 3,
+          "track": {
+            "id": "00000000-0000-4000-8000-000000000023",
+            "kind": "graphics",
+            "items": []
+          }
+        },
+        {
+          "type": "addItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000023",
+          "index": 0,
+          "item": {
+            "id": "00000000-0000-4000-8000-000000000031",
+            "kind": "graphics",
+            "range": {
+              "in": {
+                "value": 0,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              },
+              "out": {
+                "value": 60,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              }
+            },
+            "transform": {
+              "positionXPermille": 0,
+              "positionYPermille": 0,
+              "scaleXPermille": 1000,
+              "scaleYPermille": 1000,
+              "rotationMilliDegrees": 0,
+              "opacityPermille": 1000
+            },
+            "layers": [
+              {
+                "kind": "rect",
+                "box": {
+                  "xPermille": 0,
+                  "yPermille": 800,
+                  "widthPermille": 1000,
+                  "heightPermille": 200
+                },
+                "color": "#101010cc"
+              },
+              {
+                "kind": "text",
+                "box": {
+                  "xPermille": 50,
+                  "yPermille": 820,
+                  "widthPermille": 900,
+                  "heightPermille": 160
+                },
+                "text": "Launch day",
+                "color": "#ffffff",
+                "role": "display",
+                "step": 4,
+                "align": "centre"
+              }
+            ]
+          }
+        },
+        {
+          "type": "addTrack",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "index": 1,
+          "track": {
+            "id": "00000000-0000-4000-8000-000000000024",
+            "kind": "video",
+            "hidden": false,
+            "items": []
+          }
+        },
+        {
+          "type": "addItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000024",
+          "index": 0,
+          "item": {
+            "id": "00000000-0000-4000-8000-000000000032",
+            "kind": "image",
+            "range": {
+              "in": {
+                "value": 150,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              },
+              "out": {
+                "value": 180,
+                "rateNumerator": 30,
+                "rateDenominator": 1
+              }
+            },
+            "assetId": "00000000-0000-4000-8000-000000000003",
+            "transform": {
+              "positionXPermille": 0,
+              "positionYPermille": 0,
+              "scaleXPermille": 1000,
+              "scaleYPermille": 1000,
+              "rotationMilliDegrees": 0,
+              "opacityPermille": 1000
+            }
+          }
+        }
+      ],
+      "inverse": [
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000032"
+        },
+        {
+          "type": "removeTrack",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000024"
+        },
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000031"
+        },
+        {
+          "type": "removeTrack",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000023"
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.100Z"
+    },
+    {
+      "actor": "agent",
+      "run_id": "run-1",
+      "label": "Cross-fade",
+      "forward": [
+        {
+          "type": "addTransition",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackId": "00000000-0000-4000-8000-000000000020",
+          "transition": {
+            "id": "00000000-0000-4000-8000-000000000050",
+            "fromItemId": "00000000-0000-4000-8000-000000000040",
+            "toItemId": "00000000-0000-4000-8000-000000000041",
+            "kind": "dissolve",
+            "durationFrames": 12
+          }
+        }
+      ],
+      "inverse": [
+        {
+          "type": "removeTransition",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "transitionId": "00000000-0000-4000-8000-000000000050"
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.169Z"
+    },
+    {
+      "actor": "user",
+      "run_id": null,
+      "label": "Tighten",
+      "forward": [
+        {
+          "type": "trimItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000042",
+          "range": {
+            "in": {
+              "value": 0,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            },
+            "out": {
+              "value": 170,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            }
+          },
+          "sourceIn": {
+            "value": 0,
+            "rateNumerator": 30,
+            "rateDenominator": 1
+          }
+        },
+        {
+          "type": "setProperty",
+          "target": "track",
+          "id": "00000000-0000-4000-8000-000000000021",
+          "key": "ducking",
+          "value": {
+            "sidechainTrackIds": ["00000000-0000-4000-8000-000000000025"],
+            "depthMilliDecibels": -9000,
+            "attackMs": 50,
+            "releaseMs": 300
+          }
+        },
+        {
+          "type": "setProperty",
+          "target": "item",
+          "id": "00000000-0000-4000-8000-000000000042",
+          "key": "gainMilliDecibels",
+          "value": -10000
+        }
+      ],
+      "inverse": [
+        {
+          "type": "setProperty",
+          "target": "item",
+          "id": "00000000-0000-4000-8000-000000000042",
+          "key": "gainMilliDecibels",
+          "value": -12000
+        },
+        {
+          "type": "setProperty",
+          "target": "track",
+          "id": "00000000-0000-4000-8000-000000000021",
+          "key": "ducking"
+        },
+        {
+          "type": "trimItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000042",
+          "range": {
+            "in": {
+              "value": 0,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            },
+            "out": {
+              "value": 180,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            }
+          },
+          "sourceIn": {
+            "value": 0,
+            "rateNumerator": 30,
+            "rateDenominator": 1
+          }
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.346Z"
+    },
+    {
+      "actor": "user",
+      "run_id": null,
+      "label": "Split",
+      "forward": [
+        {
+          "type": "splitItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000042",
+          "frame": 120,
+          "newItemId": "00000000-0000-4000-8000-000000000043"
+        }
+      ],
+      "inverse": [
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000043"
+        },
+        {
+          "type": "setProperty",
+          "target": "item",
+          "id": "00000000-0000-4000-8000-000000000042",
+          "key": "fades",
+          "value": {
+            "inFrames": 15,
+            "outFrames": 30
+          }
+        },
+        {
+          "type": "trimItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000042",
+          "range": {
+            "in": {
+              "value": 0,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            },
+            "out": {
+              "value": 170,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            }
+          }
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.382Z"
+    },
+    {
+      "actor": "user",
+      "run_id": null,
+      "label": "Move logo",
+      "forward": [
+        {
+          "type": "moveItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000032",
+          "toTrackId": "00000000-0000-4000-8000-000000000024",
+          "toIndex": 0,
+          "start": 140
+        }
+      ],
+      "inverse": [
+        {
+          "type": "moveItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000032",
+          "toTrackId": "00000000-0000-4000-8000-000000000024",
+          "toIndex": 0,
+          "start": 150
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.404Z"
+    },
+    {
+      "actor": "user",
+      "run_id": null,
+      "label": "Cut gap",
+      "forward": [
+        {
+          "type": "rippleDelete",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "trackIds": ["00000000-0000-4000-8000-000000000021"],
+          "startFrame": 160,
+          "endFrame": 165
+        }
+      ],
+      "inverse": [
+        {
+          "type": "removeItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "b70af6ac-790f-4c1a-be3f-1099d2ee95d6"
+        },
+        {
+          "type": "setProperty",
+          "target": "item",
+          "id": "00000000-0000-4000-8000-000000000043",
+          "key": "fades",
+          "value": {
+            "inFrames": 0,
+            "outFrames": 30
+          }
+        },
+        {
+          "type": "trimItem",
+          "sequenceId": "00000000-0000-4000-8000-000000000010",
+          "itemId": "00000000-0000-4000-8000-000000000043",
+          "range": {
+            "in": {
+              "value": 120,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            },
+            "out": {
+              "value": 170,
+              "rateNumerator": 30,
+              "rateDenominator": 1
+            }
+          }
+        }
+      ],
+      "undone": 0,
+      "at": "2026-12-17T13:45:40.451Z"
+    },
+    {
+      "actor": "user",
+      "run_id": null,
+      "label": "Rename",
+      "forward": [
+        {
+          "type": "setProperty",
+          "target": "project",
+          "id": "00000000-0000-4000-8000-000000000099",
+          "key": "name",
+          "value": "Launch teaser v2"
+        }
+      ],
+      "inverse": [
+        {
+          "type": "setProperty",
+          "target": "project",
+          "id": "00000000-0000-4000-8000-000000000099",
+          "key": "name",
+          "value": "Launch teaser"
+        }
+      ],
+      "undone": 1,
+      "at": "2026-12-17T13:45:40.469Z"
+    }
+  ]
+}
