@@ -42,9 +42,6 @@ export const SPEECH_ON_VOICE_MIN_TOLERANCE_US = 40_000;
 
 export interface SpeechSyncOptions {
   readonly rate?: SpeechRate;
-  readonly minPauseUs?: number;
-  readonly toleranceUs?: number;
-  readonly windowUs?: number;
 }
 
 export type SpeechTarget = "word_start" | "word_end" | "pause";
@@ -62,9 +59,8 @@ function frameUs(rate: SpeechRate | undefined): number | null {
   return (rate.denominator * 1_000_000) / rate.numerator;
 }
 
-// One frame, never under 40 ms; an explicit toleranceUs wins.
+// One frame, never under 40 ms.
 export function onVoiceToleranceUs(options: SpeechSyncOptions = {}): number {
-  if (options.toleranceUs !== undefined) return options.toleranceUs;
   const frame = frameUs(options.rate);
   return Math.max(SPEECH_ON_VOICE_MIN_TOLERANCE_US, frame === null ? 0 : Math.round(frame));
 }
@@ -77,7 +73,6 @@ interface Voiced {
 interface SpeechIndex {
   readonly words: readonly SpeechWord[];
   readonly voiced: readonly Voiced[];
-  readonly minPauseUs: number;
   readonly marginUs: number;
 }
 
@@ -105,7 +100,6 @@ function indexWords(words: readonly SpeechWord[], options: SpeechSyncOptions): S
   return {
     words: sorted,
     voiced: voicedSpans(sorted),
-    minPauseUs: options.minPauseUs ?? SPEECH_MIN_PAUSE_US,
     marginUs: frame === null ? SPEECH_ON_VOICE_MIN_TOLERANCE_US / 2 : frame / 2,
   };
 }
@@ -119,7 +113,7 @@ function inPause(index: SpeechIndex, us: number): boolean {
   for (let i = 0; i + 1 < voiced.length; i += 1) {
     const gapStart = voiced[i]?.endUs ?? 0;
     const gapEnd = voiced[i + 1]?.startUs ?? 0;
-    if (us >= gapStart && us <= gapEnd) return gapEnd - gapStart >= index.minPauseUs;
+    if (us >= gapStart && us <= gapEnd) return gapEnd - gapStart >= SPEECH_MIN_PAUSE_US;
   }
   return false;
 }
@@ -203,7 +197,6 @@ interface SnapContext {
   readonly index: SpeechIndex;
   readonly rate: SpeechRate;
   readonly toleranceUs: number;
-  readonly windowUs: number;
 }
 
 interface SnapPick {
@@ -231,7 +224,7 @@ function isBetterPick(pick: SnapPick, best: SnapPick, fromFrame: number): boolea
 function voiceFrame(frame: number, cut: SnapCut, atUs: number, ctx: SnapContext): SnapPick | null {
   if (frame === cut.frame) return null;
   const frameAtUs = speechFrameToUs(frame, ctx.rate);
-  if (Math.abs(frameAtUs - atUs) > ctx.windowUs) return null;
+  if (Math.abs(frameAtUs - atUs) > SPEECH_SNAP_WINDOW_US) return null;
   const boundary = boundaryIn(ctx.index, frameAtUs);
   if (!onVoice(boundary, ctx.toleranceUs)) return null;
   return { frame, target: boundary.target, offsetUs: boundary.offsetUs };
@@ -242,8 +235,8 @@ function searchSnap(
   atUs: number,
   ctx: SnapContext,
 ): { best: SnapPick | null; anyInWindow: boolean } {
-  const firstFrame = Math.max(0, speechUsToFrame(atUs - ctx.windowUs, ctx.rate) - 1);
-  const lastFrame = speechUsToFrame(atUs + ctx.windowUs, ctx.rate) + 1;
+  const firstFrame = Math.max(0, speechUsToFrame(atUs - SPEECH_SNAP_WINDOW_US, ctx.rate) - 1);
+  const lastFrame = speechUsToFrame(atUs + SPEECH_SNAP_WINDOW_US, ctx.rate) + 1;
   let best: SnapPick | null = null;
   let anyInWindow = false;
   for (let frame = firstFrame; frame <= lastFrame; frame += 1) {
@@ -280,18 +273,15 @@ export function planSpeechSnap(
   cuts: readonly SnapCut[],
   words: readonly SpeechWord[],
   rate: SpeechRate,
-  options: SpeechSyncOptions = {},
 ): SpeechSnapPlan {
-  const withRate = { ...options, rate };
-  const index = indexWords(words, withRate);
+  const index = indexWords(words, { rate });
   if (index.words.length === 0) {
     return { moves: [], left: cuts.map((cut) => ({ cutId: cut.id, note: SNAP_NOTES.noWords })) };
   }
   const ctx: SnapContext = {
     index,
     rate,
-    toleranceUs: onVoiceToleranceUs(withRate),
-    windowUs: options.windowUs ?? SPEECH_SNAP_WINDOW_US,
+    toleranceUs: onVoiceToleranceUs({ rate }),
   };
   const moves: SnapMove[] = [];
   const left: SnapNote[] = [];

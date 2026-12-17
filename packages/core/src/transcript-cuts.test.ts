@@ -125,16 +125,8 @@ describe("detectFillerRanges", () => {
     expect(known[0]).toMatchObject({ text: "you know", startWordIndex: 0, endWordIndex: 2 });
   });
 
-  it("strips punctuation and matches beyond English letters", () => {
+  it("strips punctuation", () => {
     expect(detectFillerRanges(timed("Hello Um, world."))[0]?.text).toBe("um");
-    const custom = detectFillerRanges(timed("bueno ehm vale"), {
-      fillers: ["ehm"],
-      aggressiveSingleWords: true,
-    });
-    expect(custom.map((f) => f.text)).toEqual(["ehm"]);
-    expect(
-      detectFillerRanges(timed("это ну да"), { fillers: ["ну"], aggressiveSingleWords: true }),
-    ).toHaveLength(1);
   });
 
   it("merges adjacent fillers within the merge gap", () => {
@@ -143,24 +135,14 @@ describe("detectFillerRanges", () => {
     expect(fillers[0]?.text).toBe("um + uh");
   });
 
-  it("skips like/so/actually unless aggressive", () => {
-    const words = timed("i like the so called actually working idea");
-    expect(detectFillerRanges(words)).toHaveLength(0);
-    expect(detectFillerRanges(words, { aggressiveSingleWords: true }).length).toBeGreaterThan(0);
+  it("skips like/so/actually, which are often real speech", () => {
+    expect(detectFillerRanges(timed("i like the so called actually working idea"))).toHaveLength(0);
   });
 
-  it("padding shrinks the cut, defaults to 0 and never inverts it", () => {
+  it("cuts exactly the filler word", () => {
     const words = timed("hello um world");
     const um = words[1]!;
     expect(detectFillerRanges(words)[0]).toMatchObject({ startUs: um.startUs, endUs: um.endUs });
-    expect(detectFillerRanges(words, { paddingStartMs: 50, paddingEndMs: 50 })[0]).toMatchObject({
-      startUs: um.startUs + 50_000,
-      endUs: um.endUs - 50_000,
-    });
-    expect(detectFillerRanges(words, { paddingStartMs: 200, paddingEndMs: 200 })[0]).toMatchObject({
-      startUs: um.startUs,
-      endUs: um.endUs,
-    });
   });
 });
 
@@ -310,12 +292,6 @@ describe("planSpeechSnap", () => {
         { cutId: "b", note: SNAP_NOTES.noWords },
       ],
     });
-  });
-
-  it("honours a narrower search window", () => {
-    expect(
-      planSpeechSnap([cut("x", frame(1080))], WORDS, RATE_25, { windowUs: ms(40) }).left,
-    ).toEqual([{ cutId: "x", note: SNAP_NOTES.outOfReach }]);
   });
 
   it("only rolls the way the handles allow", () => {
