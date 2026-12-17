@@ -1,0 +1,25 @@
+{
+  "candidates": [
+    {
+      "name": "base",
+      "command": "bash",
+      "args": ["-c", "bun scripts/agent-bench.ts \"${UMMEA_BASE_DIR:-.}\""],
+      "version": { "command": "bash", "args": ["-c", "bun scripts/agent-bench.ts \"${UMMEA_BASE_DIR:-.}\" --check-sign-in"], "contains": "signed in" }
+    },
+    {
+      "name": "yours",
+      "command": "bash",
+      "args": ["-c", "bun scripts/agent-bench.ts"],
+      "version": { "command": "bash", "args": ["-c", "bun scripts/agent-bench.ts --check-sign-in"], "contains": "signed in" }
+    }
+  ],
+  "items": ["video-agent-brief"],
+  "metric": "costMicroUsd",
+  "direction": "lower",
+  "maxRuns": 10,
+  "aaRepeats": 0,
+  "onFailure": "count",
+  "busyCheck": "before",
+  "timeoutFactor": 20,
+  "seed": 1
+}

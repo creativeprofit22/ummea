@@ -39,6 +39,57 @@ This run compared the tree with itself. Output as printed:
 | toolListChars | 26,785 | 26,785 |
 ```
 
+## Real-token run (AGENT-4)
+
+`bench run .gg/bench/agent.json` runs `scripts/agent-bench.ts`: one real video-agent run on fixed
+fixtures (two 6 s clips, 20 s of 120 BPM music) and a fixed brief (clips back to back, music under,
+a "Bench Day" title, render a draft), then a check of the timeline and draft. A failed check counts
+as a failed run. Cost is an estimate at API list prices (`packages/agent/src/cost.ts`); nothing is
+billed per token on a Claude plan.
+
+**This uses real tokens on the owner's Claude subscription (Max).** Run it only when the prompt or
+tools change, never in tests or CI. This run (2026-12-16) compared the tree with itself: 18 counted
+agent runs (9 per side), plus the warm-ups and the 15 runs re-done because the machine was busy,
+which also spent tokens. Output as printed:
+
+```
+**No clear answer: yours is between 21% higher and 37% lower on costMicroUsd than base (not sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ costMicroUsd
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 20,597 | ❔ not sure (−21 to 37%) |
+| video-agent-brief | 20,597 | ⚪ about even (base 20,629) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## ✅ Runs that worked
+
+| Item | base | yours |
+|---|---|---|
+| video-agent-brief | ✅ 9 of 9 | ✅ 9 of 9 |
+| 🏆 Score | 9 of 9 | 9 of 9 |
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| Wall time | 22 s | 20 s |
+| CPU time | 13 s | 12 s |
+| Peak memory | 665 MB | 667 MB |
+| inputTokens | 8 | 8 |
+| outputTokens | 376 | 363 |
+| cacheReadTokens | 67,701 | 67,669 |
+| cacheWriteTokens | 2,524 | 2,508 |
+
+Stopped after 9 of 10 runs.
+15 runs re-done because the machine was busy. 2 runs skipped because the machine stayed busy.
+Versions: base signed in (max); yours signed in (max).
+```
+
 The per-tool table below is still the AUDIO-5 measurement (13 tools).
 
 Supa sent about 16K characters of eager tool schemas per request (`7de30c35:docs/features/agent-engine.md`)
