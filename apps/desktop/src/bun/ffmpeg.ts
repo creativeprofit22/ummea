@@ -200,10 +200,47 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   return stdout;
 }
 
+// Options that take no value; any other option consumes the next token.
+const FLAGS = new Set(
+  "-y -n -an -vn -sn -dn -shortest -re -nostdin -hide_banner -nostats -stats -copyts -accurate_seek -noaccurate_seek".split(
+    " ",
+  ),
+);
+
+// Caps threads at the start of each input and output section, so a later explicit option still wins.
+export function withThreadCap(args: string[], n: number): string[] {
+  const cap = String(n);
+  const out = ["-filter_threads", cap, "-filter_complex_threads", cap];
+  let section: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i]!;
+    if (token === "-i") {
+      out.push("-threads", cap, ...section, token, ...args.slice(i + 1, i + 2));
+      section = [];
+      i++;
+    } else if (token.startsWith("-") && token !== "-") {
+      section.push(token);
+      if (!FLAGS.has(token) && i + 1 < args.length) section.push(args[++i]!);
+    } else {
+      out.push("-threads", cap, ...section, token);
+      section = [];
+    }
+  }
+  return [...out, ...section];
+}
+
+export function ffmpegArgs(
+  args: string[],
+  level: string,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const full = ["-hide_banner", "-nostats", "-v", level, "-progress", "pipe:1", ...args];
+  const threads = env.UMMEA_FFMPEG_THREADS ?? "";
+  return /^[1-9]\d*$/.test(threads) ? withThreadCap(full, Number(threads)) : full;
+}
+
 export function runFfmpeg(exe: string, args: string[], options: RunOptions): Promise<void> {
-  const level = options.logLevel ?? "error";
-  const head = ["-hide_banner", "-nostats", "-v", level, "-progress", "pipe:1"];
-  return run(exe, [...head, ...args], {
+  return run(exe, ffmpegArgs(args, options.logLevel ?? "error"), {
     ...options,
     onProgress: options.onProgress ?? (() => {}),
   }).then(() => {});

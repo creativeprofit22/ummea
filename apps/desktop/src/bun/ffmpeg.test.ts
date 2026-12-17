@@ -9,11 +9,14 @@ import {
   demoteEncoder,
   encoderSettings,
   failureReason,
+  ffmpegArgs,
   loadSettings,
   probeMedia,
   resetEncoderChoice,
   runFfmpeg,
+  withThreadCap,
 } from "./ffmpeg";
+import { referenceArgs } from "./reference";
 import { resolveTools, type Tools } from "./toolchain";
 
 // Repo tools folder: the pinned build is fetched once on a clean Windows checkout.
@@ -262,5 +265,114 @@ describe("encoder probe and choice", () => {
     const seen: string[] = [];
     expect(loadSettings(path, (l) => seen.push(l))).toEqual({ encoder: "auto" });
     expect(seen[0]).toContain("invalid, using defaults");
+  });
+});
+
+describe("thread cap", () => {
+  const front = ["-filter_threads", "2", "-filter_complex_threads", "2"];
+
+  test("one input, one output", () => {
+    expect(withThreadCap(["-y", "-i", "in.mp4", "-c:v", "libx264", "out.mp4"], 2)).toEqual([
+      ...front,
+      "-threads",
+      "2",
+      "-y",
+      "-i",
+      "in.mp4",
+      "-threads",
+      "2",
+      "-c:v",
+      "libx264",
+      "out.mp4",
+    ]);
+  });
+
+  test("several inputs get a cap before their own options", () => {
+    const args = ["-vn", "-ss", "1", "-t", "2", "-i", "a.wav", "-vn", "-ss", "-1", "-i", "b.wav"];
+    expect(withThreadCap([...args, "-f", "wav", "-"], 3)).toEqual([
+      "-filter_threads",
+      "3",
+      "-filter_complex_threads",
+      "3",
+      "-threads",
+      "3",
+      "-vn",
+      "-ss",
+      "1",
+      "-t",
+      "2",
+      "-i",
+      "a.wav",
+      "-threads",
+      "3",
+      "-vn",
+      "-ss",
+      "-1",
+      "-i",
+      "b.wav",
+      "-threads",
+      "3",
+      "-f",
+      "wav",
+      "-",
+    ]);
+  });
+
+  test("two outputs each get a cap", () => {
+    const capped = withThreadCap(referenceArgs("/in.mp4", 10, "frames.rgb"), 2);
+    const filter = capped[capped.indexOf("-filter_complex") + 1]!;
+    expect(capped).toEqual([
+      ...front,
+      "-threads",
+      "2",
+      "-i",
+      "/in.mp4",
+      "-threads",
+      "2",
+      "-filter_complex",
+      filter,
+      "-map",
+      "[c]",
+      "-f",
+      "null",
+      "-",
+      "-threads",
+      "2",
+      "-map",
+      "[d]",
+      "-f",
+      "rawvideo",
+      "-y",
+      "frames.rgb",
+    ]);
+  });
+
+  test("an explicit later -threads still wins", () => {
+    const args = ["-filter_complex_threads", "4", "-i", "in.mp4", "-threads", "6", "out.mp4"];
+    expect(withThreadCap(args, 2)).toEqual([
+      ...front,
+      "-threads",
+      "2",
+      "-filter_complex_threads",
+      "4",
+      "-i",
+      "in.mp4",
+      "-threads",
+      "2",
+      "-threads",
+      "6",
+      "out.mp4",
+    ]);
+  });
+
+  test("args are unchanged unless UMMEA_FFMPEG_THREADS is a positive integer", () => {
+    const args = ["-i", "in.mp4", "-f", "null", "-"];
+    const plain = ["-hide_banner", "-nostats", "-v", "error", "-progress", "pipe:1", ...args];
+    for (const value of [undefined, "", "0", "-2", "2.5", "two", "02"]) {
+      expect(ffmpegArgs(args, "error", { UMMEA_FFMPEG_THREADS: value })).toEqual(plain);
+    }
+    expect(ffmpegArgs(args, "error", { UMMEA_FFMPEG_THREADS: "2" })).toEqual(
+      withThreadCap(plain, 2),
+    );
   });
 });
