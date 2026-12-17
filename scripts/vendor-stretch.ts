@@ -18,7 +18,7 @@ const FIXED_ENTROPY =
 const FACTORY_START = "var SignalsmithStretch = (() => {";
 const FACTORY_END = "\n})();\n";
 
-export const sha256 = (data: string | Uint8Array) =>
+const sha256 = (data: string | Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(data).digest("hex");
 
 async function fetchPinned(path: string, expected: string): Promise<string> {
