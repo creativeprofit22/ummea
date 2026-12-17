@@ -28,9 +28,9 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 | Fast            | `scripts/budget.ts` (10 s); `.gg/bench/` test, typecheck, edit-loop, check, render, startup, install |
 | Light on memory | `.gg/bench/render-memory.json` (peak memory, tested; Windows whole process tree)                     |
 | Lean and mean   | `packages/agent/src/dependency-ban.test.ts`, `packages/core/src/boundary.test.ts`; install           |
-| Secure          | `apps/desktop/src/bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks: `.githooks/pre-commit`     |
+| Secure          | `bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks if installed: `.githooks/pre-commit`         |
 | Reliable        | `.gg/bench/flaky.json` (failure count over 30 suite runs)                                            |
-| Deterministic   | `core/` render-plan, captions, motion fixtures; `RENDER_RECIPE_VERSION`; `bun/draft-render.test.ts`  |
+| Deterministic   | `core/` render-plan goldens, caption/motion fixtures; recipe version; `bun/draft-render.test.ts`     |
 | Undoable        | `bun/journal.test.ts`; 20-step undo test in `bun/agent-tools.test.ts`                                |
 | Cheap in tokens | size: `bun/video-tools.test.ts`; tokens, cost, success: `.gg/bench/agent.json` (manual)              |
 | No drift        | `bun/video-tools.test.ts`, `agent/prompt.test.ts`, typecheck (RPC); `scripts/changed.test.ts`        |
