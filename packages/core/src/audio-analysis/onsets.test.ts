@@ -4,11 +4,16 @@ import {
   ONSET_FRAME_US,
   ONSET_SAMPLE_RATE,
   SuperFluxDetector,
-  detectOnsets,
   diffFrames,
   filterbank,
   hann,
 } from "./onsets";
+
+function detectOnsets(samples: ArrayLike<number>): number[] {
+  const detector = new SuperFluxDetector();
+  detector.push(samples);
+  return detector.finish();
+}
 
 const RATE = ONSET_SAMPLE_RATE;
 

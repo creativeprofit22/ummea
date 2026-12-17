@@ -65,7 +65,6 @@ export {
 } from "./render-plan";
 export type { LoudnessMeasured, LoudnessPath } from "./render-audio";
 export { captionSrt } from "./srt";
-export type { DuckingWindow } from "./ducking";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
 export { loudnessPath, parseLoudnorm } from "./render-audio";
 export type { Grade, Layout, MotionBlur, Palette, ReadonlyStylePreset } from "./style-preset";
@@ -100,25 +99,16 @@ export { detectFillerRanges, summarizeFillers } from "./fillers";
 export { planSpeechSnap } from "./speech-sync";
 export type { SpeechWord, TranscriptWord } from "./speech-words";
 export { toSpeechWords } from "./speech-words";
-export type { StretchParams } from "./stretch";
 export {
   STRETCH_ENGINE_SHA256,
   STRETCH_RECIPE_VERSION,
   stretchAudio,
   stretchNote,
 } from "./stretch";
-export type {
-  KeyMode,
-  KeyReading,
-  PitchClass,
-  TempoReading,
-  ToneClass,
-  ToneReading,
-} from "./audio-analysis";
+export type { KeyReading, PitchClass, ToneReading } from "./audio-analysis";
 export {
   FooteSegmenter,
   ONSET_DETECTOR_VERSION,
-  ONSET_FRAME_US,
   ONSET_SAMPLE_RATE,
   PITCH_CLASSES,
   SECTIONS_VERSION,
@@ -126,17 +116,9 @@ export {
   SuperFluxDetector,
   TONE_ANALYZER_VERSION,
   TONE_MAX_SECONDS,
-  detectOnsets,
   readTone,
 } from "./audio-analysis";
-export type {
-  CueSpan,
-  KeyLike,
-  SoundCue,
-  SoundKind,
-  SoundPlacement,
-  ToneKeyFit,
-} from "./sound-cues";
+export type { KeyLike, SoundCue, SoundKind, SoundPlacement } from "./sound-cues";
 export {
   MIN_KEY_CONFIDENCE,
   SOUND_KINDS,
@@ -144,29 +126,19 @@ export {
   barUs,
   barsFit,
   chordTones,
-  cueSpan,
   itemFrameAt,
   layoutSounds,
   nearestShift,
   pitchIndex,
-  relativeKey,
   soundCommands,
   toneFitsKey,
   tuneSemitones,
 } from "./sound-cues";
-export type {
-  GridPulse,
-  ToneCandidate,
-  ToneScore,
-  ToneScoreNote,
-  ToneScoreWord,
-} from "./tone-score";
+export type { ToneScore, ToneScoreWord } from "./tone-score";
 export {
   TONE_SCORE_MAX_NOTES,
   TONE_SCORE_MELODY_MAX_US,
   TONE_SCORE_TEXTURE_MIN_US,
   beatGrid,
   planToneScore,
-  speechPhrases,
-  stressedWords,
 } from "./tone-score";

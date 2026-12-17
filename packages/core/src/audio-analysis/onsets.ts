@@ -238,10 +238,3 @@ function peakPick(act: number[]): number[] {
   }
   return kept;
 }
-
-// Onsets of a whole mono signal at ONSET_SAMPLE_RATE, in microseconds.
-export function detectOnsets(samples: ArrayLike<number>): number[] {
-  const detector = new SuperFluxDetector();
-  detector.push(samples);
-  return detector.finish();
-}
