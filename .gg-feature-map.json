@@ -69,6 +69,10 @@
       "say": "Gives the agent tools to read the project, measure media, edit the timeline and render drafts.",
       "files": [
         "apps/desktop/src/bun/video-tools.ts",
+        "apps/desktop/src/bun/video-shared.ts",
+        "apps/desktop/src/bun/transcript-tools.ts",
+        "apps/desktop/src/bun/music-tools.ts",
+        "apps/desktop/src/bun/edit-tools.ts",
         "apps/desktop/src/bun/agent-tools.ts",
         "packages/agent/src/tool.ts",
         "packages/agent/src/tool-server.ts",
@@ -127,6 +131,12 @@
         "packages/core/src/timeline-transitions.ts",
         "packages/core/src/timeline-check.ts",
         "packages/core/src/commands.ts",
+        "packages/core/src/command-schema.ts",
+        "packages/core/src/command-error.ts",
+        "packages/core/src/command-lookup.ts",
+        "packages/core/src/command-split.ts",
+        "packages/core/src/command-ripple.ts",
+        "packages/core/src/derived-id.ts",
         "packages/core/src/time.ts",
         "packages/core/src/time-schema.ts",
         "packages/core/src/index.ts"
@@ -140,6 +150,14 @@
       "say": "Saves every edit by you or the agent so any step can be undone.",
       "files": ["apps/desktop/src/bun/journal.ts"],
       "links": ["timeline-edits", "agent-tools"]
+    },
+    {
+      "id": "projects-import",
+      "name": "Projects & Import",
+      "area": "Editing",
+      "say": "Creates and reopens projects and brings your footage, audio and images into them.",
+      "files": ["apps/desktop/src/bun/projects.ts"],
+      "links": ["edit-history", "timeline-edits", "ffmpeg-setup", "agent-tools"]
     },
     {
       "id": "punch-in",
