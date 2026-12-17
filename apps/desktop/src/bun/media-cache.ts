@@ -37,6 +37,7 @@ import {
 import { analyseMusic, MUSIC_PIPELINE_VERSION, type MusicAnalysis } from "./audio-analysis";
 import { BeatError, detectBeats, type Beats } from "./beats";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
+import { measureReference, REFERENCE_VERSION, type ReferenceMeasure } from "./reference";
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
   TRANSCRIPT_VERSION,
@@ -218,6 +219,7 @@ export const CACHE_INPUTS = {
   music: `${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}`,
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
   beats: `${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}`,
+  reference: REFERENCE_VERSION,
 };
 
 export function cacheFiles(v: typeof CACHE_INPUTS) {
@@ -232,6 +234,7 @@ export function cacheFiles(v: typeof CACHE_INPUTS) {
     stills: `stills-v${v.stills}-${ff}.json`,
     music: `music-${v.music}-${ff}.json`,
     beats: `beats-${v.beats}-${ff}.json`,
+    reference: `reference-v${v.reference}-${ff}.json`,
   } as const;
 }
 
@@ -493,4 +496,54 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     `analyse ${digest.slice(0, 12)} [${options.parts.join(",")}] done in ${elapsed(started)} ms${failures}`,
   );
   return ctx.result;
+}
+
+export type ReferenceOptions = {
+  tools: Tools;
+  cacheDir: string;
+  run?: Runner;
+  probe?: (path: string) => Promise<MediaInfo>;
+  signal?: AbortSignal;
+  log?: Log;
+};
+
+// Reference-video measurements (reference.ts), cached per source digest beside the other parts.
+export async function readReference(
+  path: string,
+  options: ReferenceOptions,
+): Promise<ReferenceMeasure> {
+  const started = performance.now();
+  const { tools, cacheDir, signal, log } = options;
+  const digest = await sourceDigest(path);
+  const dir = join(cacheDir, digest);
+  mkdirSync(dir, { recursive: true });
+  const caller = { signal, log };
+  const info = await cached(
+    join(dir, CACHE_FILES.probe),
+    `${digest}|probe`,
+    (signal, log) =>
+      options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
+    caller,
+  );
+  const { durationS, hasVideo } = probeSummary(info);
+  if (!hasVideo) throw new Error("no_video");
+  if (durationS === null) throw new Error("duration_unknown");
+  const measure = await cached(
+    join(dir, CACHE_FILES.reference),
+    `${digest}|reference`,
+    (signal, log) =>
+      measureReference(tools.ffmpeg, path, {
+        durationS,
+        tmpDir: dir,
+        run: options.run,
+        signal,
+        log,
+      }),
+    caller,
+  );
+  log?.(
+    `reference ${digest.slice(0, 12)} done in ${elapsed(started)} ms ` +
+      `(${measure.shotsS.length} shots, energy ${measure.energy.level})`,
+  );
+  return measure;
 }

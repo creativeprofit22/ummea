@@ -11,6 +11,7 @@ import {
   CACHE_FILES,
   CACHE_INPUTS,
   cacheFiles,
+  readReference,
   sourceDigest,
   type AnalyseOptions,
   type Part,
@@ -351,6 +352,7 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
     stills: ["stills"],
     music: ["music"],
     beats: ["beats"],
+    reference: ["reference"],
   };
   expect(Object.keys(feeds).sort()).toEqual(Object.keys(CACHE_INPUTS).sort());
   for (const [input, parts] of Object.entries(feeds)) {
@@ -366,4 +368,34 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
   expect(new Set(Object.values(CACHE_FILES)).size).toBe(all.length);
   expect(CACHE_FILES.music).toContain(MUSIC_PIPELINE_VERSION);
   expect(CACHE_FILES.music).toContain(DEFAULT_BUILD);
+});
+
+test("readReference measures once per source; the second call reads the cache", async () => {
+  // One 64x64 grey frame and one cut at 2 s, as the reference pass would leave them.
+  const reference: Runner = async (_exe, args, options) => {
+    runs.push(options.label);
+    writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+    options.onStderr?.("[Parsed_metadata_4 @ 0] frame:0 pts:50 pts_time:2\n");
+  };
+  const lines: string[] = [];
+  const opts = {
+    tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
+    cacheDir: join(dir, "cache"),
+    run: reference,
+    probe: async () => info,
+    log: (l: string) => lines.push(l),
+  };
+  const first = await readReference(source, opts);
+  expect(runs).toEqual(["reference"]);
+  expect(first.shotsS).toEqual([2, 3]);
+  expect(first.swatches).toHaveLength(1);
+  expect(lines.at(-1)).toMatch(/^reference [0-9a-f]{12} done in \d+ ms \(2 shots, energy calm\)$/);
+
+  runs.length = 0;
+  const second = await readReference(source, {
+    ...opts,
+    probe: async () => Promise.reject(new Error("probed again")),
+  });
+  expect(second).toEqual(first);
+  expect(runs).toEqual([]);
 });
