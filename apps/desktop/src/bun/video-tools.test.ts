@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -243,6 +243,52 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("the agent imports a file, undoes it, and can't import from outside the allowed folders", async () => {
+    const { journal, tools } = setup();
+    const second = join(dir, "second.mp4");
+    copyFileSync(clip, second);
+    const outside = resolve(dir, "..", "outside.mp4");
+    const policy = createPolicy({ tools, projectId: PROJECT, roots: [dir] });
+    const call = (name: string, input: Record<string, unknown> = {}): FakeTurn => ({
+      tool: { name: `mcp__ummea__${name}`, input },
+    });
+    const fake = createFakeClaudeCode([
+      call("import_media", { paths: [second, clip] }),
+      call("import_media", { paths: [outside] }),
+      call("edit_timeline", {
+        commands: [
+          { type: "addAsset", asset: { id: id(5), name: "x", path: outside, media: "video" } },
+        ],
+      }),
+      { text: "Imported and undone.", ...call("undo") },
+    ]);
+    const result = await runAgent({
+      query: fake.query,
+      executable: "C:/fake/claude.exe",
+      env: {},
+      cwd: dir,
+      system: VIDEO_AGENT_PROMPT,
+      prompt: "Import second.mp4.",
+      tools,
+      policy,
+      model: "claude-sonnet-4-5",
+    });
+    const run = fake.runs[0]!;
+    expect(result.ok).toBe(true);
+    const [imported, refused, refusedEdit, undone] = run.toolResults;
+    expect(imported!.text).toStartWith("Added 1, reused 1, failed 0. Revision 1.");
+    expect(imported!.text).toMatch(/second\.mp4 video 1(\.\d+)? s 160x90/);
+    expect(imported!.text).toContain(`${CLIP} clip video (reused)`);
+    expect(refused!.text).toContain(`Path not allowed: ${outside}`);
+    expect(refusedEdit!.text).toContain("Path not allowed");
+    expect(journal.history(PROJECT).map((e) => [e.label, e.actor, e.runId])).toEqual([
+      ["import 1 file", "agent", "run-1"],
+    ]);
+    expect(undone!.text).toStartWith("Undid 1 step.");
+    expect(journal.load(PROJECT).project.assets.map((a) => a.id)).toEqual([CLIP]);
+    journal.close();
+  }, 30_000);
+
   test("a cancelled call stops analysis instead of running on in the background", async () => {
     const { call, journal } = setup();
     const aborted = AbortSignal.abort();
@@ -275,6 +321,7 @@ describe("video tools", () => {
       analyse_music: "auto",
       measure: "auto",
       view_frames: "auto",
+      import_media: "auto",
       edit_timeline: "auto",
       punch_in: "auto",
       motion_preset: "auto",
@@ -798,12 +845,13 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(13);
+    expect(listed.map((tool) => tool.name)).toHaveLength(14);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
-    // AUDIO-5's place_sounds and score_tones (25,654 measured, next 500 up; owner's calls).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(26_000);
+    // AUDIO-5's place_sounds and score_tones (25,654 measured, next 500 up), to 27,000 for PROJECT-1's
+    // import_media and asset commands (26,785 measured; owner's calls).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(27_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

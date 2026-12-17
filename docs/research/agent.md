@@ -130,6 +130,7 @@ Keep `ModelTransport` (`send(body, signal, context, onDelta)`, `7de30c35:package
 | `measure`         | auto   | Loudness, silences and scene cuts of the draft or an asset, with advice notes against the style preset.         |
 | `view_frames`     | auto   | Draft frames, asset seconds or a contact sheet, with an optional zoom region; 6 images per call, 20 per run.    |
 | `edit_timeline`   | auto   | A list of `@ummea/core` commands applied through the journal as one undo step.                                  |
+| `import_media`    | auto   | Probes files and adds them as assets in one undo step; paths must sit inside the project or app data folder.    |
 | `punch_in`        | auto   | Zooms every other segment between jump cuts on a track, journaled as one undo step.                             |
 | `motion_preset`   | auto   | Keys a named entrance and/or exit on an item, sized to its box, journaled as one undo step.                     |
 | `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                  |
@@ -140,8 +141,8 @@ budget lives in one place) and `read_transcript` (the only paid part, so the onl
 `view_timeline` folded into `view_frames`, and `render` is draft-only for now. Sizes are in
 [docs/benchmarks/agent.md](../benchmarks/agent.md).
 
-Deferred from the first 10: `import_media` (core has no add-asset command yet), `read_file` and
-`edit_file` (no scene code yet), final export (the later render/export phase) and `ask_user`
+`import_media` came with PROJECT-1 (core `addAsset`/`removeAsset`). Deferred from the first 10:
+`read_file` and `edit_file` (no scene code yet), final export (the later render/export phase) and `ask_user`
 (asking stays in the reply; ask-tier tools go through the policy's `ask`).
 
 **First 10 as planned in AGENT-R1 (eager):**

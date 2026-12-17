@@ -26,6 +26,8 @@ export interface JournaledToolSpec<P extends z.ZodObject> {
   readonly name: string;
   readonly description: string;
   readonly parameters: P;
+  /** File paths in the arguments; the policy keeps them inside the allowed folders. */
+  readonly paths?: (args: z.output<P>) => readonly string[];
   toCommands(args: z.output<P>, project: Project): Command[];
 }
 
@@ -41,6 +43,7 @@ export function journaledTool<P extends z.ZodObject>(
     effect: "write",
     tier: "auto",
     journaled: true,
+    ...(spec.paths ? { paths: (args) => spec.paths!(args as z.output<P>) } : {}),
     execute: (input) =>
       guarded(async () => {
         const { baseRevision, ...args } = input as z.output<P> & { baseRevision?: number };

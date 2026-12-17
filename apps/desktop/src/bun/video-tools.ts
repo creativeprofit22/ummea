@@ -45,9 +45,10 @@ import { beatRunnerFor } from "./beats";
 import { createDraftRenderer } from "./draft-render";
 import { createViewFramesTool } from "./frame-tools";
 import { createSoundTools } from "./sound-tools";
-import { toolsFor, type Log } from "./ffmpeg";
+import { probeMedia, toolsFor, type Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import { analyseMedia, CACHE_FILES, type MediaAnalysis, type PartError } from "./media-cache";
+import { importMedia } from "./projects";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 
 const MAX_TRANSCRIPT_WORDS = 400;
@@ -523,6 +524,8 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     description:
       "Apply timeline commands in order as one undo step. Frames are integers at the sequence rate. Ids are new UUIDs you choose.",
     parameters: z.object({ commands: z.array(commandSchema).min(1).max(100) }),
+    // addAsset carries a file path, so it gets the same folder check as import_media.
+    paths: ({ commands }) => commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
     toCommands: ({ commands }) => commands,
   });
 
@@ -565,6 +568,49 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         throw new Error(notFound("item", `${itemId} in sequence ${sequenceId}`));
       return motionPresetCommands(sequence, itemId, { entrance, exit }, styleOf(project));
     },
+  });
+
+  const importMediaTool = defineTool({
+    name: "import_media",
+    description:
+      "Add media files (absolute paths) to the project as assets in one undo step; a file already imported is reused.",
+    parameters: z.object({
+      paths: z.array(z.string().min(1)).min(1).max(50),
+      baseRevision: z.number().optional(),
+    }),
+    effect: "write",
+    tier: "auto",
+    journaled: true,
+    paths: ({ paths }) => paths,
+    execute: ({ paths, baseRevision }, { signal }) =>
+      guarded(async () => {
+        const r = await importMedia({
+          journal: ctx.journal,
+          projectId: ctx.projectId,
+          paths,
+          probe: async (path) =>
+            probeMedia((await toolsFor(DEFAULT_BUILD, ctx.toolsDir)).ffprobe, path, {
+              log: ctx.log,
+              signal,
+            }),
+          actor: "agent",
+          runId: ctx.runId,
+          ...(baseRevision === undefined ? {} : { baseRevision }),
+          log: ctx.log,
+        });
+        const seconds = (us?: number) => (us ? ` ${round2(us / 1e6)} s` : "");
+        const lines = [
+          `Added ${r.added.length}, reused ${r.reused.length}, failed ${r.failed.length}. Revision ${r.revision}.`,
+          ...r.added.map(
+            (a) =>
+              `${a.id} ${a.name} ${a.media}${seconds(a.durationUs)}${a.width ? ` ${a.width}x${a.height}` : ""}`,
+          ),
+          ...r.reused.map((a) => `${a.id} ${a.name} ${a.media}${seconds(a.durationUs)} (reused)`),
+          ...r.failed.map((f) => `failed ${f.path}: ${f.reason}`),
+        ];
+        const text = lines.join("\n");
+        return r.added.length + r.reused.length === 0 ? failed(text) : text;
+      }),
   });
 
   const undo = defineTool({
@@ -624,6 +670,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     analyseMusic,
     measure,
     viewFrames,
+    importMediaTool,
     editTimeline,
     punchIn,
     motionPreset,
