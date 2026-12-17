@@ -15,6 +15,14 @@ export interface TranscriptWord {
   readonly speaker?: string;
 }
 
+// Sentence stops, then any closing quotes or brackets: shared by caption cues and retake phrases.
+const SENTENCE_END = /[.!?…。！？]["'”’)\]]*$/u;
+
+export const endsSentence = (text: string): boolean => SENTENCE_END.test(text);
+
+// Length in Unicode scalars, so an emoji counts once wherever text is measured.
+export const textLength = (text: string): number => [...text].length;
+
 export interface SpeechRate {
   readonly numerator: number;
   readonly denominator: number;

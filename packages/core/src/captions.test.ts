@@ -159,6 +159,27 @@ describe("caption chunk presets", () => {
       ),
     ).toEqual(["the quick brown fox jumps over", "the lazy dog and runs far away"]);
   });
+
+  it("counts an emoji as one character, like wrapping and timing do", () => {
+    // 15 scalars but 27 UTF-16 units: fits one 18-character line.
+    expect(layoutCaptionLines(["🔥🔥🔥🔥🔥🔥🔥🔥", "fire🔥🔥"], VERTICAL.chunk)).toEqual([
+      "🔥🔥🔥🔥🔥🔥🔥🔥 fire🔥🔥",
+    ]);
+  });
+
+  it("ends a cue on an ellipsis, a CJK stop or a curly-quoted stop", () => {
+    const texts = ["wait…", "then", "go。", "she", "said.”", "okay"];
+    const chunks = chunkCaptionWords(
+      texts.map((text, index) => word(text, index * PER_WORD_US)),
+      VERTICAL.chunk,
+    );
+    expect(chunks.map(({ lines }) => lines.join(" "))).toEqual([
+      "wait…",
+      "then go。",
+      "she said.”",
+      "okay",
+    ]);
+  });
 });
 
 describe("wrapCaptionText", () => {

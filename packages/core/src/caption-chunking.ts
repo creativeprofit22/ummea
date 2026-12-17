@@ -2,7 +2,7 @@
 // Ported from supa 7de30c35 packages/video-editorial/src/captions/caption-chunking.ts.
 
 import type { CaptionChunkPreset } from "./caption-rules";
-import type { SpeechWord } from "./transcript-cuts";
+import { endsSentence, textLength, type SpeechWord } from "./speech-words";
 
 // A silence this long is a good place to break when a cue must end.
 const CAPTION_PAUSE_BREAK_US = 250_000;
@@ -10,11 +10,6 @@ const CAPTION_PAUSE_BREAK_US = 250_000;
 export const CAPTION_LONG_PAUSE_US = 1_000_000;
 
 const PHRASE_END = /[.,;:?!]["'”’)\]]*$/u;
-const SENTENCE_END = /[.?!]["'”’)\]]*$/u;
-
-export function captionEndsSentence(text: string): boolean {
-  return SENTENCE_END.test(text);
-}
 
 export interface CaptionChunk {
   readonly firstWordIndex: number;
@@ -31,7 +26,7 @@ export function layoutCaptionLines(
 ): string[] | null {
   if (texts.length === 0) return null;
   const whole = texts.join(" ");
-  if (texts.length === 1 || whole.length <= preset.maxCharactersPerLine) {
+  if (texts.length === 1 || textLength(whole) <= preset.maxCharactersPerLine) {
     return [whole];
   }
   if (preset.maxLines < 2) return null;
@@ -40,7 +35,7 @@ export function layoutCaptionLines(
   for (let split = 1; split < texts.length; split += 1) {
     const first = texts.slice(0, split).join(" ");
     const second = texts.slice(split).join(" ");
-    const longest = Math.max(first.length, second.length);
+    const longest = Math.max(textLength(first), textLength(second));
     if (longest <= preset.maxCharactersPerLine && longest < bestLongest) {
       best = [first, second];
       bestLongest = longest;
@@ -125,7 +120,7 @@ export function chunkCaptionWords(
       const without = pending.slice(0, -1).map(({ word: w }) => w);
       emit(breakPoint(without));
     }
-    if (SENTENCE_END.test(text)) emit(pending.length);
+    if (endsSentence(text)) emit(pending.length);
   }
   emit(pending.length);
   return chunks;
@@ -134,16 +129,16 @@ export function chunkCaptionWords(
 // Wraps lines longer than maxChars (Unicode scalars) at spaces; keeps the text's own breaks
 // and never splits a word.
 export function wrapCaptionText(text: string, maxChars: number): string {
-  const length = (value: string) => [...value].length;
   return text
     .split("\n")
     .flatMap((line) => {
-      if (length(line) <= maxChars) return [line];
+      if (textLength(line) <= maxChars) return [line];
       const wrapped: string[] = [];
       let current = "";
       for (const word of line.split(/\s+/u).filter((part) => part.length > 0)) {
         if (current.length === 0) current = word;
-        else if (length(current) + 1 + length(word) <= maxChars) current = `${current} ${word}`;
+        else if (textLength(current) + 1 + textLength(word) <= maxChars)
+          current = `${current} ${word}`;
         else {
           wrapped.push(current);
           current = word;

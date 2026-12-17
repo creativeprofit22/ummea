@@ -1,6 +1,7 @@
 // Word retiming after a caption text edit.
 // Ported from supa 7de30c35 packages/video-editorial/src/captions/caption-words.ts.
 
+import { textLength } from "./speech-words";
 import { alignScriptTokens, type SpeechWord } from "./transcript-cuts";
 
 function captionTextWords(text: string): string[] {
@@ -17,7 +18,7 @@ function spread(
   fromUs: number,
   toUs: number,
 ): { startUs: number; endUs: number }[] {
-  const weights = texts.map((text) => Math.max(1, [...text].length));
+  const weights = texts.map((text) => Math.max(1, textLength(text)));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   const span = toUs - fromUs;
   const bounds = [fromUs];

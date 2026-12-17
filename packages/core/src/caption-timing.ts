@@ -1,13 +1,9 @@
 // Caption cue timing; adapts SubtitleEdit's Subtitle.RecalculateDisplayTime (MIT, b238bbd6).
 // Ported from supa 7de30c35 packages/video-editorial/src/captions/caption-timing.ts.
 
-import {
-  CAPTION_LONG_PAUSE_US,
-  captionEndsSentence,
-  layoutCaptionLines,
-  type CaptionChunk,
-} from "./caption-chunking";
+import { CAPTION_LONG_PAUSE_US, layoutCaptionLines, type CaptionChunk } from "./caption-chunking";
 import type { CaptionChunkPreset, CaptionTimingRules } from "./caption-rules";
+import { endsSentence, textLength } from "./speech-words";
 
 const CAPTION_TIMING_RULE_IDS = [
   "min_duration",
@@ -32,7 +28,7 @@ export interface FittedCaptionTiming {
 }
 
 function captionReadingCharacters(text: string): number {
-  return [...text.replace(/\r?\n/gu, "")].length;
+  return textLength(text.replace(/\r?\n/gu, ""));
 }
 
 export function captionMinDurationUs(text: string, rules: CaptionTimingRules): number {
@@ -260,13 +256,13 @@ export function joinShortCaptionChunks(
       const previous = current[index - 1];
       const withNext = next === undefined ? null : joinChunks(chunk, next, preset, rules);
       if (withNext !== null) {
-        const sentence = captionEndsSentence(chunk.words.at(-1)?.text ?? "");
+        const sentence = endsSentence(chunk.words.at(-1)?.text ?? "");
         candidates.push({ at: index, chunk: withNext, sentence });
       }
       const withPrevious =
         previous === undefined ? null : joinChunks(previous, chunk, preset, rules);
       if (withPrevious !== null && previous !== undefined) {
-        const sentence = captionEndsSentence(previous.words.at(-1)?.text ?? "");
+        const sentence = endsSentence(previous.words.at(-1)?.text ?? "");
         candidates.push({ at: index - 1, chunk: withPrevious, sentence });
       }
       const best = candidates.find(({ sentence }) => !sentence) ?? candidates[0];

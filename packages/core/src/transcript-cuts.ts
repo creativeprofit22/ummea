@@ -13,6 +13,7 @@ import {
   voicedSpans,
 } from "./speech-sync";
 import {
+  endsSentence,
   toSpeechWords,
   type SpeechRate,
   type SpeechWord,
@@ -63,8 +64,6 @@ export interface Retake {
   readonly endUs: number;
 }
 
-const SENTENCE_END = /[.!?…。！？]["')\]]*$/u;
-
 function phrases(words: readonly SpeechWord[]): SpeechWord[][] {
   const out: SpeechWord[][] = [];
   let current: SpeechWord[] = [];
@@ -75,7 +74,7 @@ function phrases(words: readonly SpeechWord[]): SpeechWord[][] {
       current = [];
     }
     current.push(word);
-    if (SENTENCE_END.test(word.text.trim())) {
+    if (endsSentence(word.text.trim())) {
       out.push(current);
       current = [];
     }

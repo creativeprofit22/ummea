@@ -5,6 +5,7 @@ import {
   cutCandidates,
   detectFillerRanges,
   findPauses,
+  endsSentence,
   findRetakes,
   frameForSpeechTime,
   normalizeToken,
@@ -361,6 +362,15 @@ describe("findRetakes", () => {
         tw("ate", 1050, 1300),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("endsSentence", () => {
+  it("matches caption and retake sentence stops alike", () => {
+    for (const text of ["go.", "go?!", "go…", "行。", "好！", "吗？", "said.”", "it.’", "(no.)"]) {
+      expect(endsSentence(text)).toBe(true);
+    }
+    for (const text of ["go,", "go", "“go"]) expect(endsSentence(text)).toBe(false);
   });
 });
 
