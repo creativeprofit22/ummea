@@ -25,8 +25,6 @@ export interface Budget {
   spentMicroUsd: number;
 }
 
-export type { ProjectSummary };
-
 export interface Snapshot {
   project: Project;
   revision: number;

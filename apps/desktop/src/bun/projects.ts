@@ -8,7 +8,6 @@ import type { Actor, Journal, Snapshot } from "./journal";
 
 type Asset = Project["assets"][number];
 type ImportedAsset = MediaImported["added"][number];
-export type ImportResult = MediaImported;
 export type Probe = (path: string) => Promise<MediaInfo>;
 
 // ffprobe reports a still as a one-frame video stream, so stills are told apart by extension.
@@ -54,7 +53,7 @@ async function probeOne(path: string, probe: Probe): Promise<ImportedAsset> {
   return asset;
 }
 
-export async function importMedia(options: ImportOptions): Promise<ImportResult> {
+export async function importMedia(options: ImportOptions): Promise<MediaImported> {
   const started = performance.now();
   const { journal, projectId } = options;
   // One load: the apply below is based on it, so a change during probing fails as stale instead of duplicating.
@@ -78,7 +77,7 @@ export async function importMedia(options: ImportOptions): Promise<ImportResult>
   }
   const probed = await Promise.allSettled(fresh.map((path) => probeOne(path, options.probe)));
   const added: ImportedAsset[] = [];
-  const failed: ImportResult["failed"] = [];
+  const failed: MediaImported["failed"] = [];
   probed.forEach((result, i) => {
     if (result.status === "fulfilled") added.push(result.value);
     else {
@@ -109,7 +108,11 @@ export interface ProjectStore {
   open(projectId: string): Snapshot & { folder: string | null };
   listRecent(): ProjectSummary[];
   rename(projectId: string, name: string, baseRevision: number): Snapshot;
-  import(projectId: string, paths: readonly string[], baseRevision?: number): Promise<ImportResult>;
+  import(
+    projectId: string,
+    paths: readonly string[],
+    baseRevision?: number,
+  ): Promise<MediaImported>;
 }
 
 export interface ProjectStoreOptions {
