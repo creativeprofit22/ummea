@@ -2,7 +2,12 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { z } from "zod";
 
 import { defineTool } from "./tool";
-import { createToolServer, type JsonRpcTransport, type ToolServerOptions } from "./tool-server";
+import {
+  createToolServer,
+  resultSummary,
+  type JsonRpcTransport,
+  type ToolServerOptions,
+} from "./tool-server";
 
 // A client like the Agent SDK's: one request at a time, answered through `send`.
 function connectClient(options: Partial<ToolServerOptions> = {}) {
@@ -121,7 +126,7 @@ describe("tool server", () => {
     const reply = await request("tools/call", { name: "add", arguments: { a: 2, b: 3 } });
     expect(resultText(reply)).toBe("5");
     expect(isError(reply)).toBe(false);
-    expect(calls).toEqual([{ name: "add", ms: expect.any(Number), isError: false }]);
+    expect(calls).toEqual([{ name: "add", ms: expect.any(Number), isError: false, summary: "5" }]);
   });
 
   it("returns tool errors for bad arguments, unknown tools, throws and bad output", async () => {
@@ -262,5 +267,16 @@ describe("tool server images", () => {
         { type: "image", data: "AAEC", mimeType: "image/jpeg" },
       ],
     });
+  });
+});
+
+describe("tool call summary", () => {
+  it("keeps the first line of the first text block, cut to 160 characters", () => {
+    const long = "x".repeat(200);
+    expect(resultSummary({ content: [{ type: "text", text: "  done\nmore" }] })).toBe("done");
+    expect(resultSummary({ content: [{ type: "text", text: long }] })).toBe(`${"x".repeat(159)}…`);
+    expect(resultSummary({ content: [{ type: "image", data: "", mimeType: "image/png" }] })).toBe(
+      "",
+    );
   });
 });

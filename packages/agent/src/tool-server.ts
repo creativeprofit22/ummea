@@ -19,6 +19,16 @@ export interface ToolCallEvent {
   readonly name: string;
   readonly ms: number;
   readonly isError: boolean;
+  // First line of the result text, at most SUMMARY_CHARS, for run logs and the app's tool rows.
+  readonly summary: string;
+}
+
+const SUMMARY_CHARS = 160;
+
+export function resultSummary(result: ToolCallResult): string {
+  const first = result.content.find((block) => block.type === "text");
+  const line = first?.type === "text" ? (first.text.trim().split("\n")[0] ?? "") : "";
+  return line.length > SUMMARY_CHARS ? `${line.slice(0, SUMMARY_CHARS - 1)}…` : line;
 }
 
 export interface ToolServerOptions {
@@ -160,6 +170,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
       name,
       ms: Math.round(performance.now() - started),
       isError: result.isError === true,
+      summary: resultSummary(result),
     });
     return result;
   }

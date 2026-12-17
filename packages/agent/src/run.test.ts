@@ -71,7 +71,14 @@ describe("runAgent with a fake Claude Code", () => {
       },
     ]);
     expect(text.join("")).toBe("Checking.This is ummea 0.0.0.");
-    expect(tools).toEqual([{ name: "app_info", ms: expect.any(Number), isError: false }]);
+    expect(tools).toEqual([
+      {
+        name: "app_info",
+        ms: expect.any(Number),
+        isError: false,
+        summary: '{"name":"ummea","version":"0.0.0"}',
+      },
+    ]);
 
     const first = costMicroUsd("claude-sonnet-4-5", usageFromApi(firstUsage));
     const second = costMicroUsd("claude-sonnet-4-5", usageFromApi(secondUsage));
