@@ -66,7 +66,8 @@ export {
   DEFAULT_CAPTION_LOOK,
 } from "./caption-style";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
-export type { Focus } from "./render-video";
+export type { Fit, Focus } from "./render-video";
+export { FITS } from "./render-video";
 export {
   ASPECT_PRESETS,
   RENDER_RECIPE_VERSION,

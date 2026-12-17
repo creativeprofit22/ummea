@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { defineTool } from "@ummea/agent";
 import {
   ASPECT_PRESETS,
+  FITS,
   captionSrt,
   framesToSeconds,
   resolveSequence,
@@ -103,7 +104,7 @@ export function createExportTool(ctx: VideoToolsContext, { load, styleOf }: Deps
     parameters: z.object({
       sequenceId: uuid.optional(),
       aspect: z.enum(aspects).optional(),
-      fit: z.enum(["crop", "pad"]).default("crop"),
+      fit: z.enum(FITS).default("crop"),
       focus: z.object({ xPermille: permille, yPermille: permille }).optional(),
       name: z.string().min(1).max(100).optional(),
     }),
@@ -115,9 +116,7 @@ export function createExportTool(ctx: VideoToolsContext, { load, styleOf }: Deps
         const dir = ctx.projectFolder
           ? join(ctx.projectFolder, "exports")
           : join(ctx.appDataDir, "exports", ctx.projectId);
-        const frame = aspect
-          ? { aspect, fit, focus: focus ?? { xPermille: 500, yPermille: 500 } }
-          : undefined;
+        const frame = aspect ? { aspect, fit, ...(focus ? { focus } : {}) } : undefined;
         const r = await exportSequence({
           project,
           sequenceId,

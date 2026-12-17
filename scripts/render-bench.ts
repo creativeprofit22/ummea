@@ -274,9 +274,7 @@ const result = await render(project, id(10), {
   motionBlur,
   style,
   cacheDir: join(dir, "cache"),
-  ...(aspect
-    ? { frame: { aspect, fit: "crop" as const, focus: { xPermille: 500, yPermille: 500 } } }
-    : {}),
+  ...(aspect ? { frame: { aspect, fit: "crop" as const } } : {}),
 });
 console.log(`BENCH renderMs=${result.ms}`);
 

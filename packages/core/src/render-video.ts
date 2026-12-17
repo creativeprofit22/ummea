@@ -233,11 +233,13 @@ export type VideoContext = {
   lut: string | null;
   // Unset or "pad" letterboxes each layer; "crop" fills the frame, keeping `focus` in view, but
   // only for full-frame layers: a scaled, moved or rotated layer is letterboxed whole.
-  fit?: "crop" | "pad";
+  fit?: Fit;
   focus?: Focus;
 };
 
 // A point in the source frame, 0-1000 across and down.
+export const FITS = ["crop", "pad"] as const;
+export type Fit = (typeof FITS)[number];
 export type Focus = { xPermille: number; yPermille: number };
 
 // Cut the source to the W:H shape with the focus point centred (as near as the edges allow), then

@@ -27,6 +27,7 @@ import {
   transitionChains,
   videoItemChains,
   type ChainMember,
+  type Fit,
   type Focus,
   type VideoContext,
 } from "./render-video";
@@ -55,7 +56,7 @@ export const ASPECT_PRESETS = {
 } as const;
 export type Aspect = keyof typeof ASPECT_PRESETS;
 // Render at a preset size instead of the sequence's own, cropping around `focus` or padding.
-export type DeliveryFrame = { aspect: Aspect; fit: "crop" | "pad"; focus: Focus };
+export type DeliveryFrame = { aspect: Aspect; fit: Fit; focus?: Focus };
 
 const DRAFT_SHORT_SIDE = 540;
 const AUDIO_BITRATE = "192k";
@@ -563,7 +564,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const { width: W, height: H } = renderSize(base.width, base.height, quality);
 
   const lut = options.grade?.lutPath ?? null;
-  const fit = frame ? { fit: frame.fit, focus: frame.focus } : {};
+  const fit = frame ? { fit: frame.fit, ...(frame.focus ? { focus: frame.focus } : {}) } : {};
   const ctx = { W, H, rateText, quality, us, dur, lut, ...fit };
   const collected = collectItems(sequence, project, media, ctx, options.stretched ?? new Map());
   const { inputs, chains, overlays, audioSources } = collected;
