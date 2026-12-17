@@ -7,6 +7,7 @@ import {
   framesToMicroseconds,
   type Project,
   type SoundCue,
+  type TimelineItem,
   type ToneReading,
 } from "@ummea/core";
 import { CHANNELS, RATE, dMinorPad, firstSeconds } from "@ummea/core/test-signals";
@@ -15,7 +16,15 @@ import { CACHE_FILES, analyseMedia, sourceDigest } from "./media-cache";
 import { floatWav } from "./render-stretch";
 import { resolveTools } from "./toolchain";
 import { createVideoTools } from "./video-tools";
-import { attackNote, barNote, keyNote } from "./sound-tools";
+import {
+  attackNote,
+  barNote,
+  keyNote,
+  songAssetId,
+  songKey,
+  songPlayback,
+  songTempo,
+} from "./sound-tools";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -346,5 +355,50 @@ describe("re-measure notes", () => {
     expect(keyNote(up2, { tone: dMinor }, reading("E", "major"))).toBe(
       "f30 hit: measured E major after the shift, wanted E minor (wrong_mode).",
     );
+  });
+});
+
+describe("song reading", () => {
+  const asset = { kind: "asset", assetId: SONG };
+  const audio = (over: object = {}) => ({ kind: "audio", source: asset, ...over }) as TimelineItem;
+  const tone = (confidence: number, bpm: number | null = null, cls = "tonal") =>
+    ({
+      class: cls,
+      key: { tonic: "A", mode: "minor", confidence },
+      tempo: bpm === null ? null : { bpm },
+    }) as ToneReading;
+
+  test("songAssetId: audio and video play their asset, other items none", () => {
+    expect(songAssetId(audio())).toBe(SONG);
+    expect(songAssetId({ kind: "video", source: asset } as TimelineItem)).toBe(SONG);
+    expect(songAssetId({ kind: "image", assetId: SONG } as TimelineItem)).toBeNull();
+    expect(songAssetId(audio({ source: { kind: "sequence", sequenceId: SEQ } }))).toBeNull();
+  });
+
+  test("songPlayback: audio rounds its shift and keeps its stretch; video plays as is", () => {
+    expect(songPlayback(audio())).toEqual({ shift: 0, ratio: 1 });
+    expect(songPlayback(audio({ pitchSemitones: 2.4, timeRatio: 0.5 }))).toEqual({
+      shift: 2,
+      ratio: 0.5,
+    });
+    expect(
+      songPlayback({ kind: "video", source: asset, pitchSemitones: 3 } as unknown as TimelineItem),
+    ).toEqual({ shift: 0, ratio: 1 });
+  });
+
+  test("songKey: a sure tonal reading moves by the shift, wrapping the octave", () => {
+    expect(songKey(tone(0.9), 0)).toEqual({ tonic: "A", mode: "minor" });
+    expect(songKey(tone(0.9), 3)).toEqual({ tonic: "C", mode: "minor" });
+    expect(songKey(tone(0.9), -10)).toEqual({ tonic: "B", mode: "minor" });
+    expect(songKey(tone(0.1), 0)).toBeNull();
+    expect(songKey(tone(0.9, null, "noise"), 0)).toBeNull();
+    expect(songKey(null, 0)).toBeNull();
+  });
+
+  test("songTempo: beats first, then the tone reading, scaled by the stretch", () => {
+    expect(songTempo(120, tone(0.9, 90), 0.5)).toBe(240);
+    expect(songTempo(null, tone(0.9, 90), 1)).toBe(90);
+    expect(songTempo(null, tone(0.9), 1)).toBeNull();
+    expect(songTempo(null, null, 2)).toBeNull();
   });
 });

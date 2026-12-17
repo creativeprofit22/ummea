@@ -125,6 +125,34 @@ export function keyNote(
   return `${cueLabel(cue)}: measured ${got} after the shift, wanted ${keyText(target)} (${fit}).`;
 }
 
+// The asset a song item plays; images and nested sequences are not songs.
+export function songAssetId(item: TimelineItem): string | null {
+  return item.kind === "audio" || item.kind === "video" ? itemAssetId(item) : null;
+}
+
+// How the item replays its song: whole-semitone pitch shift and time stretch.
+export function songPlayback(item: TimelineItem): { shift: number; ratio: number } {
+  if (item.kind !== "audio") return { shift: 0, ratio: 1 };
+  return { shift: Math.round(item.pitchSemitones ?? 0), ratio: item.timeRatio ?? 1 };
+}
+
+// The song's key as heard after the item's shift, or null when the reading is unsure.
+export function songKey(tone: ToneReading | null, shift: number): KeyLike | null {
+  const read = sure(tone);
+  if (!read) return null;
+  return { tonic: PITCH_CLASSES[mod12(pitchIndex(read.tonic)! + shift)]!, mode: read.mode };
+}
+
+// Beat tracker tempo first, the tone reading's as fallback, scaled by the item's stretch.
+export function songTempo(
+  beatBpm: number | null,
+  tone: ToneReading | null,
+  ratio: number,
+): number | null {
+  const bpm = beatBpm ?? tone?.tempo?.bpm ?? null;
+  return bpm === null ? null : bpm / ratio;
+}
+
 function findItem(sequence: Sequence, itemId: string): TimelineItem {
   for (const track of sequence.tracks) {
     const item = track.items.find((i) => i.id === itemId);
@@ -179,7 +207,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     signal?: AbortSignal,
   ): Promise<Song> => {
     const item = findItem(sequence, itemId);
-    const assetId = item.kind === "audio" || item.kind === "video" ? itemAssetId(item) : null;
+    const assetId = songAssetId(item);
     if (!assetId)
       throw new Error(`Item ${itemId} plays no asset. Pass the audio or video item of the song.`);
     const asset = pickAsset(project, assetId);
@@ -193,23 +221,17 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     const frameAt = itemFrameAt(item, sequence.rate);
     const mapped = (list: readonly number[]) =>
       list.map(frameAt).filter((f): f is number => f !== null);
-    const tone = music && !isPartError(music) ? music.tone : null;
-    const shift = Math.round(item.kind === "audio" ? (item.pitchSemitones ?? 0) : 0);
-    const ratio = item.kind === "audio" ? (item.timeRatio ?? 1) : 1;
-    const read = sure(tone);
-    const key = read
-      ? { tonic: PITCH_CLASSES[mod12(pitchIndex(read.tonic)! + shift)]!, mode: read.mode }
-      : null;
-    const bpm = beats.tempoBpm ?? tone?.tempo?.bpm ?? null;
+    const played = music && !isPartError(music) ? music : null;
+    const tone = played?.tone ?? null;
+    const { shift, ratio } = songPlayback(item);
     return {
       frames: {
         beats: mapped(beats.beats),
         downbeats: mapped(beats.downbeats),
-        sections:
-          music && !isPartError(music) ? mapped(music.sectionsUs.map((us) => us / 1e6)) : [],
+        sections: played ? mapped(played.sectionsUs.map((us) => us / 1e6)) : [],
       },
-      key,
-      tempoBpm: bpm === null ? null : bpm / ratio,
+      key: songKey(tone, shift),
+      tempoBpm: songTempo(beats.tempoBpm, tone, ratio),
     };
   };
 

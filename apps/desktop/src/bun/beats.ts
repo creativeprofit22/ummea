@@ -36,7 +36,7 @@ type BeatOptions = {
   launch?: string[];
 };
 
-export const BEAT_SAMPLE_RATE = 22_050;
+const BEAT_SAMPLE_RATE = 22_050;
 
 export function tempoOf(beats: readonly number[]): number | null {
   if (beats.length < 2) return null;
