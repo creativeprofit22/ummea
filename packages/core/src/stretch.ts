@@ -3,6 +3,8 @@ import SignalsmithStretch from "../vendor/signalsmith-stretch/stretch-wasm.mjs";
 
 export const STRETCH_ENGINE_SHA256 =
   "30319772f0245ad26af066f5def8bf02fcb613cdb0e1b642b89ea2f4bba5f6ff";
+// Bump on any change to stretchAudio or the stretch decode in render-stretch.ts: cached sound and drafts key on it.
+export const STRETCH_RECIPE_VERSION = 1;
 
 export interface StretchParams {
   pitchSemitones?: number;

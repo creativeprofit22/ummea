@@ -14,6 +14,8 @@ import { join } from "node:path";
 import {
   DEFAULT_BUILD,
   RENDER_RECIPE_VERSION,
+  STRETCH_ENGINE_SHA256,
+  STRETCH_RECIPE_VERSION,
   projectStyle,
   renderSize,
   resolveSequence,
@@ -36,10 +38,21 @@ interface DraftRendererDeps {
 }
 
 // Drafts persist across launches, so the name carries everything besides the timeline that render() reads.
-export function draftName(revision: number, sequenceId: string, style: ReadonlyStylePreset) {
+const DRAFT_RECIPE = [
+  RENDER_RECIPE_VERSION,
+  DEFAULT_BUILD,
+  STRETCH_ENGINE_SHA256,
+  STRETCH_RECIPE_VERSION,
+] as const;
+
+export function draftName(
+  revision: number,
+  sequenceId: string,
+  style: ReadonlyStylePreset,
+  recipe: readonly unknown[] = DRAFT_RECIPE,
+) {
   const key = JSON.stringify([
-    RENDER_RECIPE_VERSION,
-    DEFAULT_BUILD,
+    ...recipe,
     style.mix,
     style.type,
     style.captionLook,

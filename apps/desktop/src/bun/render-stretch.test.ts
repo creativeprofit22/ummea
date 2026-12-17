@@ -2,10 +2,16 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DEFAULT_BUILD, type Project, type StretchJob } from "@ummea/core";
+import {
+  DEFAULT_BUILD,
+  type Project,
+  STRETCH_ENGINE_SHA256,
+  STRETCH_RECIPE_VERSION,
+  type StretchJob,
+} from "@ummea/core";
 import { runFfmpeg } from "./ffmpeg";
 import { render } from "./render";
-import { prepareStretch } from "./render-stretch";
+import { prepareStretch, stretchKey } from "./render-stretch";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -152,3 +158,27 @@ test("two stretch runs give the same bytes, and pitch alone keeps the length", a
   expect(one.equals(two)).toBe(true);
   expect(samples(pitch)).toBe(48_000);
 }, 30_000);
+
+test("the stretch cache key covers the engine, stretch recipe and FFmpeg build", () => {
+  const job: StretchJob = {
+    itemId: "a",
+    path: "x.wav",
+    sourceInUs: 0,
+    sourceLenUs: 1_000_000,
+    outLenUs: 2_000_000,
+    sampleRate: 48_000,
+    params: { pitchSemitones: 3, timeRatio: 2 },
+  };
+  const stat = { size: 10, mtimeMs: 1 };
+  const key = stretchKey(job, stat);
+  expect(
+    stretchKey(job, stat, [STRETCH_ENGINE_SHA256, STRETCH_RECIPE_VERSION, DEFAULT_BUILD]),
+  ).toBe(key);
+  expect(stretchKey({ ...job, itemId: "b" }, stat)).toBe(key);
+  for (const recipe of [
+    ["0".repeat(64), STRETCH_RECIPE_VERSION, DEFAULT_BUILD],
+    [STRETCH_ENGINE_SHA256, STRETCH_RECIPE_VERSION + 1, DEFAULT_BUILD],
+    [STRETCH_ENGINE_SHA256, STRETCH_RECIPE_VERSION, "7.1"],
+  ])
+    expect(stretchKey(job, stat, recipe)).not.toBe(key);
+});

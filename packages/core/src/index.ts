@@ -101,7 +101,12 @@ export { planSpeechSnap } from "./speech-sync";
 export type { SpeechWord, TranscriptWord } from "./speech-words";
 export { toSpeechWords } from "./speech-words";
 export type { StretchParams } from "./stretch";
-export { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote } from "./stretch";
+export {
+  STRETCH_ENGINE_SHA256,
+  STRETCH_RECIPE_VERSION,
+  stretchAudio,
+  stretchNote,
+} from "./stretch";
 export type {
   KeyMode,
   KeyReading,

@@ -4,7 +4,11 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
+  DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
+  RENDER_RECIPE_VERSION,
+  STRETCH_ENGINE_SHA256,
+  STRETCH_RECIPE_VERSION,
   lookPreset,
   type MotionBlur,
   NO_MOTION_BLUR,
@@ -248,4 +252,24 @@ test("a reused draft without notes reports none, and a corrupt notes file fails 
   await expect(draft(undefined, new AbortController().signal)).rejects.toThrow(
     `draft notes ${notes}`,
   );
+});
+
+test("a stretch engine or stretch recipe change gives a new draft name", () => {
+  const recipe = [
+    RENDER_RECIPE_VERSION,
+    DEFAULT_BUILD,
+    STRETCH_ENGINE_SHA256,
+    STRETCH_RECIPE_VERSION,
+  ];
+  const name = draftName(3, "seq", DEFAULT_STYLE_PRESET);
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, recipe)).toBe(name);
+  const engine = [RENDER_RECIPE_VERSION, DEFAULT_BUILD, "0".repeat(64), STRETCH_RECIPE_VERSION];
+  const version = [
+    RENDER_RECIPE_VERSION,
+    DEFAULT_BUILD,
+    STRETCH_ENGINE_SHA256,
+    STRETCH_RECIPE_VERSION + 1,
+  ];
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, engine)).not.toBe(name);
+  expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, version)).not.toBe(name);
 });

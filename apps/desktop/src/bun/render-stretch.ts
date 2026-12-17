@@ -10,7 +10,14 @@ import {
 } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
-import { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote, type StretchJob } from "@ummea/core";
+import {
+  DEFAULT_BUILD,
+  STRETCH_ENGINE_SHA256,
+  STRETCH_RECIPE_VERSION,
+  stretchAudio,
+  stretchNote,
+  type StretchJob,
+} from "@ummea/core";
 import { runFfmpeg } from "./ffmpeg";
 import { ms, type RenderOptions, signed, STALL_MS } from "./render-shared";
 import type { Tools } from "./toolchain";
@@ -40,6 +47,20 @@ export function floatWav(channels: Float32Array[], sampleRate: number): Uint8Arr
   for (let i = 0, at = 44; i < frames; i++)
     for (let c = 0; c < ch; c++, at += 4) v.setFloat32(at, channels[c]![i]!, true);
   return out;
+}
+
+// Everything besides the job and source file that changes the stretched samples.
+const STRETCH_RECIPE = [STRETCH_ENGINE_SHA256, STRETCH_RECIPE_VERSION, DEFAULT_BUILD] as const;
+
+export function stretchKey(
+  job: StretchJob,
+  stat: { size: number; mtimeMs: number },
+  recipe: readonly unknown[] = STRETCH_RECIPE,
+) {
+  const { itemId: _, path, ...rest } = job;
+  return new Bun.CryptoHasher("sha256")
+    .update(JSON.stringify([{ path, size: stat.size, mtimeMs: stat.mtimeMs, ...rest }, recipe]))
+    .digest("hex");
 }
 
 const samplesOf = (us: number, sampleRate: number) => Math.round((us * sampleRate) / 1_000_000);
@@ -99,15 +120,8 @@ export async function prepareStretch(
   const dir = join(options.cacheDir, "stretch");
   for (const job of jobs) {
     const started = performance.now();
-    const stat = statSync(job.path);
-    const { itemId, path, ...rest } = job;
-    const key = new Bun.CryptoHasher("sha256")
-      .update(
-        JSON.stringify({ path, size: stat.size, mtimeMs: stat.mtimeMs, ...rest }) +
-          STRETCH_ENGINE_SHA256,
-      )
-      .digest("hex");
-    const file = join(dir, `${key}.wav`);
+    const { itemId } = job;
+    const file = join(dir, `${stretchKey(job, statSync(job.path))}.wav`);
     const { pitchSemitones = 0, timeRatio = 1 } = job.params;
     const what = `stretch ${itemId} ${signed(pitchSemitones)} st x${timeRatio.toFixed(2)}`;
     const note = stretchNote(job.params);
