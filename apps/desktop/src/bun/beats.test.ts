@@ -101,6 +101,19 @@ test("exit 2 and 3 become clear errors naming the cause", async () => {
   }
 });
 
+test("bad or non-JSON runner output is a BeatError, never cached data", async () => {
+  for (const mode of ["garbage", "notjson"]) {
+    const error = await detectBeats(runner, "ffmpeg", SONG, {
+      tmpDir: temp(),
+      run: fakeFfmpeg(mode).run,
+      launch: FAKE,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BeatError);
+    expect((error as BeatError).code).toBe("failed");
+    expect((error as Error).message).toContain("beat runner output invalid");
+  }
+});
+
 test("aborting kills the runner and leaves no temp files", async () => {
   const dir = temp();
   const abort = new AbortController();

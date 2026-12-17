@@ -3,6 +3,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { inputPath } from "@ummea/core";
+import { z } from "zod";
 import type { Runner } from "./analyse";
 import { elapsed, failureReason, runFfmpeg, type Log } from "./ffmpeg";
 import { resolveBeatRunner, type BeatRunner } from "./toolchain";
@@ -37,6 +38,29 @@ type BeatOptions = {
 };
 
 const BEAT_SAMPLE_RATE = 22_050;
+
+// Mirrors DetectOutput in tools/beat-detect/src/cli.rs; a bad shape must not reach the media cache.
+const detectOutput = z.object({
+  beats: z.array(z.number()),
+  downbeats: z.array(z.number()),
+  device: z.enum(["cuda", "cpu"]),
+  cudaError: z.string().nullable(),
+  timing: z.object({ melMs: z.number(), inferenceMs: z.number() }).optional(),
+});
+
+function parseOutput(stdout: string): z.infer<typeof detectOutput> {
+  let json: unknown;
+  try {
+    json = JSON.parse(stdout);
+  } catch {
+    throw new BeatError("failed", `beat runner output invalid: not JSON: ${stdout.slice(0, 200)}`);
+  }
+  const parsed = detectOutput.safeParse(json);
+  if (!parsed.success) {
+    throw new BeatError("failed", `beat runner output invalid: ${z.prettifyError(parsed.error)}`);
+  }
+  return parsed.data;
+}
 
 export function tempoOf(beats: readonly number[]): number | null {
   if (beats.length < 2) return null;
@@ -117,12 +141,13 @@ export async function detectBeats(
       const kind = code === 2 ? "bad_input" : code === 3 ? "runtime_failed" : "failed";
       throw new BeatError(kind, `beat runner exit ${code}: ${reason}`);
     }
-    const out = JSON.parse(stdout) as {
-      beats: number[];
-      downbeats: number[];
-      device: "cuda" | "cpu";
-      cudaError: string | null;
-    };
+    let out: z.infer<typeof detectOutput>;
+    try {
+      out = parseOutput(stdout);
+    } catch (error) {
+      log?.(`beats failed in ${elapsed(started)} ms: ${(error as Error).message}`);
+      throw error;
+    }
     const fellBack = out.cudaError ? ` (CUDA failed: ${out.cudaError.split("\n")[0]})` : "";
     log?.(`beats done in ${elapsed(started)} ms on ${out.device}${fellBack}`);
     return {

@@ -18,6 +18,10 @@ if (mode === "ok") {
       timing: { melMs: 1, inferenceMs: 2 },
     }),
   );
+} else if (mode === "garbage") {
+  console.log(JSON.stringify({ beats: null }));
+} else if (mode === "notjson") {
+  console.log("Traceback: not json");
 } else if (mode === "bad") {
   console.error("supa-beat-detect: unsupported WAV format: expected mono");
   process.exit(2);
