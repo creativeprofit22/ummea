@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   analyseAudio,
   analyseVideo,
@@ -143,31 +143,30 @@ describe("passes with a recorded runner", () => {
     }
   });
 
-  test("scene stills past 999 frames keep FFmpeg's widened names in frame order", async () => {
+  test("scene stills whose numbers outgrow the pattern's width stay in frame order", async () => {
     const outDir = mkdtempSync(join(tmpdir(), "ummea-stills-"));
     try {
-      const n = 1001;
+      // The last two numbers are wider than the pattern, as FFmpeg writes them; by name they'd sort first.
+      const frames = Array.from({ length: 16 }, (_, i) => 999_986 + i);
       const run: Runner = async (_exe, args, options) => {
-        // Like FFmpeg: pad to the pattern's width, widening once the number outgrows it.
         const pattern = args.at(-1)!;
         const width = Number(pattern.match(/%0(\d+)d/)![1]);
-        const lines: string[] = [];
-        for (let i = 1; i <= n; i++) {
-          await Bun.write(pattern.replace(/%0\d+d/, String(i).padStart(width, "0")), "x");
-          lines.push(
-            `[Parsed_showinfo_1 @ 0] n:${i - 1} pts:${i} pts_time:${(i - 1) / 2} fmt:yuv420p`,
-          );
-        }
+        expect(String(frames.at(-1)).length).toBeGreaterThan(width);
+        const lines = frames.map((f, i) => {
+          writeFileSync(pattern.replace(/%0\d+d/, String(f).padStart(width, "0")), "x");
+          return `[Parsed_showinfo_1 @ 0] n:${i} pts:${f} pts_time:${(f - 1) / 2} fmt:yuv420p`;
+        });
         options.onStderr?.(lines.join("\n") + "\n");
       };
-      const stills = await sceneStills("ffmpeg", "C:/media/v.mp4", outDir, { run, durationS: 500 });
+      const stills = await sceneStills("ffmpeg", "C:/media/v.mp4", outDir, { run, durationS: 8 });
       expect(stills).toHaveLength(12);
       for (const s of stills) {
         const frame = Number(s.path.match(/still-(\d+)\.jpg$/)![1]);
         expect(s.t).toBe((frame - 1) / 2);
       }
       expect(stills.map((s) => s.t)).toEqual(stills.map((s) => s.t).sort((a, b) => a - b));
-      expect(readdirSync(outDir)).toHaveLength(12);
+      expect(stills.at(-1)!.path).toEndWith("still-1000000.jpg");
+      expect(readdirSync(outDir).sort()).toEqual(stills.map((s) => basename(s.path)).sort());
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }
