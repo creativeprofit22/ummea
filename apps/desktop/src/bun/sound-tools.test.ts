@@ -212,12 +212,16 @@ describe("place_sounds", () => {
       ...base,
       sounds: [
         { assetId: HIT, frame: 30, semitones: 1 },
-        { assetId: HIT, frame: 90, kind: "impact", gainDb: -3 },
+        { assetId: HIT, frame: 90, kind: "impact", gainDb: -80 },
       ],
     });
     expect(out.isError).toBeUndefined();
     expect(out.content).toContain("D# is not a chord tone of C major (C E G); -2 st would be.");
     expect(fx()).toHaveLength(2);
+    // place_sounds accepts the same gain floor as the timeline (-96 dB), not a stricter one.
+    expect(fx().map((i) => ("gainMilliDecibels" in i ? i.gainMilliDecibels : null))).toContain(
+      -80_000,
+    );
     // The +1 shift is applied as asked; the re-measure finds D# minor, so no key note.
     expect(out.content).not.toContain("after the shift");
     const undone = await call("undo", {});

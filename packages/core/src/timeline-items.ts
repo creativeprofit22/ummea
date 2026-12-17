@@ -7,6 +7,8 @@ import { TYPE_ROLES } from "./type-scale";
 export const int = z.int();
 export const AUDIO_TIME_RATIO_MIN = 0.1;
 export const AUDIO_TIME_RATIO_MAX = 10;
+export const ITEM_GAIN_DB_MIN = -96;
+export const ITEM_GAIN_DB_MAX = 24;
 export const nonNegativeInt = z.int().nonnegative();
 export const name = z.string().trim().min(1).max(200);
 const colorSchema = z
@@ -56,7 +58,7 @@ const keyframeSchema = z
 
 const keyframesField = z.array(keyframeSchema).max(1000).optional();
 
-const itemGainMilliDecibelsSchema = int.min(-96_000).max(24_000);
+const itemGainMilliDecibelsSchema = int.min(ITEM_GAIN_DB_MIN * 1000).max(ITEM_GAIN_DB_MAX * 1000);
 
 const itemSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("asset"), assetId: z.uuid() }).strict(),

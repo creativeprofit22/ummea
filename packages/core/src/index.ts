@@ -1,7 +1,12 @@
 export { framesToMicroseconds, framesToSeconds } from "./time";
 export type { CaptionWord, Keyframe, LookName, Project, Sequence, Track } from "./timeline";
 export type { TimelineItem } from "./timeline-items";
-export { AUDIO_TIME_RATIO_MAX, AUDIO_TIME_RATIO_MIN } from "./timeline-items";
+export {
+  AUDIO_TIME_RATIO_MAX,
+  AUDIO_TIME_RATIO_MIN,
+  ITEM_GAIN_DB_MAX,
+  ITEM_GAIN_DB_MIN,
+} from "./timeline-items";
 export {
   LOOK_NAMES,
   TRANSITION_KINDS,

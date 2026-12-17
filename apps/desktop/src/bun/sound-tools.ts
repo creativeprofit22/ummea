@@ -9,6 +9,8 @@ import {
   AUDIO_TIME_RATIO_MAX,
   AUDIO_TIME_RATIO_MIN,
   DEFAULT_BUILD,
+  ITEM_GAIN_DB_MAX,
+  ITEM_GAIN_DB_MIN,
   MIN_KEY_CONFIDENCE,
   PITCH_CLASSES,
   SOUND_KINDS,
@@ -420,7 +422,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     kind: z.enum(SOUND_KINDS).optional(),
     semitones: z.number().min(-48).max(48).optional(),
     bars: z.int().min(1).max(64).optional(),
-    gainDb: z.number().min(-60).max(24).optional(),
+    gainDb: z.number().min(ITEM_GAIN_DB_MIN).max(ITEM_GAIN_DB_MAX).optional(),
   });
 
   // Both journaled sound tools read the project once, so the edit applies against that revision.
