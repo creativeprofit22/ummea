@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "@ummea/core";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
-import { openJournal, type Journal } from "./journal";
-import { createProjectStore, type ProjectStore } from "./projects";
+import { openJournal, StaleRevisionError, type Journal } from "./journal";
+import { createProjectStore, importMedia, type ProjectStore } from "./projects";
 import { resolveTools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -109,5 +109,24 @@ describe("project store", () => {
     expect(again.reused.map((a) => a.id)).toEqual([byName["clip.mp4"]!.id]);
 
     expect(journal.undo(project.id, 1).project.assets).toEqual([]);
+  });
+
+  test("two imports of the same file at once add it once; the later one fails as stale", async () => {
+    const { project } = store.create("Race");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const probe = async () => {
+      await gate;
+      return { durationUs: 1_000_000, video: { width: 160, height: 90 }, audio: [] } as never;
+    };
+    const run = () =>
+      importMedia({ journal, projectId: project.id, paths: [clip], probe, actor: "user", log });
+    const both = Promise.allSettled([run(), run()]);
+    release();
+    const [first, second] = await both;
+    expect(first).toMatchObject({ status: "fulfilled", value: { revision: 1 } });
+    expect(second.status).toBe("rejected");
+    expect((second as PromiseRejectedResult).reason).toBeInstanceOf(StaleRevisionError);
+    expect(journal.load(project.id).project.assets).toHaveLength(1);
   });
 });

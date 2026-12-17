@@ -57,7 +57,9 @@ async function probeOne(path: string, probe: Probe): Promise<ImportedAsset> {
 export async function importMedia(options: ImportOptions): Promise<ImportResult> {
   const started = performance.now();
   const { journal, projectId } = options;
-  const known = new Map(journal.load(projectId).project.assets.map((a) => [samePath(a.path), a]));
+  // One load: the apply below is based on it, so a change during probing fails as stale instead of duplicating.
+  const { project, revision: loadedRevision } = journal.load(projectId);
+  const known = new Map(project.assets.map((a) => [samePath(a.path), a]));
   const reused: Asset[] = [];
   const fresh: string[] = [];
   const seen = new Set<string>();
@@ -87,7 +89,7 @@ export async function importMedia(options: ImportOptions): Promise<ImportResult>
   let revision: number;
   if (added.length === 0) revision = journal.load(projectId).revision;
   else {
-    const base = options.baseRevision ?? journal.load(projectId).revision;
+    const base = options.baseRevision ?? loadedRevision;
     revision = journal.apply(projectId, {
       baseRevision: base,
       commands: added.map(({ width: _w, height: _h, ...asset }) => ({ type: "addAsset", asset })),
