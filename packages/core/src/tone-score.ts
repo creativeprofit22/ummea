@@ -12,8 +12,8 @@ import {
 } from "./sound-cues";
 
 export const TONE_SCORE_MAX_NOTES = 48;
-const TONE_SCORE_MELODY_MAX_US = 1_500_000;
-const TONE_SCORE_TEXTURE_MIN_US = 2_000_000;
+export const TONE_SCORE_MELODY_MAX_US = 1_500_000;
+export const TONE_SCORE_TEXTURE_MIN_US = 2_000_000;
 const TONE_SCORE_PHRASE_GAP_US = 250_000;
 const TONE_SCORE_STRESS_RATIO = 1.3;
 export const TONE_SCORE_STRESS_GUARD_US = 80_000;

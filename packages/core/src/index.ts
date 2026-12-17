@@ -1,6 +1,7 @@
 export { framesToMicroseconds, framesToSeconds } from "./time";
 export type { CaptionWord, Keyframe, LookName, Project, Sequence, Track } from "./timeline";
 export type { TimelineItem } from "./timeline-items";
+export { AUDIO_TIME_RATIO_MAX, AUDIO_TIME_RATIO_MIN } from "./timeline-items";
 export {
   LOOK_NAMES,
   TRANSITION_KINDS,
@@ -193,6 +194,8 @@ export type {
 } from "./tone-score";
 export {
   TONE_SCORE_MAX_NOTES,
+  TONE_SCORE_MELODY_MAX_US,
+  TONE_SCORE_TEXTURE_MIN_US,
   beatGrid,
   planToneScore,
   speechPhrases,

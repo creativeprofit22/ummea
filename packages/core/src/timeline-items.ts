@@ -5,6 +5,8 @@ import { frameRangeSchema, rationalTimeSchema } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
 
 export const int = z.int();
+export const AUDIO_TIME_RATIO_MIN = 0.1;
+export const AUDIO_TIME_RATIO_MAX = 10;
 export const nonNegativeInt = z.int().nonnegative();
 export const name = z.string().trim().min(1).max(200);
 const colorSchema = z
@@ -93,7 +95,7 @@ const audioItemSchema = z
       .strict()
       .optional(),
     // Played length / source length: 2 plays the source over twice as many frames.
-    timeRatio: z.number().min(0.1).max(10).optional(),
+    timeRatio: z.number().min(AUDIO_TIME_RATIO_MIN).max(AUDIO_TIME_RATIO_MAX).optional(),
   })
   .strict();
 

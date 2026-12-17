@@ -6,11 +6,16 @@ import os from "node:os";
 import { join } from "node:path";
 import { defineTool, type AgentTool } from "@ummea/agent";
 import {
+  AUDIO_TIME_RATIO_MAX,
+  AUDIO_TIME_RATIO_MIN,
   DEFAULT_BUILD,
   MIN_KEY_CONFIDENCE,
   PITCH_CLASSES,
   SOUND_KINDS,
   SOUND_MAX_CUES,
+  TONE_SCORE_MAX_NOTES,
+  TONE_SCORE_MELODY_MAX_US,
+  TONE_SCORE_TEXTURE_MIN_US,
   audioStretchJob,
   barUs,
   barsFit,
@@ -55,7 +60,8 @@ import {
 
 const MAX_MEASURED = 16;
 const MAX_SCORE_SOUNDS = 16;
-const PAD_MIN_US = 2_000_000;
+const PAD_MIN_US = TONE_SCORE_TEXTURE_MIN_US;
+const secs = (us: number) => `${us / 1_000_000} s`;
 
 type Deps = Pick<ViewFramesDeps, "analyse"> & {
   load: () => { project: Project; revision: number };
@@ -413,7 +419,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
 
   const placeSounds = defineTool({
     name: "place_sounds",
-    description: `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= 2 s) stretched to whole bars, snap to beats. Re-measured; misses come back as notes.`,
+    description: `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. Re-measured; misses come back as notes.`,
     parameters: z.object({
       sequenceId: uuid,
       trackId: uuid,
@@ -470,7 +476,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
             transientUs: sound.transientUs,
             durationUs: sound.durationUs,
             semitones,
-            timeRatio: Math.min(10, Math.max(0.1, timeRatio)),
+            timeRatio: Math.min(AUDIO_TIME_RATIO_MAX, Math.max(AUDIO_TIME_RATIO_MIN, timeRatio)),
             ...(s.gainDb !== undefined ? { gainDb: s.gainDb } : {}),
           };
         });
@@ -490,8 +496,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
 
   const scoreTones = defineTool({
     name: "score_tones",
-    description:
-      "Plan and place a tone score as one undo step: short tonal sounds (< 1.5 s) as melody notes on the song's beats, long ones (>= 2 s) as section textures, tuned to its key, in the voice's pauses and off stressed words.",
+    description: `Plan and place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses and off stressed words.`,
     parameters: z.object({
       sequenceId: uuid,
       trackId: uuid,
@@ -545,11 +550,11 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
           ...(args.notesPerBar ? { notesPerBar: args.notesPerBar } : {}),
         });
         if (score.usableCandidates === 0)
-          return `Nothing placed: no sound in assetIds is tonal with a clear key and under 1.5 s or at least 2 s long.${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
+          return `Nothing placed: no sound in assetIds is tonal with a clear key and under ${secs(TONE_SCORE_MELODY_MAX_US)} or at least ${secs(TONE_SCORE_TEXTURE_MIN_US)} long.${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
         const { onStress, underSpeech, overCap } = score.skipped;
         if (onStress + underSpeech + overCap > 0)
           notes.push(
-            `Beats left empty: ${onStress} on stressed words, ${underSpeech} under speech, ${overCap} over the ${SOUND_MAX_CUES}-note cap.`,
+            `Beats left empty: ${onStress} on stressed words, ${underSpeech} under speech, ${overCap} over the ${TONE_SCORE_MAX_NOTES}-note cap.`,
           );
         const placements = score.notes.map((n): SoundPlacement => {
           const sound = info.get(n.candidateId)!;
