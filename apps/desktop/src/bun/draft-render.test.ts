@@ -6,6 +6,8 @@ import { basename, join } from "node:path";
 import {
   DEFAULT_STYLE_PRESET,
   lookPreset,
+  type MotionBlur,
+  NO_MOTION_BLUR,
   resolveStylePreset,
   type Project,
   type ReadonlyStylePreset,
@@ -178,8 +180,43 @@ test("with no explicit style, the project's look names the draft and styles the 
   expect(styles).toEqual([DEFAULT_STYLE_PRESET, lookPreset("punch")]);
 });
 
-// Style groups render() never reads: their effect is already in the timeline's commands.
+// Style groups a draft render never reads: pacing and caption are baked into the timeline's commands;
+// motion is read only by exports (drafts render without motion blur, guarded below).
 const BAKED_INTO_COMMANDS = ["pacing", "caption", "motion"];
+
+test("a motion blur change keeps the draft name, and the draft render uses no motion blur", async () => {
+  const blurred = resolveStylePreset({
+    motion: { blurSamples: DEFAULT_STYLE_PRESET.motion.blurSamples + 7 },
+  });
+  expect(draftName(1, "seq", blurred)).toBe(draftName(1, "seq", DEFAULT_STYLE_PRESET));
+  const blurs: MotionBlur[] = [];
+  spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
+    blurs.push(renderModule.motionBlurFor(options, blurred));
+    writeFileSync(options.outPath, "video");
+    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0, notes: [] };
+  });
+  const sequence = {
+    id: "seq",
+    width: 160,
+    height: 90,
+    tracks: [{ items: [{ range: { out: { value: 30, rateNumerator: 30, rateDenominator: 1 } } }] }],
+  };
+  await createDraftRenderer({
+    load: () =>
+      ({
+        project: { activeSequenceId: "seq", sequences: [sequence] } as unknown as Project,
+        revision: 1,
+      }) as Snapshot,
+    appDataDir: work,
+    projectId: "motion",
+    toolsDir: work,
+    cacheDir: join(work, "cache"),
+    log: () => {},
+    style: blurred,
+  })(undefined, new AbortController().signal);
+  expect(blurs).toEqual([NO_MOTION_BLUR]);
+  expect(renderModule.motionBlurFor({ quality: "export" }, blurred)).not.toEqual(NO_MOTION_BLUR);
+});
 
 test("every style group is in the draft name or baked into commands", () => {
   const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);

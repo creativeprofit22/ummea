@@ -109,6 +109,17 @@ async function probeAll(
   return media;
 }
 
+// Only exports read style.motion; drafts skip blur, which is why draftName leaves motion out.
+export function motionBlurFor(
+  options: Pick<RenderOptions, "motionBlur" | "quality">,
+  style: ReadonlyStylePreset,
+) {
+  return (
+    options.motionBlur ??
+    (options.quality === "export" ? motionBlurFrom(style.motion) : NO_MOTION_BLUR)
+  );
+}
+
 async function encodeOnce(
   plan: RenderPlan,
   { measured, keyGainsDb }: Calibration,
@@ -118,9 +129,7 @@ async function encodeOnce(
 ) {
   const threads = Math.max(1, Math.floor(os.availableParallelism() / 2));
   const g = plan.graphics;
-  const blur =
-    options.motionBlur ??
-    (options.quality === "export" ? motionBlurFrom(style.motion) : NO_MOTION_BLUR);
+  const blur = motionBlurFor(options, style);
   const source = g
     ? graphicsFrames({
         items: g.items,
