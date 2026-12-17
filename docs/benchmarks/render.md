@@ -623,3 +623,35 @@ compare cuda-full: match
 ```
 
 **Decision: go with `cuda` (GPU shrink to 320, then download) for MEDIA-4.** It is 4.5–17% lower than cpu on the tested row, uses 1.8 s of CPU time against 23 s, and compare says match. `cuda-full` is no-go: 18–39% higher than cpu on the tested row, as copying full frames off the GPU eats the win.
+
+## MEDIA-4: reference videos decode on the GPU, CPU fallback
+
+The app now decodes references with MEDIA-5's `cuda` chain on Windows and retries once on the CPU if it fails or stalls (`measureReference`). [`reference.json`](../../.gg/bench/reference.json) rerun with both candidates on the shipped path (`--decode auto`, cuda here): the FFmpeg pass alone against the full measurement. i7-8700, GTX 1080, pinned FFmpeg 8.1.2. Recorded 2026-12-17. Output as printed:
+
+```text
+bench: comparing reference with ffmpeg-pass, up to 10 runs, seed 1
+**reference is 3.3–5.1% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.63 s | 🔴 **3.3–5.1% higher** |
+| reference-60s-1920x1080 | 2.63 s | 🔴 **4% higher** (ffmpeg-pass 2.53 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.65 s | 2.75 s |
+| CPU time | 1.53 s | 1.7 s |
+| Peak memory | 233 MB | 233 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+`bun scripts/reference-bench.ts --compare` after the move into `referenceArgs`: identical to the MEDIA-5 output above, ending `compare cuda: match` and `compare cuda-full: match`.

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { DEFAULT_BUILD, type MediaInfo } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { MUSIC_PIPELINE_VERSION } from "./audio-analysis";
+import { FfmpegError } from "./ffmpeg";
 import {
   AnalysisCancelled,
   analyseMedia,
@@ -16,6 +17,7 @@ import {
   type AnalyseOptions,
   type Part,
 } from "./media-cache";
+import { resetReferenceDecode } from "./reference";
 import { TranscriptError } from "./transcribe";
 
 const KEY = "fake-key-77e1c0d2";
@@ -352,7 +354,7 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
     stills: ["stills"],
     music: ["music"],
     beats: ["beats"],
-    reference: ["reference"],
+    reference: ["reference", "referenceCuda"],
   };
   expect(Object.keys(feeds).sort()).toEqual(Object.keys(CACHE_INPUTS).sort());
   for (const [input, parts] of Object.entries(feeds)) {
@@ -389,7 +391,9 @@ test("readReference measures once per source; the second call reads the cache", 
   expect(runs).toEqual(["reference"]);
   expect(first.shotsS).toEqual([2, 3]);
   expect(first.swatches).toHaveLength(1);
-  expect(lines.at(-1)).toMatch(/^reference [0-9a-f]{12} done in \d+ ms \(2 shots, energy calm\)$/);
+  expect(lines.at(-1)).toMatch(
+    /^reference [0-9a-f]{12} done in \d+ ms \(2 shots, energy calm, (cpu|cuda)\)$/,
+  );
 
   runs.length = 0;
   const second = await readReference(source, {
@@ -398,4 +402,32 @@ test("readReference measures once per source; the second call reads the cache", 
   });
   expect(second).toEqual(first);
   expect(runs).toEqual([]);
+});
+
+test("a cuda reference run that falls back is cached and logged as cpu", async () => {
+  const reference: Runner = async (_exe, args) => {
+    runs.push(args.includes("-hwaccel") ? "cuda" : "cpu");
+    if (args.includes("-hwaccel"))
+      throw new FfmpegError("failed", "ffmpeg reference failed (exit 1): no CUDA", "", "exit");
+    writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+  };
+  const lines: string[] = [];
+  try {
+    await readReference(source, {
+      tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
+      cacheDir: join(dir, "cache"),
+      run: reference,
+      probe: async () => info,
+      log: (l: string) => lines.push(l),
+      decode: "cuda",
+    });
+  } finally {
+    resetReferenceDecode();
+  }
+  expect(runs).toEqual(["cuda", "cpu"]);
+  const cache = join(dir, "cache", await sourceDigest(source));
+  expect(existsSync(join(cache, CACHE_FILES.reference))).toBe(true);
+  expect(existsSync(join(cache, CACHE_FILES.referenceCuda))).toBe(false);
+  expect(lines.filter((l) => l.includes("retrying on cpu"))).toHaveLength(1);
+  expect(lines.at(-1)).toMatch(/, cpu\)$/);
 });

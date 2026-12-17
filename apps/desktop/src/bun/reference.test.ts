@@ -1,16 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "@ummea/core";
 import type { Runner } from "./analyse";
-import { runFfmpeg } from "./ffmpeg";
+import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import {
   kmeansLab,
   measureReference,
   mergeCuts,
   motionEnergy,
   parseMetadataCuts,
+  referenceArgs,
+  referenceDecode,
+  resetReferenceDecode,
   rgbToLab,
   samplePixels,
   shotLengths,
@@ -19,6 +22,58 @@ import {
   type Swatch,
 } from "./reference";
 import { resolveTools, type Tools } from "./toolchain";
+
+const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+
+// One-frame cuda decode with the pinned FFmpeg; false off Windows, without NVIDIA, or on any error.
+async function probeCuda(): Promise<boolean> {
+  if (process.platform !== "win32") return false;
+  const dir = mkdtempSync(join(tmpdir(), "ummea-cuda-probe-"));
+  try {
+    const { ffmpeg } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    const clip = join(dir, "probe.mp4");
+    await runFfmpeg(
+      ffmpeg,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=gray:s=320x180:d=1",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        clip,
+      ],
+      { label: "cuda probe fixture" },
+    );
+    await runFfmpeg(
+      ffmpeg,
+      [
+        "-hwaccel",
+        "cuda",
+        "-hwaccel_output_format",
+        "cuda",
+        "-i",
+        clip,
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-",
+      ],
+      { label: "cuda probe" },
+    );
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const cudaWorks = await probeCuda();
 
 const deltaE = (a: Lab, b: Lab) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const FRAME = 1 / 25;
@@ -138,7 +193,6 @@ test("motion energy skips frame pairs across a cut", () => {
 });
 
 describe("reference measurements with the pinned FFmpeg", () => {
-  const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
   let tools: Tools;
   let dir: string;
   const clip = async (name: string, inputs: string[]) => {
@@ -162,8 +216,9 @@ describe("reference measurements with the pinned FFmpeg", () => {
     );
     return out;
   };
-  const measure = (source: string, durationS: number) =>
-    measureReference(tools.ffmpeg, source, { durationS, tmpDir: dir });
+  const measure = async (source: string, durationS: number) =>
+    (await measureReference(tools.ffmpeg, source, { durationS, tmpDir: dir, decode: "cpu" }))
+      .measure;
   const size = "s=160x90:r=25";
   let cuts: string;
   let twoColour: string;
@@ -225,10 +280,11 @@ describe("reference measurements with the pinned FFmpeg", () => {
         options,
       );
     const plain = await measure(colourful, 3);
-    const small = await measureReference(tools.ffmpeg, colourful, {
+    const { measure: small } = await measureReference(tools.ffmpeg, colourful, {
       durationS: 3,
       tmpDir: dir,
       run: shrink,
+      decode: "cpu",
     });
     expect(plain.swatches.length).toBeGreaterThan(3);
     expect(worstPair(plain.swatches, small.swatches)).toBeLessThan(5);
@@ -236,6 +292,19 @@ describe("reference measurements with the pinned FFmpeg", () => {
 
   test("two runs give identical output", async () => {
     expect(await measure(cuts, 4.5)).toEqual(cutsFirst);
+  });
+
+  // Runs only where NVDEC works (skipped in CI and without NVIDIA).
+  test.skipIf(!cudaWorks)("cuda decode gives the cpu cuts and swatches within ΔE76 5", async () => {
+    const plain = await measure(colourful, 3);
+    const gpu = await measureReference(tools.ffmpeg, colourful, {
+      durationS: 3,
+      tmpDir: dir,
+      decode: "cuda",
+    });
+    expect(gpu.decode).toBe("cuda");
+    expect(gpu.measure.cutsS).toHaveLength(plain.cutsS.length);
+    expect(worstPair(plain.swatches, gpu.measure.swatches)).toBeLessThan(5);
   });
 });
 
@@ -251,4 +320,73 @@ test("k-means handles no pixels, a single centre and tied shares", () => {
     ["#000000", 0.5],
     ["#ffffff", 0.5],
   ]);
+});
+
+test("cuda args decode with NVDEC and shrink on the GPU before the split", () => {
+  const cpu = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb");
+  const cuda = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb", "cuda");
+  expect(cpu).not.toContain("-hwaccel");
+  expect(cuda.slice(0, 4)).toEqual(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+  expect(cuda.indexOf("-i")).toBe(4);
+  const gpuChain = "[0:V:0]scale_cuda=320:-2,hwdownload,format=nv12,split=2";
+  expect(cuda.slice(4)).toEqual(cpu.map((a) => a.replace("[0:V:0]split=2", gpuChain)));
+  expect(cuda[cuda.indexOf("-filter_complex") + 1]).toStartWith(`${gpuChain}[a][b];`);
+});
+
+test("a failed cuda run retries once on the cpu and cuda stays off for the launch", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ummea-reference-fallback-"));
+  const gpuRuns: boolean[] = [];
+  const run: Runner = async (_exe, args, options) => {
+    gpuRuns.push(args.includes("-hwaccel"));
+    if (args.includes("-hwaccel"))
+      throw new FfmpegError("failed", "ffmpeg reference failed (exit 1): no CUDA", "", "exit");
+    writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+    options.onStderr?.("[Parsed_metadata_4 @ 0] frame:0 pts:0 pts_time:0\n");
+  };
+  const lines: string[] = [];
+  const options = { durationS: 2, tmpDir: dir, run, log: (l: string) => lines.push(l) };
+  try {
+    const result = await measureReference("ffmpeg", join(dir, "in.mp4"), {
+      ...options,
+      decode: "cuda",
+    });
+    expect(result.decode).toBe("cpu");
+    expect(result.measure.shotsS).toEqual([2]);
+    expect(gpuRuns).toEqual([true, false]);
+    expect(lines).toEqual([
+      "reference cuda decode failed, retrying on cpu: ffmpeg reference failed (exit 1): no CUDA",
+    ]);
+    expect(referenceDecode("win32")).toBe("cpu");
+    // Without an explicit decode, the next reference goes straight to the cpu.
+    gpuRuns.length = 0;
+    expect((await measureReference("ffmpeg", join(dir, "in.mp4"), options)).decode).toBe("cpu");
+    expect(gpuRuns).toEqual([false]);
+  } finally {
+    resetReferenceDecode();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  expect(referenceDecode("win32")).toBe("cuda");
+  expect(referenceDecode("linux")).toBe("cpu");
+});
+
+test("a cancelled cuda run is not retried", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ummea-reference-cancel-"));
+  let runs = 0;
+  const run: Runner = async () => {
+    runs++;
+    throw new FfmpegError("cancelled", "ffmpeg reference cancelled");
+  };
+  try {
+    const measured = measureReference("ffmpeg", join(dir, "in.mp4"), {
+      durationS: 2,
+      tmpDir: dir,
+      run,
+      decode: "cuda",
+    });
+    await expect(measured).rejects.toThrow("cancelled");
+    expect(runs).toBe(1);
+    expect(referenceDecode("win32")).toBe("cuda");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

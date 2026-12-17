@@ -1,9 +1,9 @@
 // Reference-video bench: a 60 s 1920x1080 30 fps libx264 clip with uneven cuts (built once into
 // .gg/tmp/reference-bench/), timed through measureReference uncached (one FFmpeg decode with cut
 // detection and small frames, then Lab k-means, grade hints and energy), or with --ffmpeg the
-// FFmpeg pass alone. Prints BENCH referenceMs=. --decode cuda decodes with NVDEC and shrinks on the
-// GPU before hwdownload; cuda-full decodes with NVDEC and downloads full frames; --compare runs all
-// three decode paths once and checks each cuda chain agrees with cpu.
+// FFmpeg pass alone. Prints BENCH referenceMs=. --decode auto (default) takes the app's path (cuda on
+// Windows, cpu retry on failure); cpu and cuda force one path; cuda-full decodes with NVDEC and
+// downloads full frames; --compare runs cpu, cuda and cuda-full once and checks each agrees with cpu.
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "../packages/core/src/index";
@@ -11,6 +11,7 @@ import { runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import {
   measureReference,
   referenceArgs,
+  referenceDecode,
   type ReferenceMeasure,
 } from "../apps/desktop/src/bun/reference";
 
@@ -69,13 +70,13 @@ if (!existsSync(source)) {
   log(`fixture built in ${Math.round(performance.now() - started)} ms`);
 }
 
-const DECODES = ["cpu", "cuda", "cuda-full"] as const;
+const DECODES = ["auto", "cpu", "cuda", "cuda-full"] as const;
 type Decode = (typeof DECODES)[number];
 const flag = (name: string) => {
   const i = process.argv.indexOf(name);
   return i < 0 ? undefined : process.argv[i + 1];
 };
-const decodeArg = flag("--decode") ?? "cpu";
+const decodeArg = flag("--decode") ?? "auto";
 const isDecode = (d: string): d is Decode => (DECODES as readonly string[]).includes(d);
 if (!isDecode(decodeArg))
   throw new Error(`--decode must be ${DECODES.join(", ")}, got ${decodeArg}`);
@@ -84,35 +85,41 @@ const decode: Decode = decodeArg;
 const once = (args: string[], match: (a: string) => boolean, what: string) => {
   const hits = args.flatMap((a, i) => (match(a) ? [i] : []));
   if (hits.length !== 1)
-    throw new Error(`cuda rewrite: expected one ${what}, found ${hits.length}`);
+    throw new Error(`cuda-full rewrite: expected one ${what}, found ${hits.length}`);
   return hits[0]!;
 };
-// Decode on the GPU, then run `prefix` before the unchanged split; branches stay unchanged.
-function toCuda(args: string[], prefix: string): string[] {
+// cuda-full (bench only): decode on the GPU, download full frames, then the unchanged cpu graph.
+function toCudaFull(args: string[]): string[] {
   const split = "[0:V:0]split=2";
   const input = once(args, (a) => a === "-i", "-i");
   const graph = once(args, (a) => a.includes(split), split);
   if (args[graph]!.split(split).length !== 2)
-    throw new Error(`cuda rewrite: expected one ${split}`);
+    throw new Error(`cuda-full rewrite: expected one ${split}`);
   const out = [...args];
-  out[graph] = out[graph]!.replace(split, `[0:V:0]${prefix},split=2`);
+  out[graph] = out[graph]!.replace(split, "[0:V:0]hwdownload,format=nv12,split=2");
   out.splice(input, 0, "-hwaccel", "cuda", "-hwaccel_output_format", "cuda");
   return out;
 }
-// cuda shrinks on the GPU so only 320-wide frames cross PCIe; cuda-full downloads full frames.
-const GPU_PREFIX: Record<Exclude<Decode, "cpu">, string> = {
-  cuda: "scale_cuda=320:-2,hwdownload,format=nv12",
-  "cuda-full": "hwdownload,format=nv12",
-};
-const argsFor = (d: Decode, args: string[]) => (d === "cpu" ? args : toCuda(args, GPU_PREFIX[d]));
+const passArgs = (d: Decode, frames: string) =>
+  d === "cuda-full"
+    ? toCudaFull(referenceArgs(source, DURATION_S, frames, "cpu"))
+    : referenceArgs(source, DURATION_S, frames, d === "auto" ? referenceDecode() : d);
 
-const measure = (d: Decode, dir: string) =>
-  measureReference(tools.ffmpeg, source, {
-    durationS: DURATION_S,
-    tmpDir: dir,
-    run: (ffmpeg, args, opts) => runFfmpeg(ffmpeg, argsFor(d, args), opts),
-    log,
-  });
+async function measure(d: Decode, dir: string): Promise<ReferenceMeasure> {
+  const base = { durationS: DURATION_S, tmpDir: dir, log };
+  if (d === "auto") return (await measureReference(tools.ffmpeg, source, base)).measure;
+  if (d === "cuda-full")
+    return (
+      await measureReference(tools.ffmpeg, source, {
+        ...base,
+        decode: "cpu",
+        run: (ffmpeg, args, opts) => runFfmpeg(ffmpeg, toCudaFull(args), opts),
+      })
+    ).measure;
+  const result = await measureReference(tools.ffmpeg, source, { ...base, decode: d });
+  if (result.decode !== d) throw new Error(`asked for ${d} decode, ran on ${result.decode}`);
+  return result.measure;
+}
 
 const deltaE76 = (a: number[], b: number[]) =>
   Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
@@ -142,7 +149,7 @@ const dir = mkdtempSync(join(tmpRoot, "run-"));
 try {
   if (process.argv.includes("--compare")) {
     const results = {} as Record<Decode, ReferenceMeasure>;
-    for (const d of DECODES) {
+    for (const d of ["cpu", "cuda", "cuda-full"] as const) {
       results[d] = await measure(d, dir);
       show(d, results[d]);
     }
@@ -155,11 +162,12 @@ try {
     }
   } else if (process.argv.includes("--ffmpeg")) {
     const started = performance.now();
-    await runFfmpeg(
-      tools.ffmpeg,
-      argsFor(decode, referenceArgs(source, DURATION_S, join(dir, "frames.rgb"))),
-      { label: `reference pass (${decode})`, logLevel: "info", onStderr: () => {}, log },
-    );
+    await runFfmpeg(tools.ffmpeg, passArgs(decode, join(dir, "frames.rgb")), {
+      label: `reference pass (${decode})`,
+      logLevel: "info",
+      onStderr: () => {},
+      log,
+    });
     console.log(`BENCH referenceMs=${Math.round(performance.now() - started)}`);
   } else {
     const started = performance.now();

@@ -37,7 +37,13 @@ import {
 import { analyseMusic, MUSIC_PIPELINE_VERSION, type MusicAnalysis } from "./audio-analysis";
 import { BeatError, detectBeats, type Beats } from "./beats";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
-import { measureReference, REFERENCE_VERSION, type ReferenceMeasure } from "./reference";
+import {
+  measureReference,
+  REFERENCE_VERSION,
+  referenceDecode,
+  type Decode,
+  type ReferenceMeasure,
+} from "./reference";
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
   TRANSCRIPT_VERSION,
@@ -235,6 +241,8 @@ export function cacheFiles(v: typeof CACHE_INPUTS) {
     music: `music-${v.music}-${ff}.json`,
     beats: `beats-${v.beats}-${ff}.json`,
     reference: `reference-v${v.reference}-${ff}.json`,
+    // GPU-decoded results are kept apart so cpu and cuda measurements are never mixed.
+    referenceCuda: `reference-v${v.reference}-cuda-${ff}.json`,
   } as const;
 }
 
@@ -505,7 +513,12 @@ export type ReferenceOptions = {
   probe?: (path: string) => Promise<MediaInfo>;
   signal?: AbortSignal;
   log?: Log;
+  // Decode path to try first; defaults to referenceDecode().
+  decode?: Decode;
 };
+
+const referenceFile = (decode: Decode) =>
+  decode === "cuda" ? CACHE_FILES.referenceCuda : CACHE_FILES.reference;
 
 // Reference-video measurements (reference.ts), cached per source digest beside the other parts.
 export async function readReference(
@@ -528,22 +541,30 @@ export async function readReference(
   const { durationS, hasVideo } = probeSummary(info);
   if (!hasVideo) throw new Error("no_video");
   if (durationS === null) throw new Error("duration_unknown");
-  const measure = await cached(
-    join(dir, CACHE_FILES.reference),
-    `${digest}|reference`,
-    (signal, log) =>
-      measureReference(tools.ffmpeg, path, {
-        durationS,
-        tmpDir: dir,
-        run: options.run,
-        signal,
-        log,
-      }),
-    caller,
-  );
+  const first = options.decode ?? referenceDecode();
+  const hit = await readJson<ReferenceMeasure>(join(dir, referenceFile(first)));
+  // A cuda run that fell back is saved under the cpu name: the file always names the path that ran.
+  const { measure, decode } = hit
+    ? { measure: hit, decode: first }
+    : await once(
+        `${digest}|reference`,
+        async (signal, log) => {
+          const result = await measureReference(tools.ffmpeg, path, {
+            durationS,
+            tmpDir: dir,
+            run: options.run,
+            signal,
+            log,
+            decode: first,
+          });
+          writeJson(join(dir, referenceFile(result.decode)), result.measure);
+          return result;
+        },
+        caller,
+      );
   log?.(
     `reference ${digest.slice(0, 12)} done in ${elapsed(started)} ms ` +
-      `(${measure.shotsS.length} shots, energy ${measure.energy.level})`,
+      `(${measure.shotsS.length} shots, energy ${measure.energy.level}, ${decode})`,
   );
   return measure;
 }

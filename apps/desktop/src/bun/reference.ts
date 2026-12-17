@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { inputPath } from "@ummea/core";
 import type { Runner } from "./analyse";
-import { runFfmpeg, type Log } from "./ffmpeg";
+import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
 export const REFERENCE_VERSION = 2;
@@ -23,6 +23,8 @@ const WU_SIDE = 33;
 // ummea defaults for mean |ΔL*| between sampled frames: taste, not standards; overridable later.
 const CALM_MAX = 3;
 const HIGH_MIN = 12;
+// A cuda run with no progress for this long is treated as failed and retried on the CPU.
+const CUDA_STALL_MS = 15_000;
 
 export type Lab = [number, number, number];
 export type Swatch = { hex: string; share: number; lab: Lab };
@@ -387,15 +389,25 @@ export function motionEnergy(rgb: Uint8Array, rate: number, cuts: number[]): Ene
 export const sampleRate = (durationS: number) =>
   Math.min(MAX_RATE, MAX_FRAMES / Math.max(durationS, 0.001));
 
+export type Decode = "cpu" | "cuda";
+
 // One decode, two outputs: scene cuts logged on stderr, small RGB frames written to `frames`.
-export function referenceArgs(source: string, durationS: number, frames: string): string[] {
+// cuda decodes with NVDEC and shrinks to 320 wide on the GPU, so only small frames are downloaded.
+export function referenceArgs(
+  source: string,
+  durationS: number,
+  frames: string,
+  decode: Decode = "cpu",
+): string[] {
   const rate = sampleRate(durationS).toFixed(6);
+  const gpu = decode === "cuda";
   const filter =
-    "[0:V:0]split=2[a][b];" +
+    `[0:V:0]${gpu ? "scale_cuda=320:-2,hwdownload,format=nv12," : ""}split=2[a][b];` +
     // Frame 0 always passes so a clip with no cuts still feeds the null output; mergeCuts drops it.
     `[a]scale=160:-2,select='gt(scene\\,${SCENE_THRESHOLD})+eq(n\\,0)',metadata=print[c];` +
     `[b]fps=${rate},scale=${FRAME_SIDE}:${FRAME_SIDE}:flags=area,format=rgb24[d]`;
   return [
+    ...(gpu ? ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] : []),
     "-i",
     inputPath(source),
     "-filter_complex",
@@ -414,20 +426,62 @@ export function referenceArgs(source: string, durationS: number, frames: string)
   ];
 }
 
+// One cuda failure sends every later reference to the CPU for the rest of the launch.
+let cudaFailed = false;
+
+export const referenceDecode = (platform: string = process.platform): Decode =>
+  platform === "win32" && !cudaFailed ? "cuda" : "cpu";
+
+export function resetReferenceDecode() {
+  cudaFailed = false;
+}
+
+type MeasureOptions = {
+  durationS: number;
+  tmpDir: string;
+  run?: Runner;
+  signal?: AbortSignal;
+  log?: Log;
+  // The path to try first; cuda falls back to cpu once on failure.
+  decode?: Decode;
+};
+
 export async function measureReference(
   ffmpeg: string,
   source: string,
-  options: { durationS: number; tmpDir: string; run?: Runner; signal?: AbortSignal; log?: Log },
+  options: MeasureOptions,
+): Promise<{ measure: ReferenceMeasure; decode: Decode }> {
+  const first = options.decode ?? referenceDecode();
+  if (first === "cpu")
+    return { measure: await measureOnce(ffmpeg, source, options, "cpu"), decode: "cpu" };
+  try {
+    return { measure: await measureOnce(ffmpeg, source, options, "cuda"), decode: "cuda" };
+  } catch (error) {
+    if (!(error instanceof FfmpegError) || error.code !== "failed") throw error;
+    cudaFailed = true;
+    options.log?.(`reference cuda decode failed, retrying on cpu: ${error.message}`);
+    return { measure: await measureOnce(ffmpeg, source, options, "cpu"), decode: "cpu" };
+  }
+}
+
+async function measureOnce(
+  ffmpeg: string,
+  source: string,
+  options: MeasureOptions,
+  decode: Decode,
 ): Promise<ReferenceMeasure> {
   const { durationS, tmpDir, run = runFfmpeg, signal, log } = options;
   const work = mkdtempSync(join(tmpDir, "reference-"));
   try {
     const frames = join(work, "frames.rgb");
     let stderr = "";
-    await run(ffmpeg, referenceArgs(source, durationS, frames), {
+    const gpu = decode === "cuda";
+    await run(ffmpeg, referenceArgs(source, durationS, frames, decode), {
       label: "reference",
       logLevel: "info",
       onStderr: (text) => (stderr += text),
+      // Progress events re-arm the stall timer, so this catches a hung GPU, not a long clip.
+      ...(gpu && { stallMs: CUDA_STALL_MS, onProgress: () => {} }),
       signal,
       log,
     });
