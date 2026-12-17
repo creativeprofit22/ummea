@@ -20,7 +20,7 @@ import {
   type TranscriptWord,
 } from "./speech-words";
 
-export const LONG_PAUSE_US = 700_000;
+const LONG_PAUSE_US = 700_000;
 // Breath kept on each side of a long pause.
 const PAUSE_KEEP_US = 150_000;
 const MAX_PHRASE_TOKENS = 60;

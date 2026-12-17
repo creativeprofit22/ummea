@@ -46,7 +46,7 @@ function placement(sequence: Sequence, itemId: string) {
 }
 
 // Pure: the same project, items and transcripts give the same commands.
-export function makeCaptionCommands(
+function makeCaptionCommands(
   project: Project,
   args: { sequenceId: string; trackId: string; itemIds: readonly string[] },
   words: ReadonlyMap<string, readonly SpeechWord[]>,

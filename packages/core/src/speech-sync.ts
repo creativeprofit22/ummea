@@ -13,11 +13,11 @@ const floorDiv = (a: number, b: number): number => {
 };
 const ceilDiv = (a: number, b: number): number => -floorDiv(-a, b);
 
-export function speechFrameToUs(frame: number, rate: SpeechRate): number {
+function speechFrameToUs(frame: number, rate: SpeechRate): number {
   return Math.round((frame * rate.denominator * 1_000_000) / rate.numerator);
 }
 
-export function speechUsToFrame(us: number, rate: SpeechRate): number {
+function speechUsToFrame(us: number, rate: SpeechRate): number {
   return Math.round((us * rate.numerator) / (rate.denominator * 1_000_000));
 }
 
@@ -36,9 +36,9 @@ export function pausesToFrameRanges(
 
 // ── Speech sync ────────────────────────────────────────────────────────────────────────────
 
-export const SPEECH_SNAP_WINDOW_US = 500_000;
+const SPEECH_SNAP_WINDOW_US = 500_000;
 export const SPEECH_MIN_PAUSE_US = 150_000;
-export const SPEECH_ON_VOICE_MIN_TOLERANCE_US = 40_000;
+const SPEECH_ON_VOICE_MIN_TOLERANCE_US = 40_000;
 
 export interface SpeechSyncOptions {
   readonly rate?: SpeechRate;
