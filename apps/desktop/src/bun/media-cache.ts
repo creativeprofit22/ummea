@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import {
+  DEFAULT_BUILD,
   ONSET_DETECTOR_VERSION,
   SECTIONS_VERSION,
   TONE_ANALYZER_VERSION,
@@ -28,7 +29,7 @@ import {
   type Silence,
   type Still,
 } from "./analyse";
-import { analyseMusic, type MusicAnalysis } from "./audio-analysis";
+import { analyseMusic, MUSIC_PIPELINE_VERSION, type MusicAnalysis } from "./audio-analysis";
 import { BeatError, detectBeats, type Beats } from "./beats";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
@@ -206,8 +207,8 @@ export const CACHE_FILES = {
   video: "video-v1.json",
   contactSheet: "contact-sheet-v1.jpg",
   stills: "stills-v2.json",
-  // Named from the detector versions, so bumping one re-runs the analysis.
-  music: `music-${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}.json`,
+  // Named from the detector, decode and FFmpeg versions, so bumping any one re-runs the analysis.
+  music: `music-${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}-ffmpeg-${DEFAULT_BUILD}.json`,
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
   beats: `beats-${BEAT_RUNTIME.version}.json`,
 } as const;

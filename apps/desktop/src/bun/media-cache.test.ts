@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { MediaInfo } from "@ummea/core";
+import { DEFAULT_BUILD, type MediaInfo } from "@ummea/core";
 import type { Runner } from "./analyse";
+import { MUSIC_PIPELINE_VERSION } from "./audio-analysis";
 import {
   AnalysisCancelled,
   analyseMedia,
@@ -280,7 +281,7 @@ test("each part is cached under its versioned file name", async () => {
     "video-v1.json",
     "contact-sheet-v1.jpg",
     "stills-v2.json",
-    "music-tone-v1-superflux-v1-foote-v1.json",
+    `music-tone-v1-superflux-v1-foote-v1-music-v1-ffmpeg-${DEFAULT_BUILD}.json`,
   ])
     expect(existsSync(join(cache, file))).toBe(true);
   for (const file of ["transcript.json", "audio.json", "video.json", "stills.json"])
@@ -326,4 +327,9 @@ test("beats run once through the runner, then read from beats-rs-1.1.0.json", as
   expect(second.beats).toEqual(first.beats);
   expect(runs).toEqual([]);
   expect(resolved).toBe(1);
+});
+
+test("the music cache name changes with the decode pipeline and the FFmpeg build", () => {
+  expect(CACHE_FILES.music).toContain(MUSIC_PIPELINE_VERSION);
+  expect(CACHE_FILES.music).toContain(DEFAULT_BUILD);
 });

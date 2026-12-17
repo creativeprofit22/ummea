@@ -22,6 +22,9 @@ export type MusicAnalysis = {
   sectionsUs: number[];
 };
 
+// Part of the music cache name: bump when the decode (downmix, rates, tone input) or this glue changes.
+export const MUSIC_PIPELINE_VERSION = "music-v1";
+
 type MusicOptions = { tmpDir: string; run?: Runner; signal?: AbortSignal; log?: Log };
 
 // Each output maps the first audio stream itself; a second -map would give it two streams.
