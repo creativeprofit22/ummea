@@ -499,6 +499,6 @@ cuda: energy calm (meanDiff 1.53)
 compare: MISMATCH (swatch #6ecab6 nearest ΔE76 30.11; swatch #7cb409 nearest ΔE76 28.27; swatch #413d4a nearest ΔE76 35.85; swatch #1fec04 nearest ΔE76 26.31)
 ```
 
-Cuts and energy match; four of six swatches do not (cause not investigated: the 320-wide nv12 detour or k-means splitting the colours differently).
+Cuts and energy match; four of six swatches do not. Diagnosed 2026-12-17 (pinned FFmpeg 8.1.2, 60 s fixture): GPU decode without the shrink (`-hwaccel cuda -hwaccel_output_format cuda`, then `hwdownload,format=nv12`) gives byte-identical 64x64 frames and `--compare` says match. A CPU `scale=320:-2` before the split gives the same kind of swatch misses (ΔE76 23–30) though it moves pixels by only about 1/255 on average, so the swatch clustering (`kmeansLab` in `apps/desktop/src/bun/reference.ts`) is unstable, not the GPU.
 
-**Decision: no-go for now.** cuda is faster (tested row) and uses far less CPU time, but the swatches don't match, so measurements would change.
+**Decision: no-go for now.** cuda is faster (tested row) and uses far less CPU time, but the 320-wide shrink plus unstable swatch clustering changes the swatches, so measurements would change. Follow-up in LOOK-R2, LOOK-9 and MEDIA-5.
