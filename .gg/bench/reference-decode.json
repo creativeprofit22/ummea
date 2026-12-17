@@ -1,7 +1,8 @@
 {
   "candidates": [
     { "name": "cpu", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cpu"] },
-    { "name": "cuda", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cuda"] }
+    { "name": "cuda", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cuda"] },
+    { "name": "cuda-full", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cuda-full"] }
   ],
   "items": ["reference-60s-1920x1080"],
   "metric": "referenceMs",

@@ -546,3 +546,80 @@ cuda: swatches #589487 0.354, #1eba08 0.194, #cb4bdd 0.173, #e01205 0.104, #e9ea
 cuda: energy calm (meanDiff 1.53)
 compare: match
 ```
+
+## MEDIA-5: GPU decode chains after stable swatches
+
+[`reference-decode.json`](../../.gg/bench/reference-decode.json) now has three decode paths (`scripts/reference-bench.ts --decode cpu|cuda|cuda-full`). `cuda` is MEDIA-3's chain (`scale_cuda=320:-2,hwdownload,format=nv12`); `cuda-full` decodes on the GPU and downloads full frames (`hwdownload,format=nv12`). i7-8700, GTX 1080, pinned FFmpeg 8.1.2. Recorded 2026-12-17. Output as printed:
+
+```text
+**cuda-full is 18–39% higher on referenceMs than cpu (sure). cuda-full is 33–52% higher on referenceMs than cuda (sure).**
+
+🟢 = cuda-full better · ⚪ = about even · 🔴 = cuda-full worse · ❔ = not sure. "67% less" means cuda-full needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | cuda-full | vs cpu | vs cuda |
+|---|---|---|---|
+| All items (tested) | 3.77 s | 🔴 **18–39% higher** | 🔴 **33–52% higher** |
+| reference-60s-1920x1080 | 3.77 s | 🔴 **28% higher** (cpu 2.94 s) | 🔴 **42% higher** (cuda 2.65 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | cpu | cuda | cuda-full |
+|---|---|---|---|
+| Wall time | 3.07 s | 2.79 s | 3.9 s |
+| CPU time | 23 s | 1.86 s | 10 s |
+| Peak memory | 191 MB | 233 MB | 257 MB |
+
+vs cpu: Stopped after 10 of 10 runs.
+vs cuda: Stopped after 10 of 10 runs.
+3 runs re-done because the machine was busy.
+```
+
+The bench tests only the last candidate against the others, so `cuda` against `cpu` was run once more from a scratch copy of the config with just those two candidates, as printed:
+
+```text
+**cuda is 4.5–17% lower on referenceMs than cpu (sure).**
+
+🟢 = cuda better · ⚪ = about even · 🔴 = cuda worse · ❔ = not sure. "67% less" means cuda needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | cuda | vs cpu |
+|---|---|---|
+| All items (tested) | 2.65 s | 🟢 **4.5–17% lower** |
+| reference-60s-1920x1080 | 2.65 s | ⚪ about even (cpu 2.98 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | cpu | cuda |
+|---|---|---|
+| Wall time | 3.1 s | 2.78 s |
+| CPU time | 23 s | 1.8 s |
+| Peak memory | 190 MB | 233 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```
+
+`bun scripts/reference-bench.ts --compare`, as printed:
+
+```text
+cpu: 9 cuts [7, 10, 21, 23, 28, 29.5, 39, 43, 55]
+cpu: swatches #589487 0.354, #1cbc08 0.192, #cd4bde 0.174, #e01205 0.104, #e9ea03 0.089, #1504ef 0.087
+cpu: energy calm (meanDiff 1.5)
+cuda: 9 cuts [7, 10, 21, 23, 28, 29.5, 39, 43, 55]
+cuda: swatches #589487 0.354, #1eba08 0.194, #cb4bdd 0.173, #e01205 0.104, #e9ea03 0.088, #1405f0 0.087
+cuda: energy calm (meanDiff 1.53)
+cuda-full: 9 cuts [7, 10, 21, 23, 28, 29.5, 39, 43, 55]
+cuda-full: swatches #589487 0.354, #1cbc08 0.192, #cd4bde 0.174, #e01205 0.104, #e9ea03 0.089, #1504ef 0.087
+cuda-full: energy calm (meanDiff 1.5)
+compare cuda: match
+compare cuda-full: match
+```
+
+**Decision: go with `cuda` (GPU shrink to 320, then download) for MEDIA-4.** It is 4.5–17% lower than cpu on the tested row, uses 1.8 s of CPU time against 23 s, and compare says match. `cuda-full` is no-go: 18–39% higher than cpu on the tested row, as copying full frames off the GPU eats the win.
