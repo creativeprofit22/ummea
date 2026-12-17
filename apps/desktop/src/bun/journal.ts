@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import type { ProjectSummary } from "../shared/rpc-schema";
 import {
   applyCommands,
   commandSchema,
@@ -23,6 +24,8 @@ export interface Budget {
   limitMicroUsd: number;
   spentMicroUsd: number;
 }
+
+export type { ProjectSummary };
 
 export interface Snapshot {
   project: Project;
@@ -92,6 +95,15 @@ CREATE TABLE budgets (
 ) STRICT;
 `,
   },
+  {
+    version: 3,
+    sql: `
+ALTER TABLE projects ADD COLUMN folder TEXT;
+ALTER TABLE projects ADD COLUMN created_at TEXT;
+ALTER TABLE projects ADD COLUMN opened_at TEXT;
+CREATE INDEX projects_opened ON projects(opened_at);
+`,
+  },
 ];
 
 function migrate(db: Database): number[] {
@@ -123,8 +135,12 @@ interface EntryRow {
 export interface Journal {
   /** Migration versions applied by this open; empty when the file was already current. */
   readonly applied: number[];
-  createProject(project: Project): Snapshot;
+  createProject(project: Project, folder?: string): Snapshot;
   load(projectId: string): Snapshot;
+  /** Stamps the open time and returns the project's folder (null for older projects). */
+  markOpened(projectId: string): string | null;
+  /** Most recently opened first. */
+  listProjects(limit: number): ProjectSummary[];
   apply(
     projectId: string,
     edit: {
@@ -234,19 +250,46 @@ export function openJournal(path: string): Journal {
   return {
     applied,
 
-    createProject: (project) =>
+    createProject: (project, folder) =>
       db
         .transaction(() => {
           const valid = projectSchema.parse(project);
-          db.query("INSERT INTO projects (id, state, revision) VALUES (?, ?, 0)").run(
-            valid.id,
-            JSON.stringify(valid),
-          );
+          const now = new Date().toISOString();
+          db.query(
+            "INSERT INTO projects (id, state, revision, folder, created_at, opened_at) VALUES (?, ?, 0, ?, ?, ?)",
+          ).run(valid.id, JSON.stringify(valid), folder ?? null, now, now);
           return { project: valid, revision: 0 };
         })
         .immediate(),
 
     load: (projectId) => current(projectId),
+
+    markOpened: (projectId) => {
+      const row = db
+        .query<{ folder: string | null }, [string, string]>(
+          "UPDATE projects SET opened_at = ? WHERE id = ? RETURNING folder",
+        )
+        .get(new Date().toISOString(), projectId);
+      if (!row) throw new JournalError("unknown_project", `Project ${projectId} does not exist`);
+      return row.folder;
+    },
+
+    listProjects: (limit) =>
+      db
+        .query<
+          { id: string; name: string; folder: string | null; opened_at: string | null },
+          [number]
+        >(
+          `SELECT id, json_extract(state, '$.name') AS name, folder, opened_at FROM projects
+           ORDER BY opened_at DESC NULLS LAST, rowid DESC LIMIT ?`,
+        )
+        .all(limit)
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          folder: row.folder,
+          openedAt: row.opened_at,
+        })),
 
     apply: (projectId, edit) =>
       db

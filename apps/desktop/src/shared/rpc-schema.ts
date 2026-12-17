@@ -1,3 +1,4 @@
+import type { Project } from "@ummea/core";
 import type { RPCSchema } from "electrobun/rpc";
 
 export type SampleVideo = { url: string };
@@ -11,6 +12,27 @@ export type ClaudeStatus = { loggedIn: boolean; subscriptionType: string | null 
 /** error: the message claude-code.ts built when sign-in failed or was cancelled. */
 export type ClaudeSignInResult = ClaudeStatus | { error: string };
 
+/** folder: null for projects made before folders were recorded. */
+export type ProjectOpened = { project: Project; revision: number; folder: string | null };
+
+/** openedAt: ISO time, null when never recorded (sorts last). */
+export type ProjectSummary = {
+  id: string;
+  name: string;
+  folder: string | null;
+  openedAt: string | null;
+};
+
+export type Asset = Project["assets"][number];
+
+/** width and height come from the probe; they are not stored on the asset. */
+export type MediaImported = {
+  revision: number;
+  added: (Asset & { width?: number; height?: number })[];
+  reused: Asset[];
+  failed: { path: string; reason: string }[];
+};
+
 export type ShellRPC = {
   bun: RPCSchema<{
     requests: {
@@ -20,6 +42,17 @@ export type ShellRPC = {
       claudeSignInCode: { params: { code: string }; response: undefined };
       claudeSignInCancel: { params: undefined; response: undefined };
       claudeSignOut: { params: undefined; response: ClaudeStatus };
+      projectCreate: { params: { name?: string } | undefined; response: ProjectOpened };
+      projectOpen: { params: { projectId: string }; response: ProjectOpened };
+      projectList: { params: undefined; response: ProjectSummary[] };
+      projectRename: {
+        params: { projectId: string; name: string; baseRevision: number };
+        response: ProjectOpened;
+      };
+      mediaImport: {
+        params: { projectId: string; paths: string[]; baseRevision?: number };
+        response: MediaImported;
+      };
     };
     messages: {
       viewReady: ViewReady;

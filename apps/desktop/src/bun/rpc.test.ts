@@ -1,10 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
 import type { ClaudeSignInResult, ShellRPC } from "../shared/rpc-schema";
 import { createClaudeCode } from "./claude-code";
+import { openJournal } from "./journal";
+import { createProjectStore } from "./projects";
 import { claudeAccount, shellBunRPCConfig } from "./rpc";
 
 type Handler = (message: unknown) => void;
@@ -21,7 +23,22 @@ function linkedTransports(): [RPCTransport, RPCTransport] {
 }
 
 const roots: string[] = [];
+const journal = openJournal(":memory:");
+const projectsDir = mkdtempSync(join(tmpdir(), "ummea-rpc-projects-"));
+roots.push(projectsDir);
+// A fake probe keeps this test off FFmpeg; projects.test.ts probes real files.
+const projects = createProjectStore({
+  journal,
+  projectsDir,
+  probe: async () => ({
+    durationUs: 2_000_000,
+    video: { width: 640, height: 360, rate: { numerator: 30, denominator: 1 } },
+    audio: [{ index: 0 }],
+  }),
+  log: () => {},
+});
 afterAll(() => {
+  journal.close();
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
@@ -68,6 +85,7 @@ function setup(
       sampleVideo: () => ({ url: "" }),
       onReady: () => {},
       account,
+      projects,
     }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">("webview", {
@@ -203,4 +221,29 @@ test("a sign-in link that never comes times out and stops the sign-in", async ()
   );
   await Bun.sleep(100);
   expect(results).toEqual([]);
+});
+
+test("create, import, list and open a project over RPC; bad params are refused", async () => {
+  const { view } = setup();
+  const made = await view.request.projectCreate({ name: "Over RPC" });
+  const { id } = made.project;
+  const clip = join(projectsDir, "clip.mp4");
+  writeFileSync(clip, "");
+  const imported = await view.request.mediaImport({ projectId: id, paths: [clip] });
+  expect(imported).toMatchObject({ revision: 1, failed: [] });
+  expect(imported.added[0]).toMatchObject({
+    name: "clip.mp4",
+    media: "video",
+    durationUs: 2_000_000,
+  });
+  expect((await view.request.projectList())[0]).toMatchObject({ id, name: "Over RPC" });
+  const opened = await view.request.projectOpen({ projectId: id });
+  expect(opened).toMatchObject({ revision: 1, folder: made.folder });
+  expect(opened.project.assets).toHaveLength(1);
+  const renamed = await view.request.projectRename({ projectId: id, name: "New", baseRevision: 1 });
+  expect(renamed).toMatchObject({ revision: 2, project: { name: "New" } });
+  expect(await failure(view.request.projectOpen({ projectId: "nope" }))).toStartWith("Bad request");
+  expect(await failure(view.request.mediaImport({ projectId: id, paths: [] }))).toStartWith(
+    "Bad request",
+  );
 });

@@ -1,4 +1,5 @@
 import type { ElectrobunRPCConfig } from "electrobun/rpc";
+import { z } from "zod";
 import type {
   ClaudeSignInResult,
   ClaudeStatus,
@@ -7,6 +8,7 @@ import type {
   ViewReady,
 } from "../shared/rpc-schema";
 import type { ClaudeCode, SignIn } from "./claude-code";
+import type { ProjectStore } from "./projects";
 
 type ClaudeAccountDeps = {
   // Lazy: the pinned binary is only resolved when the account is first used.
@@ -122,7 +124,28 @@ type ShellDeps = {
   sampleVideo: () => SampleVideo;
   onReady: (ready: ViewReady) => void;
   account: ClaudeAccount;
+  projects: ProjectStore;
 };
+
+// The view is a separate process; its params are checked before they reach the journal.
+const projectId = z.uuid();
+const revision = z.int().nonnegative();
+const params = {
+  create: z.object({ name: z.string().max(200).optional() }).optional(),
+  open: z.object({ projectId }),
+  rename: z.object({ projectId, name: z.string(), baseRevision: revision }),
+  import: z.object({
+    projectId,
+    paths: z.array(z.string().min(1)).min(1).max(500),
+    baseRevision: revision.optional(),
+  }),
+};
+
+function checked<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new Error(`Bad request: ${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
 
 export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC, "bun"> {
   return {
@@ -140,6 +163,18 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
           return undefined;
         },
         claudeSignOut: () => deps.account.signOut(),
+        projectCreate: (p) => deps.projects.create(checked(params.create, p)?.name),
+        projectOpen: (p) => deps.projects.open(checked(params.open, p).projectId),
+        projectList: () => deps.projects.listRecent(),
+        projectRename: (p) => {
+          const { projectId, name, baseRevision } = checked(params.rename, p);
+          deps.projects.rename(projectId, name, baseRevision);
+          return deps.projects.open(projectId);
+        },
+        mediaImport: (p) => {
+          const { projectId, paths, baseRevision } = checked(params.import, p);
+          return deps.projects.import(projectId, paths, baseRevision);
+        },
       },
       messages: {
         viewReady: (ready) => {

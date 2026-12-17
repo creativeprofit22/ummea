@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { BrowserView, BrowserWindow, Utils } from "electrobun/main";
 import type { ShellRPC } from "../shared/rpc-schema";
 import { createClaudeCode, type ClaudeCode } from "./claude-code";
-import { chooseEncoder, loadSettings } from "./ffmpeg";
+import { DEFAULT_BUILD } from "@ummea/core";
+import { chooseEncoder, loadSettings, probeMedia, toolsFor } from "./ffmpeg";
 import { openJournal } from "./journal";
+import { createProjectStore } from "./projects";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
 
 const logs = join(Utils.paths.userData, "logs");
@@ -21,6 +23,15 @@ const journalStart = performance.now();
 const journal = openJournal(join(Utils.paths.userData, "ummea.db"));
 log(`journal ready in ${Math.round(performance.now() - journalStart)} ms`);
 process.on("exit", () => journal.close());
+
+const toolsDir = process.env.UMMEA_TOOLS_DIR ?? join(Utils.paths.userData, "tools");
+const projects = createProjectStore({
+  journal,
+  projectsDir: join(Utils.paths.documents, "ummea"),
+  probe: async (path) =>
+    probeMedia((await toolsFor(DEFAULT_BUILD, toolsDir)).ffprobe, path, { log }),
+  log,
+});
 
 // Created on first use; a missing pinned binary logs a line and is retried next time.
 // UMMEA_CLAUDE_DIR: a separate login folder, for trying sign-in without touching the real one.
@@ -45,6 +56,7 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
       signInDone: (result) => rpc.send.claudeSignInDone(result),
       log,
     }),
+    projects,
     onReady: (ready) => {
       log(`window ready in ${sinceStart()} ms (view ${Math.round(ready.ms)} ms)`);
       log(ready.videoOk ? "video ok" : `video failed: ${ready.error ?? "unknown"}`);
@@ -66,7 +78,6 @@ log(`window opened in ${sinceStart()} ms`);
 
 // Encoder probe runs off the startup path; the pinned FFmpeg is fetched here on first launch.
 const settings = loadSettings(join(Utils.paths.userData, "settings.json"), log);
-const toolsDir = process.env.UMMEA_TOOLS_DIR ?? join(Utils.paths.userData, "tools");
 chooseEncoder({ settings, toolsDir, log }).catch((error: Error) =>
   log(`encoder choice failed: ${error.message}`),
 );

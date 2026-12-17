@@ -195,7 +195,7 @@ describe("journal", () => {
     temps.push(dir);
     const path = join(dir, "ummea.db");
     const first = openJournal(path);
-    expect(first.applied).toEqual([1, 2]);
+    expect(first.applied).toEqual([1, 2, 3]);
     first.createProject(project());
     first.apply(PROJECT, { baseRevision: 0, commands: rename("Saved"), actor: "user", label: "A" });
     first.close();
@@ -204,6 +204,44 @@ describe("journal", () => {
     expect(second.applied).toEqual([]);
     expect(second.load(PROJECT)).toEqual({ project: { ...project(), name: "Saved" }, revision: 1 });
     expect(second.undo(PROJECT, 1).project).toEqual(project());
+  });
+
+  test("listProjects returns the most recently opened first, with folder and name", async () => {
+    const j = journal();
+    j.createProject(project(), "C:/p/demo");
+    await Bun.sleep(2);
+    j.createProject({ ...project(), id: id(98), name: "Second" });
+    expect(j.listProjects(10).map((p) => p.name)).toEqual(["Second", "Demo"]);
+    await Bun.sleep(2);
+    j.markOpened(PROJECT);
+    const [top] = j.listProjects(1);
+    expect(top).toMatchObject({ id: PROJECT, name: "Demo", folder: "C:/p/demo" });
+    expect(top!.openedAt).toMatch(/^\d{4}-/);
+    expect(() => j.markOpened(id(1))).toThrow(JournalError);
+  });
+
+  test("a version 2 file upgrades in place and its projects sort last", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-journal-"));
+    temps.push(dir);
+    const path = join(dir, "ummea.db");
+    const first = openJournal(path);
+    first.createProject({ ...project(), id: id(97) });
+    first.close();
+    // Turn it back into a version 2 file, as an older app left it.
+    const db = new Database(path);
+    db.run("DROP INDEX projects_opened");
+    for (const column of ["folder", "created_at", "opened_at"]) {
+      db.run(`ALTER TABLE projects DROP COLUMN ${column}`);
+    }
+    db.run("PRAGMA user_version = 2");
+    db.close();
+    const j = journal(path);
+    expect(j.applied).toEqual([3]);
+    j.createProject(project());
+    expect(j.listProjects(10)).toEqual([
+      expect.objectContaining({ id: PROJECT }),
+      { id: id(97), name: "Demo", folder: null, openedAt: null },
+    ]);
   });
 
   test("a journal from a newer app version throws", () => {
