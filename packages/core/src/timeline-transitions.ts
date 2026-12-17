@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Sequence, Track } from "./timeline";
 import type { Path } from "./timeline-check";
+import { type FrameRate, microsecondsToFrames } from "./time";
 import {
   type Asset,
   hasTransitions,
@@ -56,12 +57,10 @@ export function transitionWindow(durationFrames: number): { head: number; tail: 
 export function tailHandleFrames(
   item: TimelineItem,
   durationUs: number | null | undefined,
-  rate: { numerator: number; denominator: number },
+  rate: FrameRate,
 ): number | null {
   if (!isPlayable(item) || durationUs == null) return null;
-  const frames = Number(
-    (BigInt(durationUs) * BigInt(rate.numerator)) / (BigInt(rate.denominator) * 1_000_000n),
-  );
+  const frames = microsecondsToFrames(durationUs, rate, "floor");
   const spare = frames - item.sourceIn.value - sourceFrames(item, itemLength(item));
   const ratio = item.kind === "audio" ? (item.timeRatio ?? 1) : 1;
   return Math.max(0, Math.floor(spare * ratio));

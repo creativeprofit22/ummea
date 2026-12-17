@@ -4,6 +4,7 @@ import {
   createFrameRate,
   framesToMicroseconds,
   framesToSeconds,
+  microsecondsToFrames,
   rationalTimeToMicroseconds,
   type FrameRange,
   type FrameRate,
@@ -168,5 +169,45 @@ describe("rate checks on conversions", () => {
         "Rate parts must be positive safe integers",
       );
     }
+  });
+});
+
+describe("microsecondsToFrames", () => {
+  // The hand-rolled BigInt formula tailHandleFrames used before; floor must match it exactly.
+  const oldFloor = (us: number, rate: FrameRate) =>
+    Number((BigInt(us) * BigInt(rate.numerator)) / (BigInt(rate.denominator) * 1_000_000n));
+
+  test("floor matches the old BigInt formula on small, large and near-max values", () => {
+    const values = [0, 1, 999_999, 1_000_000, 41_666, 41_667, 33_366, 33_367, 3_600_000_000];
+    for (let i = 0; i < 200; i++) values.push(i * 16_683 + (i % 7));
+    for (const big of [2 ** 40 + 3, 2 ** 50 - 1, Number.MAX_SAFE_INTEGER - 1_000_001]) {
+      values.push(big);
+    }
+    values.push(Number.MAX_SAFE_INTEGER);
+    for (const [n, d] of requiredRates) {
+      const rate = createFrameRate(n, d);
+      for (const us of values) {
+        expect(microsecondsToFrames(us, rate, "floor")).toBe(oldFloor(us, rate));
+      }
+    }
+  });
+
+  test("inverts framesToMicroseconds and rounds by mode", () => {
+    for (const frames of [0, 1, 29, 30, 1_798_201]) {
+      const us = framesToMicroseconds(frames, ntsc, "floor");
+      expect(microsecondsToFrames(us, ntsc, "ceil")).toBe(frames);
+    }
+    const pal = createFrameRate(25, 1);
+    expect(microsecondsToFrames(60_000, pal, "floor")).toBe(1);
+    expect(microsecondsToFrames(60_000, pal, "ceil")).toBe(2);
+    expect(microsecondsToFrames(60_000, pal, "nearestTiesAwayFromZero")).toBe(2);
+    expect(microsecondsToFrames(-60_000, pal, "floor")).toBe(-2);
+  });
+
+  test("rejects unsafe input and unreduced rates", () => {
+    expect(() => microsecondsToFrames(0.5, ntsc, "floor")).toThrow("safe integer");
+    expect(() => microsecondsToFrames(1, { numerator: 60, denominator: 2 }, "floor")).toThrow(
+      "reduced",
+    );
   });
 });

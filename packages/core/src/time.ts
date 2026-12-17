@@ -158,6 +158,12 @@ export function framesToMicroseconds(frames: number, rate: FrameRate, mode: Roun
   return scale(frames, rate.denominator, 1_000_000, rate.numerator, 1, mode, "Microsecond value");
 }
 
+export function microsecondsToFrames(us: number, rate: FrameRate, mode: RoundingMode): number {
+  requireReducedRate(rate);
+  requireSafeInteger(us, "Microseconds");
+  return scale(us, rate.numerator, 1, rate.denominator, 1_000_000, mode, "Frame value");
+}
+
 // Sequence frames to microseconds; video, audio and stretch must share this rounding.
 export const sequenceUs = (rate: FrameRate) => (frames: number) =>
   framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
