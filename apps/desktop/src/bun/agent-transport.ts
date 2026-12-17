@@ -69,7 +69,9 @@ export function createAgentTransport(options: AgentTransportOptions) {
           request.onTurn?.(turn);
         },
         onTool: (call) => {
-          log(`agent tool ${call.name}: ${call.ms} ms${call.isError ? " (error)" : ""}`);
+          log(
+            `agent tool ${call.name}: ${call.ms} ms${call.isError ? ` (error): ${call.summary}` : ""}`,
+          );
           request.onTool?.(call);
         },
       });

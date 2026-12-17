@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { defineTool } from "@ummea/agent";
 import { appInfoTool, createFakeClaudeCode } from "@ummea/agent/testing";
+import { z } from "zod";
 import { createAgentTransport, DEFAULT_AGENT_MODEL } from "./agent-transport";
 
 const appInfo = appInfoTool;
@@ -76,4 +78,24 @@ test("passes tool calls and turns on to the caller after logging them", async ()
     "log agent turn 1",
     "turn 1",
   ]);
+});
+
+test("logs why a tool call failed", async () => {
+  const failing = defineTool({
+    name: "trim_clip",
+    description: "Trims a clip.",
+    parameters: z.object({}),
+    effect: "read",
+    tier: "auto",
+    execute: async () => ({ content: "No clip c9 on the timeline\nmore detail", isError: true }),
+  });
+  const fake = createFakeClaudeCode([{ tool: { name: "mcp__ummea__trim_clip" } }, { text: "ok" }]);
+  const lines: string[] = [];
+  const transport = createAgentTransport({
+    claudeCode,
+    log: (line) => lines.push(line),
+    query: fake.query,
+  });
+  await transport.run({ system: "", prompt: "", tools: [failing] });
+  expect(lines[0]).toMatch(/^agent tool trim_clip: \d+ ms \(error\): No clip c9 on the timeline$/);
 });
