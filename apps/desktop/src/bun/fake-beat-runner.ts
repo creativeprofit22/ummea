@@ -18,6 +18,8 @@ if (mode === "ok") {
       timing: { melMs: 1, inferenceMs: 2 },
     }),
   );
+} else if (mode === "cpu") {
+  console.log(JSON.stringify({ beats: [], downbeats: [], device: "cpu", cudaError: null }));
 } else if (mode === "garbage") {
   console.log(JSON.stringify({ beats: null }));
 } else if (mode === "notjson") {

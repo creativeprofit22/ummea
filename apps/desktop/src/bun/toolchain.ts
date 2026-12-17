@@ -301,7 +301,9 @@ export type BeatRuntime = {
   models: readonly PinnedFile[];
   cuda: readonly (readonly [string, string])[];
 };
-export type BeatRunner = { exe: string; models: string; cuda: string | null };
+// cudaProblem: why an installed CUDA pack was skipped (stale or incomplete); unset when none is installed.
+export type BeatRunner = { exe: string; models: string; cuda: string | null; cudaProblem?: string };
+type BeatCuda = Pick<BeatRunner, "cuda" | "cudaProblem">;
 
 const beatFiles = (runtime: BeatRuntime): PinnedFile[] => [
   runtime.exe,
@@ -330,13 +332,14 @@ export async function installBeatRunner(
   return paths;
 }
 
-// The CUDA pack folder when bootstrap-beats stamped it as verified; null means CPU.
+// The CUDA pack folder when bootstrap-beats stamped it as verified; cuda null means CPU.
 export async function beatCudaDir(
   dir: string,
   runtime: BeatRuntime = BEAT_RUNTIME,
-): Promise<string | null> {
-  if (!existsSync(dir)) return null;
-  return (await verifyPinned(dir, runtime.cuda, { hash: false })) === null ? dir : null;
+): Promise<BeatCuda> {
+  if (!existsSync(dir)) return { cuda: null };
+  const problem = await verifyPinned(dir, runtime.cuda, { hash: false });
+  return problem === null ? { cuda: dir } : { cuda: null, cudaProblem: problem };
 }
 
 // UMMEA_BEAT_DIR points at a ready folder (runner + models/); otherwise the pinned Windows runner.
@@ -354,12 +357,12 @@ export async function resolveBeatRunner(
     for (const path of [runner.exe, runner.models])
       if (!existsSync(path))
         throw new ToolchainError("beat_unavailable", `UMMEA_BEAT_DIR has no ${path}`);
-    return { ...runner, cuda: await cuda() };
+    return { ...runner, ...(await cuda()) };
   }
   if (process.platform !== "win32")
     throw new ToolchainError(
       "beat_unavailable",
       `no pinned beat runner for ${process.platform}; set UMMEA_BEAT_DIR to a folder with supa-beat-detect and models/`,
     );
-  return { ...(await installBeatRunner(base, BEAT_RUNTIME, options)), cuda: await cuda() };
+  return { ...(await installBeatRunner(base, BEAT_RUNTIME, options)), ...(await cuda()) };
 }

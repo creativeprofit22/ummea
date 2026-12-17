@@ -148,7 +148,11 @@ export async function detectBeats(
       log?.(`beats failed in ${elapsed(started)} ms: ${(error as Error).message}`);
       throw error;
     }
-    const fellBack = out.cudaError ? ` (CUDA failed: ${out.cudaError.split("\n")[0]})` : "";
+    const fellBack = out.cudaError
+      ? ` (CUDA failed: ${out.cudaError.split("\n")[0]})`
+      : out.device === "cpu" && runner.cudaProblem
+        ? ` (CUDA pack: ${runner.cudaProblem})`
+        : "";
     log?.(`beats done in ${elapsed(started)} ms on ${out.device}${fellBack}`);
     return {
       beats: out.beats,

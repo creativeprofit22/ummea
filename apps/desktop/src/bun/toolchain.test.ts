@@ -168,12 +168,14 @@ test("the beat runner downloads once, then the stamp skips fetching and rehashin
 test("the CUDA pack counts only when its stamp verifies", async () => {
   const dir = temp();
   const { runtime } = fakeRuntime();
-  expect(await beatCudaDir(join(dir, "none"), runtime)).toBeNull();
+  // No pack installed is normal: no problem to report.
+  expect(await beatCudaDir(join(dir, "none"), runtime)).toEqual({ cuda: null });
   writeFileSync(join(dir, "onnxruntime.dll"), "ort-1");
   // Present but never hashed by bootstrap-beats: the app does not hash 2 GB itself.
-  expect(await beatCudaDir(dir, runtime)).toBeNull();
+  expect(await beatCudaDir(dir, runtime)).toEqual({ cuda: null, cudaProblem: "not verified" });
   expect(await verifyPinned(dir, runtime.cuda)).toBeNull();
-  expect(await beatCudaDir(dir, runtime)).toBe(dir);
+  expect(await beatCudaDir(dir, runtime)).toEqual({ cuda: dir });
   writeFileSync(join(dir, "onnxruntime.dll"), "ort-2 longer");
-  expect(await beatCudaDir(dir, runtime)).toBeNull();
+  // A stale stamp still means CPU, but the reason travels with the runner.
+  expect(await beatCudaDir(dir, runtime)).toEqual({ cuda: null, cudaProblem: "not verified" });
 });

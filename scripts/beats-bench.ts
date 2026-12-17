@@ -20,7 +20,8 @@ const toolsDir = join(ROOT, ".gg/tools");
 const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 const song = await ensureBenchSong(tools.ffmpeg, log);
 const runner = await resolveBeatRunner(toolsDir);
-if (device === "cuda" && !runner.cuda) throw new Error("no verified CUDA pack");
+if (device === "cuda" && !runner.cuda)
+  throw new Error(`no verified CUDA pack${runner.cudaProblem ? `: ${runner.cudaProblem}` : ""}`);
 const tmpDir = join(ROOT, ".gg/tmp/beats-bench");
 mkdirSync(tmpDir, { recursive: true });
 

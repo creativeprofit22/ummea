@@ -154,3 +154,15 @@ test.skipIf(!process.env.UMMEA_BEAT_REAL)(
   },
   60_000,
 );
+
+test("a skipped CUDA pack's reason reaches the log line", async () => {
+  const lines: string[] = [];
+  const skipped = { ...runner, cuda: null, cudaProblem: "not verified" };
+  await detectBeats(skipped, "ffmpeg", SONG, {
+    tmpDir: temp(),
+    run: fakeFfmpeg("cpu").run,
+    launch: FAKE,
+    log: (l) => lines.push(l),
+  });
+  expect(lines.at(-1)).toMatch(/^beats done in \d+ ms on cpu \(CUDA pack: not verified\)$/);
+});
