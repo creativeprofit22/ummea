@@ -144,7 +144,6 @@ async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j) {
     const tool = tools.find((x) => x.name === name)!;
     const out = (await tool.execute(tool.parameters.parse(input), {
       signal: new AbortController().signal,
-      toolCallId: "t1",
     })) as string | { content: string; isError?: boolean };
     return typeof out === "string" ? { content: out } : out;
   };

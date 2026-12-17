@@ -196,7 +196,7 @@ describe("journaled agent tools", () => {
         ],
       },
     );
-    const ctx = { signal: new AbortController().signal, toolCallId: "call-1" };
+    const ctx = { signal: new AbortController().signal };
     const read = journal.load(PROJECT).revision;
     journal.apply(PROJECT, {
       baseRevision: read,

@@ -134,7 +134,6 @@ function setup(overrides: Partial<VideoToolsContext> = {}) {
     const tool = byName(name);
     const returned = (await tool.execute(tool.parameters.parse(input), {
       signal,
-      toolCallId: "t1",
     })) as string | { content: string; isError?: boolean; images?: unknown[] };
     return typeof returned === "string" ? { content: returned } : returned;
   };
@@ -538,7 +537,7 @@ describe("video tools", () => {
     ]);
     const undone = await tools
       .find((tool) => tool.name === "undo")!
-      .execute({ steps: 1 }, { signal: new AbortController().signal, toolCallId: "t2" });
+      .execute({ steps: 1 }, { signal: new AbortController().signal });
     expect(String(undone)).toStartWith("Undid 1 step.");
     expect(item().keyframes ?? []).toEqual([]);
     journal.close();

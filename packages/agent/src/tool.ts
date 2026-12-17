@@ -11,7 +11,6 @@ export type ToolTier = (typeof TOOL_TIERS)[number];
 
 export interface ToolContext {
   readonly signal: AbortSignal;
-  readonly toolCallId: string;
 }
 
 export interface ToolImage {

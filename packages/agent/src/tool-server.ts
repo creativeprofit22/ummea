@@ -155,7 +155,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
           controller.signal.addEventListener("abort", () => resolve(cancelled), { once: true });
         });
         const ran = tool
-          .execute(parsed.data, { signal: controller.signal, toolCallId: String(id) })
+          .execute(parsed.data, { signal: controller.signal })
           .then((returned) => toResult(tool, returned));
         result = await Promise.race([ran, stopped]);
       }
