@@ -185,6 +185,9 @@ test("code without a sign-in, and a missing binary, fail loudly", async () => {
   expect(await failure(view.request.claudeSignInCode({ code: "good-code" }))).toBe(
     "No Claude sign-in is in progress.",
   );
+  expect(
+    await failure(view.request.claudeSignInCode({} as unknown as { code: string })),
+  ).toStartWith("Bad request");
   expect(await failure(view.request.claudeStatus())).toBe("Claude Code binary is missing: x");
   expect(await failure(view.request.claudeSignInStart())).toBe("Claude Code binary is missing: x");
 });
@@ -253,4 +256,7 @@ test("create, import, list and open a project over RPC; bad params are refused",
   expect(await failure(view.request.mediaImport({ projectId: id, paths: [] }))).toStartWith(
     "Bad request",
   );
+  expect(
+    await failure(view.request.projectRename({ projectId: id, name: "  ", baseRevision: 2 })),
+  ).toStartWith("Bad request");
 });

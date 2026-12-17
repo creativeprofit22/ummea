@@ -135,10 +135,12 @@ type ShellDeps = {
 const projectId = z.uuid();
 const revision = z.int().nonnegative();
 const provider = z.enum(KEY_PROVIDERS);
+const projectName = z.string().trim().min(1).max(200);
 const params = {
   create: z.object({ name: z.string().max(200).optional() }).optional(),
   open: z.object({ projectId }),
-  rename: z.object({ projectId, name: z.string(), baseRevision: revision }),
+  signInCode: z.object({ code: z.string().trim().min(1).max(2000) }),
+  rename: z.object({ projectId, name: projectName, baseRevision: revision }),
   import: z.object({
     projectId,
     paths: z.array(z.string().min(1)).min(1).max(500),
@@ -165,8 +167,8 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
         sampleVideo: () => deps.sampleVideo(),
         claudeStatus: () => deps.account.status(),
         claudeSignInStart: () => deps.account.signInStart(),
-        claudeSignInCode: async (params) => {
-          await deps.account.signInCode(params?.code);
+        claudeSignInCode: async (p) => {
+          await deps.account.signInCode(checked(params.signInCode, p).code);
           return undefined;
         },
         claudeSignInCancel: () => {
