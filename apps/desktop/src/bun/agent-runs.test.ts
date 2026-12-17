@@ -399,3 +399,41 @@ test("budget: runs get a default; set over RPC, a paid read_transcript is allowe
     spentMicroUsd: Math.ceil((1 / 3600) * ASSEMBLYAI_MICRO_USD_PER_HOUR),
   });
 });
+
+test("a run whose final event can't be sent logs it instead of rejecting unhandled", async () => {
+  const made = projects.create("Send fails");
+  const logs: string[] = [];
+  let failed!: () => void;
+  const logged = new Promise<void>((resolve) => (failed = resolve));
+  const runs = createRunManager({
+    journal,
+    projects,
+    transport: async () => ({
+      run: async () => ({
+        ok: true,
+        stop: "done",
+        text: "Done.",
+        turns: 0,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 },
+        costMicroUsd: 0,
+        durationMs: 0,
+      }),
+    }),
+    toolsContext: {
+      appDataDir: root,
+      toolsDir: join(root, "tools"),
+      cacheDir: join(root, "cache"),
+      getKey: async () => null,
+    },
+    send: (event) => {
+      if (event.type === "done") throw new Error("view gone");
+    },
+    log: (line) => {
+      logs.push(line);
+      if (line.includes("final event failed")) failed();
+    },
+  });
+  const { runId } = runs.start(made.project.id, "Go");
+  await logged;
+  expect(logs).toContain(`agent run ${runId} final event failed: view gone`);
+});

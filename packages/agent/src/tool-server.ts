@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { checkToolOutput, WITHHELD_OUTPUT_TEXT } from "./output-check";
 import { assertValidTools, type AgentTool, type ToolImage } from "./tool";
-import { asRecord, errorText, formatIssues, linkAbort } from "./util";
+import { asRecord, errorText, formatIssues, linkAbort, notify } from "./util";
 
 // Serves AgentTools as an in-process MCP server: the Agent SDK calls `connect` with its own
 // transport and relays Claude Code's JSON-RPC messages through it.
@@ -166,7 +166,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
       running.delete(id);
       unlink();
     }
-    options.onCall?.({
+    notify("onCall", options.onCall, {
       name,
       ms: Math.round(performance.now() - started),
       isError: result.isError === true,

@@ -204,13 +204,36 @@ describe("tool server", () => {
   });
 
   it("reports a non-Error throw as an internal error with its value", async () => {
-    const { request } = connectClient({
-      onCall: () => {
+    const locked = defineTool({
+      name: "locked",
+      description: "Arguments whose check throws.",
+      parameters: z.object({}).refine(() => {
         throw "ledger locked";
-      },
+      }),
+      effect: "read",
+      tier: "auto",
+      execute: async () => "unreachable",
     });
-    const reply = await request("tools/call", { name: "add", arguments: { a: 1, b: 2 } });
+    const { request } = connectClient({ tools: [locked] });
+    const reply = await request("tools/call", { name: "locked", arguments: {} });
     expect(reply.error).toEqual({ code: -32603, message: "ledger locked" });
+  });
+
+  it("keeps a finished call's result when onCall throws, and logs it", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { request } = connectClient({
+        onCall: () => {
+          throw new Error("view gone");
+        },
+      });
+      const reply = await request("tools/call", { name: "add", arguments: { a: 1, b: 2 } });
+      expect(reply.error).toBeUndefined();
+      expect(resultText(reply)).toBe("3");
+      expect(logged).toHaveBeenCalledWith("agent run: onCall callback failed: view gone");
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("logs a reply the transport could not send", async () => {

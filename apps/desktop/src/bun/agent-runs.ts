@@ -109,7 +109,7 @@ export function createRunManager(options: RunManagerOptions): RunManager {
       const ids = { runId, projectId };
       live.set(runId, { projectId, controller });
       log(`agent run ${runId} started on project ${projectId}`);
-      void play(projectId, runId, {
+      play(projectId, runId, {
         system: VIDEO_AGENT_PROMPT,
         prompt: brief,
         tools,
@@ -127,6 +127,9 @@ export function createRunManager(options: RunManagerOptions): RunManager {
           }),
         onTurn: (turn) =>
           send({ ...ids, type: "turn", turn: turn.turn, costMicroUsd: turn.costMicroUsd }),
+      }).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        log(`agent run ${runId} final event failed: ${message}`);
       });
       return { runId };
     },

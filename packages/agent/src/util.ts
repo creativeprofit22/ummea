@@ -17,6 +17,15 @@ export function linkAbort(
 export const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+// Observers only watch: one that throws is logged, never turned into a failed call or run.
+export function notify<T>(name: string, observer: ((value: T) => void) | undefined, value: T) {
+  try {
+    observer?.(value);
+  } catch (error) {
+    console.error(`agent run: ${name} callback failed: ${errorText(error)}`);
+  }
+}
+
 // "code" keeps rejected values out of the text; messages can quote them.
 export const formatIssues = (
   issues: readonly z.core.$ZodIssue[],

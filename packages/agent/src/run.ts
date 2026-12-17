@@ -2,7 +2,7 @@ import { addUsage, costMicroUsd, usageFromApi, ZERO_USAGE, type TokenUsage } fro
 import { createPolicy, type PermissionDecision, type Policy } from "./policy";
 import type { AgentTool } from "./tool";
 import { createToolServer, type ToolCallEvent, type ToolServer } from "./tool-server";
-import { asRecord, errorText, linkAbort } from "./util";
+import { asRecord, errorText, linkAbort, notify } from "./util";
 
 // Drives one agent run through Claude Code via the Agent SDK's `query`, which the app injects.
 // These are the parts of the SDK's types this package uses, so it never imports the SDK.
@@ -106,7 +106,7 @@ export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTrac
     };
     open = undefined;
     reports.push(report);
-    onTurn?.(report);
+    notify("onTurn", onTurn, report);
   };
   return {
     reports,
@@ -223,7 +223,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
         const event = asRecord(message.event);
         const delta = asRecord(event.delta);
         if (event.type === "content_block_delta" && delta.type === "text_delta") {
-          if (typeof delta.text === "string") options.onText?.(delta.text);
+          if (typeof delta.text === "string") notify("onText", options.onText, delta.text);
         }
       } else if (message.type === "assistant") {
         turns.see(asRecord(message.message), options.model);

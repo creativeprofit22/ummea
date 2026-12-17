@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { costMicroUsd, usageFromApi } from "./cost";
 import { z } from "zod";
@@ -48,6 +48,26 @@ function start(script: readonly FakeTurn[], overrides: Partial<RunAgentOptions> 
 }
 
 describe("runAgent with a fake Claude Code", () => {
+  it("finishes ok when the onTool, onText and onTurn observers throw, and logs each", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const boom = (name: string) => () => {
+        throw new Error(`${name} broke`);
+      };
+      const { result } = start(
+        [{ text: "Checking.", tool: { name: "mcp__ummea__app_info" } }, { text: "Done." }],
+        { onTool: boom("tool"), onText: boom("text"), onTurn: boom("turn") },
+      );
+      expect(await result).toMatchObject({ ok: true, stop: "done", text: "Done.", turns: 2 });
+      const lines = logged.mock.calls.map((call) => call[0]);
+      expect(lines).toContain("agent run: onCall callback failed: tool broke");
+      expect(lines).toContain("agent run: onText callback failed: text broke");
+      expect(lines).toContain("agent run: onTurn callback failed: turn broke");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("drives one tool-call turn and a final text turn end to end", async () => {
     const { fake, text, turns, tools, result } = start([
       {
