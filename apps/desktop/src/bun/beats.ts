@@ -157,7 +157,10 @@ export async function detectBeats(
       : out.device === "cpu" && runner.cudaProblem
         ? ` (CUDA pack: ${runner.cudaProblem})`
         : "";
-    log?.(`beats done in ${elapsed(started)} ms on ${out.device}${fellBack}`);
+    const timing = out.timing
+      ? ` (mel ${out.timing.melMs} ms, inference ${out.timing.inferenceMs} ms)`
+      : "";
+    log?.(`beats done in ${elapsed(started)} ms on ${out.device}${timing}${fellBack}`);
     return {
       beats: out.beats,
       downbeats: out.downbeats,

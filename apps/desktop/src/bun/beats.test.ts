@@ -83,7 +83,7 @@ test("the runner gets argv arrays and its JSON becomes beats, downbeats and temp
     "auto",
   ]);
   expect(lines.at(-1)).toMatch(
-    /^beats done in \d+ ms on cpu \(CUDA failed: cudart64_12\.dll missing\)$/,
+    /^beats done in \d+ ms on cpu \(mel 1 ms, inference 2 ms\) \(CUDA failed: cudart64_12\.dll missing\)$/,
   );
 });
 
