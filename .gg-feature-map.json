@@ -293,6 +293,14 @@
       "links": ["render-export", "style-presets"]
     },
     {
+      "id": "reference-look",
+      "name": "Reference Look",
+      "area": "Media & Render",
+      "say": "Measures a reference video's shot lengths, colours, grade and motion energy so a style can follow it.",
+      "files": ["apps/desktop/src/bun/reference.ts"],
+      "links": ["media-analysis", "style-presets", "colour-grade"]
+    },
+    {
       "id": "music-ducking",
       "name": "Music Ducking",
       "area": "Sound & Music",
@@ -387,6 +395,7 @@
     "tools/beat-detect/target/",
     "scripts/bench-song.ts",
     "scripts/agent-bench.ts",
-    "scripts/agent-request-size.ts"
+    "scripts/agent-request-size.ts",
+    "scripts/reference-bench.ts"
   ]
 }
