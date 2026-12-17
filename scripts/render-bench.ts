@@ -286,5 +286,6 @@ if (process.argv.includes("--loudness")) {
     ["-i", outPath, "-af", "loudnorm=print_format=json", "-f", "null", "-"],
     { label: "loudness check" },
   );
-  console.log(`loudness ${quality} I=${m?.inputI} LUFS TP=${m?.inputTp} dBTP (${result.encoder})`);
+  if (!m) throw new Error("loudness check: unmeasurable output");
+  console.log(`loudness ${quality} I=${m.inputI} LUFS TP=${m.inputTp} dBTP (${result.encoder})`);
 }
