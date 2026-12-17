@@ -1,5 +1,6 @@
 // Draws graphics and caption items onto any Canvas 2D context, at whatever size the canvas is.
 import {
+  captionDisplay,
   captionColour,
   captionWordStates,
   type CaptionLook,
@@ -270,11 +271,8 @@ function layoutCaption(
   height: number,
 ) {
   const words = item.words?.length ? item.words : undefined;
-  const raw = words ? words.map((w) => w.text) : item.text.split(/\s+/).filter(Boolean);
+  const { words: raw, breaks } = captionDisplay(item);
   const texts = look.case === "upper" ? raw.map((t) => t.toUpperCase()) : raw;
-  const paragraphs = item.text.split(/\r?\n/).map((p) => p.split(/\s+/).filter(Boolean).length);
-  const breaks =
-    paragraphs.reduce((a, b) => a + b, 0) === texts.length ? paragraphs : [texts.length];
   const family = `"${type.roles[look.role]}"`;
   const setFont = (size: number) => {
     ctx.font = `${look.weight} ${size}px ${family}`;

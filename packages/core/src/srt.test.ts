@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { captionDisplay } from "./caption-style";
+import { sliceItem } from "./command-split";
 import { buildSrt, captionSrt, msToSrtTime } from "./srt";
 import { framesToMicroseconds } from "./time";
 import type { Sequence, TimelineItem, Track } from "./timeline";
@@ -131,6 +133,38 @@ describe("captionSrt round trip", () => {
       );
     });
   }
+
+  const worded = (text: string) =>
+    ({
+      ...caption(50, 0, 60, text, [30, 1]),
+      words: [
+        { text: "one", startFrame: 0, endFrame: 10 },
+        { text: "two", startFrame: 10, endFrame: 20 },
+        { text: "three", startFrame: 20, endFrame: 30 },
+        { text: "four", startFrame: 30, endFrame: 40 },
+      ],
+    }) as TimelineItem;
+  const cueTexts = (items: TimelineItem[]) =>
+    parseSrt(captionSrt(sequence(30, 1, [{ id: id(20), kind: "caption", items }]))).map(
+      (cue) => cue.text,
+    );
+  const drawn = (item: TimelineItem) =>
+    item.kind === "caption" ? captionDisplay(item).words.join(" ") : "";
+
+  test("each half of a split worded caption exports only its own words", () => {
+    const item = worded("one two three four");
+    const halves = [sliceItem(item, 0, 15), sliceItem(item, 15, 60)];
+    halves[1]!.range = { in: { ...halves[1]!.range.in, value: 15 }, out: halves[1]!.range.out };
+    expect(cueTexts(halves)).toEqual(["one two", "two three four"]);
+    expect(cueTexts(halves)).toEqual(halves.map(drawn));
+  });
+
+  test("a worded caption whose text was changed exports the words it draws", () => {
+    const item = worded("something else entirely");
+    expect(cueTexts([item])).toEqual(["one two three four"]);
+    expect(cueTexts([item])).toEqual([drawn(item)]);
+    expect(cueTexts([worded("one two\nthree four")])).toEqual(["one two\nthree four"]);
+  });
 
   test("a sequence without captions gives an empty file", () => {
     expect(captionSrt(sequence(30, 1, [{ id: id(20), kind: "caption", items: [] }]))).toBe("");

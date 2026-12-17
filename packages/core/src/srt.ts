@@ -1,5 +1,6 @@
 // SRT (SubRip) sidecar for exports. Adapted from supa 7de30c35
 // packages/video-editorial/src/writers/srt.ts: integer milliseconds in, LF line endings out.
+import { captionDisplayText } from "./caption-style";
 import { framesToMicroseconds } from "./time";
 import type { Sequence } from "./timeline";
 
@@ -33,7 +34,7 @@ export function buildSrt(cues: readonly SrtCue[]): string {
   return out.join("\n");
 }
 
-// One cue per caption item on visible caption tracks, by start time; "" when there are none.
+// One cue per caption item on visible caption tracks, by start time, with the words draw shows; "" when there are none.
 export function captionSrt(sequence: Sequence): string {
   const ms = (frames: number) =>
     Math.round(framesToMicroseconds(frames, sequence.rate, "nearestTiesAwayFromZero") / 1000);
@@ -45,7 +46,7 @@ export function captionSrt(sequence: Sequence): string {
         cues.push({
           startMs: ms(item.range.in.value),
           endMs: ms(item.range.out.value),
-          text: item.text,
+          text: captionDisplayText(item),
         });
   }
   // Stable sort: same-start cues keep track order.

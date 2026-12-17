@@ -1,4 +1,5 @@
 import type { Command } from "./command-schema";
+import { captionDisplay } from "./caption-style";
 import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
@@ -35,7 +36,7 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
 }
 
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
-export const SLICED_KEYS = ["keyframes", "fades", "words"] as const;
+export const SLICED_KEYS = ["keyframes", "fades", "words", "text"] as const;
 
 // The part of an item between two offsets from its start, as if it had been trimmed there.
 export function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
@@ -56,14 +57,28 @@ export function sliceItem(item: TimelineItem, from: number, to: number): Timelin
     next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + sourceFrames(item, from) };
   }
   if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
-  if (next.kind === "caption" && next.words) {
-    next.words = next.words
-      .filter((w) => w.endFrame > from && w.startFrame < to)
-      .map((w) => ({
+  if (item.kind === "caption" && next.kind === "caption" && item.words?.length) {
+    // Each kept word keeps its line, so the text (and the SRT) holds exactly this piece's words.
+    const { breaks } = captionDisplay(item);
+    const lineOf = breaks.flatMap((count, line) => Array<number>(count).fill(line));
+    const kept = item.words
+      .map((w, i) => ({ w, line: lineOf[i]! }))
+      .filter(({ w }) => w.endFrame > from && w.startFrame < to);
+    if (kept.length === 0) {
+      // Nothing spoken here: draw falls back to the text, so keep it whole.
+      delete next.words;
+    } else {
+      next.words = kept.map(({ w }) => ({
         ...w,
         startFrame: Math.max(w.startFrame, from) - from,
         endFrame: Math.min(w.endFrame, to) - from,
       }));
+      next.text = kept
+        .map(
+          ({ w }, i) => (i && kept[i - 1]!.line !== kept[i]!.line ? "\n" : i ? " " : "") + w.text,
+        )
+        .join("");
+    }
   }
   if (next.kind === "audio" && next.fades) {
     const inFrames = from === 0 ? Math.min(next.fades.inFrames, to - from) : 0;

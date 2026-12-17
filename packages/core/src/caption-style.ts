@@ -2,6 +2,7 @@
 // Word state adapted from diffusion-studio-2 @9186df4 modplanet/format/short.ts stripState.
 import { z } from "zod";
 import { EASING_HELP, easeBetween, easingSpec } from "./motion";
+import type { CaptionItem } from "./timeline";
 import { TYPE_ROLES } from "./type-scale";
 
 const PALETTE_COLOURS = ["bg", "surface", "ink", "sub", "accent", "accent2"] as const;
@@ -166,4 +167,28 @@ export function captionStateKey(
     .filter(Boolean)
     .join(";");
   return `${spoken}/${active}/${moving}`;
+}
+
+// The word texts a caption draws (before look.case) and how many fall on each of its own lines:
+// timed words when present, else the text's words; the text's line breaks only when counts match.
+export function captionDisplay(item: CaptionItem): { words: string[]; breaks: number[] } {
+  const words = item.words?.length
+    ? item.words.map((w) => w.text)
+    : item.text.split(/\s+/).filter(Boolean);
+  const paragraphs = item.text.split(/\r?\n/).map((p) => p.split(/\s+/).filter(Boolean).length);
+  const breaks =
+    paragraphs.reduce((a, b) => a + b, 0) === words.length ? paragraphs : [words.length];
+  return { words, breaks };
+}
+
+// The drawn words as plain text, one line per kept line break (SRT keeps case as written).
+export function captionDisplayText(item: CaptionItem): string {
+  const { words, breaks } = captionDisplay(item);
+  const lines: string[] = [];
+  let next = 0;
+  for (const count of breaks) {
+    if (count) lines.push(words.slice(next, next + count).join(" "));
+    next += count;
+  }
+  return lines.join("\n");
 }

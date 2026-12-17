@@ -506,6 +506,46 @@ describe("splitItem and rippleDelete", () => {
       { text: "b", startFrame: 0, endFrame: 5, lift: true },
       { text: "c", startFrame: 5, endFrame: 20 },
     ]);
+    expect([
+      left!.kind === "caption" && left!.text,
+      right!.kind === "caption" && right!.text,
+    ]).toEqual(["a b", "b c"]);
+  });
+
+  test("split gives each caption piece only its own words as text, keeping line breaks", () => {
+    const original = project();
+    seqOf(original).tracks.push({
+      id: CAPS,
+      kind: "caption",
+      items: [
+        {
+          id: id(80),
+          kind: "caption",
+          range: range(0, 60),
+          text: "one two\nthree four",
+          words: [
+            { text: "one", startFrame: 0, endFrame: 10 },
+            { text: "two", startFrame: 10, endFrame: 20 },
+            { text: "three", startFrame: 20, endFrame: 30 },
+            { text: "four", startFrame: 30, endFrame: 40 },
+          ],
+        },
+      ],
+    });
+    const result = undoes(original, [split(id(80), 15), split(id(80), 5)]);
+    const texts = trackOf(result, CAPS).items.map((item) => [
+      item.kind === "caption" && item.text,
+      item.kind === "caption" && item.words?.map((w) => w.text),
+    ]);
+    expect(texts).toEqual([
+      ["one", ["one"]],
+      ["one two", ["one", "two"]],
+      ["two\nthree four", ["two", "three", "four"]],
+    ]);
+    const tail = undoes(original, [split(id(80), 50)]);
+    const [, silent] = trackOf(tail, CAPS).items;
+    expect(silent).toMatchObject({ text: "one two\nthree four" });
+    expect(silent!.kind === "caption" && silent!.words).toBeUndefined();
   });
 
   test("split of a worded, keyframed caption and a faded sound undoes to the exact original", () => {
