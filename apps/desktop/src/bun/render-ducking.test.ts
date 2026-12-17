@@ -17,7 +17,12 @@ const MUSIC = id(1);
 const VOICE = id(2);
 const SILENCE = id(3);
 
-const audioTrack = (n: number, assetId: string, extra: Partial<Track> = {}): Track =>
+const audioTrack = (
+  n: number,
+  assetId: string,
+  frames: number,
+  extra: Partial<Track> = {},
+): Track =>
   ({
     id: id(20 + n),
     kind: "audio",
@@ -25,7 +30,7 @@ const audioTrack = (n: number, assetId: string, extra: Partial<Track> = {}): Tra
       {
         id: id(30 + n),
         kind: "audio",
-        range: { in: t(0), out: t(120) },
+        range: { in: t(0), out: t(frames) },
         source: { kind: "asset", assetId },
         sourceIn: t(0),
         gainMilliDecibels: 0,
@@ -34,7 +39,8 @@ const audioTrack = (n: number, assetId: string, extra: Partial<Track> = {}): Tra
     ...extra,
   }) as Track;
 
-const project = (depthDb: number, voice = VOICE): Project => ({
+// 3 s keeps music alone on both sides of the 1-2 s voice; note-only tests need just 2 s.
+const project = (depthDb: number, voice = VOICE, frames = 90): Project => ({
   id: id(99),
   name: "P",
   assets: [
@@ -51,7 +57,7 @@ const project = (depthDb: number, voice = VOICE): Project => ({
       height: 90,
       audioSampleRate: 48_000,
       tracks: [
-        audioTrack(1, MUSIC, {
+        audioTrack(1, MUSIC, frames, {
           ducking: {
             sidechainTrackIds: [id(22)],
             depthMilliDecibels: -depthDb * 1000,
@@ -59,7 +65,7 @@ const project = (depthDb: number, voice = VOICE): Project => ({
             releaseMs: 250,
           },
         }),
-        audioTrack(2, voice),
+        audioTrack(2, voice, frames),
       ],
     },
   ],
@@ -112,7 +118,7 @@ test("a quiet voice dips the music by the asked depth, within 2 dB, with no note
 }, 60_000);
 
 test("no speech over the music is a note, not an error", async () => {
-  const result = await render(project(14, SILENCE), id(10), {
+  const result = await render(project(14, SILENCE, 60), id(10), {
     quality: "draft",
     outPath: join(dir, "silent.mp4"),
     toolsDir,
@@ -130,7 +136,7 @@ test("an unreadable ducking tap is a note, not an error", async () => {
       for (const arg of args) if (arg.endsWith(".f32")) rmSync(arg, { force: true });
   });
   try {
-    const result = await render(project(14), id(10), {
+    const result = await render(project(14, VOICE, 60), id(10), {
       quality: "draft",
       outPath: join(dir, "untapped.mp4"),
       toolsDir,
