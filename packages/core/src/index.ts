@@ -57,14 +57,8 @@ export {
 } from "./media";
 export type { OverlayItem } from "./draw";
 export { captionBox, captionLookFor, drawGraphicsFrame } from "./draw";
-export type { CaptionLook, CaptionLookOverride, CaptionWordState } from "./caption-style";
-export {
-  activeCaptionWord,
-  captionLookSchema,
-  captionStateKey,
-  captionWordStates,
-  DEFAULT_CAPTION_LOOK,
-} from "./caption-style";
+export type { CaptionLook } from "./caption-style";
+export { captionStateKey } from "./caption-style";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
 export type { Fit, Focus } from "./render-video";
 export { FITS } from "./render-video";
@@ -107,29 +101,14 @@ export {
   parseCube,
   writeCube,
 } from "./lut";
-export type {
-  Candidate,
-  CutCandidate,
-  CutItem,
-  FillerRange,
-  SpeechSnapPlan,
-  SpeechWord,
-  TranscriptWord,
-} from "./transcript-cuts";
+export type { CutItem, SpeechWord, TranscriptWord } from "./transcript-cuts";
 export {
-  LONG_PAUSE_US,
-  alignScriptTokens,
   cutCandidates,
   cutItemFrame,
   cutItemSourceFrame,
   detectFillerRanges,
   findCandidates,
-  findPauses,
-  findRetakes,
-  frameForSpeechTime,
-  normalizeToken,
   planSpeechSnap,
-  speechBoundaryAt,
   summarizeFillers,
   toSpeechWords,
 } from "./transcript-cuts";

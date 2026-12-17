@@ -6,7 +6,7 @@ import type { CaptionItem } from "./timeline";
 import { TYPE_ROLES } from "./type-scale";
 
 const PALETTE_COLOURS = ["bg", "surface", "ink", "sub", "accent", "accent2"] as const;
-export type PaletteColour = (typeof PALETTE_COLOURS)[number];
+type PaletteColour = (typeof PALETTE_COLOURS)[number];
 
 const colourRef = z
   .string()
@@ -107,7 +107,7 @@ const progress = (rel: number, start: number, length: number) =>
   length <= 0 ? 1 : Math.min(1, Math.max(0, (rel - start) / length));
 
 // Words up to relFrame are spoken; the last spoken one is active until endFrame + hold.
-// Word starts never go backwards (timeline.ts), so the scan stops at the first upcoming word.
+// Word starts never go backwards (timeline-check.ts), so the scan stops at the first upcoming word.
 export function activeCaptionWord(
   words: readonly TimedWord[],
   relFrame: number,
