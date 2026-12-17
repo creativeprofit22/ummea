@@ -244,6 +244,33 @@ describe("journal", () => {
     expect(userVersion(path)).toBe(4);
   });
 
+  test("undo of a corrupt entry names the entry", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-journal-"));
+    temps.push(dir);
+    const path = join(dir, "ummea.db");
+    const j = journal(path);
+    j.createProject(project());
+    const { seq } = j.apply(PROJECT, {
+      baseRevision: 0,
+      commands: rename("A"),
+      actor: "user",
+      label: "A",
+    });
+    const db = new Database(path);
+    db.run("UPDATE entries SET inverse = '{}' WHERE seq = ?", [seq]);
+    db.close();
+
+    let error: unknown;
+    try {
+      j.undo(PROJECT, 1);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(JournalError);
+    expect((error as JournalError).code).toBe("corrupt_entry");
+    expect((error as JournalError).message).toContain(`Journal entry ${seq} is unreadable`);
+  });
+
   test("listProjects returns the most recently opened first, with folder and name", async () => {
     const j = journal();
     j.createProject(project(), "C:/p/demo");

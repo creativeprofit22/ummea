@@ -7,6 +7,7 @@ import {
   type Command,
   type Project,
 } from "@ummea/core";
+import { z } from "zod";
 
 export type Actor = "user" | "agent";
 
@@ -48,7 +49,8 @@ export class JournalError extends Error {
     | "nothing_to_undo"
     | "nothing_to_redo"
     | "unknown_run"
-    | "empty";
+    | "empty"
+    | "corrupt_entry";
 
   constructor(code: JournalError["code"], message: string) {
     super(message);
@@ -209,10 +211,21 @@ export function openJournal(path: string): Journal {
     return { project, revision };
   };
 
-  const commands = (json: string): Command[] => {
-    const list: unknown = JSON.parse(json);
-    if (!Array.isArray(list)) throw new Error("Journal entry is not a command list");
-    return list.map((command) => commandSchema.parse(command));
+  const commands = (json: string, seq: number): Command[] => {
+    const corrupt = (detail: string) =>
+      new JournalError("corrupt_entry", `Journal entry ${seq} is unreadable: ${detail}`);
+    let list: unknown;
+    try {
+      list = JSON.parse(json);
+    } catch (error) {
+      throw corrupt(error instanceof Error ? error.message : String(error));
+    }
+    if (!Array.isArray(list)) throw corrupt("not a command list");
+    return list.map((command) => {
+      const parsed = commandSchema.safeParse(command);
+      if (!parsed.success) throw corrupt(z.prettifyError(parsed.error));
+      return parsed.data;
+    });
   };
 
   // Undoes active entries newest first, down to and including `fromSeq`, as one redo group.
@@ -223,7 +236,7 @@ export function openJournal(path: string): Journal {
       )
       .all(projectId, fromSeq);
     for (const row of rows) {
-      project = applyCommands(project, commands(row.inverse)).project;
+      project = applyCommands(project, commands(row.inverse, row.seq)).project;
       markUndone.run(fromSeq, row.seq);
     }
     return project;
@@ -345,7 +358,7 @@ export function openJournal(path: string): Journal {
             .all(projectId, group);
           let project = base.project;
           for (const row of rows) {
-            project = applyCommands(project, commands(row.forward)).project;
+            project = applyCommands(project, commands(row.forward, row.seq)).project;
             markRedone.run(row.seq);
           }
           return save(projectId, project, base.revision + 1);
