@@ -44,7 +44,7 @@ Recorded 2026-12-14 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts r
 
 - Script: `bun scripts/audio-analysis-bench.ts` reads the same 3-minute song as the stretch bench (`.gg/tmp/stretch-bench/song.wav`, built the same way if missing) and times `analyseMusic`: one FFmpeg decode to mono f32 at 44.1 kHz and 22.05 kHz, then key and tempo (first 120 s), SuperFlux onsets and Foote sections in TypeScript, one thread. Prints `BENCH analysisMs=`.
 - Baseline (`--ffmpeg`): the same two-output decode alone, so the gap is the analysis cost.
-- The result is cached per source digest (`music-tone-v1-superflux-v1-foote-v1.json`), so this is paid once per source.
+- The result is cached per source digest (`music-tone-v1-superflux-v1-foote-v1-music-v1-ffmpeg-<build>.json`, keyed by detector, pipeline and FFmpeg build versions), so this is paid once per source.
 - The synthetic song reads as noise (its pink-noise bed keeps the spectral-peak share under 0.4), so its key and tempo steps stop early; onsets and sections run in full.
 - supa recorded no speed number for its Rust `audio-analysis` crate, so there is no Rust comparison.
 
@@ -80,7 +80,7 @@ Recorded 2026-12-14 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts r
 
 - Script: `bun scripts/beats-bench.ts --device cpu|cuda` reads the 3-minute song from the stretch bench (`.gg/tmp/stretch-bench/song.wav`) and times `detectBeats`: one FFmpeg decode to a 22.05 kHz mono 16-bit WAV, then the pinned `supa-beat-detect` runner (Beat This! final0, models loaded every run as in the app). Prints `BENCH beatsMs=`.
 - CUDA uses the pack from `bun scripts/bootstrap-beats.ts --cuda`; the app falls back to CPU without it.
-- Cached per source digest (`beats-rs-1.1.0.json`), so this is paid once per source; CPU and CUDA give the same beats (supa's parity runs), so the device is not in the key.
+- Cached per source digest (`beats-rs-1.1.0-<runner hash>.json`), so this is paid once per source; CPU and CUDA give the same beats (supa's parity runs), so the device is not in the key.
 - Both devices found 361 beats at 120 BPM on this song.
 
 ```text
