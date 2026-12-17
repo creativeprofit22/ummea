@@ -1,21 +1,21 @@
 import { z } from "zod";
-import { gcd } from "./time";
+import { isReducedRate, RATE_NOT_REDUCED } from "./time";
 
-const positiveInt = z.int().positive();
-const nonNegativeInt = z.int().nonnegative();
+export const positiveInt = z.int().positive();
+export const nonNegativeInt = z.int().nonnegative();
 
 export const frameRateSchema = z
   .object({ numerator: positiveInt, denominator: positiveInt })
   .strict()
-  .refine((rate) => gcd(rate.numerator, rate.denominator) === 1, {
-    message: "Frame rate must be reduced",
+  .refine((rate) => isReducedRate(rate.numerator, rate.denominator), {
+    message: RATE_NOT_REDUCED,
   });
 
 export const rationalTimeSchema = z
   .object({ value: nonNegativeInt, rateNumerator: positiveInt, rateDenominator: positiveInt })
   .strict()
-  .refine((time) => gcd(time.rateNumerator, time.rateDenominator) === 1, {
-    message: "Rational time rate must be reduced",
+  .refine((time) => isReducedRate(time.rateNumerator, time.rateDenominator), {
+    message: RATE_NOT_REDUCED,
   });
 
 export const frameRangeSchema = z

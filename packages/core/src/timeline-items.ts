@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { captionLookOverrideSchema } from "./caption-style";
 import { EASING_HELP } from "./motion";
-import { frameRangeSchema, rationalTimeSchema } from "./time-schema";
+import { frameRangeSchema, nonNegativeInt, rationalTimeSchema } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
 
 export const int = z.int();
@@ -9,7 +9,6 @@ export const AUDIO_TIME_RATIO_MIN = 0.1;
 export const AUDIO_TIME_RATIO_MAX = 10;
 export const ITEM_GAIN_DB_MIN = -96;
 export const ITEM_GAIN_DB_MAX = 24;
-export const nonNegativeInt = z.int().nonnegative();
 export const name = z.string().trim().min(1).max(200);
 const colorSchema = z
   .string()

@@ -31,6 +31,12 @@ class TimeError extends Error {
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
+export const RATE_NOT_REDUCED = "Frame rate must be reduced to lowest terms";
+
+export function isReducedRate(numerator: number, denominator: number): boolean {
+  return gcd(numerator, denominator) === 1;
+}
+
 export function gcd(left: number, right: number): number {
   let a = Math.abs(left);
   let b = Math.abs(right);
@@ -135,8 +141,8 @@ export function createFrameRate(numerator: number, denominator: number): FrameRa
 
 function requireReducedRate(rate: FrameRate): void {
   requirePositiveRate(rate.numerator, rate.denominator);
-  if (gcd(rate.numerator, rate.denominator) !== 1) {
-    throw new TimeError("invalid_time", "Rate must be reduced");
+  if (!isReducedRate(rate.numerator, rate.denominator)) {
+    throw new TimeError("invalid_time", RATE_NOT_REDUCED);
   }
 }
 

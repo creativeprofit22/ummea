@@ -1,9 +1,12 @@
 import { z } from "zod";
-import { frameRangeSchema, rationalTimeSchema } from "./time-schema";
+import { frameRangeSchema, nonNegativeInt, positiveInt, rationalTimeSchema } from "./time-schema";
 import { assetSchema } from "./timeline-items";
 import { timelineItemSchema, trackSchema, transitionSchema } from "./timeline";
 
-const index = z.int().nonnegative();
+const index = nonNegativeInt;
+
+export const setTargetSchema = z.enum(["project", "sequence", "track", "item"]);
+export type SetTarget = z.infer<typeof setTargetSchema>;
 
 export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("addAsset"), asset: assetSchema, index: index.optional() }).strict(),
@@ -29,7 +32,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       itemId: z.uuid(),
       toTrackId: z.uuid(),
       toIndex: index,
-      start: z.int().nonnegative(),
+      start: nonNegativeInt,
     })
     .strict(),
   z
@@ -56,7 +59,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("setProperty"),
-      target: z.enum(["project", "sequence", "track", "item"]),
+      target: setTargetSchema,
       id: z.uuid(),
       key: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/, "Property key must be a plain name"),
       value: z.unknown().optional(),
@@ -67,7 +70,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       type: z.literal("splitItem"),
       sequenceId: z.uuid(),
       itemId: z.uuid(),
-      frame: z.int().positive().describe("Sequence frame to cut at, inside the item"),
+      frame: positiveInt.describe("Sequence frame to cut at, inside the item"),
       newItemId: z
         .uuid()
         .optional()
@@ -83,8 +86,8 @@ export const commandSchema = z.discriminatedUnion("type", [
         .min(1)
         .refine((ids) => new Set(ids).size === ids.length, "trackIds must not repeat")
         .describe("Tracks to cut; later items on them move left, other tracks stay"),
-      startFrame: z.int().nonnegative().describe("First sequence frame removed"),
-      endFrame: z.int().positive().describe("First sequence frame kept (half-open range)"),
+      startFrame: nonNegativeInt.describe("First sequence frame removed"),
+      endFrame: positiveInt.describe("First sequence frame kept (half-open range)"),
     })
     .strict()
     .refine((c) => c.endFrame > c.startFrame, {

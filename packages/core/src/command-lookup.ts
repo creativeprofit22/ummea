@@ -1,4 +1,5 @@
 import { CommandError, type CommandErrorCode } from "./command-error";
+import type { SetTarget } from "./command-schema";
 import type { Project, Sequence, Track, Transition } from "./timeline";
 import { hasTransitions } from "./timeline-items";
 
@@ -39,7 +40,7 @@ export function checkIndex(index: number, length: number): void {
 
 export function findTarget(
   project: Project,
-  target: "project" | "sequence" | "track" | "item",
+  target: SetTarget,
   id: string,
 ): Record<string, unknown> {
   if (target === "project") {

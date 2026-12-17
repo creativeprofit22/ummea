@@ -6,13 +6,12 @@ import {
   int,
   itemAssetId,
   name,
-  nonNegativeInt,
   sourceFrames,
   TRANSFORM_PROPERTIES,
   timelineItemSchema,
 } from "./timeline-items";
 import { transitionsField } from "./timeline-transitions";
-import { frameRateSchema } from "./time-schema";
+import { frameRateSchema, nonNegativeInt } from "./time-schema";
 
 export type {
   CaptionItem,
