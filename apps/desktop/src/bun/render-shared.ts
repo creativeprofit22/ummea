@@ -1,5 +1,5 @@
 // Options and helpers shared by the render modules.
-import type { MotionBlur, ReadonlyStylePreset, RenderQuality } from "@ummea/core";
+import type { DeliveryFrame, MotionBlur, ReadonlyStylePreset, RenderQuality } from "@ummea/core";
 import type { Log } from "./ffmpeg";
 
 export const STALL_MS = 60_000;
@@ -18,6 +18,8 @@ export type RenderOptions = {
   // Grade LUTs (<cacheDir>/luts) and stretched sound (<cacheDir>/stretch) are cached here;
   // required when the grade is not neutral or an item is pitch-shifted or time-stretched.
   cacheDir?: string;
+  // Export at a delivery aspect instead of the sequence size.
+  frame?: DeliveryFrame;
 };
 
 export const ms = (started: number) => Math.round(performance.now() - started);

@@ -2,11 +2,14 @@
 // voice, ducked music, two graphics, a caption)
 // rendered as draft or export; blur is forced off unless --blur (the product export default) is passed;
 // --grade adds a fixed colour grade (one lut3d per video chain); --captions swaps the caption for
-// word-timed karaoke cues (two lifted keywords) over frames 600-900. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
+// word-timed karaoke cues (two lifted keywords) over frames 600-900; --aspect 9:16 makes the source and
+// sequence 1920x1080 and exports at that aspect, cropped around the centre. Prints BENCH renderMs=.
+// Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   applyCommands,
+  ASPECT_PRESETS,
   captionCommands,
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
@@ -15,6 +18,7 @@ import {
   punchInCommands,
   resolveStylePreset,
   settingsSchema,
+  type Aspect,
   type Command,
   type Project,
 } from "../packages/core/src/index";
@@ -34,6 +38,12 @@ const style = process.argv.includes("--grade")
     })
   : DEFAULT_STYLE_PRESET;
 const captions = process.argv.includes("--captions");
+const aspect = process.argv.includes("--aspect")
+  ? (process.argv[process.argv.indexOf("--aspect") + 1] as Aspect)
+  : null;
+if (aspect && !(aspect in ASPECT_PRESETS)) throw new Error("--aspect 16:9|9:16|1:1|4:5");
+// The source and sequence are landscape when exporting to an aspect, portrait otherwise.
+const [srcW, srcH] = aspect ? [1920, 1080] : [1080, 1920];
 const ROOT = resolve(import.meta.dir, "..");
 const toolsDir = join(ROOT, ".gg/tools");
 const dir = join(ROOT, ".gg/tmp/render-bench");
@@ -43,7 +53,7 @@ const FRAMES = SECONDS * 30;
 const HALF = FRAMES / 2;
 
 const files = {
-  video: join(dir, "video.mp4"),
+  video: join(dir, aspect ? "video-16x9.mp4" : "video.mp4"),
   voice: join(dir, "voice.wav"),
   music: join(dir, "music.wav"),
 };
@@ -56,7 +66,7 @@ async function fixtures(ffmpeg: string) {
     await runFfmpeg(ffmpeg, [...args, "-y", out], { label: `fixture ${out}`, log });
   };
   await make(files.video, [
-    ...lavfi(`testsrc2=s=1080x1920:r=30:d=${SECONDS}`),
+    ...lavfi(`testsrc2=s=${srcW}x${srcH}:r=30:d=${SECONDS}`),
     "-c:v",
     "libx264",
     "-preset",
@@ -120,8 +130,8 @@ const unkeyed: Project = {
       id: id(10),
       name: "Bench",
       rate: { numerator: 30, denominator: 1 },
-      width: 1080,
-      height: 1920,
+      width: srcW,
+      height: srcH,
       audioSampleRate: 48_000,
       tracks: [
         {
@@ -253,7 +263,8 @@ await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
 if (quality === "export")
   await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
-const outPath = join(dir, `out-${quality}${captions ? "-captions" : ""}.mp4`);
+const aspectTag = aspect ? `-${aspect.replace(":", "x")}` : "";
+const outPath = join(dir, `out-${quality}${captions ? "-captions" : ""}${aspectTag}.mp4`);
 const result = await render(project, id(10), {
   quality,
   outPath,
@@ -262,6 +273,9 @@ const result = await render(project, id(10), {
   motionBlur,
   style,
   cacheDir: join(dir, "cache"),
+  ...(aspect
+    ? { frame: { aspect, fit: "crop" as const, focus: { xPermille: 500, yPermille: 500 } } }
+    : {}),
 });
 console.log(`BENCH renderMs=${result.ms}`);
 

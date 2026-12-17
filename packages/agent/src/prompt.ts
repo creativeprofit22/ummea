@@ -51,6 +51,7 @@ const ASKING = [
 const FINISHING = [
   "## Finishing",
   "- Keep going stage by stage until the brief is done.",
+  "- When the user wants the final file, export it with export_video (aspect and focus for other formats).",
   "- End with a short summary: what changed, the draft path and its measurements, and what is unverified. Never end with a question.",
 ].join("\n");
 

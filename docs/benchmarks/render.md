@@ -8,7 +8,7 @@ Recorded 2026-12-13 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts r
 - Script: `bun scripts/render-bench.ts --quality draft|export [--blur]` (without `--blur` the script forces motion blur off, so the `export` row is export minus blur; `--blur` uses the style's blur, which is what a real export renders by default) builds its fixtures once in git-ignored `.gg/tmp/render-bench/` (outside the timing) and prints `BENCH renderMs=` from `render()`: asset probes, loudness pass 1 and the one-pass render.
 - Timeline: 60 s, 1080x1920, 30 fps. One testsrc2 video, a speech-like voice track (220 Hz tone, 1.2 s on, 0.8 s off), pink-noise music at -6 dB ducked 9 dB under the voice, two graphics items (title box with text, a yellow bar) and one caption, piped in as raw RGBA up to frame 900.
 - Draft: 540x960, libx264 ultrafast. Export: 1080x1920, encoder picked by the startup probe (warmed before timing): `h264_nvenc@7.1` on this PC.
-- Export is not reachable from the app yet (planned in DELIVER-1); these export rows time the path the bench and tests call directly.
+- At the time, export was not reachable from the app; DELIVER-1 added the agent's `export_video` tool on this same `render(..., "export")` path.
 - Both renders ran at below-normal priority with FFmpeg capped at 6 threads (cores / 2), one render at a time.
 
 ## Result
@@ -395,4 +395,34 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 11 runs re-done because the machine was busy.
+```
+
+## DELIVER-1: export at 9:16 from a 16:9 timeline
+
+[`export.json`](../../.gg/bench/export.json) compares the plain `export` candidate (the 60 s 1080x1920 fixture above, rendered at its own size) with `export-9x16`: the same timeline built on a 1920x1080 source and sequence (`render-bench.ts --aspect 9:16`), exported at the 9:16 preset with a centred focus crop. Recorded 2026-12-16 on the same machine. Output as printed:
+
+```text
+**export-9x16 and export score the same on renderMs: any difference is under 24% (sure).**
+
+🟢 = export-9x16 better · ⚪ = about even · 🔴 = export-9x16 worse · ❔ = not sure. "67% less" means export-9x16 needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | export-9x16 | vs export |
+|---|---|---|
+| All items (tested) | 58 s | ⚪ about even |
+| timeline-60s-16x9-to-9x16 | 58 s | ⚪ about even (export 57 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | export | export-9x16 |
+|---|---|---|
+| Wall time | 57 s | 58 s |
+| CPU time | 221 s | 230 s |
+| Peak memory | 2,918 MB | 2,955 MB |
+
+Stopped after 10 of 10 runs.
+7 runs re-done because the machine was busy.
 ```

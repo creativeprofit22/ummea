@@ -25,6 +25,7 @@ import { guarded } from "./agent-tools";
 import { beatRunnerFor } from "./beats";
 import { createDraftRenderer } from "./draft-render";
 import { createEditTools } from "./edit-tools";
+import { createExportTool } from "./export-tools";
 import { createViewFramesTool } from "./frame-tools";
 import { createSoundTools } from "./sound-tools";
 import { toolsFor } from "./ffmpeg";
@@ -294,5 +295,6 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     ...soundTools,
     edits.undo,
     renderDraft,
+    createExportTool(ctx, { load, styleOf }),
   ];
 }

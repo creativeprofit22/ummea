@@ -59,6 +59,10 @@ describe("video agent prompt", () => {
     expect(VIDEO_AGENT_PROMPT).toContain("voiceCleanup");
   });
 
+  it("names the export tool when finishing", () => {
+    expect(section("Finishing")).toContain("export_video");
+  });
+
   it("is frozen", () => {
     expect(VIDEO_AGENT_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}|\$\{/);
   });

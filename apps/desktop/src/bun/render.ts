@@ -135,6 +135,7 @@ const planFor = (
     loudness: style.mix,
     grade,
     ...(stretched ? { stretched } : {}),
+    ...(options.frame ? { frame: options.frame } : {}),
   });
 
 async function encodeOnce(

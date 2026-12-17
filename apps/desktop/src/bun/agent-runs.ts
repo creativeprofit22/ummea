@@ -86,7 +86,14 @@ export function createRunManager(options: RunManagerOptions): RunManager {
       const runId = crypto.randomUUID();
       const controller = new AbortController();
       const ctx = options.toolsContext;
-      const tools = createVideoTools({ ...ctx, journal, projectId, runId, log });
+      const tools = createVideoTools({
+        ...ctx,
+        journal,
+        projectId,
+        runId,
+        log,
+        projectFolder: folder,
+      });
       // No `ask`: ask-tier tools are denied with the policy's own text until the app can ask.
       const policy = createPolicy({
         tools,

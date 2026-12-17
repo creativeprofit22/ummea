@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "export", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export"] },
+    { "name": "export-9x16", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --aspect 9:16"] }
+  ],
+  "items": ["timeline-60s-16x9-to-9x16"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

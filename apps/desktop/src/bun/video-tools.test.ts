@@ -1,5 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -18,6 +26,7 @@ import {
 } from "@ummea/agent/testing";
 import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
 import type { Runner } from "./analyse";
+import * as ffmpeg from "./ffmpeg";
 import { runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { CACHE_FILES, sourceDigest } from "./media-cache";
@@ -329,6 +338,7 @@ describe("video tools", () => {
       score_tones: "auto",
       undo: "auto",
       render_draft: "auto",
+      export_video: "auto",
     });
     for (const tool of tools) expect(tool.parameters.def.type).toBe("object");
   });
@@ -842,16 +852,71 @@ describe("video tools", () => {
     journal.close();
   });
 
+  test("export_video writes the MP4 and its captions beside it, never overwriting", async () => {
+    const folder = join(dir, "export-project");
+    const { call, journal } = setup({ projectFolder: folder });
+    const choose = spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
+      encoder: "libx264",
+      build: DEFAULT_BUILD,
+      tools: await resolveTools(DEFAULT_BUILD, toolsDir),
+      results: [],
+    });
+    try {
+      expect((await call("edit_timeline", { commands: placeClip() })).isError).toBeUndefined();
+      const bare = await call("export_video", { name: "plain" });
+      expect(bare.content).toStartWith(
+        `Exported ${join(folder, "exports", "plain.mp4")}, 160x90, 1 s, libx264`,
+      );
+      expect(bare.content).not.toContain("Captions");
+      expect(existsSync(join(folder, "exports", "plain.srt"))).toBe(false);
+      const captions: Command[] = [
+        {
+          type: "addTrack",
+          sequenceId: SEQ,
+          index: 2,
+          track: { id: id(22), kind: "caption", items: [] },
+        },
+        {
+          type: "addItem",
+          sequenceId: SEQ,
+          trackId: id(22),
+          index: 0,
+          item: {
+            id: id(32),
+            kind: "caption",
+            range: { in: t(3), out: t(27) },
+            text: "Hello there.",
+          },
+        },
+      ];
+      expect((await call("edit_timeline", { commands: captions })).isError).toBeUndefined();
+      // An earlier export already holds the default name, so this one takes -2 and leaves it be.
+      const earlier = join(folder, "exports", "Demo-160x90.mp4");
+      writeFileSync(earlier, "earlier");
+      const result = await call("export_video", {});
+      const mp4 = join(folder, "exports", "Demo-160x90-2.mp4");
+      const srt = join(folder, "exports", "Demo-160x90-2.srt");
+      expect(result.content).toStartWith(`Exported ${mp4}`);
+      expect(result.content).toContain(`Captions: ${srt}.`);
+      expect(readFileSync(srt, "utf8")).toBe("1\n00:00:00,100 --> 00:00:00,900\nHello there.\n");
+      expect(readFileSync(earlier, "utf8")).toBe("earlier");
+    } finally {
+      choose.mockRestore();
+      journal.close();
+    }
+  }, 30_000);
+
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(14);
+    expect(listed.map((tool) => tool.name)).toHaveLength(15);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
     // AUDIO-5's place_sounds and score_tones (25,654 measured, next 500 up), to 27,000 for PROJECT-1's
-    // import_media and asset commands (26,785 measured; owner's calls).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(27_000);
+    // import_media and asset commands (26,785 measured; owner's calls), to 28,000 for DELIVER-1's
+    // export_video (27,502 measured, next 500 up).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(28_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

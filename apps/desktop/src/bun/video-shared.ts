@@ -20,6 +20,8 @@ export interface VideoToolsContext {
   readonly log: Log;
   readonly style?: ReadonlyStylePreset;
   readonly maxImagesPerRun?: number;
+  // The project's own folder; exports go in its exports/ subfolder (else under appDataDir).
+  readonly projectFolder?: string | null;
   // Test seam: replaces FFmpeg for frame grabs and analysis.
   readonly run?: Runner;
 }
