@@ -238,6 +238,8 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
   // Applies the layout as one undo step, then prepares and measures each processed sound.
   const applyAndMeasure = async (
     label: string,
+    // The revision the sequence was read at, so an edit made meanwhile fails as stale.
+    baseRevision: number,
     sequence: Sequence,
     trackId: string,
     placements: SoundPlacement[],
@@ -259,9 +261,8 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         `${placements.length - cues.length} cues dropped (past f${end}, or within a frame of another).`,
       );
     const commands = soundCommands(sequence, trackId, cues);
-    const base = load();
     const done = ctx.journal.apply(ctx.projectId, {
-      baseRevision: base.revision,
+      baseRevision,
       commands,
       actor: "agent",
       runId: ctx.runId,
@@ -420,7 +421,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     journaled: true,
     execute: (args, { signal }) =>
       guarded(async () => {
-        const { project } = load();
+        const { project, revision } = load();
         const sequence = resolveSequence(project, args.sequenceId);
         audioTrack(sequence, args.trackId);
         if (args.snap && !args.musicItemId)
@@ -470,6 +471,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         });
         return applyAndMeasure(
           "place_sounds",
+          revision,
           sequence,
           args.trackId,
           placements,
@@ -500,7 +502,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     journaled: true,
     execute: (args, { signal }) =>
       guarded(async () => {
-        const { project } = load();
+        const { project, revision } = load();
         const sequence = resolveSequence(project, args.sequenceId);
         audioTrack(sequence, args.trackId);
         const notes: string[] = [];
@@ -565,6 +567,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
           return `Nothing placed: no free beat in f${from}-f${Number.isFinite(to) ? to : "end"} (${song.frames.beats.length} beats in the song item).${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
         return applyAndMeasure(
           "score_tones",
+          revision,
           sequence,
           args.trackId,
           placements,

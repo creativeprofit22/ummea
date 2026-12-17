@@ -11,7 +11,7 @@ import {
   type ToneReading,
 } from "@ummea/core";
 import { CHANNELS, RATE, dMinorPad, firstSeconds } from "@ummea/core/test-signals";
-import { openJournal } from "./journal";
+import { openJournal, type Journal } from "./journal";
 import { CACHE_FILES, analyseMedia, sourceDigest } from "./media-cache";
 import { floatWav } from "./render-stretch";
 import { resolveTools } from "./toolchain";
@@ -103,7 +103,7 @@ function startProject(): Project {
   };
 }
 
-async function setup(keyConfidence = 0.9) {
+async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j) {
   const journal = openJournal(":memory:");
   journal.createProject(startProject());
   const work = mkdtempSync(join(dir, "run-"));
@@ -131,7 +131,7 @@ async function setup(keyConfidence = 0.9) {
     }),
   );
   const tools = createVideoTools({
-    journal,
+    journal: wrap(journal),
     projectId: PROJECT,
     runId: "run-1",
     appDataDir: work,
@@ -223,6 +223,37 @@ describe("place_sounds", () => {
     const undone = await call("undo", {});
     expect(undone.content).toStartWith("Undid 1 step.");
     expect(fx()).toEqual([]);
+    journal.close();
+  }, 30_000);
+
+  test("a user edit made during the analysis makes the placement stale, adding nothing", async () => {
+    let edited = false;
+    // The user renames the project right after the tool reads the timeline.
+    const { call, fx, journal } = await setup(0.9, (j) => ({
+      ...j,
+      load: (projectId) => {
+        const snapshot = j.load(projectId);
+        if (!edited) {
+          edited = true;
+          j.apply(projectId, {
+            baseRevision: snapshot.revision,
+            commands: [
+              { type: "setProperty", target: "project", id: PROJECT, key: "name", value: "Mine" },
+            ],
+            actor: "user",
+            label: "rename",
+          });
+        }
+        return snapshot;
+      },
+    }));
+    const out = await call("place_sounds", { ...base, sounds: [{ assetId: HIT, frame: 30 }] });
+    expect(out).toEqual({
+      content: "Project changed: expected revision 0, found 1. Reload and retry.",
+      isError: true,
+    });
+    expect(fx()).toEqual([]);
+    expect(journal.load(PROJECT).project.name).toBe("Mine");
     journal.close();
   }, 30_000);
 
