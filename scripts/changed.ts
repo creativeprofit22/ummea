@@ -9,9 +9,9 @@ const everything = (f: string) =>
   f === ".oxlintrc.json" ||
   f === ".oxfmtrc.json";
 
-// desktop imports @ummea/agent; scripts import apps/desktop/src/bun (toolchain, secrets).
+// desktop imports @ummea/agent; scripts import apps/desktop/src/bun and load packages/agent at runtime.
 const dependents: Record<string, string[]> = {
-  "packages/agent": ["apps/desktop"],
+  "packages/agent": ["apps/desktop", "scripts"],
   "apps/desktop": ["scripts"],
 };
 

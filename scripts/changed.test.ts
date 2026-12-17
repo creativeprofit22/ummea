@@ -72,16 +72,23 @@ test("the dependents map covers every real workspace edge", () => {
       }
     }
   }
-  for (const file of readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".ts"))) {
+  // Test files hold made-up example paths, not imports.
+  const sources = readdirSync(join(root, "scripts")).filter(
+    (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
+  );
+  for (const file of sources) {
     const text = readFileSync(join(root, "scripts", file), "utf8");
-    for (const m of text.matchAll(/from "\.\.\/(apps|packages)\/([^/"]+)\//g)) {
-      edges.push([`${m[1]}/${m[2]}`, "scripts"]);
+    // Static `from "../apps/..."` imports and runtime `load("packages/...")` paths.
+    for (const m of text.matchAll(/"(?:\.\.\/)?(apps|packages)\/([^/"]+)\//g)) {
+      const from = `${m[1]}/${m[2]}`;
+      if (dirs.includes(from)) edges.push([from, "scripts"]);
     }
   }
   const all = [...dirs, "scripts"];
   const checked = edges.filter(([from]) => from !== "packages/core");
   expect(checked).toContainEqual(["packages/agent", "apps/desktop"]);
   expect(checked).toContainEqual(["apps/desktop", "scripts"]);
+  expect(checked).toContainEqual(["packages/agent", "scripts"]);
   for (const [from, to] of checked) {
     expect(
       selectWorkspaces([`${from}/src/x.ts`], all, false),
