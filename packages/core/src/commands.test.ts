@@ -760,3 +760,48 @@ describe("command branches", () => {
     expect(applyCommands(cleared.project, cleared.inverse).project).toEqual(labelled);
   });
 });
+
+describe("assets", () => {
+  const extra = { id: id(50), name: "song", path: "song.wav", media: "audio" as const };
+
+  test("addAsset then undo restores the project", () => {
+    const { project: added, inverse } = applyCommand(project(), { type: "addAsset", asset: extra });
+    expect(added.assets.at(-1)).toEqual(extra);
+    expect(applyCommands(added, inverse).project).toEqual(project());
+  });
+
+  test("removeAsset of an unused asset undoes at the same index", () => {
+    const start = applyCommand(project(), { type: "addAsset", asset: extra, index: 0 }).project;
+    const { project: removed, inverse } = applyCommand(start, {
+      type: "removeAsset",
+      assetId: extra.id,
+    });
+    expect(removed.assets.map((a) => a.id)).toEqual([ASSET, LOGO]);
+    expect(inverse).toEqual([{ type: "addAsset", asset: extra, index: 0 }]);
+    expect(applyCommands(removed, inverse).project).toEqual(start);
+  });
+
+  test("removeAsset refuses an asset items still use, naming them", () => {
+    let error: unknown;
+    try {
+      applyCommand(project(), { type: "removeAsset", assetId: ASSET });
+    } catch (e) {
+      error = e;
+    }
+    expect((error as CommandError).code).toBe("asset_in_use");
+    expect((error as Error).message).toContain(`${CLIP}, ${SECOND}, ${SONG}`);
+    expect((error as Error).message).toContain("remove them first");
+  });
+
+  test("assets can't be replaced through setProperty", () => {
+    expect(() =>
+      applyCommand(project(), {
+        type: "setProperty",
+        target: "project",
+        id: id(99),
+        key: "assets",
+        value: [],
+      }),
+    ).toThrow(/cannot be set directly/);
+  });
+});

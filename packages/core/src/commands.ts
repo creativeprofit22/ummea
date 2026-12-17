@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sampleKeyframes } from "./keyframes";
 import { frameRangeSchema, rationalTimeSchema } from "./time-schema";
+import { assetSchema, itemAssetId } from "./timeline-items";
 import {
   projectSchema,
   sourceFrames,
@@ -18,6 +19,8 @@ import {
 const index = z.int().nonnegative();
 
 export const commandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("addAsset"), asset: assetSchema, index: index.optional() }).strict(),
+  z.object({ type: z.literal("removeAsset"), assetId: z.uuid() }).strict(),
   z
     .object({ type: z.literal("addTrack"), sequenceId: z.uuid(), index, track: trackSchema })
     .strict(),
@@ -112,6 +115,8 @@ export type CommandErrorCode =
   | "unknown_item"
   | "unknown_transition"
   | "unknown_project"
+  | "unknown_asset"
+  | "asset_in_use"
   | "bad_index"
   | "structural_key"
   | "invalid_project";
@@ -127,7 +132,7 @@ export class CommandError extends Error {
 }
 
 // These change shape or identity; dedicated commands handle them.
-const structuralKeys = new Set(["id", "kind", "tracks", "items", "range", "transitions"]);
+const structuralKeys = new Set(["id", "kind", "tracks", "items", "range", "transitions", "assets"]);
 
 function findSequence(project: Project, id: string): Sequence {
   const sequence = project.sequences.find((s) => s.id === id);
@@ -468,6 +473,31 @@ function rippleDelete(
 type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
 type Handler<T extends Command["type"]> = (draft: Project, command: Of<T>) => Command[];
 
+function addAsset(draft: Project, command: Of<"addAsset">): Command[] {
+  const at = command.index ?? draft.assets.length;
+  checkIndex(at, draft.assets.length);
+  draft.assets.splice(at, 0, command.asset);
+  return [{ type: "removeAsset", assetId: command.asset.id }];
+}
+
+function removeAsset(draft: Project, command: Of<"removeAsset">): Command[] {
+  const index = draft.assets.findIndex((a) => a.id === command.assetId);
+  if (index < 0) {
+    throw new CommandError("unknown_asset", `Asset ${command.assetId} does not exist`);
+  }
+  const users = draft.sequences.flatMap((s) =>
+    s.tracks.flatMap((t) => t.items.filter((item) => itemAssetId(item) === command.assetId)),
+  );
+  if (users.length > 0) {
+    throw new CommandError(
+      "asset_in_use",
+      `Asset ${command.assetId} is used by items ${users.map((i) => i.id).join(", ")}; remove them first`,
+    );
+  }
+  const [asset] = draft.assets.splice(index, 1);
+  return [{ type: "addAsset", asset: asset!, index }];
+}
+
 function addTrack(draft: Project, command: Of<"addTrack">): Command[] {
   const sequence = findSequence(draft, command.sequenceId);
   checkIndex(command.index, sequence.tracks.length);
@@ -599,6 +629,8 @@ function setProperty(draft: Project, command: Of<"setProperty">): Command[] {
 }
 
 const handlers: { [T in Command["type"]]: Handler<T> } = {
+  addAsset,
+  removeAsset,
   addTrack,
   removeTrack,
   addItem,
