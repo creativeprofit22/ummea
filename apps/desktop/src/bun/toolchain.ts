@@ -67,7 +67,16 @@ export const BUILDS: Record<FfmpegBuild, Build> = {
   },
 };
 
-const TAR = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+export const TAR = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+
+// Empties staging and unpacks zip (or only the given members) into it with Windows tar.
+export function extractArchive(zip: string, staging: string, members: string[] = []): void {
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
+  const tar = Bun.spawnSync([TAR, "-xf", zip, "-C", staging, ...members], { stderr: "pipe" });
+  if (tar.exitCode !== 0)
+    throw new ToolchainError("unpack_failed", `unpack failed: ${tar.stderr.toString().trim()}`);
+}
 
 // Streams so the ~110 MB archive and executables never sit in memory whole.
 export async function sha256File(path: string): Promise<string> {
@@ -205,11 +214,7 @@ export async function bootstrap(
   await fetchPinned(zip, build, options, `${build.id} archive`);
 
   const staging = join(toolsDir, `${build.id}.extract`);
-  rmSync(staging, { recursive: true, force: true });
-  mkdirSync(staging, { recursive: true });
-  const tar = Bun.spawnSync([TAR, "-xf", zip, "-C", staging], { stderr: "pipe" });
-  if (tar.exitCode !== 0)
-    throw new ToolchainError("unpack_failed", `unpack failed: ${tar.stderr.toString().trim()}`);
+  extractArchive(zip, staging);
   const top = readdirSync(staging);
   if (top.length !== 1)
     throw new ToolchainError("unpack_failed", `unexpected archive layout: ${top.join(", ")}`);

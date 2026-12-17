@@ -8,13 +8,13 @@ import { copyFileSync, linkSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   BEAT_RUNTIME,
+  extractArchive,
   fetchPinned,
   resolveBeatRunner,
   verifyPinned,
 } from "../apps/desktop/src/bun/toolchain";
 
 const TOOLS = resolve(import.meta.dir, "../.gg/tools");
-const TAR = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
 // supa beat-detect-runtime-manifest.json gpuPack.archives; member paths per BEAT_RUNTIME.cuda file.
 const ARCHIVES = [
@@ -68,13 +68,11 @@ async function download(target: string) {
     await fetchPinned(zip, archive, {}, zip);
     const members = names.filter((n) => archive.match.test(n));
     const staging = join(target, ".extract");
-    rmSync(staging, { recursive: true, force: true });
-    mkdirSync(staging, { recursive: true });
-    const tar = Bun.spawnSync(
-      [TAR, "-xf", zip, "-C", staging, ...members.map((n) => `${archive.dir}/${n}`)],
-      { stderr: "pipe" },
+    extractArchive(
+      zip,
+      staging,
+      members.map((n) => `${archive.dir}/${n}`),
     );
-    if (tar.exitCode !== 0) throw new Error(`unpack failed: ${tar.stderr.toString().trim()}`);
     for (const name of members) {
       rmSync(join(target, name), { force: true });
       renameSync(join(staging, archive.dir, name), join(target, name));
