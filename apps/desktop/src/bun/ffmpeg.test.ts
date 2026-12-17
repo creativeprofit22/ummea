@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Progress } from "@ummea/core";
+import { DEFAULT_BUILD, type Progress } from "@ummea/core";
 import {
   FfmpegError,
   chooseEncoder,
@@ -28,7 +28,7 @@ const encoderOptions = () => ({ settings: { encoder: "libx264" as const }, tools
 let firstChoice: ReturnType<typeof chooseEncoder>;
 
 beforeAll(async () => {
-  tools = await resolveTools("8.1.2", toolsDir);
+  tools = await resolveTools(DEFAULT_BUILD, toolsDir);
   dir = mkdtempSync(join(tmpdir(), "ummea-ffmpeg-"));
   fixture = join(dir, "-y fixture.mp4");
   resetEncoderChoice();

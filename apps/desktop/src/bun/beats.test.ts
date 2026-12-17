@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DEFAULT_BUILD } from "@ummea/core";
 import { CHANNELS, RATE, aMajorLoop120 } from "@ummea/core/test-signals";
 import type { Runner } from "./analyse";
 import { BeatError, detectBeats, tempoOf } from "./beats";
@@ -128,7 +129,7 @@ test.skipIf(!process.env.UMMEA_BEAT_REAL)(
       stereo.filter((_, i) => i % CHANNELS === c),
     );
     writeFileSync(source, floatWav(channels, RATE));
-    const tools = await resolveTools("8.1.2", toolsDir);
+    const tools = await resolveTools(DEFAULT_BUILD, toolsDir);
     const beats = await detectBeats(await resolveBeatRunner(toolsDir), tools.ffmpeg, source, {
       tmpDir: dir,
       device: "cpu",

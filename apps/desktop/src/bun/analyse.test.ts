@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { DEFAULT_BUILD } from "@ummea/core";
 import {
   analyseAudio,
   analyseVideo,
@@ -189,7 +190,7 @@ describe("frames with the pinned FFmpeg", () => {
   let source: string;
 
   beforeAll(async () => {
-    tools = await resolveTools("8.1.2", toolsDir);
+    tools = await resolveTools(DEFAULT_BUILD, toolsDir);
     dir = mkdtempSync(join(tmpdir(), "ummea-analyse-"));
     source = join(dir, "scenes.mp4");
     const scenes = ["testsrc2=", "color=c=red:", "smptebars="].flatMap((s) => [

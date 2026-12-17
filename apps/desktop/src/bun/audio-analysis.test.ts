@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DEFAULT_BUILD } from "@ummea/core";
 import { CHANNELS, RATE, aMajorLoop120 } from "@ummea/core/test-signals";
 import type { Runner } from "./analyse";
 import { analyseMusic } from "./audio-analysis";
@@ -16,7 +17,7 @@ let dir: string;
 let source: string;
 
 beforeAll(async () => {
-  tools = await resolveTools("8.1.2", toolsDir);
+  tools = await resolveTools(DEFAULT_BUILD, toolsDir);
   dir = mkdtempSync(join(tmpdir(), "ummea-music-"));
   source = join(dir, "a-major-120.wav");
   const stereo = aMajorLoop120();
