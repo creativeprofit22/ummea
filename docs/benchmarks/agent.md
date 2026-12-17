@@ -3,8 +3,8 @@
 Measured 2026-12-15 (AUDIO-5) by building the 13 video tools, calling the tool server's `tools/list`
 and taking `JSON.stringify` lengths in characters (names, descriptions and input schemas, as Claude
 Code receives them). These are sizes, not timings, so they don't go through `/bench`.
-`apps/desktop/src/bun/video-tools.test.ts` holds the ceilings: schemas at most 26,000 characters,
-prompt at most 6,000.
+`apps/desktop/src/bun/video-tools.test.ts` holds the ceilings (it now expects 16 tools): schemas at
+most 28,000 characters, prompt at most 6,000.
 
 ## Per request
 
@@ -123,7 +123,9 @@ the 100-frame cap checked on call), and the prompt line explains them. CAPTION-1
 AUDIO-2 raised it to 21,500, 23,000 and 23,500 as `edit_timeline` grew. AUDIO-4's `analyse_music`
 (480 characters with a short description) took the list to 23,673, so the ceiling rose to 24,000. AUDIO-5's `place_sounds` and `score_tones`
 (1,979 characters together) took it to 25,654; the owner chose two clear tools over squeezing
-them into the 327 characters left, and the ceiling rose to 26,000. `make_captions` (wiring the core
+them into the 327 characters left, and the ceiling rose to 26,000. PROJECT-1's `import_media` and
+asset commands took it to 26,785, so the owner raised it to 27,000; DELIVER-1's `export_video` took
+it to 27,502 and it rose to 28,000. `make_captions` (wiring the core
 caption rules to the agent) took the list to 27,826, under the 28,000 ceiling.
 
 ## How the schema got under the ceiling

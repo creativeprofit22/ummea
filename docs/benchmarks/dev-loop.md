@@ -15,7 +15,7 @@ Baseline for the dev loop, measured with `/bench` (`bun E:/Projects/benchmaxxxin
 - [`typecheck.json`](../../.gg/bench/typecheck.json): `bun run typecheck`, wall time. `incremental` is on, so this is a warm-cache typecheck.
 - [`edit-loop.json`](../../.gg/bench/edit-loop.json): `bun scripts/edit-timing.ts packages/core/src/index.ts` appends a comment to the file, times `bun run typecheck` then `bun test`, restores the file and prints `BENCH editLoopMs=` (plus `typecheckMs` and `testMs`).
 - [`flaky.json`](../../.gg/bench/flaky.json): `bun test` 30 times per side (as in `test.json`) with `onFailure "count"`, so failed runs are tallied instead of stopping the run. `minEffect` 0, `aaRepeats` 0 and `alpha` 0.001 keep it from stopping early, so the tally always covers 30 runs; the time verdict does not matter here.
-- `timeoutFactor` is 20 because, with bench's default of 5, a slow spinning-disk run went past the time limit and all three first runs ended with "No answer" (exit 1).
+- `timeoutFactor` is 20 in every config except `check.json` (bench's default of 5) because, with bench's default of 5, a slow spinning-disk run went past the time limit and all three first runs ended with "No answer" (exit 1).
 
 ## test
 
@@ -115,7 +115,7 @@ exit=0
 - Packages: `Checked 25 installs across 89 packages` before, `Checked 128 installs across 198 packages` after.
 - First install with the SDK (download, as Bun printed it): `101 packages installed [22.64s]`.
 - The test suite was already about 6 s before this change; the 204 ms reading above is out of date.
-- [`install.json`](../../.gg/bench/install.json): `bun install --frozen-lockfile` on a warm cache, wall time.
+- [`install.json`](../../.gg/bench/install.json): `bun install --frozen-lockfile` on a warm cache, wall time; `base` also passes `--minimum-release-age=172800`.
 
 ### test
 

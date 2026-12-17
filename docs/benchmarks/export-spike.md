@@ -1,6 +1,6 @@
 # Export spike: raw frames into FFmpeg (SPIKE-2)
 
-Recorded 2026-12-12. Throwaway spike: `scripts/spike-export.ts`, config `.gg/bench/export.json`. Both were retired on 2026-12-13 once the results moved into `packages/core/src/media.ts` and `apps/desktop/src/bun/ffmpeg.ts`; they live in git history.
+Recorded 2026-12-12. Throwaway spike: `scripts/spike-export.ts` and the spike's original `.gg/bench/export.json`. Both were retired on 2026-12-13 once the results moved into `packages/core/src/media.ts` and `apps/desktop/src/bun/ffmpeg.ts`; they live in git history. The `export.json` name was later reused for DELIVER-1's export bench; see [render.md](render.md#deliver-1-export-at-916-from-a-169-timeline).
 
 ## Setup
 
