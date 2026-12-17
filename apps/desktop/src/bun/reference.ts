@@ -133,7 +133,7 @@ const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0");
 // Unique sRGB colours sorted by packed value, with pixel counts and Lab.
 type Histogram = { rgb: Uint8Array; lab: Float64Array; counts: Float64Array; size: number };
 
-export function colourHistogram({ rgb, count }: Pixels): Histogram {
+function colourHistogram({ rgb, count }: Pixels): Histogram {
   const keys = new Uint32Array(count);
   for (let i = 0; i < count; i++)
     keys[i] = (rgb[i * 3]! << 16) | (rgb[i * 3 + 1]! << 8) | rgb[i * 3 + 2]!;
@@ -242,7 +242,7 @@ function bestCut(box: Box, m: Moments): [Box, Box] | null {
   return split;
 }
 
-export function wuBoxes(hist: Histogram, k: number): Lab[] {
+function wuBoxes(hist: Histogram, k: number): Lab[] {
   const m = wuMoments(hist);
   const boxes: Box[] = [[0, 32, 0, 32, 0, 32]];
   const variance = [boxVariance(boxes[0]!, m)];
