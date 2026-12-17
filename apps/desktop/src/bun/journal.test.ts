@@ -50,6 +50,15 @@ afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+function userVersion(path: string): number {
+  const db = new Database(path, { readonly: true });
+  try {
+    return db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+  } finally {
+    db.close();
+  }
+}
+
 function fresh(): Journal {
   const j = journal();
   j.createProject(project());
@@ -222,15 +231,17 @@ describe("journal", () => {
     temps.push(dir);
     const path = join(dir, "ummea.db");
     const first = openJournal(path);
-    expect(first.applied).toEqual([1, 2, 3, 4]);
     first.createProject(project());
     first.apply(PROJECT, { baseRevision: 0, commands: rename("Saved"), actor: "user", label: "A" });
     first.close();
+    expect(userVersion(path)).toBe(4);
 
-    const second = journal(path);
-    expect(second.applied).toEqual([]);
+    // Re-running migration 1 would fail on the existing tables, so a clean open proves none ran.
+    const second = openJournal(path);
     expect(second.load(PROJECT)).toEqual({ project: { ...project(), name: "Saved" }, revision: 1 });
     expect(second.undo(PROJECT, 1).project).toEqual(project());
+    second.close();
+    expect(userVersion(path)).toBe(4);
   });
 
   test("listProjects returns the most recently opened first, with folder and name", async () => {
@@ -263,13 +274,15 @@ describe("journal", () => {
     db.run("ALTER TABLE entries DROP COLUMN undo_group");
     db.run("PRAGMA user_version = 2");
     db.close();
-    const j = journal(path);
-    expect(j.applied).toEqual([3, 4]);
+    // Re-running migrations 1 or 2 would fail on the existing tables, so only 3 and 4 ran.
+    const j = openJournal(path);
     j.createProject(project());
     expect(j.listProjects(10)).toEqual([
       expect.objectContaining({ id: PROJECT }),
       { id: id(97), name: "Demo", folder: null, openedAt: null },
     ]);
+    j.close();
+    expect(userVersion(path)).toBe(4);
   });
 
   test("a journal from a newer app version throws", () => {

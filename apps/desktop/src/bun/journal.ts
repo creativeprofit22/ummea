@@ -109,7 +109,7 @@ CREATE INDEX projects_opened ON projects(opened_at);
   },
 ];
 
-function migrate(db: Database): number[] {
+function migrate(db: Database): void {
   const latest = migrations.at(-1)?.version ?? 0;
   const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
   if (current > latest) {
@@ -117,16 +117,13 @@ function migrate(db: Database): number[] {
       `Journal schema is version ${current}, but this app only knows up to ${latest}. Update the app.`,
     );
   }
-  const applied: number[] = [];
   for (const migration of migrations) {
     if (migration.version <= current) continue;
     db.transaction(() => {
       db.run(migration.sql);
       db.run(`PRAGMA user_version = ${migration.version}`);
     })();
-    applied.push(migration.version);
   }
-  return applied;
 }
 
 interface EntryRow {
@@ -136,8 +133,6 @@ interface EntryRow {
 }
 
 export interface Journal {
-  /** Migration versions applied by this open; empty when the file was already current. */
-  readonly applied: number[];
   createProject(project: Project, folder?: string): Snapshot;
   load(projectId: string): Snapshot;
   /** Stamps the open time and returns the project's folder (null for older projects). */
@@ -169,14 +164,13 @@ export interface Journal {
 
 export function openJournal(path: string): Journal {
   const db = new Database(path, { create: true, strict: true });
-  let applied: number[];
   try {
     db.run("PRAGMA journal_mode = WAL");
     // Edits are small and rare next to rendering, so durability wins.
     db.run("PRAGMA synchronous = FULL");
     db.run("PRAGMA busy_timeout = 5000");
     db.run("PRAGMA foreign_keys = ON");
-    applied = migrate(db);
+    migrate(db);
   } catch (error) {
     db.close();
     throw error;
@@ -256,8 +250,6 @@ export function openJournal(path: string): Journal {
   };
 
   return {
-    applied,
-
     createProject: (project, folder) =>
       db
         .transaction(() => {
