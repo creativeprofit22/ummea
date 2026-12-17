@@ -83,7 +83,6 @@ export class RenderPlanError extends Error {
 }
 
 type GraphicsInput = {
-  inputIndex: number;
   endFrame: number;
   items: OverlayItem[];
 };
@@ -533,7 +532,6 @@ function graphicsInput(
       "pipe:0",
     ],
     graphics: {
-      inputIndex: index,
       endFrame: Math.max(...overlays.map((o) => o.range.out.value)),
       items: overlays,
     },

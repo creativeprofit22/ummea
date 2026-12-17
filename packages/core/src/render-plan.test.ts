@@ -183,7 +183,7 @@ describe("video graph", () => {
       ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "540x960", "-r", "30/1", "-i", "pipe:0"],
     ]);
     expect(p.videoFilter.split(";")).toEqual(GOLDEN);
-    expect(p.graphics).toMatchObject({ inputIndex: 2, endFrame: 30 });
+    expect(p.graphics).toMatchObject({ endFrame: 30 });
     expect(p.audio).toBeNull();
     expect(p.measureArgs()).toBeNull();
   });
