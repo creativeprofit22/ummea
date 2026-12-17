@@ -70,11 +70,19 @@ type Drafting = { promise: Promise<Rendered>; controller: AbortController; waite
 
 // Render notes live beside the draft, so a reused draft still reports them.
 const notesPath = (draftPath: string) => draftPath.replace(/\.mp4$/, ".notes.json");
+// No notes file is normal (the render had none); any other failure is loud.
 function readNotes(draftPath: string): string[] {
+  const file = notesPath(draftPath);
   try {
-    return JSON.parse(readFileSync(notesPath(draftPath), "utf8")) as string[];
-  } catch {
-    return [];
+    return JSON.parse(readFileSync(file, "utf8")) as string[];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new Error(
+      `draft notes ${file}: ${error instanceof Error ? error.message : String(error)}`,
+      {
+        cause: error,
+      },
+    );
   }
 }
 

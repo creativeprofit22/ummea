@@ -200,3 +200,15 @@ test("every style group is in the draft name or baked into commands", () => {
     }
   }
 });
+
+test("a reused draft without notes reports none, and a corrupt notes file fails naming it", async () => {
+  const draft = fakeRender("notes");
+  const first = await draft(undefined, new AbortController().signal);
+  const reused = await draft(undefined, new AbortController().signal);
+  expect(reused.notes).toEqual([]);
+  const notes = first.path.replace(/\.mp4$/, ".notes.json");
+  writeFileSync(notes, "{not json");
+  await expect(draft(undefined, new AbortController().signal)).rejects.toThrow(
+    `draft notes ${notes}`,
+  );
+});
