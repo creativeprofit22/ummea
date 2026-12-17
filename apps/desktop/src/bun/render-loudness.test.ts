@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, type Project } from "@ummea/core";
 import { runFfmpeg } from "./ffmpeg";
-import { measureLoudness, render } from "./render";
+import { render } from "./render";
+import { measureLoudness } from "./render-measure";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");

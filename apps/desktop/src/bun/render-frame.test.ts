@@ -19,7 +19,8 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
-import { gradeLut, render } from "./render";
+import { render } from "./render";
+import { gradeLut } from "./render-grade";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");

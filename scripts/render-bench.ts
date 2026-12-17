@@ -23,7 +23,8 @@ import {
   type Project,
 } from "../packages/core/src/index";
 import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
-import { measureLoudness, render } from "../apps/desktop/src/bun/render";
+import { render } from "../apps/desktop/src/bun/render";
+import { measureLoudness } from "../apps/desktop/src/bun/render-measure";
 
 const quality = process.argv.includes("--quality")
   ? process.argv[process.argv.indexOf("--quality") + 1]

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, type Project, type StretchJob } from "@ummea/core";
 import { runFfmpeg } from "./ffmpeg";
-import { prepareStretch, render } from "./render";
+import { render } from "./render";
+import { prepareStretch } from "./render-stretch";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");

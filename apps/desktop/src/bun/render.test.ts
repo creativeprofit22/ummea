@@ -24,7 +24,9 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
-import { checkFonts, forgetFonts, graphicsFrames, registerFonts, render } from "./render";
+import { render } from "./render";
+import { checkFonts, forgetFonts, registerFonts } from "./render-fonts";
+import { graphicsFrames } from "./render-graphics";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");

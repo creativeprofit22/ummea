@@ -34,12 +34,6 @@ import { ms, type RenderOptions, STALL_MS } from "./render-shared";
 import { prepareStretch } from "./render-stretch";
 import type { Tools } from "./toolchain";
 
-export { checkFonts, forgetFonts, registerFonts } from "./render-fonts";
-export { gradeLut } from "./render-grade";
-export { graphicsFrames } from "./render-graphics";
-export { measureLoudness } from "./render-measure";
-export { prepareStretch } from "./render-stretch";
-
 const MAX_RENDERS = 1;
 
 type RenderResult = {
