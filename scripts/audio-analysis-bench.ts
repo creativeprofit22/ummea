@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "../packages/core/src/index";
-import { analyseMusic } from "../apps/desktop/src/bun/audio-analysis";
+import { analyseMusic, musicDecodeArgs } from "../apps/desktop/src/bun/audio-analysis";
 import { runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -47,23 +47,9 @@ mkdirSync(tmpRoot, { recursive: true });
 
 if (process.argv.includes("--ffmpeg")) {
   const dir = mkdtempSync(join(tmpRoot, "decode-"));
-  const pcm = (rate: number, name: string) =>
-    [
-      "-map",
-      "0:a:0",
-      "-ac",
-      "1",
-      "-ar",
-      String(rate),
-      "-c:a",
-      "pcm_f32le",
-      "-f",
-      "f32le",
-      "-y",
-    ].concat(join(dir, name));
   const started = performance.now();
   try {
-    await runFfmpeg(tools.ffmpeg, ["-i", song, ...pcm(44_100, "a.f32"), ...pcm(22_050, "b.f32")], {
+    await runFfmpeg(tools.ffmpeg, musicDecodeArgs(song, join(dir, "a.f32"), join(dir, "b.f32")), {
       label: "decode",
       log,
     });

@@ -43,6 +43,14 @@ const pcm = (rate: number, out: string) => [
   out,
 ];
 
+// The whole decode: one input, two mono f32 outputs. The bench's --ffmpeg baseline reuses it.
+export const musicDecodeArgs = (source: string, onsetPcm: string, sectionPcm: string) => [
+  "-i",
+  inputPath(source),
+  ...pcm(ONSET_SAMPLE_RATE, onsetPcm),
+  ...pcm(SECTION_SAMPLE_RATE, sectionPcm),
+];
+
 // Feeds a raw little-endian f32 file to `visit` chunk by chunk, carrying split samples over.
 async function streamF32(
   file: string,
@@ -73,16 +81,11 @@ export async function analyseMusic(
   try {
     const onsetPcm = join(dir, "onsets.f32");
     const sectionPcm = join(dir, "sections.f32");
-    await run(
-      ffmpeg,
-      [
-        "-i",
-        inputPath(source),
-        ...pcm(ONSET_SAMPLE_RATE, onsetPcm),
-        ...pcm(SECTION_SAMPLE_RATE, sectionPcm),
-      ],
-      { label: "analyse music", signal, log },
-    );
+    await run(ffmpeg, musicDecodeArgs(source, onsetPcm, sectionPcm), {
+      label: "analyse music",
+      signal,
+      log,
+    });
 
     const detector = new SuperFluxDetector();
     // Tone reads only the first TONE_MAX_SECONDS, so only that much is kept.
