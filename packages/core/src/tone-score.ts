@@ -1,7 +1,6 @@
 // Tone score: a melody of tonal sound effects on the song's measured beats, tuned to the key's
 // tonic triad, placed in the voice's phrase gaps and kept off stressed words. Adapted from
 // supa-video-produzah @7de30c35 packages/video-music/src/tone-score.ts. Pure and deterministic.
-import { PITCH_CLASSES } from "./audio-analysis";
 import { median } from "./ducking";
 import {
   MIN_KEY_CONFIDENCE,
@@ -62,7 +61,6 @@ export type ToneScoreNote = {
   pitchClass: number;
   // Inside a speech phrase: the tool plays it quieter.
   underSpeech: boolean;
-  label: string;
 };
 
 export type ToneScore = {
@@ -159,9 +157,7 @@ export function planToneScore(input: {
   words: readonly ToneScoreWord[];
   candidates: readonly ToneCandidate[];
   notesPerBar?: number;
-  maxNotes?: number;
 }): ToneScore {
-  const maxNotes = Math.min(TONE_SCORE_MAX_NOTES, input.maxNotes ?? TONE_SCORE_MAX_NOTES);
   const perBar = Math.min(BEATS_PER_BAR, Math.max(1, Math.round(input.notesPerBar ?? 2)));
   const pool = usableCandidates(input.candidates);
   const phrases = speechPhrases(input.words);
@@ -171,13 +167,12 @@ export function planToneScore(input: {
     stressed.some((w) => atUs >= w.startUs - TONE_SCORE_STRESS_GUARD_US && atUs <= w.endUs);
   const tones = chordTones(input.key);
   const tonic = tones[0]!;
-  const keyName = `${input.key.tonic} ${input.key.mode}`;
   const skipped = { onStress: 0, underSpeech: 0, overCap: 0 };
   const notes: ToneScoreNote[] = [];
   const turns: Record<ToneScoreRole, number> = { melody: 0, texture: 0 };
 
   const place = (role: ToneScoreRole, pulse: GridPulse, pitchClass: number) => {
-    if (notes.length >= maxNotes) {
+    if (notes.length >= TONE_SCORE_MAX_NOTES) {
       skipped.overCap++;
       return false;
     }
@@ -192,7 +187,6 @@ export function planToneScore(input: {
       role,
       pitchClass,
       underSpeech: inPhrase(pulse.atUs),
-      label: `${role === "melody" ? "Note" : "Texture"} ${PITCH_CLASSES[pitchClass]} in ${keyName}, bar ${pulse.bar + 1}`,
     });
     return true;
   };
