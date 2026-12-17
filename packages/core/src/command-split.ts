@@ -1,0 +1,131 @@
+import type { Command } from "./command-schema";
+import { CommandError } from "./command-error";
+import { findItem, findSequence, transitionsOf } from "./command-lookup";
+import { derivedItemId } from "./derived-id";
+import { sampleKeyframes } from "./keyframes";
+import { sourceFrames, type Keyframe, type Project, type TimelineItem } from "./timeline";
+
+const withEasing = (key: Keyframe, easing: string | undefined): Keyframe =>
+  easing === undefined ? key : { ...key, easing };
+
+// Keys inside [from, to] shifted to start at 0, plus rounded boundary keys where keys were cut off.
+function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyframe[] {
+  const out: Keyframe[] = [];
+  for (const property of new Set(keys.map((key) => key.property))) {
+    const own = keys.filter((key) => key.property === property);
+    const inside = own.filter((key) => key.frame >= from && key.frame <= to);
+    const before = own.filter((key) => key.frame < from).at(-1);
+    const sample = (frame: number) => Math.round(sampleKeyframes(own, property, frame)!);
+    if (before && inside[0]?.frame !== from) {
+      out.push(withEasing({ property, frame: 0, value: sample(from) }, before.easing));
+    }
+    for (const key of inside) out.push({ ...key, frame: key.frame - from });
+    if (own.some((key) => key.frame > to) && inside.at(-1)?.frame !== to) {
+      out.push({ property, frame: to - from, value: sample(to) });
+    }
+  }
+  return out;
+}
+
+// The part of an item between two offsets from its start, as if it had been trimmed there.
+export function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
+  if (item.kind === "midi") {
+    throw new CommandError(
+      "invalid_command",
+      `MIDI item ${item.id} can't be split or cut; move or remove it instead`,
+    );
+  }
+  const next = structuredClone(item);
+  const start = item.range.in.value;
+  const length = item.range.out.value - start;
+  next.range = {
+    in: { ...item.range.in, value: start + from },
+    out: { ...item.range.out, value: start + to },
+  };
+  if (next.kind === "video" || next.kind === "audio") {
+    next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + sourceFrames(item, from) };
+  }
+  if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
+  if (next.kind === "caption" && next.words) {
+    next.words = next.words
+      .filter((w) => w.endFrame > from && w.startFrame < to)
+      .map((w) => ({
+        ...w,
+        startFrame: Math.max(w.startFrame, from) - from,
+        endFrame: Math.min(w.endFrame, to) - from,
+      }));
+  }
+  if (next.kind === "audio" && next.fades) {
+    const inFrames = from === 0 ? Math.min(next.fades.inFrames, to - from) : 0;
+    const outFrames = to === length ? Math.min(next.fades.outFrames, to - from) : 0;
+    if (inFrames === 0 && outFrames === 0) delete next.fades;
+    else next.fades = { inFrames, outFrames };
+  }
+  return next;
+}
+
+export type Step = (command: Command) => void;
+
+// Turns an item into its slice with trim and setProperty steps, so each part undoes exactly.
+export function reshape(
+  step: Step,
+  sequenceId: string,
+  item: TimelineItem,
+  next: TimelineItem,
+): void {
+  const trim: Command = { type: "trimItem", sequenceId, itemId: item.id, range: next.range };
+  if (
+    (item.kind === "video" || item.kind === "audio") &&
+    (next.kind === "video" || next.kind === "audio") &&
+    item.sourceIn.value !== next.sourceIn.value
+  ) {
+    trim.sourceIn = next.sourceIn;
+  }
+  const before = item as Record<string, unknown>;
+  const after = next as Record<string, unknown>;
+  const changed = (["keyframes", "fades", "words"] as const).filter(
+    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+  );
+  step(trim);
+  for (const key of changed) {
+    step({ type: "setProperty", target: "item", id: item.id, key, value: after[key] });
+  }
+}
+
+export function splitItem(
+  draft: Project,
+  step: Step,
+  command: Extract<Command, { type: "splitItem" }>,
+): void {
+  const { sequenceId, itemId, frame } = command;
+  const sequence = findSequence(draft, sequenceId);
+  const { track, index } = findItem(sequence, itemId);
+  const item = structuredClone(track.items[index]!);
+  const start = item.range.in.value;
+  const end = item.range.out.value;
+  if (frame <= start || frame >= end) {
+    throw new CommandError(
+      "invalid_command",
+      `Frame ${frame} is not inside item ${itemId} (${start}-${end}); use a frame from ${start + 1} to ${end - 1}`,
+    );
+  }
+  const left = sliceItem(item, 0, frame - start);
+  const right = sliceItem(item, frame - start, end - start);
+  right.id = command.newItemId ?? derivedItemId(`split:${itemId}:${frame}`);
+  // The cut out of the item now belongs to the right piece.
+  const all = transitionsOf(track);
+  const outgoing = all.find((tr) => tr.fromItemId === itemId);
+  const at = outgoing ? all.indexOf(outgoing) : -1;
+  if (outgoing) step({ type: "removeTransition", sequenceId, transitionId: outgoing.id });
+  reshape(step, sequenceId, item, left);
+  step({ type: "addItem", sequenceId, trackId: track.id, index: index + 1, item: right });
+  if (outgoing) {
+    step({
+      type: "addTransition",
+      sequenceId,
+      trackId: track.id,
+      index: at,
+      transition: { ...outgoing, fromItemId: right.id },
+    });
+  }
+}
