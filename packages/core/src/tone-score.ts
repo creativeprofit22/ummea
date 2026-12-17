@@ -207,43 +207,48 @@ export function planToneScore(input: {
   }
 
   for (const pulses of sections.values()) {
+    const skipReason = (pulse: GridPulse): "onStress" | "underSpeech" | null => {
+      if (onStress(pulse.atUs)) return "onStress";
+      if (!inPhrase(pulse.atUs) || pulse.downbeat) return null;
+      return "underSpeech";
+    };
+    // Keyed by frame so a pulse checked for both texture and melody is counted once.
+    const rejected = new Map<number, "onStress" | "underSpeech">();
     const allowed = (pulse: GridPulse) => {
-      if (onStress(pulse.atUs)) {
-        skipped.onStress++;
-        return false;
-      }
-      if (!inPhrase(pulse.atUs) || pulse.downbeat) return true;
-      skipped.underSpeech++;
-      return false;
+      const reason = skipReason(pulse);
+      if (reason) rejected.set(pulse.frame, reason);
+      return reason === null;
     };
     let melodyFromBar = Number.NEGATIVE_INFINITY;
     if (pool.texture.length > 0) {
       const downbeat = pulses.find((p) => p.downbeat && allowed(p));
       if (downbeat && place("texture", downbeat, tonic)) melodyFromBar = downbeat.bar + 1;
     }
-    if (pool.melody.length === 0) continue;
-    const bars = new Map<number, GridPulse[]>();
-    for (const pulse of pulses) {
-      if (pulse.bar < melodyFromBar) continue;
-      const bar = bars.get(pulse.bar) ?? [];
-      bar.push(pulse);
-      bars.set(pulse.bar, bar);
+    if (pool.melody.length > 0) {
+      const bars = new Map<number, GridPulse[]>();
+      for (const pulse of pulses) {
+        if (pulse.bar < melodyFromBar) continue;
+        const bar = bars.get(pulse.bar) ?? [];
+        bar.push(pulse);
+        bars.set(pulse.bar, bar);
+      }
+      const chosen: GridPulse[] = [];
+      for (const barPulses of bars.values()) {
+        const open = barPulses.filter(allowed);
+        // Call and answer: gap pulses first, then the downbeat under speech.
+        const ordered = [
+          ...open.filter((p) => !inPhrase(p.atUs)),
+          ...open.filter((p) => inPhrase(p.atUs)),
+        ];
+        chosen.push(...ordered.slice(0, perBar));
+      }
+      chosen.sort((a, b) => a.frame - b.frame);
+      chosen.forEach((pulse, i) => {
+        const last = i === chosen.length - 1;
+        place("melody", pulse, last ? tonic : tones[i % tones.length]!);
+      });
     }
-    const chosen: GridPulse[] = [];
-    for (const barPulses of bars.values()) {
-      const open = barPulses.filter(allowed);
-      // Call and answer: gap pulses first, then the downbeat under speech.
-      const ordered = [
-        ...open.filter((p) => !inPhrase(p.atUs)),
-        ...open.filter((p) => inPhrase(p.atUs)),
-      ];
-      chosen.push(...ordered.slice(0, perBar));
-    }
-    chosen.sort((a, b) => a.frame - b.frame);
-    chosen.forEach((pulse, i) => {
-      const last = i === chosen.length - 1;
-      place("melody", pulse, last ? tonic : tones[i % tones.length]!);
-    });
+    for (const reason of rejected.values()) skipped[reason]++;
   }
   notes.sort((a, b) => a.frame - b.frame || a.candidateId.localeCompare(b.candidateId));
   return { notes, usableCandidates: pool.melody.length + pool.texture.length, skipped };

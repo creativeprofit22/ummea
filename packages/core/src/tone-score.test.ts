@@ -97,6 +97,24 @@ describe("planToneScore", () => {
     expect(score.notes[1]).toMatchObject({ candidateId: "m2", semitones: 0 });
   });
 
+  test("each pulse kept off a stressed word is counted once, even when the texture finds no downbeat", () => {
+    const small = beatGrid(beats.slice(0, 8), [0, 60], frameUs);
+    const stressedOnDownbeats = [word("home", 0, 0.2), word("home", 2, 2.2)];
+    const score = plan({
+      grid: small,
+      words: stressedOnDownbeats,
+      candidates: [...melody, tonal("t1", "G", 3_000_000)],
+    });
+    expect(score.notes.some((n) => n.role === "texture")).toBe(false);
+    const distinct = small.filter((p) =>
+      stressedWords(stressedOnDownbeats).some(
+        (w) => p.atUs >= w.startUs - TONE_SCORE_STRESS_GUARD_US && p.atUs <= w.endUs,
+      ),
+    );
+    expect(distinct.length).toBe(2);
+    expect(score.skipped.onStress).toBe(distinct.length);
+  });
+
   test("a texture takes each section's first free downbeat on the tonic; the melody waits a bar", () => {
     const score = plan({
       candidates: [...melody, tonal("t1", "G", 3_000_000)],
