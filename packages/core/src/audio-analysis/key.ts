@@ -3,7 +3,7 @@
 // the best correlation, clamped to 0..1.
 import { roundHalfAway } from "./spectrum";
 
-export const CHROMA_HIGH_HZ = 2_000;
+const KEY_CHROMA_HIGH_HZ = 2_000;
 
 // Krumhansl–Kessler probe-tone ratings, tonic first.
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -61,7 +61,7 @@ export function addFrameChroma(
       if (curve < 0) offset = Math.min(0.5, Math.max(-0.5, (0.5 * (a - c)) / curve));
     }
     const hz = ((bin + offset) * rate) / size;
-    if (hz > CHROMA_HIGH_HZ) continue;
+    if (hz > KEY_CHROMA_HIGH_HZ) continue;
     // Log compression keeps one loud note from drowning the rest.
     const pc = pitchClass(hz);
     chroma[pc] = chroma[pc]! + Math.log(1 + 100 * Math.sqrt(centre / loudest));

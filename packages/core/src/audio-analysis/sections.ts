@@ -5,7 +5,8 @@
 // σ=4 smoothed novelty above its M-frame median plus mean/20. A peak is kept only when the mean
 // chroma 2 s either side differs by MIN_SECTION_CONTRAST; first or last slivers under 0.5 s merge.
 import { RealFft } from "./fft";
-import { finite, roundHalfAway } from "./spectrum";
+import { pitchClass } from "./key";
+import { finite } from "./spectrum";
 
 // Bump when any boundary the segmenter gives can change.
 export const SECTIONS_VERSION = "foote-v1";
@@ -63,8 +64,7 @@ export class FooteSegmenter {
     for (let bin = 0; bin <= FRAME_SIZE / 2; bin++) {
       const hz = (bin * SECTION_SAMPLE_RATE) / FRAME_SIZE;
       const inBand = hz >= CHROMA_LOW_HZ && hz <= CHROMA_HIGH_HZ;
-      const midi = 69 + 12 * Math.log2(hz / 440);
-      this.binClass[bin] = inBand ? ((roundHalfAway(midi) % 12) + 12) % 12 : -1;
+      this.binClass[bin] = inBand ? pitchClass(hz) : -1;
     }
   }
 
