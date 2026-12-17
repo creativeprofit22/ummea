@@ -228,144 +228,147 @@ function probeSummary(info: MediaInfo) {
   return { durationS, size, hasAudio, hasVideo, timedAudio, timedVideo };
 }
 
-export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
-  const started = performance.now();
-  const { tools, cacheDir, signal, log } = options;
-  const run = options.run ?? runFfmpeg;
-  const want = new Set(options.parts);
-  const digest = await sourceDigest(path);
-  const dir = join(cacheDir, digest);
-  mkdirSync(dir, { recursive: true });
-  const short = digest.slice(0, 12);
+// Everything a part needs, built once after the probe.
+type PartContext = ReturnType<typeof probeSummary> & {
+  path: string;
+  dir: string;
+  digest: string;
+  tools: Tools;
+  run: Runner;
+  caller: Caller;
+  options: AnalyseOptions;
+  want: Set<Part>;
+  noAudio: PartErrorCode;
+  noVideo: PartErrorCode;
+  result: MediaAnalysis;
+  outcomes: string[];
+};
 
-  const caller = { signal, log };
-  const info = await cached(
-    join(dir, CACHE_FILES.probe),
-    `${digest}|probe`,
-    (signal, log) =>
-      options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
-    caller,
-  );
-  const { durationS, size, hasAudio, hasVideo, timedAudio, timedVideo } = probeSummary(info);
-  const noAudio: PartErrorCode = hasAudio ? "duration_unknown" : "no_audio";
-  const noVideo: PartErrorCode = hasVideo ? "duration_unknown" : "no_video";
-  const knownS = () => {
-    if (durationS === null) throw new Error("duration_unknown");
-    return durationS;
-  };
-  const result: MediaAnalysis = { digest, durationS, size };
-  const outcomes: string[] = [];
+function knownS(ctx: PartContext) {
+  if (ctx.durationS === null) throw new Error("duration_unknown");
+  return ctx.durationS;
+}
 
-  const part = async <T>(
-    name: string,
-    needs: boolean,
-    missing: PartErrorCode,
-    work: () => Promise<T>,
-  ) => {
-    if (!needs) return { error: missing } satisfies PartError;
-    try {
-      return await work();
-    } catch (error) {
-      const failure = toPartError(error);
-      outcomes.push(`${name} failed: ${failure.error}`);
-      return failure;
-    }
-  };
+async function runPart<T>(
+  ctx: PartContext,
+  name: string,
+  needs: boolean,
+  missing: PartErrorCode,
+  work: () => Promise<T>,
+) {
+  if (!needs) return { error: missing } satisfies PartError;
+  try {
+    return await work();
+  } catch (error) {
+    const failure = toPartError(error);
+    ctx.outcomes.push(`${name} failed: ${failure.error}`);
+    return failure;
+  }
+}
 
-  // One entry per JSON-cached pass; the cache file and the shared-run key both come from `file`.
-  const cachedPart = <T>(spec: {
-    parts: Part[];
+// One JSON-cached pass; the cache file and the shared-run key both come from `file`.
+function cachedPart<T>(
+  ctx: PartContext,
+  spec: {
     name: string;
     file: "transcript" | "audio" | "video" | "music" | "beats";
     needs: boolean;
     missing: PartErrorCode;
     work: Work<T>;
-    assign: (value: T | PartError) => void;
-  }) => ({
-    parts: spec.parts,
-    start: () =>
-      part(spec.name, spec.needs, spec.missing, () =>
-        cached(join(dir, CACHE_FILES[spec.file]), `${digest}|${spec.file}`, spec.work, caller),
-      ).then(spec.assign),
+  },
+) {
+  const file = join(ctx.dir, CACHE_FILES[spec.file]);
+  return runPart(ctx, spec.name, spec.needs, spec.missing, () =>
+    cached(file, `${ctx.digest}|${spec.file}`, spec.work, ctx.caller),
+  );
+}
+
+function transcriptPart(ctx: PartContext) {
+  const { tools, path, dir, run, options } = ctx;
+  return cachedPart(ctx, {
+    name: "transcript",
+    file: "transcript",
+    needs: ctx.timedAudio,
+    missing: ctx.noAudio,
+    work: async (signal, log) => {
+      // Missing or unreadable key fails before the FLAC extraction is paid for.
+      const key = await options.getKey();
+      if (!key) throw new TranscriptError("assemblyai_key_missing");
+      const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
+      return transcribe({
+        audio,
+        durationMs: Math.max(1, Math.round(knownS(ctx) * 1000)),
+        key,
+        fetch: options.fetch,
+        timing: options.timing,
+        signal,
+        log,
+      });
+    },
+  }).then((v) => void (ctx.result.transcript = v));
+}
+
+function audioPart(ctx: PartContext) {
+  const { tools, path, run, want, result } = ctx;
+  return cachedPart(ctx, {
+    name: "audio",
+    file: "audio",
+    needs: ctx.hasAudio,
+    missing: "no_audio",
+    work: (signal, log) => analyseAudio(tools.ffmpeg, path, { run, signal, log }),
+  }).then((v) => {
+    const failed = "error" in v;
+    if (want.has("silences")) result.silences = failed ? v : v.silences;
+    if (want.has("loudness")) result.loudness = failed ? v : v.loudness;
   });
+}
 
-  const table = [
-    cachedPart({
-      parts: ["transcript"],
-      name: "transcript",
-      file: "transcript",
-      needs: timedAudio,
-      missing: noAudio,
-      work: async (signal, log) => {
-        // Missing or unreadable key fails before the FLAC extraction is paid for.
-        const key = await options.getKey();
-        if (!key) throw new TranscriptError("assemblyai_key_missing");
-        const audio = await extractFlac(tools.ffmpeg, path, dir, { run, signal, log });
-        return transcribe({
-          audio,
-          durationMs: Math.max(1, Math.round(knownS() * 1000)),
-          key,
-          fetch: options.fetch,
-          timing: options.timing,
-          signal,
-          log,
-        });
-      },
-      assign: (v) => void (result.transcript = v),
-    }),
-    cachedPart({
-      parts: ["silences", "loudness"],
-      name: "audio",
-      file: "audio",
-      needs: hasAudio,
-      missing: "no_audio",
-      work: (signal, log) => analyseAudio(tools.ffmpeg, path, { run, signal, log }),
-      assign: (v) => {
-        const failed = "error" in v;
-        if (want.has("silences")) result.silences = failed ? v : v.silences;
-        if (want.has("loudness")) result.loudness = failed ? v : v.loudness;
-      },
-    }),
-    cachedPart({
-      parts: ["sceneCuts"],
-      name: "sceneCuts",
-      file: "video",
-      needs: hasVideo,
-      missing: "no_video",
-      work: (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
-      assign: (v) => void (result.sceneCuts = "error" in v ? v : v.sceneCuts),
-    }),
-    cachedPart({
-      parts: ["music"],
-      name: "music",
-      file: "music",
-      needs: hasAudio,
-      missing: "no_audio",
-      work: (signal, log) => analyseMusic(tools.ffmpeg, path, { tmpDir: dir, run, signal, log }),
-      assign: (v) => void (result.music = v),
-    }),
-    cachedPart({
-      parts: ["beats"],
-      name: "beats",
-      file: "beats",
-      needs: hasAudio,
-      missing: "no_audio",
-      work: async (signal, log) => {
-        if (!options.beatRunner) throw new Error("no beat runner configured");
-        return detectBeats(await options.beatRunner(), tools.ffmpeg, path, {
-          tmpDir: dir,
-          run,
-          signal,
-          log,
-          ...(options.beatLaunch ? { launch: options.beatLaunch } : {}),
-        });
-      },
-      assign: (v) => void (result.beats = v),
-    }),
-  ];
+function sceneCutsPart(ctx: PartContext) {
+  const { tools, path, run } = ctx;
+  return cachedPart(ctx, {
+    name: "sceneCuts",
+    file: "video",
+    needs: ctx.hasVideo,
+    missing: "no_video",
+    work: (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
+  }).then((v) => void (ctx.result.sceneCuts = "error" in v ? v : v.sceneCuts));
+}
 
-  // The sheet and stills manage files beside their cache entry, so they stay hand-written.
-  const sheetPart = async () => {
+function musicPart(ctx: PartContext) {
+  const { tools, path, dir, run } = ctx;
+  return cachedPart(ctx, {
+    name: "music",
+    file: "music",
+    needs: ctx.hasAudio,
+    missing: "no_audio",
+    work: (signal, log) => analyseMusic(tools.ffmpeg, path, { tmpDir: dir, run, signal, log }),
+  }).then((v) => void (ctx.result.music = v));
+}
+
+function beatsPart(ctx: PartContext) {
+  const { tools, path, dir, run, options } = ctx;
+  return cachedPart(ctx, {
+    name: "beats",
+    file: "beats",
+    needs: ctx.hasAudio,
+    missing: "no_audio",
+    work: async (signal, log) => {
+      if (!options.beatRunner) throw new Error("no beat runner configured");
+      return detectBeats(await options.beatRunner(), tools.ffmpeg, path, {
+        tmpDir: dir,
+        run,
+        signal,
+        log,
+        ...(options.beatLaunch ? { launch: options.beatLaunch } : {}),
+      });
+    },
+  }).then((v) => void (ctx.result.beats = v));
+}
+
+// The sheet and stills manage files beside their cache entry, so they skip cachedPart.
+function contactSheetPart(ctx: PartContext) {
+  const { tools, path, dir, digest, run } = ctx;
+  return runPart(ctx, "contactSheet", ctx.timedVideo, ctx.noVideo, async () => {
     const sheet = join(dir, CACHE_FILES.contactSheet);
     if (!existsSync(sheet))
       await once(
@@ -376,16 +379,19 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
             run,
             signal,
             log,
-            durationS: knownS(),
+            durationS: knownS(ctx),
           });
           renameSync(part, sheet);
         },
-        caller,
+        ctx.caller,
       );
     return { path: sheet };
-  };
+  }).then((v) => void (ctx.result.contactSheet = v));
+}
 
-  const stillsPart = async () => {
+function stillsPart(ctx: PartContext) {
+  const { tools, path, dir, digest, run } = ctx;
+  return runPart(ctx, "stills", ctx.timedVideo, ctx.noVideo, async () => {
     const stillsDir = join(dir, "stills");
     const saved = await cached(
       join(dir, CACHE_FILES.stills),
@@ -397,7 +403,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
             run,
             signal,
             log,
-            durationS: knownS(),
+            durationS: knownS(ctx),
           });
           rmSync(stillsDir, { recursive: true, force: true });
           renameSync(work, stillsDir);
@@ -406,26 +412,60 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
           rmSync(work, { recursive: true, force: true });
         }
       },
-      caller,
+      ctx.caller,
     );
     return saved.map((s) => ({ path: join(stillsDir, s.file), t: s.t }));
+  }).then((v) => void (ctx.result.stills = v));
+}
+
+// Start order is log order; a builder runs when any of its parts is wanted.
+const PARTS: { parts: Part[]; start: (ctx: PartContext) => Promise<void> }[] = [
+  { parts: ["transcript"], start: transcriptPart },
+  { parts: ["silences", "loudness"], start: audioPart },
+  { parts: ["sceneCuts"], start: sceneCutsPart },
+  { parts: ["music"], start: musicPart },
+  { parts: ["beats"], start: beatsPart },
+  { parts: ["contactSheet"], start: contactSheetPart },
+  { parts: ["stills"], start: stillsPart },
+];
+
+export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
+  const started = performance.now();
+  const { tools, cacheDir, signal, log } = options;
+  const want = new Set(options.parts);
+  const digest = await sourceDigest(path);
+  const dir = join(cacheDir, digest);
+  mkdirSync(dir, { recursive: true });
+
+  const caller = { signal, log };
+  const info = await cached(
+    join(dir, CACHE_FILES.probe),
+    `${digest}|probe`,
+    (signal, log) =>
+      options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
+    caller,
+  );
+  const summary = probeSummary(info);
+  const ctx: PartContext = {
+    ...summary,
+    path,
+    dir,
+    digest,
+    tools,
+    run: options.run ?? runFfmpeg,
+    caller,
+    options,
+    want,
+    noAudio: summary.hasAudio ? "duration_unknown" : "no_audio",
+    noVideo: summary.hasVideo ? "duration_unknown" : "no_video",
+    result: { digest, durationS: summary.durationS, size: summary.size },
+    outcomes: [],
   };
 
-  const jobs: Promise<void>[] = [];
-  for (const entry of table) if (entry.parts.some((p) => want.has(p))) jobs.push(entry.start());
-  if (want.has("contactSheet"))
-    jobs.push(
-      part("contactSheet", timedVideo, noVideo, sheetPart).then(
-        (v) => void (result.contactSheet = v),
-      ),
-    );
-  if (want.has("stills"))
-    jobs.push(
-      part("stills", timedVideo, noVideo, stillsPart).then((v) => void (result.stills = v)),
-    );
-
-  await Promise.all(jobs);
-  const failures = outcomes.length ? `; ${outcomes.join("; ")}` : "";
-  log?.(`analyse ${short} [${options.parts.join(",")}] done in ${elapsed(started)} ms${failures}`);
-  return result;
+  await Promise.all(PARTS.filter((p) => p.parts.some((n) => want.has(n))).map((p) => p.start(ctx)));
+  const failures = ctx.outcomes.length ? `; ${ctx.outcomes.join("; ")}` : "";
+  log?.(
+    `analyse ${digest.slice(0, 12)} [${options.parts.join(",")}] done in ${elapsed(started)} ms${failures}`,
+  );
+  return ctx.result;
 }
