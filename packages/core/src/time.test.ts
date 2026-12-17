@@ -2,22 +2,17 @@ import { describe, expect, test } from "bun:test";
 import type { z } from "zod";
 import {
   createFrameRate,
-  divRound,
-  divRoundBig,
   framesToMicroseconds,
   framesToSeconds,
   rationalTimeToMicroseconds,
-  TimeError,
   type FrameRange,
   type FrameRate,
-  type RationalTime,
-  type RoundingMode,
 } from "./time";
 import { frameRangeSchema, frameRateSchema, rationalTimeSchema } from "./time-schema";
 
 // Schema output must fit the plain types.
 const _rate: FrameRate = {} as z.infer<typeof frameRateSchema>;
-const _time: RationalTime = {} as z.infer<typeof rationalTimeSchema>;
+const _time: FrameRange["in"] = {} as z.infer<typeof rationalTimeSchema>;
 const _range: FrameRange = {} as z.infer<typeof frameRangeSchema>;
 void [_rate, _time, _range];
 
@@ -28,6 +23,7 @@ const requiredRates = [
   [30_000, 1_001],
   [60_000, 1_001],
 ] as const;
+type RoundingMode = Parameters<typeof framesToMicroseconds>[2];
 const modes: RoundingMode[] = ["floor", "ceil", "nearestTiesAwayFromZero"];
 const ntsc = createFrameRate(30_000, 1_001);
 
@@ -83,8 +79,10 @@ describe("converters", () => {
     expect(framesToMicroseconds(-1, ntsc, "floor")).toBe(-33_367);
     expect(framesToMicroseconds(-1, ntsc, "ceil")).toBe(-33_366);
     expect(framesToMicroseconds(-1, ntsc, "nearestTiesAwayFromZero")).toBe(-33_367);
-    expect(divRound(-1, 2, "nearestTiesAwayFromZero")).toBe(-1);
-    expect(divRound(1, 2, "nearestTiesAwayFromZero")).toBe(1);
+    // 2,000,000 fps makes one frame exactly half a microsecond: ties go away from zero.
+    const half = createFrameRate(2_000_000, 1);
+    expect(framesToMicroseconds(-1, half, "nearestTiesAwayFromZero")).toBe(-1);
+    expect(framesToMicroseconds(1, half, "nearestTiesAwayFromZero")).toBe(1);
   });
 
   test("seconds", () => {
@@ -93,19 +91,34 @@ describe("converters", () => {
   });
 
   test("number fast path matches BigInt for every mode", () => {
+    // Independent exact oracle: rounded frames * den * 1e6 / num in BigInt.
+    const exact = (frames: number, rate: FrameRate, mode: RoundingMode) => {
+      const num = BigInt(frames) * BigInt(rate.denominator) * 1_000_000n;
+      const den = BigInt(rate.numerator);
+      let q = num / den;
+      let r = num % den;
+      if (r < 0n) {
+        q -= 1n;
+        r += den;
+      }
+      const up =
+        mode === "ceil" ||
+        (mode === "nearestTiesAwayFromZero" && (r * 2n > den || (r * 2n === den && q >= 0n)));
+      return Number(r !== 0n && up ? q + 1n : q);
+    };
     let seed = 42;
     const next = () => {
       seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
       return seed;
     };
-    const big = Number.MAX_SAFE_INTEGER;
     for (let i = 0; i < 3_000; i++) {
-      const near = i % 2 === 0;
-      const magnitude = near ? big - (next() % 1_000_000) : next() % 10_000_000;
-      const num = i % 3 === 0 ? -magnitude : magnitude;
-      const den = near ? 1 + (next() % 2_000_000_000) : 1 + (next() % 5_000);
+      const rate = createFrameRate(1 + (next() % 2_000_000), 1 + (next() % 1_001));
+      // Straddle the largest frame count whose product stays a safe integer (fast path edge).
+      const fastLimit = Math.floor(Number.MAX_SAFE_INTEGER / (rate.denominator * 1_000_000));
+      const magnitude = i % 2 === 0 ? fastLimit - 500 + (next() % 1_000) : next() % 10_000_000;
+      const frames = i % 3 === 0 ? -magnitude : magnitude;
       for (const mode of modes) {
-        expect(divRound(num, den, mode)).toBe(Number(divRoundBig(BigInt(num), BigInt(den), mode)));
+        expect(framesToMicroseconds(frames, rate, mode)).toBe(exact(frames, rate, mode));
       }
     }
   });
@@ -151,7 +164,9 @@ describe("rate checks on conversions", () => {
       { numerator: 0, denominator: 1 },
       { numerator: 1, denominator: 0 },
     ]) {
-      expect(() => framesToMicroseconds(1, rate, "floor")).toThrow(TimeError);
+      expect(() => framesToMicroseconds(1, rate, "floor")).toThrow(
+        "Rate parts must be positive safe integers",
+      );
     }
   });
 });

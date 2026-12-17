@@ -15,7 +15,7 @@ import { hasTransitions, isPlayable, itemAssetId } from "./timeline-items";
 import { projectSchema, type Project, type TimelineItem, type Transition } from "./timeline";
 
 export { commandSchema, type Command } from "./command-schema";
-export { CommandError, type CommandErrorCode } from "./command-error";
+export { CommandError } from "./command-error";
 export { derivedItemId } from "./derived-id";
 
 // These change shape or identity; dedicated commands handle them.
@@ -218,11 +218,4 @@ export function applyCommands(
     throw new CommandError("invalid_project", z.prettifyError(parsed.error));
   }
   return { project: parsed.data, inverse };
-}
-
-export function applyCommand(
-  project: Project,
-  command: Command,
-): { project: Project; inverse: Command[] } {
-  return applyCommands(project, [command]);
 }

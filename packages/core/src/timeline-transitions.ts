@@ -44,7 +44,6 @@ export const transitionSchema = z
 export const transitionsField = z.array(transitionSchema).max(1000).optional();
 
 export type Transition = z.infer<typeof transitionSchema>;
-export type TransitionKind = (typeof TRANSITION_KINDS)[number];
 
 // A cut at frame c with d frames covers [c - head, c + tail): the incoming item shows `head` frames
 // of source before its in point, the outgoing item `tail` frames after its out point.

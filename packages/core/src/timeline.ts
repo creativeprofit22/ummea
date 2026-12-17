@@ -27,7 +27,7 @@ export type {
   VideoItem,
 } from "./timeline-items";
 export { itemAssetId, sourceFrames, TRANSFORM_PROPERTIES, timelineItemSchema };
-export type { Transition, TransitionKind } from "./timeline-transitions";
+export type { Transition } from "./timeline-transitions";
 export {
   shortfall,
   tailHandleFrames,
@@ -153,7 +153,6 @@ export type Track = z.infer<typeof trackSchema>;
 export type Sequence = z.infer<typeof sequenceSchema>;
 export type Project = z.infer<typeof projectSchema>;
 
-// Where a sequence ends: the latest item out point across all tracks (0 when empty).
 export function resolveSequence(project: Project, sequenceId?: string): Sequence {
   const id = sequenceId ?? project.activeSequenceId;
   const sequence = project.sequences.find((s) => s.id === id);
@@ -165,6 +164,7 @@ export function resolveSequence(project: Project, sequenceId?: string): Sequence
   );
 }
 
+// Where a sequence ends: the latest item out point across all tracks (0 when empty).
 export function sequenceEndFrame(sequence: Sequence): number {
   return Math.max(0, ...sequence.tracks.flatMap((t) => t.items.map((i) => i.range.out.value)));
 }

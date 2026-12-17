@@ -3,13 +3,13 @@ export interface FrameRate {
   readonly denominator: number;
 }
 
-export interface RationalTime {
+interface RationalTime {
   readonly value: number;
   readonly rateNumerator: number;
   readonly rateDenominator: number;
 }
 
-export type RoundingMode = "floor" | "ceil" | "nearestTiesAwayFromZero";
+type RoundingMode = "floor" | "ceil" | "nearestTiesAwayFromZero";
 
 // Half-open: `in` is the first frame, `out` is one past the last.
 export interface FrameRange {
@@ -17,9 +17,9 @@ export interface FrameRange {
   readonly out: RationalTime;
 }
 
-export type TimeErrorCode = "invalid_time";
+type TimeErrorCode = "invalid_time";
 
-export class TimeError extends Error {
+class TimeError extends Error {
   readonly code: TimeErrorCode;
 
   constructor(code: TimeErrorCode, message: string) {
@@ -79,7 +79,7 @@ function roundQuotientBig(q: bigint, r: bigint, den: bigint, mode: RoundingMode)
 }
 
 // Rounded `num / den` for safe-integer `num` and positive safe-integer `den`; exact for negatives.
-export function divRound(num: number, den: number, mode: RoundingMode): number {
+function divRound(num: number, den: number, mode: RoundingMode): number {
   let r = num % den;
   let q = (num - r) / den;
   if (r < 0) {
@@ -89,7 +89,7 @@ export function divRound(num: number, den: number, mode: RoundingMode): number {
   return roundQuotient(q, r, den, mode);
 }
 
-export function divRoundBig(num: bigint, den: bigint, mode: RoundingMode): bigint {
+function divRoundBig(num: bigint, den: bigint, mode: RoundingMode): bigint {
   let r = num % den;
   let q = num / den;
   if (r < 0n) {
