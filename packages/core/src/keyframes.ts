@@ -1,6 +1,6 @@
 // Keyframe sampling for graphics and caption items. Ideas (hold before the first and after the last
 // key, the left key's easing drives each segment) from supa 7de30c35 motion/keyframes.ts; no import.
-import { easeBetween, easingExpression } from "./motion";
+import { easeBetween, easingExpression, exprNumber } from "./motion";
 import {
   TRANSFORM_PROPERTIES,
   type Keyframe,
@@ -78,19 +78,18 @@ export function keyframeExpression(
   const first = own[0];
   const last = own.at(-1);
   if (!first || !last) return String(base);
-  if (own.length === 1) return String(first.value);
+  if (own.length === 1) return exprNumber(first.value);
   const ease = (descriptor: string, k: string) => {
     const expr = easingExpression(descriptor, k);
     if (expr === undefined) throw new Error(`Unknown easing "${descriptor}"`);
     return expr;
   };
   const k = (i: number) => `(${n}-${own[i]!.frame})/${own[i + 1]!.frame - own[i]!.frame}`;
-  const signed = (v: number) => (v < 0 ? `(${v})` : String(v));
   const hold = (inner: string) =>
-    `if(lt(${n},${first.frame}),${first.value},if(lt(${n},${last.frame}),${inner},${last.value}))`;
+    `if(lt(${n},${first.frame}),${exprNumber(first.value)},if(lt(${n},${last.frame}),${inner},${exprNumber(last.value)}))`;
   if (own.length === 2) {
     return hold(
-      `${first.value}+${signed(last.value - first.value)}*${ease(easingOf(first), k(0))}`,
+      `${exprNumber(first.value)}+${exprNumber(last.value - first.value)}*${ease(easingOf(first), k(0))}`,
     );
   }
   const easings = [...new Set(own.slice(0, -1).map(easingOf))];
@@ -98,7 +97,7 @@ export function keyframeExpression(
   for (let i = own.length - 2; i >= 0; i--) {
     const a = own[i]!;
     const which = easings.length > 1 ? `;st(5,${easings.indexOf(easingOf(a))})` : "";
-    const segment = `st(6,${a.value});st(7,${signed(own[i + 1]!.value - a.value)});st(8,${k(i)})${which}`;
+    const segment = `st(6,${exprNumber(a.value)});st(7,${exprNumber(own[i + 1]!.value - a.value)});st(8,${k(i)})${which}`;
     select = select ? `if(lt(${n},${own[i + 1]!.frame}),${segment},${select})` : segment;
   }
   const dispatch = easings

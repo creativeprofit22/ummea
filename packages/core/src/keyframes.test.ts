@@ -55,7 +55,7 @@ test("keyframeExpression: two keys hold, ease with the left key's easing, then h
     { property: "positionXPermille", frame: 20, value: 300 },
   ];
   expect(keyframeExpression(keys, "positionXPermille", 0, "N")).toBe(
-    "if(lt(N,10),-100,if(lt(N,20),-100+400*((N-10)/10),300))",
+    "if(lt(N,10),(-100),if(lt(N,20),(-100)+400*((N-10)/10),300))",
   );
   const down = keyframeExpression(
     [keys[0]!, { ...keys[1]!, value: -300 }],
@@ -63,7 +63,7 @@ test("keyframeExpression: two keys hold, ease with the left key's easing, then h
     0,
     "N",
   );
-  expect(down).toContain("-100+(-200)*");
+  expect(down).toContain("(-100)+(-200)*");
   expect(keyframeExpression(fade(), "opacityPermille", 0, "N")).toContain("while(");
 });
 
@@ -80,5 +80,15 @@ test("keyframeExpression: three segments store per-segment values and share each
       "if(lt(N,20),st(6,1200);st(7,(-200));st(8,(N-10)/10);st(5,1)," +
       "st(6,1000);st(7,100);st(8,(N-20)/10);st(5,0)))" +
       ";ld(6)+ld(7)*if(eq(ld(5),0),(ld(8)),(floor(clip(ld(8),0,1)*1)*1))),1100))",
+  );
+});
+
+test("keyframeExpression formats numbers like easing expressions: rounded, negatives wrapped", () => {
+  const keys: Keyframe[] = [
+    { property: "scaleXPermille", frame: 0, value: 0.1, easing: "linear" },
+    { property: "scaleXPermille", frame: 10, value: 0.3 },
+  ];
+  expect(keyframeExpression(keys, "scaleXPermille", 0, "N")).toBe(
+    "if(lt(N,0),0.1,if(lt(N,10),0.1+0.2*((N-0)/10),0.3))",
   );
 });
