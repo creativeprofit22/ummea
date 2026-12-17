@@ -11,7 +11,7 @@ Defaults, not rules. The user's choice wins.
 
 ## Easing and frame rate
 
-- **Default** smooth, deliberate easing (`ease-in-out`), with motion blur on fast moves and layers moving at different depths.
+- **Default** smooth, deliberate easing (`easeInOut`), with motion blur on fast moves and layers moving at different depths.
 - **Default** animate on ones. Holding on twos (half the drawings per second) gives a printed or stop-motion feel.
 - **Override when** a style asks for it: linocut and anime looks often hold on twos and swap blur for drawn speed marks; landings still hit their exact frame.
 
