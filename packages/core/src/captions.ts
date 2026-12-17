@@ -1,5 +1,5 @@
 // Caption items for a track from a word-timed transcript; the pieces live in caption-rules,
-// caption-chunking, caption-timing and caption-words, re-exported here.
+// caption-chunking, caption-timing and caption-words.
 
 import { chunkCaptionWords } from "./caption-chunking";
 import { captionRules } from "./caption-rules";
@@ -7,12 +7,7 @@ import { fitCaptionTiming, joinShortCaptionChunks } from "./caption-timing";
 import { CommandError, derivedItemId, type Command } from "./commands";
 import { DEFAULT_STYLE_PRESET, type StylePreset } from "./style-preset";
 import type { CaptionWord, Sequence, TimelineItem } from "./timeline";
-import type { SpeechWord } from "./transcript-cuts";
-
-export * from "./caption-chunking";
-export * from "./caption-rules";
-export * from "./caption-timing";
-export * from "./caption-words";
+import type { SpeechWord } from "./speech-words";
 
 export interface CaptionCommandOptions {
   // Transcript range to caption, on the transcript's clock (half-open).

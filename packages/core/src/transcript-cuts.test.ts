@@ -1,24 +1,17 @@
 import { describe, expect, it } from "bun:test";
+import { detectFillerRanges, summarizeFillers, type FillerRange } from "./fillers";
+import { alignScriptTokens, normalizeToken } from "./script-alignment";
 import {
   SNAP_NOTES,
-  alignScriptTokens,
-  cutCandidates,
-  detectFillerRanges,
-  findPauses,
-  endsSentence,
-  findRetakes,
   frameForSpeechTime,
-  normalizeToken,
   onVoiceToleranceUs,
   pausesToFrameRanges,
   planSpeechSnap,
   speechBoundaryAt,
-  summarizeFillers,
-  type FillerRange,
   type SnapCut,
-  type SpeechWord,
-  type TranscriptWord,
-} from "./transcript-cuts";
+} from "./speech-sync";
+import { endsSentence, type SpeechWord, type TranscriptWord } from "./speech-words";
+import { cutCandidates, findPauses, findRetakes } from "./transcript-cuts";
 
 const ms = (value: number): number => value * 1000;
 const word = (text: string, startMs: number, endMs: number, speaker?: string): SpeechWord =>

@@ -1,8 +1,8 @@
 // Word retiming after a caption text edit.
 // Ported from supa 7de30c35 packages/video-editorial/src/captions/caption-words.ts.
 
-import { textLength } from "./speech-words";
-import { alignScriptTokens, type SpeechWord } from "./transcript-cuts";
+import { alignScriptTokens } from "./script-alignment";
+import { textLength, type SpeechWord } from "./speech-words";
 
 function captionTextWords(text: string): string[] {
   return text.split(/\s+/u).filter((word) => word.length > 0);

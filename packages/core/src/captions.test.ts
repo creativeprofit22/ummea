@@ -1,20 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import { CommandError } from "./commands";
+import { chunkCaptionWords, layoutCaptionLines, wrapCaptionText } from "./caption-chunking";
+import { captionRules } from "./caption-rules";
 import {
-  captionCommands,
   captionMinDurationUs,
-  captionRules,
   captionTimingViolations,
-  chunkCaptionWords,
   fitCaptionTiming,
   joinShortCaptionChunks,
-  layoutCaptionLines,
-  retimeCaptionWords,
-  wrapCaptionText,
-} from "./captions";
+} from "./caption-timing";
+import { retimeCaptionWords } from "./caption-words";
+import { captionCommands } from "./captions";
 import { applyCommands, projectSchema, type Command, type Project } from "./index";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
-import type { SpeechWord } from "./transcript-cuts";
+import type { SpeechWord } from "./speech-words";
 
 // Ported from supa 7de30c35 packages/video-editorial/src/captions/*.test.ts.
 const VERTICAL = captionRules(DEFAULT_STYLE_PRESET.caption, 1080, 1920);

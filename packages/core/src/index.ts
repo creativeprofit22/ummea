@@ -18,22 +18,15 @@ export {
 } from "./timeline";
 export type { Command } from "./commands";
 export { applyCommands, commandSchema } from "./commands";
-export type {
-  CaptionChunk,
-  CaptionChunkPreset,
-  CaptionCommandOptions,
-  CaptionRules,
-  CaptionTimingRules,
-  FittedCaptionTiming,
-} from "./captions";
-export {
-  captionCommands,
-  captionRules,
-  chunkCaptionWords,
-  fitCaptionTiming,
-  retimeCaptionWords,
-  wrapCaptionText,
-} from "./captions";
+export type { CaptionChunk } from "./caption-chunking";
+export { chunkCaptionWords, wrapCaptionText } from "./caption-chunking";
+export type { CaptionChunkPreset, CaptionRules, CaptionTimingRules } from "./caption-rules";
+export { captionRules } from "./caption-rules";
+export type { FittedCaptionTiming } from "./caption-timing";
+export { fitCaptionTiming } from "./caption-timing";
+export { retimeCaptionWords } from "./caption-words";
+export type { CaptionCommandOptions } from "./captions";
+export { captionCommands } from "./captions";
 export type {
   Encoder,
   EncoderCandidate,
@@ -101,17 +94,12 @@ export {
   parseCube,
   writeCube,
 } from "./lut";
-export type { CutItem, SpeechWord, TranscriptWord } from "./transcript-cuts";
-export {
-  cutCandidates,
-  cutItemFrame,
-  cutItemSourceFrame,
-  detectFillerRanges,
-  findCandidates,
-  planSpeechSnap,
-  summarizeFillers,
-  toSpeechWords,
-} from "./transcript-cuts";
+export type { CutItem } from "./transcript-cuts";
+export { cutCandidates, cutItemFrame, cutItemSourceFrame, findCandidates } from "./transcript-cuts";
+export { detectFillerRanges, summarizeFillers } from "./fillers";
+export { planSpeechSnap } from "./speech-sync";
+export type { SpeechWord, TranscriptWord } from "./speech-words";
+export { toSpeechWords } from "./speech-words";
 export type { StretchParams } from "./stretch";
 export { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote } from "./stretch";
 export type {

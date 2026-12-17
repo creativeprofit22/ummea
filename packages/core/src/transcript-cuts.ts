@@ -20,29 +20,6 @@ import {
   type TranscriptWord,
 } from "./speech-words";
 
-export * from "./fillers";
-export * from "./script-alignment";
-export * from "./speech-words";
-export {
-  speechFrameToUs,
-  speechUsToFrame,
-  pausesToFrameRanges,
-  SPEECH_SNAP_WINDOW_US,
-  SPEECH_MIN_PAUSE_US,
-  SPEECH_ON_VOICE_MIN_TOLERANCE_US,
-  onVoiceToleranceUs,
-  speechBoundaryAt,
-  SNAP_NOTES,
-  planSpeechSnap,
-  frameForSpeechTime,
-  type SpeechSyncOptions,
-  type SpeechTarget,
-  type SpeechBoundary,
-  type SnapCut,
-  type SnapMove,
-  type SpeechSnapPlan,
-} from "./speech-sync";
-
 export const LONG_PAUSE_US = 700_000;
 // Breath kept on each side of a long pause.
 const PAUSE_KEEP_US = 150_000;
