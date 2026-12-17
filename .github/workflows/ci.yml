@@ -28,3 +28,11 @@ jobs:
       - run: bun run check
         env:
           UMMEA_FFMPEG_DIR: /usr/bin
+
+  # Pins the beat runner's JSON contract (cli.rs) that fake-beat-runner.ts copies; unit tests need no models.
+  beat-detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: cargo test --manifest-path tools/beat-detect/Cargo.toml --locked --lib

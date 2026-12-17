@@ -1,5 +1,6 @@
 // Test stand-in for supa-beat-detect, run with `bun`. The WAV's text picks the behaviour; the
 // argv it saw goes to argv.json beside the WAV's folder.
+// JSON shapes must match tools/beat-detect/src/cli.rs `*_uses_the_documented_json_shape` tests.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
