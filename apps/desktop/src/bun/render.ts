@@ -27,7 +27,7 @@ import {
   type Log,
 } from "./ffmpeg";
 import { registerFonts } from "./render-fonts";
-import { gradeLut, type PlanGrade } from "./render-grade";
+import { gradeLut } from "./render-grade";
 import { graphicsFrames } from "./render-graphics";
 import { type Calibration, measure } from "./render-measure";
 import { ms, type RenderOptions, STALL_MS } from "./render-shared";
@@ -109,29 +109,6 @@ async function probeAll(
   return media;
 }
 
-const planFor = (
-  project: Project,
-  sequenceId: string,
-  media: Map<string, MediaInfo>,
-  encoder: Encoder,
-  options: RenderOptions,
-  grade: PlanGrade,
-  style: ReadonlyStylePreset,
-  stretched?: ReadonlyMap<string, string>,
-) =>
-  compileRenderPlan({
-    project,
-    sequenceId,
-    media,
-    quality: options.quality,
-    encoder,
-    outPath: options.outPath,
-    loudness: style.mix,
-    grade,
-    ...(stretched ? { stretched } : {}),
-    ...(options.frame ? { frame: options.frame } : {}),
-  });
-
 async function encodeOnce(
   plan: RenderPlan,
   { measured, keyGainsDb }: Calibration,
@@ -191,12 +168,23 @@ export async function render(
       tools = choice.tools;
     }
     const media = await probeAll(project, sequenceId, tools.ffprobe, options);
+    const planWith = (enc: Encoder, stretched?: ReadonlyMap<string, string>) =>
+      compileRenderPlan({
+        project,
+        sequenceId,
+        media,
+        quality,
+        encoder: enc,
+        outPath: options.outPath,
+        loudness: style.mix,
+        grade,
+        ...(stretched ? { stretched } : {}),
+        ...(options.frame ? { frame: options.frame } : {}),
+      });
     // Measured outside the fallback: a failed audio pass says nothing about the video encoder.
-    const draft = planFor(project, sequenceId, media, encoder, options, grade, style);
+    const draft = planWith(encoder);
     const { stretched, notes } = await prepareStretch(draft.stretchJobs, tools, options);
-    const plan = stretched.size
-      ? planFor(project, sequenceId, media, encoder, options, grade, style, stretched)
-      : draft;
+    const plan = stretched.size ? planWith(encoder, stretched) : draft;
     const calibration = await measure(plan, tools, options, style);
     let result;
     try {
@@ -207,16 +195,7 @@ export async function render(
       rmSync(options.outPath, { force: true });
       const fallback = await demoteEncoder(`${encoder} render failed: ${error.message}`);
       encoder = fallback.encoder;
-      const fallbackPlan = planFor(
-        project,
-        sequenceId,
-        media,
-        encoder,
-        options,
-        grade,
-        style,
-        stretched,
-      );
+      const fallbackPlan = planWith(encoder, stretched);
       result = await encodeOnce(fallbackPlan, calibration, fallback.tools, options, style);
     }
     const out = {
