@@ -49,8 +49,9 @@ export type KeyStatus = { provider: KeyProvider; status: "ok" | "rejected" | "mi
 const KEY_NAMES: Record<KeyProvider, string> = { assemblyai: ASSEMBLYAI_KEY };
 const CHECK_URL = "https://api.assemblyai.com/v2/transcript?limit=1";
 const CHECK_TIMEOUT_MS = 10_000;
-// Same rule as transcribe.ts: a key fetch() can't put in a header would throw with the value.
+// Shared with transcribe.ts: a key fetch() can't put in a header would throw with the value.
 const KEY_SHAPE = /^[\x21-\x7e]{1,200}$/;
+export const isKeyShaped = (key: string): boolean => KEY_SHAPE.test(key);
 
 export interface ProviderKeys {
   set(provider: KeyProvider, value: string): Promise<KeyStatus>;
@@ -96,7 +97,7 @@ export function createProviderKeys(deps: {
     check,
     async set(provider, value) {
       const key = typeof value === "string" ? value.trim() : "";
-      if (!KEY_SHAPE.test(key)) {
+      if (!isKeyShaped(key)) {
         throw new Error(
           "That doesn't look like an AssemblyAI key. Paste the whole key: 1-200 characters, no spaces.",
         );

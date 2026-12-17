@@ -310,6 +310,19 @@ describe("transcribe", () => {
     expect(api.calls).toHaveLength(0);
   });
 
+  test("over-long key is rejected before any request", async () => {
+    const api = fakeApi([]);
+    const error = await transcribe({
+      audio,
+      durationMs: 1_000,
+      key: "k".repeat(201),
+      fetch: api.fetch,
+      timing,
+    }).catch((e) => e);
+    expect(codeOf(error)).toBe("assemblyai_key_rejected");
+    expect(api.calls).toHaveLength(0);
+  });
+
   test("an already-aborted signal is cancelled before any request", async () => {
     const api = fakeApi([]);
     const controller = new AbortController();

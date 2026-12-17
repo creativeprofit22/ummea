@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { audioInput } from "./analyse";
 import { elapsed, FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
+import { isKeyShaped } from "./secrets";
 
 const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
 // assemblyai-stt-3-7 handles its 32 languages; universal-2 covers the rest (owner decision 2026-12-12).
@@ -357,7 +358,7 @@ function checkInput({ signal, audio, key }: TranscribeOptions): string {
     throw new TranscriptError("assemblyai_failed");
   if (!key) throw new TranscriptError("assemblyai_key_missing");
   // A key fetch() can't put in a header would make it throw with the value; reject it first.
-  if (!/^[\x21-\x7e]+$/.test(key)) throw new TranscriptError("assemblyai_key_rejected");
+  if (!isKeyShaped(key)) throw new TranscriptError("assemblyai_key_rejected");
   return key;
 }
 
