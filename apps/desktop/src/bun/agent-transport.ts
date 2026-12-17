@@ -34,8 +34,6 @@ export interface AgentRequest {
   readonly prompt: string;
   readonly tools: readonly AgentTool[];
   readonly policy?: Policy;
-  readonly model?: string;
-  readonly maxTurns?: number;
   readonly signal?: AbortSignal;
   readonly onText?: (text: string) => void;
   readonly onTool?: (call: ToolCallEvent) => void;
@@ -61,8 +59,7 @@ export function createAgentTransport(options: AgentTransportOptions) {
         prompt: request.prompt,
         tools: request.tools,
         ...(request.policy ? { policy: request.policy } : {}),
-        model: request.model ?? DEFAULT_AGENT_MODEL,
-        ...(request.maxTurns !== undefined ? { maxTurns: request.maxTurns } : {}),
+        model: DEFAULT_AGENT_MODEL,
         ...(request.signal ? { signal: request.signal } : {}),
         ...(request.onText ? { onText: request.onText } : {}),
         onTurn: (turn) => {
