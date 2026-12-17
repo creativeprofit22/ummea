@@ -8,6 +8,7 @@ This file is the dated decision record. The code is current: `apps/desktop/src/b
 - libx264 always uses `-tune animation` (`encoderCodecArgs`); there is no `-tune film`.
 - `h264_mf` gets `-pix_fmt nv12` (`encoderPixFmt`); the other encoders get `yuv420p`.
 - Drafts always use `libx264 -preset ultrafast` (`draftCodecArgs`), never `h264_mf`.
+- Drafts are cached per whole sequence as `r<revision>-<sequenceId>-<hash>` (`draftName` in `apps/desktop/src/bun/draft-render.ts`), not as per-scene segments.
 - No `-hwaccel d3d11va`: sources are decoded in software.
 - The log line is `render export done in N ms, WxH, encoder X, N graphics draws`.
 - Motion blur is built: on by default for export (8 samples, 180° centred shutter, from the style preset's `motion`), off for drafts.
