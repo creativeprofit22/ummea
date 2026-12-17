@@ -44,7 +44,14 @@ import { elapsed, toolsFor } from "./ffmpeg";
 import { CACHE_FILES } from "./media-cache";
 import { prepareStretch } from "./render-stretch";
 import type { ViewFramesDeps } from "./frame-tools";
-import { isPartError, partReason, pickAsset, type VideoToolsContext } from "./video-shared";
+import {
+  isPartError,
+  notFound,
+  partReason,
+  pickAsset,
+  uuid,
+  type VideoToolsContext,
+} from "./video-shared";
 
 const MAX_MEASURED = 16;
 const MAX_SCORE_SOUNDS = 16;
@@ -158,7 +165,7 @@ function findItem(sequence: Sequence, itemId: string): TimelineItem {
     const item = track.items.find((i) => i.id === itemId);
     if (item) return item;
   }
-  throw new Error(`No item ${itemId} in sequence ${sequence.id}. Check the ids in read_project.`);
+  throw new Error(notFound("item", `${itemId} in sequence ${sequence.id}`));
 }
 
 function audioTrack(sequence: Sequence, trackId: string) {
@@ -171,8 +178,6 @@ function audioTrack(sequence: Sequence, trackId: string) {
 }
 
 export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps): AgentTool[] {
-  const uuid = z.uuid();
-
   const readSound = async (
     project: Project,
     assetId: string,
@@ -518,8 +523,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         const from = args.fromFrame ?? 0;
         const to = args.toFrame ?? Number.POSITIVE_INFINITY;
         const inWindow = (f: number) => f >= from && f < to;
-        const frameUs = (f: number) =>
-          Math.round((f * 1e6 * sequence.rate.denominator) / sequence.rate.numerator);
+        const frameUs = (f: number) => Math.round(f * frameUsOf(sequence));
         const grid = beatGrid(
           song.frames.beats.filter(inWindow),
           song.frames.downbeats.filter(inWindow),
@@ -588,8 +592,9 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     signal?: AbortSignal,
   ): Promise<ToneScoreWord[]> => {
     const item = findItem(sequence, itemId);
-    const assetId = item.kind === "audio" || item.kind === "video" ? itemAssetId(item) : null;
-    if (!assetId || (item.kind !== "audio" && item.kind !== "video"))
+    const assetId = songAssetId(item);
+    // The `in` check only narrows the type for sourceIn; songAssetId already ruled out other kinds.
+    if (!assetId || !("sourceIn" in item))
       throw new Error(`Item ${itemId} plays no asset. Pass the voice's audio or video item.`);
     const asset = pickAsset(project, assetId);
     const probed = await analyse(asset.path, [], signal);
