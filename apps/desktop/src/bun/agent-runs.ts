@@ -82,11 +82,8 @@ export function createRunManager(options: RunManagerOptions): RunManager {
         : {
             ...ids,
             type: "failed",
-            stop: result.stop === "done" ? "error" : result.stop,
-            error:
-              result.stop === "max_turns"
-                ? "The agent ran out of turns. Start a new run to carry on."
-                : (result.error ?? "The run failed without a reason."),
+            stop: result.stop,
+            error: result.error,
             costMicroUsd: result.costMicroUsd,
           };
     } catch (error) {

@@ -52,17 +52,22 @@ export interface TurnReport {
 
 export type RunStop = "done" | "max_turns" | "aborted" | "error";
 
-export interface RunResult {
-  readonly ok: boolean;
-  readonly stop: RunStop;
-  readonly text: string;
-  readonly error?: string;
+interface RunTally {
   readonly turns: number;
   readonly usage: TokenUsage;
   // An estimate at API list prices; a Claude plan is not billed per token.
   readonly costMicroUsd: number;
   readonly durationMs: number;
 }
+
+export type RunResult =
+  | (RunTally & { readonly ok: true; readonly stop: "done"; readonly text: string })
+  | (RunTally & {
+      readonly ok: false;
+      readonly stop: Exclude<RunStop, "done">;
+      readonly text: string;
+      readonly error: string;
+    });
 
 export interface RunAgentOptions {
   readonly query: QueryFn;
@@ -157,17 +162,19 @@ function buildQueryOptions(
   };
 }
 
-export interface ResultStop {
-  readonly stop: RunStop;
-  readonly text: string;
-  readonly error?: string;
-}
+export type ResultStop =
+  | { readonly stop: "done"; readonly text: string }
+  | { readonly stop: Exclude<RunStop, "done">; readonly text: string; readonly error: string };
 
 export function stopFromResult(message: Record<string, unknown>): ResultStop {
   const text = typeof message.result === "string" ? message.result : "";
   if (message.subtype === "success" && message.is_error !== true) return { stop: "done", text };
   if (message.subtype === "error_max_turns") {
-    return { stop: "max_turns", text, error: "The agent ran out of turns." };
+    return {
+      stop: "max_turns",
+      text,
+      error: "The agent ran out of turns. Start a new run to carry on.",
+    };
   }
   const errors = Array.isArray(message.errors) ? message.errors.map(String) : [];
   const fallback =
@@ -184,21 +191,19 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
 
   const turns = createTurnTracker(options.onTurn);
   const reports = turns.reports;
-  const finish = (stopReason: RunStop, text: string, error?: string): RunResult => {
+  const finish = (end: ResultStop): RunResult => {
     turns.close();
-    return {
-      ok: stopReason === "done",
-      stop: stopReason,
-      text,
-      ...(error !== undefined ? { error } : {}),
+    const tally = {
       turns: reports.length,
       usage: reports.reduce((total, turn) => addUsage(total, turn.usage), ZERO_USAGE),
       costMicroUsd: reports.reduce((total, turn) => total + turn.costMicroUsd, 0),
       durationMs: Math.round(performance.now() - started),
     };
+    return end.stop === "done" ? { ...end, ...tally, ok: true } : { ...end, ...tally, ok: false };
   };
+  const fail = (error: string) => finish({ stop: "error", text: "", error });
 
-  const cancelled = () => finish("aborted", "", "Run cancelled.");
+  const cancelled = () => finish({ stop: "aborted", text: "", error: "Run cancelled." });
 
   let server: ToolServer | undefined;
   try {
@@ -228,15 +233,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
       } else if (message.type === "assistant") {
         turns.see(asRecord(message.message), options.model);
       } else if (message.type === "result") {
-        const { stop, text, error } = stopFromResult(message);
-        return finish(stop, text, error);
+        return finish(stopFromResult(message));
       }
     }
     if (controller.signal.aborted) return cancelled();
-    return finish("error", "", "Claude Code ended without a result.");
+    return fail("Claude Code ended without a result.");
   } catch (error) {
     if (controller.signal.aborted) return cancelled();
-    return finish("error", "", errorText(error));
+    return fail(errorText(error));
   } finally {
     unlink();
     await server?.close().catch((error: unknown) => {

@@ -175,8 +175,11 @@ describe("runAgent with a fake Claude Code", () => {
       });
     const { result } = start([], { query });
     const done = await result;
-    expect(done).toMatchObject({ ok: false, stop: "error" });
-    expect(done.error).toContain("boom");
+    expect(done).toMatchObject({
+      ok: false,
+      stop: "error",
+      error: expect.stringContaining("boom"),
+    });
   });
 
   it("denies an ask-tier tool by default, since no one can be asked", async () => {
@@ -235,7 +238,7 @@ describe("runAgent with a fake Claude Code", () => {
     });
     expect(throwing).toMatchObject({ ok: false, stop: "error", error: "spawn ENOENT" });
     const silent = await runAgent({ ...baseOptions(), query: async function* () {} });
-    expect(silent.error).toBe("Claude Code ended without a result.");
+    expect(silent).toMatchObject({ error: "Claude Code ended without a result." });
     const duplicate = await runAgent({ ...baseOptions(), tools: [appInfo, appInfo] });
     expect(duplicate).toMatchObject({ stop: "error", error: 'Duplicate tool name "app_info".' });
   });
@@ -302,7 +305,7 @@ describe("stopFromResult", () => {
     expect(stopFromResult({ type: "result", subtype: "error_max_turns" })).toEqual({
       stop: "max_turns",
       text: "",
-      error: "The agent ran out of turns.",
+      error: "The agent ran out of turns. Start a new run to carry on.",
     });
   });
 
@@ -310,12 +313,12 @@ describe("stopFromResult", () => {
     expect(
       stopFromResult({ type: "result", subtype: "error_during_execution", errors: ["a", "b"] }),
     ).toEqual({ stop: "error", text: "", error: "a; b" });
-    expect(stopFromResult({ type: "result", subtype: "error_during_execution" }).error).toBe(
-      "error_during_execution",
-    );
-    expect(stopFromResult({ type: "result" }).error).toBe(
-      "Claude Code ended with an unknown result.",
-    );
+    expect(stopFromResult({ type: "result", subtype: "error_during_execution" })).toMatchObject({
+      error: "error_during_execution",
+    });
+    expect(stopFromResult({ type: "result" })).toMatchObject({
+      error: "Claude Code ended with an unknown result.",
+    });
   });
 });
 
