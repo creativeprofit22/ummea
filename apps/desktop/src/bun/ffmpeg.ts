@@ -221,7 +221,7 @@ export async function probeMedia(
 export async function probeEncoder(
   ffmpeg: string,
   encoder: Encoder,
-  options: { log?: Log; signal?: AbortSignal; label?: string } = {},
+  options: { log?: Log; label?: string } = {},
 ): Promise<{ ok: boolean; detail: string }> {
   const args = ["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-t", "2", ...encoderArgs(encoder)];
   try {
@@ -231,7 +231,6 @@ export async function probeEncoder(
     });
     return { ok: true, detail: "ok" };
   } catch (error) {
-    if (error instanceof FfmpegError && error.code === "cancelled") throw error;
     const detail =
       error instanceof FfmpegError ? error.stderr.trim() || error.message : String(error);
     return { ok: false, detail };
