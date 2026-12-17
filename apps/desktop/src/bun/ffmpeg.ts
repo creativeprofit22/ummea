@@ -7,6 +7,7 @@ import {
   encoderLadder,
   inputPath,
   needsOlderNvenc,
+  OLDER_NVENC_BUILD,
   parseProbe,
   parseProgress,
   pickEncoder,
@@ -269,7 +270,7 @@ async function choose({ settings, toolsDir, log }: ChooseOptions): Promise<Encod
   const ladder = encoderLadder(settings.encoder, process.platform);
   const pick = await pickEncoder(ladder, async (candidate, earlier) => {
     const fail = (detail: string) => ({ ...candidate, ok: false, detail });
-    if (candidate.build === "7.1") {
+    if (candidate.build === OLDER_NVENC_BUILD) {
       const newer = earlier.find(
         (r) => r.encoder === candidate.encoder && r.build === DEFAULT_BUILD,
       );

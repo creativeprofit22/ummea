@@ -45,6 +45,7 @@ export type {
 } from "./media";
 export {
   DEFAULT_BUILD,
+  OLDER_NVENC_BUILD,
   encoderArgs,
   encoderLadder,
   inputPath,

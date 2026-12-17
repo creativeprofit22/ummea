@@ -7,6 +7,8 @@ export type Encoder = (typeof ENCODERS)[number];
 export type FfmpegBuild = "8.1.2" | "7.1";
 // The build drafts, analysis and export share; bump only here on an FFmpeg upgrade.
 export const DEFAULT_BUILD: FfmpegBuild = "8.1.2";
+// NVENC API 12.x build for drivers too old for DEFAULT_BUILD; the ladder and the probe skip rule both use it.
+export const OLDER_NVENC_BUILD: FfmpegBuild = "7.1";
 export type EncoderCandidate = { encoder: Encoder; build: FfmpegBuild };
 
 const encoderSettingSchema = z.enum(["auto", ...ENCODERS]);
@@ -76,7 +78,7 @@ const LIBX264: EncoderCandidate = { encoder: "libx264", build: DEFAULT_BUILD };
 const NVENC: EncoderCandidate[] = [
   { encoder: "h264_nvenc", build: DEFAULT_BUILD },
   // 7.1 (NVENC API 12.x) only for drivers older than 8.1.2's API 13.1 needs; see needsOlderNvenc.
-  { encoder: "h264_nvenc", build: "7.1" },
+  { encoder: "h264_nvenc", build: OLDER_NVENC_BUILD },
 ];
 
 export function encoderLadder(setting: EncoderSetting, platform: string): EncoderCandidate[] {
