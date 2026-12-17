@@ -79,8 +79,8 @@ The frames were sharp (Skia at full size). The motion side is covered in [render
 
 - **Type:** a bundled, paired type system with roles and a modular scale, instead of one font or a system font. Text is revealed by motion and masks, not plain fades (`docs/craft/motion-and-graphics.md`).
 - **Colour:** palette and grade are preset data the user can change, previewed live. Nothing measures the frame against the palette. A look picks colours; it isn't held to them.
-- **Motion feel:** named, eased entrances fitted from real references (`9186df4:lib/motion-presets.ts:1-9`), stagger and spring per look, motion blur on for every export frame (off for drafts), all on the exact frame time (RENDER-R1).
-- **Layout:** a grid, safe areas and alignment per look, with the vertical frame treated as the wide axis (`docs/craft/shot-design.md`), instead of centred everything.
+- **Motion feel:** named, eased entrances fitted from real references (`9186df4:lib/motion-presets.ts:1-9`), stagger and spring per look (planned, LOOK-4), motion blur on for every export frame (off for drafts), all on the exact frame time (RENDER-R1).
+- **Layout:** alignment per look, with a grid and safe areas planned (LOOK-4), with the vertical frame treated as the wide axis (`docs/craft/shot-design.md`), instead of centred everything.
 - **Looks are first, not last.** Picking a look is the normal start. The agent may draw custom scenes, but they read their fonts, colours and motion from the resolved preset, so a custom shot still matches the rest. No reason field, no refusal.
 - **References become a preset draft** the user sees and edits, instead of hidden numbers that only feed checks.
 
