@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
-import { defineTool, type AgentTool } from "@ummea/agent";
+import { defineTool, type AgentTool, type ToolReturn } from "@ummea/agent";
 import {
   AUDIO_TIME_RATIO_MAX,
   AUDIO_TIME_RATIO_MIN,
@@ -183,6 +183,9 @@ function audioTrack(sequence: Sequence, trackId: string) {
   return track;
 }
 
+const withNotes = (text: string, notes: readonly string[]) =>
+  notes.length ? `${text}\nNotes:\n${notes.join("\n")}` : text;
+
 export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps): AgentTool[] {
   const readSound = async (
     project: Project,
@@ -266,7 +269,10 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
       ...(end > 0 ? { endFrame: end } : {}),
     });
     if (cues.length === 0)
-      return `Nothing placed: every cue was at or past the sequence end (f${end}), a duplicate, or past its sound's attack.${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
+      return withNotes(
+        `Nothing placed: every cue was at or past the sequence end (f${end}), a duplicate, or past its sound's attack.`,
+        notes,
+      );
     if (cues.length < placements.length)
       notes.push(
         `${placements.length - cues.length} cues dropped (past f${end}, or within a frame of another).`,
@@ -289,7 +295,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
       return `f${c.cueFrame} ${c.assetId} item ${items[i]!.id} f${c.startFrame}-f${c.startFrame + c.lengthFrames}${extra.length ? ` ${extra.join(" ")}` : ""}`;
     });
     const head = `Placed ${cues.length} sounds as one undo step. Revision ${done.revision}. Rows: transient frame, asset, item, item frames.`;
-    return `${head}\n${rows.join("\n")}${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
+    return withNotes(`${head}\n${rows.join("\n")}`, notes);
   };
 
   // Stretch and pitch one sound like the render, then check its attack and key.
@@ -417,87 +423,105 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
     gainDb: z.number().min(-60).max(24).optional(),
   });
 
-  const placeSounds = defineTool({
-    name: "place_sounds",
-    description: `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. Re-measured; misses come back as notes.`,
-    parameters: z.object({
+  // Both journaled sound tools read the project once, so the edit applies against that revision.
+  const soundTool = <P extends z.ZodType<{ sequenceId: string; trackId: string }>>(
+    name: string,
+    description: string,
+    parameters: P,
+    body: (
+      args: z.output<P>,
+      read: { project: Project; revision: number; sequence: Sequence },
+      signal: AbortSignal,
+    ) => Promise<ToolReturn>,
+  ) =>
+    defineTool({
+      name,
+      description,
+      parameters,
+      effect: "write",
+      tier: "auto",
+      journaled: true,
+      execute: (args, { signal }) =>
+        guarded(async () => {
+          const { project, revision } = load();
+          const sequence = resolveSequence(project, args.sequenceId);
+          audioTrack(sequence, args.trackId);
+          return body(args, { project, revision, sequence }, signal);
+        }),
+    });
+
+  const placeSounds = soundTool(
+    "place_sounds",
+    `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. Re-measured; misses come back as notes.`,
+    z.object({
       sequenceId: uuid,
       trackId: uuid,
       musicItemId: uuid.optional(),
       snap: z.enum(["beat", "downbeat"]).optional(),
       sounds: z.array(soundSchema).min(1).max(SOUND_MAX_CUES),
     }),
-    effect: "write",
-    tier: "auto",
-    journaled: true,
-    execute: (args, { signal }) =>
-      guarded(async () => {
-        const { project, revision } = load();
-        const sequence = resolveSequence(project, args.sequenceId);
-        audioTrack(sequence, args.trackId);
-        if (args.snap && !args.musicItemId)
-          return failed("snap needs musicItemId: pass the song's item.");
-        const notes: string[] = [];
-        const song = args.musicItemId
-          ? await readSong(project, sequence, args.musicItemId, signal)
-          : null;
-        if (song && !song.key)
-          notes.push(`${unclearKey}; sounds not tuned. Pass semitones to tune them.`);
-        const info = new Map<string, SoundInfo>();
-        for (const { assetId } of args.sounds)
-          if (!info.has(assetId))
-            info.set(assetId, await readSound(project, assetId, notes, signal));
-        const grid = song
-          ? args.snap === "downbeat"
-            ? song.frames.downbeats
-            : song.frames.beats
-          : [];
-        if (args.snap && grid.length === 0)
-          notes.push("No beats inside the song item; frames kept.");
-        const placements = args.sounds.map((s): SoundPlacement => {
-          const sound = info.get(s.assetId)!;
-          let frame = s.frame;
-          if (args.snap && grid.length)
-            frame = grid.reduce((a, b) => (Math.abs(b - s.frame) < Math.abs(a - s.frame) ? b : a));
-          const kind: SoundKind = s.kind ?? (sound.durationUs >= PAD_MIN_US ? "pad" : "hit");
-          const label = `f${frame} ${s.assetId}`;
-          const semitones = tune(sound, song?.key ?? null, s.semitones, label, notes);
-          let timeRatio = 1;
-          if (kind === "pad" || s.bars !== undefined) {
-            if (song?.tempoBpm)
-              timeRatio = barsFit(sound.durationUs, song.tempoBpm, s.bars).timeRatio;
-            else if (s.bars !== undefined || song)
-              notes.push(`${label}: no song tempo, length kept.`);
-          }
-          return {
-            assetId: s.assetId,
-            kind,
-            cueFrame: frame,
-            transientUs: sound.transientUs,
-            durationUs: sound.durationUs,
-            semitones,
-            timeRatio: Math.min(AUDIO_TIME_RATIO_MAX, Math.max(AUDIO_TIME_RATIO_MIN, timeRatio)),
-            ...(s.gainDb !== undefined ? { gainDb: s.gainDb } : {}),
-          };
-        });
-        return applyAndMeasure(
-          "place_sounds",
-          revision,
-          sequence,
-          args.trackId,
-          placements,
-          info,
-          song,
-          notes,
-          signal,
-        );
-      }),
-  });
+    async (args, { project, revision, sequence }, signal) => {
+      if (args.snap && !args.musicItemId)
+        return failed("snap needs musicItemId: pass the song's item.");
+      const notes: string[] = [];
+      const song = args.musicItemId
+        ? await readSong(project, sequence, args.musicItemId, signal)
+        : null;
+      if (song && !song.key)
+        notes.push(`${unclearKey}; sounds not tuned. Pass semitones to tune them.`);
+      const info = new Map<string, SoundInfo>();
+      for (const { assetId } of args.sounds)
+        if (!info.has(assetId)) info.set(assetId, await readSound(project, assetId, notes, signal));
+      const grid = song
+        ? args.snap === "downbeat"
+          ? song.frames.downbeats
+          : song.frames.beats
+        : [];
+      if (args.snap && grid.length === 0) notes.push("No beats inside the song item; frames kept.");
+      const placements = args.sounds.map((s): SoundPlacement => {
+        const sound = info.get(s.assetId)!;
+        let frame = s.frame;
+        if (args.snap && grid.length)
+          frame = grid.reduce((a, b) => (Math.abs(b - s.frame) < Math.abs(a - s.frame) ? b : a));
+        const kind: SoundKind = s.kind ?? (sound.durationUs >= PAD_MIN_US ? "pad" : "hit");
+        const label = `f${frame} ${s.assetId}`;
+        const semitones = tune(sound, song?.key ?? null, s.semitones, label, notes);
+        let timeRatio = 1;
+        if (kind === "pad" || s.bars !== undefined) {
+          if (song?.tempoBpm)
+            timeRatio = barsFit(sound.durationUs, song.tempoBpm, s.bars).timeRatio;
+          else if (s.bars !== undefined || song)
+            notes.push(`${label}: no song tempo, length kept.`);
+        }
+        return {
+          assetId: s.assetId,
+          kind,
+          cueFrame: frame,
+          transientUs: sound.transientUs,
+          durationUs: sound.durationUs,
+          semitones,
+          timeRatio: Math.min(AUDIO_TIME_RATIO_MAX, Math.max(AUDIO_TIME_RATIO_MIN, timeRatio)),
+          ...(s.gainDb !== undefined ? { gainDb: s.gainDb } : {}),
+        };
+      });
+      return applyAndMeasure(
+        "place_sounds",
+        revision,
+        sequence,
+        args.trackId,
+        placements,
+        info,
+        song,
+        notes,
+        signal,
+      );
+    },
+  );
 
-  const scoreTones = defineTool({
-    name: "score_tones",
-    description: `Plan and place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses and off stressed words.`,
-    parameters: z.object({
+  const scoreTones = soundTool(
+    "score_tones",
+    `Plan and place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses and off stressed words.`,
+    z.object({
       sequenceId: uuid,
       trackId: uuid,
       musicItemId: uuid,
@@ -507,86 +531,85 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
       toFrame: z.int().positive().optional(),
       notesPerBar: z.int().min(1).max(4).optional(),
     }),
-    effect: "write",
-    tier: "auto",
-    journaled: true,
-    execute: (args, { signal }) =>
-      guarded(async () => {
-        const { project, revision } = load();
-        const sequence = resolveSequence(project, args.sequenceId);
-        audioTrack(sequence, args.trackId);
-        const notes: string[] = [];
-        const song = await readSong(project, sequence, args.musicItemId, signal);
-        if (!song.key)
-          return `Nothing placed: ${unclearKey} (item ${args.musicItemId}). Use place_sounds with semitones.`;
-        const info = new Map<string, SoundInfo>();
-        for (const assetId of new Set(args.assetIds))
-          info.set(assetId, await readSound(project, assetId, notes, signal));
-        const words = args.voiceItemId
-          ? await voiceWords(project, sequence, args.voiceItemId, notes, signal)
-          : [];
-        const from = args.fromFrame ?? 0;
-        const to = args.toFrame ?? Number.POSITIVE_INFINITY;
-        const inWindow = (f: number) => f >= from && f < to;
-        const frameUs = (f: number) => Math.round(f * frameUsOf(sequence));
-        const grid = beatGrid(
-          song.frames.beats.filter(inWindow),
-          song.frames.downbeats.filter(inWindow),
-          frameUs,
-        );
-        const score = planToneScore({
-          grid,
-          key: song.key,
-          sectionStartFrames: song.frames.sections,
-          words,
-          candidates: [...info.values()].map((s) => ({
-            id: s.assetId,
-            durationUs: s.durationUs,
-            tone: s.tone && {
-              class: s.tone.class,
-              key: s.tone.key && { tonic: s.tone.key.tonic, confidence: s.tone.key.confidence },
-            },
-          })),
-          ...(args.notesPerBar ? { notesPerBar: args.notesPerBar } : {}),
-        });
-        if (score.usableCandidates === 0)
-          return `Nothing placed: no sound in assetIds is tonal with a clear key and under ${secs(TONE_SCORE_MELODY_MAX_US)} or at least ${secs(TONE_SCORE_TEXTURE_MIN_US)} long.${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
-        const { onStress, underSpeech, overCap } = score.skipped;
-        if (onStress + underSpeech + overCap > 0)
-          notes.push(
-            `Beats left empty: ${onStress} on stressed words, ${underSpeech} under speech, ${overCap} over the ${TONE_SCORE_MAX_NOTES}-note cap.`,
-          );
-        const placements = score.notes.map((n): SoundPlacement => {
-          const sound = info.get(n.candidateId)!;
-          return {
-            assetId: n.candidateId,
-            kind: n.role === "texture" ? "pad" : "hit",
-            cueFrame: n.frame,
-            transientUs: sound.transientUs,
-            durationUs: sound.durationUs,
-            semitones: n.semitones,
-            ...(n.role === "texture" && song.tempoBpm
-              ? { timeRatio: barsFit(sound.durationUs, song.tempoBpm).timeRatio }
-              : {}),
-            // Under speech it sits back.
-            gainDb: n.underSpeech ? -6 : 0,
-          };
-        });
-        if (placements.length === 0)
-          return `Nothing placed: no free beat in f${from}-f${Number.isFinite(to) ? to : "end"} (${song.frames.beats.length} beats in the song item).${notes.length ? `\nNotes:\n${notes.join("\n")}` : ""}`;
-        return applyAndMeasure(
-          "score_tones",
-          revision,
-          sequence,
-          args.trackId,
-          placements,
-          info,
-          song,
+    async (args, { project, revision, sequence }, signal) => {
+      const notes: string[] = [];
+      const song = await readSong(project, sequence, args.musicItemId, signal);
+      if (!song.key)
+        return `Nothing placed: ${unclearKey} (item ${args.musicItemId}). Use place_sounds with semitones.`;
+      const info = new Map<string, SoundInfo>();
+      for (const assetId of new Set(args.assetIds))
+        info.set(assetId, await readSound(project, assetId, notes, signal));
+      const words = args.voiceItemId
+        ? await voiceWords(project, sequence, args.voiceItemId, notes, signal)
+        : [];
+      const from = args.fromFrame ?? 0;
+      const to = args.toFrame ?? Number.POSITIVE_INFINITY;
+      const inWindow = (f: number) => f >= from && f < to;
+      const frameUs = (f: number) => Math.round(f * frameUsOf(sequence));
+      const grid = beatGrid(
+        song.frames.beats.filter(inWindow),
+        song.frames.downbeats.filter(inWindow),
+        frameUs,
+      );
+      const score = planToneScore({
+        grid,
+        key: song.key,
+        sectionStartFrames: song.frames.sections,
+        words,
+        candidates: [...info.values()].map((s) => ({
+          id: s.assetId,
+          durationUs: s.durationUs,
+          tone: s.tone && {
+            class: s.tone.class,
+            key: s.tone.key && { tonic: s.tone.key.tonic, confidence: s.tone.key.confidence },
+          },
+        })),
+        ...(args.notesPerBar ? { notesPerBar: args.notesPerBar } : {}),
+      });
+      if (score.usableCandidates === 0)
+        return withNotes(
+          `Nothing placed: no sound in assetIds is tonal with a clear key and under ${secs(TONE_SCORE_MELODY_MAX_US)} or at least ${secs(TONE_SCORE_TEXTURE_MIN_US)} long.`,
           notes,
-          signal,
         );
-      }),
-  });
+      const { onStress, underSpeech, overCap } = score.skipped;
+      if (onStress + underSpeech + overCap > 0)
+        notes.push(
+          `Beats left empty: ${onStress} on stressed words, ${underSpeech} under speech, ${overCap} over the ${TONE_SCORE_MAX_NOTES}-note cap.`,
+        );
+      const placements = score.notes.map((n): SoundPlacement => {
+        const sound = info.get(n.candidateId)!;
+        return {
+          assetId: n.candidateId,
+          kind: n.role === "texture" ? "pad" : "hit",
+          cueFrame: n.frame,
+          transientUs: sound.transientUs,
+          durationUs: sound.durationUs,
+          semitones: n.semitones,
+          ...(n.role === "texture" && song.tempoBpm
+            ? { timeRatio: barsFit(sound.durationUs, song.tempoBpm).timeRatio }
+            : {}),
+          // Under speech it sits back.
+          gainDb: n.underSpeech ? -6 : 0,
+        };
+      });
+      if (placements.length === 0)
+        return withNotes(
+          `Nothing placed: no free beat in f${from}-f${Number.isFinite(to) ? to : "end"} (${song.frames.beats.length} beats in the song item).`,
+          notes,
+        );
+      return applyAndMeasure(
+        "score_tones",
+        revision,
+        sequence,
+        args.trackId,
+        placements,
+        info,
+        song,
+        notes,
+        signal,
+      );
+    },
+  );
 
   // Voice words in timeline microseconds, from a cached transcript only (never paid here).
   const voiceWords = async (
