@@ -1,8 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
-  SCRIPT_ALIGNMENT_MAX_TOKENS,
   SNAP_NOTES,
-  alignScript,
   alignScriptTokens,
   cutCandidates,
   detectFillerRanges,
@@ -27,13 +25,6 @@ const word = (text: string, startMs: number, endMs: number, speaker?: string): S
     ? { text, startUs: ms(startMs), endUs: ms(endMs) }
     : { text, startUs: ms(startMs), endUs: ms(endMs), speaker };
 
-// One second per word.
-const spoken = (text: string): SpeechWord[] =>
-  text
-    .split(" ")
-    .filter((w) => w.length > 0)
-    .map((w, i) => ({ text: w, startUs: i * 1_000_000, endUs: (i + 1) * 1_000_000 }));
-
 // Words 300 ms long with 50 ms gaps.
 const timed = (text: string, startMs = 0): SpeechWord[] => {
   let t = startMs;
@@ -47,15 +38,6 @@ const timed = (text: string, startMs = 0): SpeechWord[] => {
     });
 };
 
-const ranges = (result: ReturnType<typeof alignScript>): [number, number][] => {
-  if (!result.ok) throw new Error(result.message);
-  return result.offScript.map((r) => [r.fromWordIndex, r.toWordIndex]);
-};
-const spans = (result: ReturnType<typeof alignScript>) => {
-  if (!result.ok) throw new Error(result.message);
-  return result.lines.map((line) => [line.lineIndex, line.fromWordIndex, line.toWordIndex]);
-};
-
 describe("normalizeToken", () => {
   it.each([
     ["Hello,", "hello"],
@@ -66,88 +48,6 @@ describe("normalizeToken", () => {
     ["rock-and-roll", "rockandroll"],
   ])("%j → %j", (input, expected) => {
     expect(normalizeToken(input)).toBe(expected);
-  });
-});
-
-describe("alignScript", () => {
-  it("aligns an exact read line by line", () => {
-    const result = alignScript(
-      "Hello world.\nThis is a test.",
-      spoken("hello world this is a test"),
-    );
-    expect(spans(result)).toEqual([
-      [0, 0, 1],
-      [1, 2, 5],
-    ]);
-    expect(ranges(result)).toEqual([]);
-  });
-
-  it("keeps the later take of a retaken line and marks the earlier one off-script", () => {
-    const result = alignScript(
-      "the quick brown fox\njumps over the dog",
-      spoken("the quick brown the quick brown fox jumps over the dog"),
-    );
-    expect(spans(result)).toEqual([
-      [0, 3, 6],
-      [1, 7, 10],
-    ]);
-    expect(ranges(result)).toEqual([[0, 2]]);
-  });
-
-  it("marks an ad-lib between lines off-script", () => {
-    const result = alignScript(
-      "first line here\nsecond line here",
-      spoken("first line here oh wow look at that second line here"),
-    );
-    expect(ranges(result)).toEqual([[3, 7]]);
-  });
-
-  it("reports a line that was never said", () => {
-    const result = alignScript(
-      "opening words now\nskipped sentence entirely\nclosing words now",
-      spoken("opening words now closing words now"),
-    );
-    if (!result.ok) throw new Error(result.message);
-    expect(result.unmatchedLines).toEqual([1]);
-    expect(result.offScript).toEqual([]);
-  });
-
-  it("treats a misheard word as on-script", () => {
-    const result = alignScript("we sail at dawn", spoken("we sale at dawn"));
-    expect(ranges(result)).toEqual([]);
-    if (!result.ok) throw new Error(result.message);
-    expect(result.lines[0]).toMatchObject({ matchedTokens: 3, totalTokens: 4 });
-  });
-
-  it("joins punctuation-only words to the off-script range around them", () => {
-    expect(ranges(alignScript("keep this", spoken("um — uh keep this")))).toEqual([[0, 2]]);
-  });
-
-  it("handles an empty script or transcript", () => {
-    expect(ranges(alignScript("", spoken("a b c")))).toEqual([[0, 2]]);
-    const result = alignScript("a b", []);
-    expect(result.ok && result.unmatchedLines).toEqual([0]);
-  });
-
-  it("refuses inputs past the token and cell caps", () => {
-    const script = Array.from({ length: SCRIPT_ALIGNMENT_MAX_TOKENS + 1 }, () => "w").join(" ");
-    expect(alignScript(script, spoken("w"))).toMatchObject({ ok: false, error: "too_large" });
-    const long = Array.from({ length: 19_000 }, () => "w").join(" ");
-    const words = Array.from({ length: 2_000 }, (_, i) => ({
-      text: "w",
-      startUs: i,
-      endUs: i + 1,
-    }));
-    expect(alignScript(long, words)).toMatchObject({ ok: false, error: "too_large" });
-  });
-
-  it("aligns a long read inside the band", () => {
-    const vocabulary = ["red", "green", "blue", "cyan", "magenta", "yellow", "black"];
-    const lineWords = (line: number) =>
-      Array.from({ length: 8 }, (_, i) => `${vocabulary[(line + i) % 7]}${line}`);
-    const lines = Array.from({ length: 300 }, (_, line) => lineWords(line).join(" "));
-    const read = lines.flatMap((line, i) => (i === 150 ? [line, line] : [line])).join(" ");
-    expect(ranges(alignScript(lines.join("\n"), spoken(read)))).toEqual([[1_200, 1_207]]);
   });
 });
 
@@ -186,9 +86,22 @@ describe("alignScriptTokens", () => {
     expect(matches(["a"], [])).toEqual([null]);
   });
 
+  it("aligns a long read inside the band, pairing a retaken line with its later take", () => {
+    const vocabulary = ["red", "green", "blue", "cyan", "magenta", "yellow", "black"];
+    const lines = Array.from({ length: 300 }, (_, line) =>
+      Array.from({ length: 8 }, (_, i) => `${vocabulary[(line + i) % 7]}${line}`),
+    );
+    const read = lines.flatMap((line, i) => (i === 150 ? [line, line] : [line])).flat();
+    const result = matches(lines.flat(), read);
+    expect(result.slice(1_199, 1_209)).toEqual([
+      1_199, 1_208, 1_209, 1_210, 1_211, 1_212, 1_213, 1_214, 1_215, 1_216,
+    ]);
+    expect(result.every((m, k) => m === (k < 1_200 ? k : k + 8))).toBe(true);
+  });
+
   it("names which cap a too-large input hit", () => {
     const tooMany = alignScriptTokens(
-      Array.from({ length: SCRIPT_ALIGNMENT_MAX_TOKENS + 1 }, () => "w"),
+      Array.from({ length: 20_001 }, () => "w"),
       ["w"],
     );
     expect(tooMany).toMatchObject({ ok: false, error: "too_large" });

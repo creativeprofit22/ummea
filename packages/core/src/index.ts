@@ -118,7 +118,6 @@ export type {
 } from "./transcript-cuts";
 export {
   LONG_PAUSE_US,
-  alignScript,
   alignScriptTokens,
   cutCandidates,
   cutItemFrame,
