@@ -14,6 +14,33 @@ prompt at most 6,000.
 | Tool list, all 13 tools              | 25,654     |
 | Total                                | 29,602     |
 
+## Remeasure, RUN-1 (2026-12-16)
+
+Now through `/bench`: `bench run .gg/bench/agent-request.json` runs `scripts/agent-request-size.ts`
+(the same measure; set `UMMEA_BASE_DIR` to another checkout to compare against it). RUN-1 wires
+runs to the app and adds no tools, so the size only moved with PROJECT-1's `import_media` (14 tools).
+This run compared the tree with itself. Output as printed:
+
+```
+**yours and base score the same on agentRequestChars: any difference is under 2% (sure).**
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 30,783 | ⚪ about even |
+| video-agent-request | 30,783 | ⚪ about even (base 30,783) |
+
+| Reading | base | yours |
+|---|---|---|
+| Wall time | 220 ms | 225 ms |
+| CPU time | 281 ms | 281 ms |
+| Peak memory | 70 MB | 70 MB |
+| tools | 14 | 14 |
+| promptChars | 3,998 | 3,998 |
+| toolListChars | 26,785 | 26,785 |
+```
+
+The per-tool table below is still the AUDIO-5 measurement (13 tools).
+
 Supa sent about 16K characters of eager tool schemas per request (`7de30c35:docs/features/agent-engine.md`)
 on top of an 11,857-character prompt file. ummea's tool list is about the same size with 13 tools
 instead of 24 eager ones, because `edit_timeline` carries the full command union.

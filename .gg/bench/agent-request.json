@@ -1,0 +1,12 @@
+{
+  "candidates": [
+    { "name": "base", "command": "bash", "args": ["-c", "bun scripts/agent-request-size.ts \"${UMMEA_BASE_DIR:-.}\""] },
+    { "name": "yours", "command": "bash", "args": ["-c", "bun scripts/agent-request-size.ts"] }
+  ],
+  "items": ["video-agent-request"],
+  "metric": "agentRequestChars",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1
+}
