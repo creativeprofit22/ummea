@@ -10,7 +10,6 @@ import {
   encoderSettings,
   failureReason,
   loadSettings,
-  probeEncoder,
   probeMedia,
   resetEncoderChoice,
   runFfmpeg,
@@ -25,15 +24,13 @@ let fixture: string;
 const lines: string[] = [];
 const log = (line: string) => lines.push(line);
 const encoderOptions = () => ({ settings: { encoder: "libx264" as const }, toolsDir, log });
-// The 2 s encoder probes are shared fixtures, run alongside the media fixture.
-let probed: Promise<{ ok: boolean; detail: string }>;
+// The 2 s encoder probe is a shared fixture, run alongside the media fixture.
 let firstChoice: ReturnType<typeof chooseEncoder>;
 
 beforeAll(async () => {
   tools = await resolveTools("8.1.2", toolsDir);
   dir = mkdtempSync(join(tmpdir(), "ummea-ffmpeg-"));
   fixture = join(dir, "-y fixture.mp4");
-  probed = probeEncoder(tools.ffmpeg, "libx264", { log });
   resetEncoderChoice();
   firstChoice = chooseEncoder(encoderOptions());
   const made = runFfmpeg(
@@ -64,7 +61,7 @@ beforeAll(async () => {
     ],
     { label: "fixture", log },
   );
-  await Promise.all([made, probed, firstChoice]);
+  await Promise.all([made, firstChoice]);
 }, 300_000);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -223,14 +220,8 @@ describe("runFfmpeg", () => {
 });
 
 describe("encoder probe and choice", () => {
-  test("libx264 probes ok", async () => {
-    expect(await probed).toEqual({
-      ok: true,
-      detail: "ok",
-    });
-  });
-
-  test("libx264 setting is chosen, cached for the launch, and demotion keeps libx264", async () => {
+  // The choice's result row is probeEncoder's own answer for libx264.
+  test("libx264 probes ok, is chosen, cached for the launch, and demotion keeps libx264", async () => {
     const first = firstChoice;
     expect(chooseEncoder(encoderOptions())).toBe(first);
     const choice = await first;
