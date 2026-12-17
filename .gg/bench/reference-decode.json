@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "cpu", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cpu"] },
+    { "name": "cuda", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cuda"] }
+  ],
+  "items": ["reference-60s-1920x1080"],
+  "metric": "referenceMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

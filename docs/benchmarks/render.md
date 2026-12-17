@@ -456,3 +456,49 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 9 of 10 runs.
 41 runs re-done because the machine was busy. 2 runs skipped because the machine stayed busy.
 ```
+
+## MEDIA-3: GPU decoding for the reference pass
+
+[`reference-decode.json`](../../.gg/bench/reference-decode.json) times the LOOK-7 `measureReference` on the same fixture with two decode paths (`scripts/reference-bench.ts --decode cpu|cuda`). `cuda` adds `-hwaccel cuda -hwaccel_output_format cuda` and shrinks on the GPU (`scale_cuda=320:-2,hwdownload,format=nv12`) before the same split; the TypeScript maths is unchanged. i7-8700, GTX 1080, pinned FFmpeg 8.1.2. Recorded 2026-12-17. Output as printed:
+
+```text
+**cuda is 5.6–19% lower on referenceMs than cpu (sure).**
+
+🟢 = cuda better · ⚪ = about even · 🔴 = cuda worse · ❔ = not sure. "67% less" means cuda needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | cuda | vs cpu |
+|---|---|---|
+| All items (tested) | 2.66 s | 🟢 **5.6–19% lower** (1.1–1.2x faster) |
+| reference-60s-1920x1080 | 2.66 s | ⚪ about even (cpu 3.02 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | cpu | cuda |
+|---|---|---|
+| Wall time | 3.16 s | 2.78 s |
+| CPU time | 23 s | 1.9 s |
+| Peak memory | 198 MB | 241 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```
+
+Same outputs compared once (`bun scripts/reference-bench.ts --compare`: cuts paired within 1/30 s, each CPU swatch's nearest cuda swatch under ΔE76 5, same energy level), as printed:
+
+```text
+cpu: 9 cuts [7, 10, 21, 23, 28, 29.5, 39, 43, 55]
+cpu: swatches #8e2fe8 0.242, #6ecab6 0.218, #7cb409 0.195, #413d4a 0.147, #e51305 0.1, #1fec04 0.098
+cpu: energy calm (meanDiff 1.5)
+cuda: 9 cuts [7, 10, 21, 23, 28, 29.5, 39, 43, 55]
+cuda: swatches #8d2fe7 0.244, #1c8585 0.22, #1eba08 0.195, #b8a389 0.16, #e30d02 0.097, #edee02 0.084
+cuda: energy calm (meanDiff 1.53)
+compare: MISMATCH (swatch #6ecab6 nearest ΔE76 30.11; swatch #7cb409 nearest ΔE76 28.27; swatch #413d4a nearest ΔE76 35.85; swatch #1fec04 nearest ΔE76 26.31)
+```
+
+Cuts and energy match; four of six swatches do not (cause not investigated: the 320-wide nv12 detour or k-means splitting the colours differently).
+
+**Decision: no-go for now.** cuda is faster (tested row) and uses far less CPU time, but the swatches don't match, so measurements would change.
