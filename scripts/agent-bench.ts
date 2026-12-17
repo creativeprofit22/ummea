@@ -102,10 +102,9 @@ try {
   process.exit(checkOnly ? 1 : 2);
 }
 
-const { createPolicy, VIDEO_AGENT_PROMPT } = await load<{
-  createPolicy(options: Record<string, unknown>): unknown;
-  VIDEO_AGENT_PROMPT: string;
-}>("packages/agent/src/index.ts");
+const { VIDEO_AGENT_PROMPT } = await load<{ VIDEO_AGENT_PROMPT: string }>(
+  "packages/agent/src/index.ts",
+);
 const { formatUsd } = await load<{ formatUsd(micro: number): string }>(
   "packages/agent/src/index.ts",
 );
@@ -128,9 +127,9 @@ const { createProjectStore } = await load<{
     import(projectId: string, paths: string[]): Promise<{ failed: unknown[] }>;
   };
 }>("apps/desktop/src/bun/projects.ts");
-const { createVideoTools } = await load<{
-  createVideoTools(ctx: Record<string, unknown>): unknown[];
-}>("apps/desktop/src/bun/video-tools.ts");
+const { buildRunSetup } = await load<{
+  buildRunSetup(options: Record<string, unknown>): { tools: unknown[]; policy: unknown };
+}>("apps/desktop/src/bun/agent-runs.ts");
 const { probeMedia, runFfmpeg, toolsFor } = await load<{
   probeMedia(ffprobe: string, path: string, options: { log: typeof log }): Promise<unknown>;
   runFfmpeg(
@@ -242,22 +241,14 @@ try {
     process.exitCode = 2;
     throw new Error("setup");
   }
-  // Mirrors createRunManager.start (agent-runs.ts), whose final event drops token usage.
-  const tools = createVideoTools({
+  // createRunManager.start's own setup; the bench runs the transport itself to keep token usage.
+  const { tools, policy } = buildRunSetup({
+    toolsContext: { appDataDir, toolsDir, cacheDir: join(work, "cache"), getKey: async () => null },
     journal,
     projectId: project.id,
     runId: crypto.randomUUID(),
-    appDataDir,
-    toolsDir,
-    cacheDir: join(work, "cache"),
-    getKey: async () => null,
+    folder,
     log,
-  });
-  const policy = createPolicy({
-    tools,
-    projectId: project.id,
-    roots: [folder, appDataDir],
-    budget: { get: journal.budget, charge: journal.charge },
   });
   const transport = createAgentTransport({ claudeCode: claude, log });
   const result = await transport.run({ system: VIDEO_AGENT_PROMPT, prompt: BRIEF, tools, policy });

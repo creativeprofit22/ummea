@@ -36,6 +36,29 @@ export interface RunManager {
 // Paid jobs run inside this until the user sets their own: $5, about 21 hours of transcripts.
 export const DEFAULT_BUDGET_MICRO_USD = 5_000_000;
 
+export interface RunSetupOptions {
+  readonly toolsContext: RunManagerOptions["toolsContext"];
+  readonly journal: Journal;
+  readonly projectId: string;
+  readonly runId: string;
+  readonly folder: string | null;
+  readonly log: Log;
+}
+
+// The tools and policy a run gets; scripts/agent-bench.ts loads this so it runs what the app runs.
+export function buildRunSetup(options: RunSetupOptions) {
+  const { toolsContext: ctx, journal, projectId, runId, folder, log } = options;
+  const tools = createVideoTools({ ...ctx, journal, projectId, runId, log, projectFolder: folder });
+  // No `ask`: ask-tier tools are denied with the policy's own text until the app can ask.
+  const policy = createPolicy({
+    tools,
+    projectId,
+    roots: folder ? [folder, ctx.appDataDir] : [ctx.appDataDir],
+    budget: { get: journal.budget, charge: journal.charge },
+  });
+  return { tools, policy };
+}
+
 type LiveRun = { projectId: string; controller: AbortController };
 
 export function createRunManager(options: RunManagerOptions): RunManager {
@@ -90,21 +113,13 @@ export function createRunManager(options: RunManagerOptions): RunManager {
       if (!journal.budget(projectId)) journal.setBudget(projectId, DEFAULT_BUDGET_MICRO_USD);
       const runId = crypto.randomUUID();
       const controller = new AbortController();
-      const ctx = options.toolsContext;
-      const tools = createVideoTools({
-        ...ctx,
+      const { tools, policy } = buildRunSetup({
+        toolsContext: options.toolsContext,
         journal,
         projectId,
         runId,
+        folder,
         log,
-        projectFolder: folder,
-      });
-      // No `ask`: ask-tier tools are denied with the policy's own text until the app can ask.
-      const policy = createPolicy({
-        tools,
-        projectId,
-        roots: folder ? [folder, ctx.appDataDir] : [ctx.appDataDir],
-        budget: { get: journal.budget, charge: journal.charge },
       });
       const ids = { runId, projectId };
       live.set(runId, { projectId, controller });
