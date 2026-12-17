@@ -150,6 +150,64 @@ export function parseStatus(stdout: string): ClaudeCodeStatus {
   };
 }
 
+// Collects both streams, reports the first sign-in link and each stderr chunk.
+function watchOutput(
+  child: { stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array> },
+  onUrl: (url: string) => void,
+  onStderr: (stderr: string) => void,
+) {
+  const out = { stdout: "", stderr: "" };
+  const watch = async (stream: ReadableStream<Uint8Array>, isError: boolean) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of stream) {
+      const text = decoder.decode(chunk, { stream: true });
+      if (isError) out.stderr += text;
+      else out.stdout += text;
+      if (isError) onStderr(out.stderr);
+      const match = Bun.stripANSI(out.stdout + out.stderr).match(/https:\/\/\S+/);
+      if (match) onUrl(match[0]);
+    }
+  };
+  const closed = Promise.all([watch(child.stdout, false), watch(child.stderr, true)]);
+  return { out, closed };
+}
+
+// One code check at a time; a stalled check frees the slot so the user can retry or cancel.
+function createCodeSlot(waitMs: number, noAnswer: () => Error) {
+  let current = null as { from: number; resolve: () => void; reject: (e: Error) => void } | null;
+  return {
+    from: () => current?.from ?? null,
+    begin(from: number): { reply: Promise<void>; fail: (error: Error) => void } {
+      let fail: (error: Error) => void = () => {};
+      const reply = new Promise<void>((resolve, reject) => {
+        const entry = { from, resolve, reject };
+        current = entry;
+        const timer = setTimeout(() => {
+          if (current !== entry) return;
+          current = null;
+          reject(noAnswer());
+        }, waitMs);
+        entry.resolve = () => (clearTimeout(timer), resolve());
+        entry.reject = (error) => (clearTimeout(timer), reject(error));
+        fail = (error) => {
+          if (current !== entry) return;
+          current = null;
+          entry.reject(error);
+        };
+      });
+      return { reply, fail };
+    },
+    settle() {
+      current?.resolve();
+      current = null;
+    },
+    fail(error: Error) {
+      current?.reject(error);
+      current = null;
+    },
+  };
+}
+
 export async function createClaudeCode(options: ClaudeCodeOptions): Promise<ClaudeCode> {
   const command = options.command ?? [await resolveClaudeCodeBinary()];
   const cwd = join(options.userDataDir, "claude-code");
@@ -197,13 +255,7 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       stderr: "pipe",
     });
     let cancelled = false;
-    let stdout = "";
-    let stderr = "";
-    let codeReply = null as {
-      from: number;
-      resolve: () => void;
-      reject: (error: Error) => void;
-    } | null;
+    const codeSlot = createCodeSlot(waitMs, noAnswer);
     let foundUrl: (url: string) => void = () => {};
     let noUrl: (error: Error) => void = () => {};
     const url = new Promise<string>((resolve, reject) => {
@@ -216,29 +268,24 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       () => clearTimeout(linkTimer),
       () => clearTimeout(linkTimer),
     );
-    const watch = async (stream: ReadableStream<Uint8Array>, isError: boolean) => {
-      const decoder = new TextDecoder();
-      for await (const chunk of stream) {
-        const text = decoder.decode(chunk, { stream: true });
-        if (isError) stderr += text;
-        else stdout += text;
+    const { out, closed } = watchOutput(
+      child,
+      (found) => foundUrl(found),
+      (stderr) => {
         // Claude Code re-prompts on stderr and keeps waiting when a code is wrong.
-        if (isError && codeReply && stderr.slice(codeReply.from).includes("\n")) {
-          const reply = lastLine(stderr.slice(codeReply.from));
-          codeReply.reject(new Error(reply || "Claude Code didn't accept that code."));
-          codeReply = null;
+        const from = codeSlot.from();
+        if (from !== null && stderr.slice(from).includes("\n")) {
+          const reply = lastLine(stderr.slice(from));
+          codeSlot.fail(new Error(reply || "Claude Code didn't accept that code."));
         }
-        const match = Bun.stripANSI(stdout + stderr).match(/https:\/\/\S+/);
-        if (match) foundUrl(match[0]);
-      }
-    };
+      },
+    );
     const done = (async () => {
-      await Promise.all([watch(child.stdout, false), watch(child.stderr, true), child.exited]);
-      codeReply?.resolve();
-      codeReply = null;
+      await Promise.all([closed, child.exited]);
+      codeSlot.settle();
       noUrl(new Error("Claude Code ended before giving a sign-in link."));
       if (cancelled) throw new Error("Sign-in cancelled.");
-      if (child.exitCode !== 0) throw exitError("sign-in", child.exitCode, stderr, stdout);
+      if (child.exitCode !== 0) throw exitError("sign-in", child.exitCode, out.stderr, out.stdout);
       return status();
     })();
     done.catch(() => undefined);
@@ -252,26 +299,10 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
             new Error("That sign-in code doesn't look right. Copy the whole code from the page."),
           );
         }
-        if (codeReply) return Promise.reject(new Error("Still checking the last code."));
+        if (codeSlot.from() !== null)
+          return Promise.reject(new Error("Still checking the last code."));
         if (child.exitCode !== null) return Promise.reject(new Error("Sign-in already ended."));
-        let sendFailed: (error: Error) => void = () => {};
-        const reply = new Promise<void>((resolve, reject) => {
-          const entry = { from: stderr.length, resolve, reject };
-          codeReply = entry;
-          // A stalled check frees the slot so the user can try again or cancel.
-          const timer = setTimeout(() => {
-            if (codeReply !== entry) return;
-            codeReply = null;
-            reject(noAnswer());
-          }, waitMs);
-          entry.resolve = () => (clearTimeout(timer), resolve());
-          entry.reject = (error) => (clearTimeout(timer), reject(error));
-          sendFailed = (error) => {
-            if (codeReply !== entry) return;
-            codeReply = null;
-            entry.reject(error);
-          };
-        });
+        const { reply, fail: sendFailed } = codeSlot.begin(out.stderr.length);
         // A sign-in process that already died fails the write, not just the flush.
         (async () => {
           await child.stdin.write(`${trimmed}\n`);
