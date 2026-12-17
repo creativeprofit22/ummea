@@ -3,7 +3,13 @@ import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
 import { sampleKeyframes } from "./keyframes";
-import { sourceFrames, type Keyframe, type Project, type TimelineItem } from "./timeline";
+import {
+  sourceFrames,
+  type Keyframe,
+  type Project,
+  type TimelineItem,
+  type Track,
+} from "./timeline";
 
 const withEasing = (key: Keyframe, easing: string | undefined): Keyframe =>
   easing === undefined ? key : { ...key, easing };
@@ -26,6 +32,9 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
   }
   return out;
 }
+
+// Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
+export const SLICED_KEYS = ["keyframes", "fades", "words"] as const;
 
 // The part of an item between two offsets from its start, as if it had been trimmed there.
 export function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
@@ -83,12 +92,36 @@ export function reshape(
   }
   const before = item as Record<string, unknown>;
   const after = next as Record<string, unknown>;
-  const changed = (["keyframes", "fades", "words"] as const).filter(
+  const changed = SLICED_KEYS.filter(
     (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
   );
   step(trim);
   for (const key of changed) {
     step({ type: "setProperty", target: "item", id: item.id, key, value: after[key] });
+  }
+}
+
+// Hands an item's outgoing transition to another item at the same index; `between` runs while it is detached.
+export function moveOutgoing(
+  step: Step,
+  sequenceId: string,
+  track: Track,
+  fromItemId: string,
+  toItemId: string,
+  between: () => void = () => {},
+): void {
+  const all = transitionsOf(track);
+  const outgoing = all.find((tr) => tr.fromItemId === fromItemId);
+  if (outgoing) step({ type: "removeTransition", sequenceId, transitionId: outgoing.id });
+  between();
+  if (outgoing) {
+    step({
+      type: "addTransition",
+      sequenceId,
+      trackId: track.id,
+      index: all.indexOf(outgoing),
+      transition: { ...outgoing, fromItemId: toItemId },
+    });
   }
 }
 
@@ -113,19 +146,8 @@ export function splitItem(
   const right = sliceItem(item, frame - start, end - start);
   right.id = command.newItemId ?? derivedItemId(`split:${itemId}:${frame}`);
   // The cut out of the item now belongs to the right piece.
-  const all = transitionsOf(track);
-  const outgoing = all.find((tr) => tr.fromItemId === itemId);
-  const at = outgoing ? all.indexOf(outgoing) : -1;
-  if (outgoing) step({ type: "removeTransition", sequenceId, transitionId: outgoing.id });
-  reshape(step, sequenceId, item, left);
-  step({ type: "addItem", sequenceId, trackId: track.id, index: index + 1, item: right });
-  if (outgoing) {
-    step({
-      type: "addTransition",
-      sequenceId,
-      trackId: track.id,
-      index: at,
-      transition: { ...outgoing, fromItemId: right.id },
-    });
-  }
+  moveOutgoing(step, sequenceId, track, itemId, right.id, () => {
+    reshape(step, sequenceId, item, left);
+    step({ type: "addItem", sequenceId, trackId: track.id, index: index + 1, item: right });
+  });
 }

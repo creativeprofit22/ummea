@@ -1,6 +1,6 @@
 import type { Command } from "./command-schema";
 import { findItem, findSequence, findTrack, transitionsOf } from "./command-lookup";
-import { reshape, sliceItem, type Step } from "./command-split";
+import { moveOutgoing, reshape, sliceItem, type Step } from "./command-split";
 import { derivedItemId } from "./derived-id";
 import type { Project, Sequence, TimelineItem, Track } from "./timeline";
 
@@ -56,28 +56,13 @@ function trimTail(r: Ripple, item: TimelineItem): void {
   reshape(r.step, r.sequenceId, item, sliceItem(item, 0, r.start - item.range.in.value));
 }
 
-function moveOutgoing(r: Ripple, fromItemId: string, toItemId: string): void {
-  const all = transitionsOf(r.track);
-  const outgoing = all.find((tr) => tr.fromItemId === fromItemId);
-  if (!outgoing) return;
-  const { sequenceId } = r;
-  r.step({ type: "removeTransition", sequenceId, transitionId: outgoing.id });
-  r.step({
-    type: "addTransition",
-    sequenceId,
-    trackId: r.track.id,
-    index: all.indexOf(outgoing),
-    transition: { ...outgoing, fromItemId: toItemId },
-  });
-}
-
 function splitAround(r: Ripple, item: TimelineItem): void {
   trimTail(r, item);
   const right = afterCut(r, item);
   right.id = derivedItemId(`ripple:${item.id}:${r.start}:${r.end}`);
   const index = findItem(r.sequence, item.id).index + 1;
   r.step({ type: "addItem", sequenceId: r.sequenceId, trackId: r.track.id, index, item: right });
-  moveOutgoing(r, item.id, right.id);
+  moveOutgoing(r.step, r.sequenceId, r.track, item.id, right.id);
 }
 
 function trimHead(r: Ripple, item: TimelineItem): void {

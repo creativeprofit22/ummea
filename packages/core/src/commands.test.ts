@@ -491,6 +491,34 @@ describe("splitItem and rippleDelete", () => {
     ]);
   });
 
+  test("split of a worded, keyframed caption and a faded sound undoes to the exact original", () => {
+    const original = project();
+    seqOf(original).tracks.push({
+      id: CAPS,
+      kind: "caption",
+      items: [
+        {
+          id: id(80),
+          kind: "caption",
+          range: range(0, 40),
+          text: "a b",
+          words: [
+            { text: "a", startFrame: 0, endFrame: 20 },
+            { text: "b", startFrame: 20, endFrame: 40 },
+          ],
+          keyframes: [
+            { property: "opacityPermille", frame: 0, value: 0, easing: "linear" },
+            { property: "opacityPermille", frame: 40, value: 1_000 },
+          ],
+        },
+      ],
+    });
+    const song = trackOf(original, A1).items[0]!;
+    if (song.kind === "audio") song.fades = { inFrames: 10, outFrames: 20 };
+    const applied = applyCommands(original, [split(id(80), 10), split(SONG, 30)]);
+    expect(applyCommands(applied.project, applied.inverse).project).toEqual(original);
+  });
+
   test("split moves the outgoing transition to the right piece", () => {
     const original = withCut();
     const result = undoes(original, [split(CLIP, 45), split(SECOND, 100)]);
