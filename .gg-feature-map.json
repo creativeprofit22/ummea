@@ -51,16 +51,23 @@
       "id": "agent-runs",
       "name": "Video Agent",
       "area": "Video Agent",
-      "say": "Runs the AI editor that reads your project and edits the video for you.",
+      "say": "Runs the AI editor on your project from the window, streams what it does, and can restore the project to before the run.",
       "files": [
         "packages/agent/src/run.ts",
+        "apps/desktop/src/bun/agent-runs.ts",
         "packages/agent/src/prompt.ts",
         "packages/agent/src/index.ts",
         "packages/agent/src/util.ts",
         "apps/desktop/src/bun/agent-transport.ts",
         "packages/agent/NOTICE.md"
       ],
-      "links": ["claude-sign-in", "agent-tools", "agent-permissions", "spend-budget"]
+      "links": [
+        "claude-sign-in",
+        "agent-tools",
+        "agent-permissions",
+        "spend-budget",
+        "edit-history"
+      ]
     },
     {
       "id": "agent-tools",
@@ -85,7 +92,8 @@
         "draft-renders",
         "frame-viewer",
         "sound-effects",
-        "music-analysis"
+        "music-analysis",
+        "final-export"
       ]
     },
     {
@@ -257,6 +265,14 @@
         "packages/core/src/render-format.ts"
       ],
       "links": ["timeline-edits", "motion-graphics", "ffmpeg-setup"]
+    },
+    {
+      "id": "final-export",
+      "name": "Final Export",
+      "area": "Media & Render",
+      "say": "Exports the finished video as an MP4 at a delivery aspect, with an SRT subtitle file when it has captions.",
+      "files": ["apps/desktop/src/bun/export-tools.ts", "packages/core/src/srt.ts"],
+      "links": ["render-export", "captions", "agent-tools"]
     },
     {
       "id": "draft-renders",
