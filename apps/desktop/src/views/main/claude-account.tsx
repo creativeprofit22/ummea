@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
 import {
   afterSignIn,
+  cancelFailed,
   codeFailed,
   isBusy,
   planLabel,
@@ -70,7 +71,9 @@ export function ClaudeAccount(props: {
 
   const cancel = () => {
     setState({ phase: "signed-out" });
-    void rpc.request.claudeSignInCancel();
+    rpc.request
+      .claudeSignInCancel()
+      .catch((error: unknown) => setState(cancelFailed(message(error))));
   };
 
   const submit = (event: FormEvent) => {

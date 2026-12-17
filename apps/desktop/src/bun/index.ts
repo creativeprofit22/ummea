@@ -77,6 +77,7 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
     projects,
     runs,
     keys: createProviderKeys({ secrets, log }),
+    log,
     onReady: (ready) => {
       log(`window ready in ${sinceStart()} ms (view ${Math.round(ready.ms)} ms)`);
       log(ready.videoOk ? "video ok" : `video failed: ${ready.error ?? "unknown"}`);

@@ -129,4 +129,18 @@ describe("project store", () => {
     expect((second as PromiseRejectedResult).reason).toBeInstanceOf(StaleRevisionError);
     expect(journal.load(project.id).project.assets).toHaveLength(1);
   });
+
+  test("a probe that rejects with a non-Error keeps its reason", async () => {
+    const { project } = store.create("Odd");
+    const probe = () => Promise.reject("ffprobe said no\nmore detail");
+    const result = await importMedia({
+      journal,
+      projectId: project.id,
+      paths: [clip],
+      probe,
+      actor: "user",
+      log,
+    });
+    expect(result.failed).toEqual([{ path: clip, reason: "ffprobe said no" }]);
+  });
 });

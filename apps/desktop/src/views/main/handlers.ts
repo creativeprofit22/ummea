@@ -43,6 +43,11 @@ export const signInFailed =
   (error: string): Update =>
   (current) =>
     current.phase === "opening" ? { phase: "signed-out", error } : current;
+// A cancel that never reached the main process: its sign-in may still be running.
+export const cancelFailed =
+  (error: string): Update =>
+  (current) =>
+    current.phase === "signed-out" ? { phase: "signed-out", error } : current;
 export const codeFailed =
   (error: string): Update =>
   (current) =>

@@ -7,6 +7,7 @@ import type { ProviderKeys } from "../bun/secrets";
 import { claudeAccount, readyMarker, readyTime, shellBunRPCConfig } from "../bun/rpc";
 import {
   afterSignIn,
+  cancelFailed,
   codeFailed,
   isBusy,
   planLabel,
@@ -36,6 +37,7 @@ const video = { url: "views://main/sample.mp4" };
 
 function setup() {
   const ready = mock((_ready: ViewReady) => {});
+  const logs: string[] = [];
   const bun = defineElectrobunRPC<ShellRPC, "bun">(
     "bun",
     shellBunRPCConfig({
@@ -50,6 +52,7 @@ function setup() {
       projects: {} as ProjectStore,
       runs: {} as RunManager,
       keys: {} as ProviderKeys,
+      log: (line) => logs.push(line),
     }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">(
@@ -59,7 +62,7 @@ function setup() {
   const [a, b] = linkedTransports();
   bun.setTransport(a);
   view.setTransport(b);
-  return { view, ready };
+  return { view, ready, logs };
 }
 
 test("window asks the main process for the sample video", async () => {
@@ -67,12 +70,13 @@ test("window asks the main process for the sample video", async () => {
   expect(await view.request.sampleVideo()).toEqual(video);
 });
 
-test("viewReady reaches the main process; malformed ones are dropped", async () => {
-  const { view, ready } = setup();
+test("viewReady reaches the main process; malformed ones are dropped with a log line", async () => {
+  const { view, ready, logs } = setup();
   view.send.viewReady({ ms: 120, videoOk: false, error: "MEDIA_ERR_SRC_NOT_SUPPORTED (4): x" });
   view.send.viewReady({ ms: "soon", videoOk: true } as unknown as ViewReady);
   await Bun.sleep(0);
   expect(ready).toHaveBeenCalledTimes(1);
+  expect(logs).toEqual(["viewReady dropped: malformed message"]);
   expect(ready).toHaveBeenCalledWith({
     ms: 120,
     videoOk: false,
@@ -136,4 +140,6 @@ test("account helpers: status, busy and late replies", () => {
   expect(signInFailed("x")(signedOut)).toBe(signedOut);
   expect(codeFailed("bad")({ ...waiting, submitting: true })).toEqual({ ...waiting, error: "bad" });
   expect(codeFailed("bad")(signedOut)).toBe(signedOut);
+  expect(cancelFailed("timeout")(signedOut)).toEqual({ phase: "signed-out", error: "timeout" });
+  expect(cancelFailed("timeout")(opening)).toBe(opening);
 });

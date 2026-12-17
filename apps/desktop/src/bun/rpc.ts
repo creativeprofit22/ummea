@@ -129,6 +129,7 @@ type ShellDeps = {
   projects: ProjectStore;
   runs: RunManager;
   keys: ProviderKeys;
+  log: (line: string) => void;
 };
 
 // The view is a separate process; its params are checked before they reach the journal.
@@ -213,7 +214,10 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
       },
       messages: {
         viewReady: (ready) => {
-          if (typeof ready?.ms !== "number" || typeof ready.videoOk !== "boolean") return;
+          if (typeof ready?.ms !== "number" || typeof ready.videoOk !== "boolean") {
+            deps.log("viewReady dropped: malformed message");
+            return;
+          }
           deps.onReady(ready);
         },
       },

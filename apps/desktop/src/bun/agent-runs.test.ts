@@ -120,6 +120,7 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
         fetch: fakeFetch,
         log,
       }),
+      log,
     }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">("webview", {

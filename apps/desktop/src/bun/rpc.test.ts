@@ -93,6 +93,7 @@ function setup(
       projects,
       runs: { start: unused, cancel: unused, restoreBeforeRun: unused, setBudget: unused },
       keys: { set: unused, check: unused, remove: unused },
+      log: (line) => logs.push(line),
     }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">("webview", {

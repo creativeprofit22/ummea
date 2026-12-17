@@ -81,7 +81,8 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   probed.forEach((result, i) => {
     if (result.status === "fulfilled") added.push(result.value);
     else {
-      const reason = (result.reason as Error).message?.split("\n")[0]?.slice(0, 200);
+      const why = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      const reason = why.split("\n")[0]?.slice(0, 200);
       failed.push({ path: fresh[i]!, reason: reason || "unreadable" });
     }
   });
