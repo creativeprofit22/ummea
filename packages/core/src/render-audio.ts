@@ -4,7 +4,7 @@ import { DUCK_RATIO, REFERENCE_SPEECH_DBFS, TAP_SAMPLE_RATE, TAP_WINDOW_SAMPLES 
 import { seconds, volume } from "./render-format";
 import type { StretchParams } from "./stretch";
 import type { StylePreset } from "./style-preset";
-import { framesToMicroseconds, type FrameRange } from "./time";
+import { sequenceUs, type FrameRange } from "./time";
 import type { Sequence } from "./timeline";
 
 export type LoudnessTarget = Pick<StylePreset["mix"], "integratedLufs" | "truePeakDbtp">;
@@ -344,8 +344,7 @@ export function compileAudio(
   { base, json, measured, loudness, dur, keyGainsDb, tap }: AudioOptions,
 ): { inputs: string[][]; filter: string; ducks: Duck[] } | null {
   if (sources.length === 0) return null;
-  const us = (frames: number) =>
-    framesToMicroseconds(frames, sequence.rate, "nearestTiesAwayFromZero");
+  const us = sequenceUs(sequence.rate);
   const { inputs, parts, placed } = placeSources(sources, base, sequence.audioSampleRate, us);
   const busItems = new Map<string, string[]>();
   for (const { trackId, label } of placed)

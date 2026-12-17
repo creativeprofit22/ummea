@@ -4,7 +4,7 @@
 // packages/video-music/src/tone-score.ts (toneFitsKey, relativeKey). Pure and deterministic.
 import { derivedItemId, type Command } from "./commands";
 import { PITCH_CLASSES, type KeyMode, type PitchClass } from "./audio-analysis";
-import { framesToMicroseconds, type FrameRate } from "./time";
+import { sequenceUs, type FrameRate } from "./time";
 import type { Sequence } from "./timeline";
 import type { TimelineItem } from "./timeline-items";
 
@@ -70,7 +70,7 @@ export function cueSpan(input: {
   const r = input.timeRatio ?? 1;
   const minStart = input.minStartFrame ?? 0;
   if (cueFrame < minStart) return null;
-  const us = (f: number) => framesToMicroseconds(f, rate, "nearestTiesAwayFromZero");
+  const us = sequenceUs(rate);
   const frameUs = (1_000_000 * rate.denominator) / rate.numerator;
   const lead = Math.min(T, input.leadMaxUs ?? ALL);
   let s = Math.max(0, Math.floor((T - lead) / frameUs));

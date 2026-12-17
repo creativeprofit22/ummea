@@ -32,7 +32,7 @@ import {
   type Focus,
   type VideoContext,
 } from "./render-video";
-import { framesToMicroseconds, rationalTimeToMicroseconds } from "./time";
+import { rationalTimeToMicroseconds, sequenceUs } from "./time";
 import {
   itemAssetId,
   sequenceEndFrame,
@@ -318,7 +318,7 @@ export function audioStretchJob(
 ): Omit<StretchJob, "sampleRate"> | null {
   const params = stretchParams(item);
   if (!params) return null;
-  const us = (frames: number) => framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
+  const us = sequenceUs(rate);
   const { head, tail } = handles;
   const played = head + item.range.out.value - item.range.in.value + tail;
   return {
@@ -530,7 +530,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     throw new RenderPlanError("unknown_sequence", `sequence ${options.sequenceId} not found`);
   const rate = sequence.rate;
   const rateText = `${rate.numerator}/${rate.denominator}`;
-  const us = (frames: number) => framesToMicroseconds(frames, rate, "nearestTiesAwayFromZero");
+  const us = sequenceUs(rate);
   const durationFrames = sequenceEndFrame(sequence);
   if (durationFrames === 0)
     throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
