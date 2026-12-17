@@ -266,6 +266,7 @@ export const BEAT_RUNTIME = {
       sha256: "5f810debe53459b559127fb55bbad40035bb47cc567b20e501670f968c770f02",
     },
   ],
+  // The CUDA and cuDNN DLLs here must match CUDA_LIBRARIES + CUDNN_LIBRARIES in tools/beat-detect/src/cuda.rs.
   cuda: [
     ["onnxruntime.dll", "26f031bfda1d4c5e5e257de72c45dad2f6f19c4f29c30e315e1808faaadbfe0e"],
     [

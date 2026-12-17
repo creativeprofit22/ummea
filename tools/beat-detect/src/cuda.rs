@@ -1,7 +1,7 @@
 //! ONNX Runtime + CUDA backend for the `beat-this` pipeline.
 //!
-//! ONNX Runtime and the CUDA libraries are loaded at run time from a verified "GPU pack" folder,
-//! never from `PATH`: the CUDA libraries are preloaded by full path before ONNX Runtime is
+//! ONNX Runtime and the CUDA and cuDNN libraries are loaded at run time from a verified "GPU pack" folder,
+//! never from `PATH`: the CUDA and cuDNN libraries are preloaded by full path before ONNX Runtime is
 //! loaded, so the CUDA provider binds to them and not to whatever toolkit is installed.
 //! The CUDA provider is registered with `error_on_failure`, so a broken GPU setup reports an
 //! error instead of silently running on the CPU.
@@ -19,10 +19,11 @@ use ort::value::TensorRef;
 /// ONNX Runtime library inside the GPU pack.
 pub const ORT_LIBRARY: &str = "onnxruntime.dll";
 
+// CUDA_LIBRARIES + CUDNN_LIBRARIES must match the cuda list in BEAT_RUNTIME (apps/desktop/src/bun/toolchain.ts).
 /// CUDA libraries the CUDA provider links against, in load order (dependencies first).
 pub const CUDA_LIBRARIES: &[&str] = &["cudart64_12.dll", "cublasLt64_12.dll", "cublas64_12.dll"];
 
-/// Optional cuDNN 9 libraries, preloaded only when present in the pack (in load order).
+/// cuDNN 9 libraries the CUDA provider needs, in load order; required so it never finds them on `PATH`.
 pub const CUDNN_LIBRARIES: &[&str] = &[
     "cudnn64_9.dll",
     "cudnn_graph64_9.dll",
@@ -42,17 +43,10 @@ fn ort_err<R>(error: ort::Error<R>) -> anyhow::Error {
 ///
 /// Must run once, before any other ONNX Runtime call.
 pub fn load_gpu_pack(pack_dir: &Path) -> Result<()> {
-    for name in CUDA_LIBRARIES {
+    for name in CUDA_LIBRARIES.iter().chain(CUDNN_LIBRARIES) {
         let path = pack_dir.join(name);
         ort::util::preload_dylib(&path)
             .with_context(|| format!("could not load {}", path.display()))?;
-    }
-    if pack_dir.join(CUDNN_LIBRARIES[0]).is_file() {
-        for name in CUDNN_LIBRARIES {
-            let path = pack_dir.join(name);
-            ort::util::preload_dylib(&path)
-                .with_context(|| format!("could not load {}", path.display()))?;
-        }
     }
     let ort_path = pack_dir.join(ORT_LIBRARY);
     let environment = ort::init_from(&ort_path)
