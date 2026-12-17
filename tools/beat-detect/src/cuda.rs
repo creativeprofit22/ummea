@@ -7,12 +7,11 @@
 //! error instead of silently running on the CPU.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, anyhow};
 use beat_this::{Model, Runtime, Tensor};
 use ort::ep::{self, ExecutionProvider};
-use ort::logging::LoggerFunction;
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::TensorRef;
@@ -41,21 +40,18 @@ fn ort_err<R>(error: ort::Error<R>) -> anyhow::Error {
 
 /// Loads ONNX Runtime and the CUDA libraries from `pack_dir` into this process.
 ///
-/// Must run once, before any other ONNX Runtime call. Returns the libraries that were loaded.
-pub fn load_gpu_pack(pack_dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut loaded = Vec::new();
+/// Must run once, before any other ONNX Runtime call.
+pub fn load_gpu_pack(pack_dir: &Path) -> Result<()> {
     for name in CUDA_LIBRARIES {
         let path = pack_dir.join(name);
         ort::util::preload_dylib(&path)
             .with_context(|| format!("could not load {}", path.display()))?;
-        loaded.push(path);
     }
     if pack_dir.join(CUDNN_LIBRARIES[0]).is_file() {
         for name in CUDNN_LIBRARIES {
             let path = pack_dir.join(name);
             ort::util::preload_dylib(&path)
                 .with_context(|| format!("could not load {}", path.display()))?;
-            loaded.push(path);
         }
     }
     let ort_path = pack_dir.join(ORT_LIBRARY);
@@ -65,8 +61,7 @@ pub fn load_gpu_pack(pack_dir: &Path) -> Result<Vec<PathBuf>> {
     // `commit` only reports whether this call created the environment; a second call in the
     // same process keeps the first environment, which is the same library.
     let _ = environment.commit();
-    loaded.push(ort_path);
-    Ok(loaded)
+    Ok(())
 }
 
 /// Whether the loaded ONNX Runtime build includes the CUDA provider.
@@ -75,22 +70,12 @@ pub fn cuda_provider_available() -> Result<bool> {
 }
 
 /// `beat_this::Runtime` that runs every model on the CUDA execution provider.
-pub struct OrtCudaRuntime {
-    logger: Option<LoggerFunction>,
-}
+pub struct OrtCudaRuntime;
 
 impl OrtCudaRuntime {
     /// A runtime for a process where [`load_gpu_pack`] already succeeded.
     pub fn new() -> Self {
-        Self { logger: None }
-    }
-
-    /// Same as [`new`](Self::new), but routes ONNX Runtime's verbose session log (including
-    /// node-to-provider placement) to `logger`. Diagnostics only.
-    pub fn with_verbose_logger(logger: LoggerFunction) -> Self {
-        Self {
-            logger: Some(logger),
-        }
+        Self
     }
 }
 
@@ -104,18 +89,10 @@ impl Runtime for OrtCudaRuntime {
     type Model = OrtCudaModel;
 
     fn load_model(&self, path: &Path) -> Result<OrtCudaModel> {
-        let mut builder = Session::builder()
+        let session = Session::builder()
             .map_err(ort_err)?
             .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(ort_err)?;
-        if let Some(logger) = &self.logger {
-            builder = builder
-                .with_logger(logger.clone())
-                .map_err(ort_err)?
-                .with_log_level(ort::logging::LogLevel::Verbose)
-                .map_err(ort_err)?;
-        }
-        let session = builder
+            .map_err(ort_err)?
             .with_execution_providers([ep::CUDA::default().build().error_on_failure()])
             .map_err(ort_err)?
             .commit_from_file(path)
