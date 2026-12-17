@@ -17,7 +17,7 @@ pub const SAMPLE_RATE: u32 = 22_050;
 pub const MAX_SECONDS: u32 = 3_601;
 
 /// [`MAX_SECONDS`] at the beat model's rate.
-pub const MAX_SAMPLES: u32 = SAMPLE_RATE * MAX_SECONDS;
+const MAX_SAMPLES: u32 = SAMPLE_RATE * MAX_SECONDS;
 
 /// Why a WAV file was rejected.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,12 +49,6 @@ impl std::error::Error for WavError {}
 /// Reads a 22.05 kHz mono 16-bit PCM WAV as `f32` samples in `[-1, 1)` (`sample / 32768`,
 /// the same scaling soundfile applies for the Python reference).
 pub fn read_analysis_wav(path: &Path) -> Result<Vec<f32>, WavError> {
-    read_wav(path, SAMPLE_RATE)
-}
-
-/// Reads a mono 16-bit PCM WAV at exactly `sample_rate` Hz, at most [`MAX_SECONDS`] long, as
-/// `f32` samples in `[-1, 1)` (`sample / 32768`).
-pub fn read_wav(path: &Path, sample_rate: u32) -> Result<Vec<f32>, WavError> {
     let file = File::open(path).map_err(|error| WavError::Open(error.to_string()))?;
     let reader = hound::WavReader::new(BufReader::new(file))
         .map_err(|error| WavError::Format(error.to_string()))?;
@@ -71,16 +65,18 @@ pub fn read_wav(path: &Path, sample_rate: u32) -> Result<Vec<f32>, WavError> {
             spec.channels
         )));
     }
-    if spec.sample_rate != sample_rate {
+    if spec.sample_rate != SAMPLE_RATE {
         return Err(WavError::Format(format!(
-            "{} Hz; expected {sample_rate} Hz",
+            "{} Hz; expected {SAMPLE_RATE} Hz",
             spec.sample_rate
         )));
     }
     let samples = reader.duration();
-    let limit = sample_rate.saturating_mul(MAX_SECONDS);
-    if samples > limit {
-        return Err(WavError::TooLong { samples, limit });
+    if samples > MAX_SAMPLES {
+        return Err(WavError::TooLong {
+            samples,
+            limit: MAX_SAMPLES,
+        });
     }
     if samples == 0 {
         return Err(WavError::Empty);
@@ -218,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_other_rates_only_when_asked() {
+    fn rejects_rates_other_than_22050() {
         let dir = tempdir();
         let other = dir.join("other16k.wav");
         write_wav(
@@ -226,15 +222,7 @@ mod tests {
             spec(1, 16_000, 16, hound::SampleFormat::Int),
             &[0, 16_384],
         );
-        let beats = dir.join("beats22k.wav");
-        write_wav(
-            &beats,
-            spec(1, SAMPLE_RATE, 16, hound::SampleFormat::Int),
-            &[0, 0],
-        );
 
-        assert_eq!(read_wav(&other, 16_000), Ok(vec![0.0, 0.5]));
-        assert!(matches!(read_wav(&beats, 16_000), Err(WavError::Format(_))));
         assert!(matches!(
             read_analysis_wav(&other),
             Err(WavError::Format(_))
