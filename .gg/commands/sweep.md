@@ -8,7 +8,7 @@ allowed-tools: tasks, Bash, Read, Grep, Glob, LS, subagent, steroids, ask_user, 
 
 Run a scoped code-health sweep for this project. Accept natural-language scopes like `the timeline journal`, `transcription`, `whatever we just changed`, or exact paths. Do not edit project files; the only files a sweep writes are run-state files under `.gg/sweep/` for `--all` and `--resume`.
 
-Configured project: ummea, an agentic desktop video editor. Bun workspace, TypeScript only: `apps/desktop` (Electrobun app: `src/bun/` main process, `src/views/main/` React 19 webview, `src/shared/` RPC schema), `packages/core` (timeline, commands, keyframes, motion, render plan), `packages/agent` (agent loop, tools, policy, Claude Agent SDK), `scripts/` (bench, budget, FFmpeg bootstrap). Tests are colocated `*.test.ts` run by `bun test`.
+Configured project: ummea, an agentic desktop video editor. Bun workspace in TypeScript, plus one Rust crate: `apps/desktop` (Electrobun app: `src/bun/` main process, `src/views/main/` React 19 webview, `src/shared/` RPC schema), `packages/core` (timeline, commands, keyframes, motion, render plan), `packages/agent` (agent loop, tools, policy, Claude Agent SDK), `scripts/` (bench, budget, FFmpeg bootstrap), `tools/beat-detect` (standalone Rust command-line beat detector the app runs; its own Cargo workspace). Tests are colocated `*.test.ts` run by `bun test`; Rust tests live in `tools/beat-detect/tests/`.
 Config file: `.gg/sweep.config.json`.
 
 Project rules that shape findings (from AGENTS.md):
@@ -211,6 +211,9 @@ Use these project-configured commands when present:
 - `test-files` (files): `bun test {files}` — scoped tests. A missing-FFmpeg failure is an environment gap (`bun scripts/bootstrap-ffmpeg.ts`), not a finding.
 - `trace-symbol` (repo, scope): `git grep -n -w {name} -- . ":!.gg" ":!bun.lock"` — every use of a symbol, export, RPC name, env var or config key.
 - `trace-module` (repo, scope): `git grep -n -E "from ['\"][^'\"]*/{name}(\.tsx?)?['\"]|import\(['\"][^'\"]*/{name}" -- . ":!.gg"` — files importing a module by basename. Package imports go through `@ummea/core` and `@ummea/agent`, so also trace the exported symbol with `trace-symbol`.
+- `cargo-check` (package, Rust): `cargo check --manifest-path tools/beat-detect/Cargo.toml --offline --all-targets` — compile diagnostics; `dead_code` and `unused_*` warnings are Prune leads. First run ~50 s, then incremental.
+- `cargo-clippy` (package, Rust, Refactor): `cargo clippy --manifest-path tools/beat-detect/Cargo.toml --offline --all-targets` — Rust lint leads.
+- `cargo-machete` (package, Rust, Prune): `cargo machete tools/beat-detect` — unused Rust dependencies. Never add `--fix`.
 - `hotspots` (files, scope): `git log --since=90.days --format= --name-only -- {files} | sort | uniq -c | sort -rn`.
 
 Optional commands configured for this project (each downloads a pinned tool through `bunx`; ask with `ask_user` before each run, every sweep; if declined, note it and continue):
@@ -224,6 +227,7 @@ Rules:
 - Do not let analyzer output become findings by itself. Treat it as leads.
 - For a scoped sweep, prefer `coverage: files` or `package` commands. Run `coverage: repo` commands only for `--all` or when no narrower variant exists, and keep only output that touches the resolved scope; otherwise note why it was skipped.
 - An empty result from a tracing command is not proof of absence; confirm the pattern matches a known-used symbol before relying on it (e.g. `trace-symbol` with `openJournal`, `trace-module` with `journal`).
+- Rust: run cargo commands only when the scope touches `tools/beat-detect`. Trace Rust callers with `git grep` on `use crate::`, `mod {name}` and the symbol; the app calls the binary through `apps/desktop/src/bun/beats.ts` (flags and JSON output), not through imports.
 - Exports used only by tests are still dead product code unless they are part of `packages/agent/src/testing/` (the published test helpers).
 - If a command fails because the project is already broken, read enough output to understand whether sweep can continue. Do not claim checks passed.
 
