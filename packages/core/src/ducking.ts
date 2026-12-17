@@ -16,10 +16,10 @@ const SPEECH_DBFS = -40;
 const QUIET_DBFS = -50;
 const MUSIC_AUDIBLE_DBFS = -60;
 // "Between speech" windows sit at least 700 ms from any speech, past the release.
-const BETWEEN_MARGIN_WINDOWS = 14;
+const BETWEEN_MARGIN_WINDOWS = Math.round((0.7 * TAP_SAMPLE_RATE) / TAP_WINDOW_SAMPLES);
 const SILENT_DBFS = -120;
 
-// Levels of one 50 ms window: music before ducking, music after it, and the key (speech).
+// Levels of one tap window (TAP_WINDOW_SAMPLES at TAP_SAMPLE_RATE): music before ducking, music after it, and the key (speech).
 export type DuckingWindow = { music: number; ducked: number; speech: number };
 
 const tenth = (n: number) => Math.round(n * 10) / 10;
@@ -31,7 +31,7 @@ export function median(values: readonly number[]): number | null {
   return s.length % 2 === 0 ? (s[m - 1]! + s[m]!) / 2 : s[m]!;
 }
 
-// Interleaved f32le with 3 channels per duck (music, ducked, key), cut into 400-sample windows;
+// Interleaved f32le with 3 channels per duck (music, ducked, key), cut into TAP_WINDOW_SAMPLES windows;
 // one list of windows per duck. A trailing partial window is dropped.
 export function tapWindows(bytes: Uint8Array, ducks: number): DuckingWindow[][] {
   const channels = ducks * 3;
