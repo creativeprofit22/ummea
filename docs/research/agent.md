@@ -12,7 +12,7 @@ Owner decision, 2026-12-12: ummea reaches Claude through the owner's Claude plan
 
 - Built: `packages/agent` holds the tool contract (from supa `tools/agent-tool.ts`, effects `read`/`write`), an in-process MCP tool server, the run driver and a cost estimate at API prices. The SDK `query` is injected, so the package never imports the SDK (dependency-ban test). `apps/desktop/src/bun/claude-code.ts` offers sign-in, status and sign-out; `agent-transport.ts` passes the real `query`. Provenance: `packages/agent/NOTICE.md`.
 - Superseded below: the "Decision" paragraph's `ModelTransport`, the module table's loop, compaction, Messages wire, session, children and approval-gate rows, the cache-breakpoint notes, the "Where it lands" lines for `apps/desktop/src/bun/agent/` with a Messages transport, Claude keys in the keychain via `Bun.secrets`, and the Bun transport request checks, and "Testing with a fake model" (now a fake Claude Code that talks to our tool server, `packages/agent/src/testing`). Also superseded and never built: the module table's `questions/` (ask-user), `tools/deferred-tools.ts` with `load_tools`, and `structured/` rows; the seam section's `ModelTransport` (the engine takes an injected `QueryFn`, `packages/agent/src/run.ts`); and the Prompt section (the built prompt is `packages/agent/src/prompt.ts`, with what was dropped in `packages/agent/NOTICE.md`).
-- Still stands: tools and their consolidation, `inspect_media`, media understanding, and permission tiers (AGENT-2, as reworded below to match `packages/agent/src/policy.ts`).
+- Still stands: tools and their consolidation, `inspect_media` (status 2026-12-17: built as `measure`, `view_frames` and `read_transcript`, see Tools), media understanding, and permission tiers (AGENT-2, as reworded below to match `packages/agent/src/policy.ts`).
 - Risk: Anthropic's Agent SDK terms say third-party products may not offer claude.ai login without approval. Fine for the owner's own use; check before any release (compliance-guard), and keep an API-key route in mind.
 
 ## Decision
@@ -120,30 +120,34 @@ Keep `ModelTransport` (`send(body, signal, context, onDelta)`, `7de30c35:package
 
 ## Tools
 
-**Built (10, eager; `apps/desktop/src/bun/video-tools.ts`):**
+**Built (status 2026-12-17: 16, eager; registered in `apps/desktop/src/bun/video-tools.ts` from the `*-tools.ts` files):**
 
-| Tool              | Tier   | What it does                                                                                                    |
-| ----------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| `read_project`    | auto   | Revision, assets, sequences, tracks and items (paged, optional frame window) and the last 10 edits by anyone.   |
-| `read_craft_doc`  | auto   | One `docs/craft` doc plus the matching style preset values.                                                     |
-| `read_transcript` | budget | Word timings for an asset in a seconds range, 400 words per call. Priced from the probed length; 0 once cached. |
-| `measure`         | auto   | Loudness, silences and scene cuts of the draft or an asset, with advice notes against the style preset.         |
-| `view_frames`     | auto   | Draft frames, asset seconds or a contact sheet, with an optional zoom region; 6 images per call, 20 per run.    |
-| `edit_timeline`   | auto   | A list of `@ummea/core` commands applied through the journal as one undo step.                                  |
-| `import_media`    | auto   | Probes files and adds them as assets in one undo step; paths must sit inside the project or app data folder.    |
-| `punch_in`        | auto   | Zooms every other segment between jump cuts on a track, journaled as one undo step.                             |
-| `motion_preset`   | auto   | Keys a named entrance and/or exit on an item, sized to its box, journaled as one undo step.                     |
-| `make_captions`   | auto   | Caption cues from cached transcripts under given items, timed by the `caption` preset; refits, one undo step.   |
-| `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                  |
-| `render_draft`    | auto   | Draft MP4 of a sequence at the current revision, reused until the next edit.                                    |
+| Tool              | Tier   | What it does                                                                                                            |
+| ----------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `read_project`    | auto   | Revision, assets, sequences, tracks and items (paged, optional frame window) and the last 10 edits by anyone.           |
+| `read_craft_doc`  | auto   | One `docs/craft` doc plus the matching style preset values.                                                             |
+| `read_transcript` | budget | Word timings for an asset in a seconds range, 400 words per call. Priced from the probed length; 0 once cached.         |
+| `analyse_music`   | auto   | Beats (downbeats marked), tempo, key and sections of an asset's audio, cached; an item id gives sequence frames.        |
+| `measure`         | auto   | Loudness, silences and scene cuts of the draft or an asset, with advice notes against the style preset.                 |
+| `view_frames`     | auto   | Draft frames, asset seconds or a contact sheet, with an optional zoom region; 6 images per call, 20 per run.            |
+| `edit_timeline`   | auto   | A list of `@ummea/core` commands applied through the journal as one undo step.                                          |
+| `import_media`    | auto   | Probes files and adds them as assets in one undo step; paths must sit inside the project or app data folder.            |
+| `punch_in`        | auto   | Zooms every other segment between jump cuts on a track, journaled as one undo step.                                     |
+| `motion_preset`   | auto   | Keys a named entrance and/or exit on an item, sized to its box, journaled as one undo step.                             |
+| `make_captions`   | auto   | Caption cues from cached transcripts under given items, timed by the `caption` preset; refits, one undo step.           |
+| `place_sounds`    | auto   | Sound effects with each attack on its frame, optionally tuned to a song's key and snapped to beats; one undo step.      |
+| `score_tones`     | auto   | Plans and places tonal sounds as melody notes and section textures on a song's beats, off the voice; one undo step.     |
+| `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                          |
+| `render_draft`    | auto   | Draft MP4 of a sequence at the current revision, reused until the next edit.                                            |
+| `export_video`    | auto   | Final MP4 (plus `.srt` if captioned) into the project's exports folder, never overwriting; optional aspect crop or pad. |
 
 `inspect_media` (below) was split three ways: `measure` (text), `view_frames` (images, so the image
 budget lives in one place) and `read_transcript` (the only paid part, so the only budget tool).
-`view_timeline` folded into `view_frames`, and `render` is draft-only for now. Sizes are in
+`view_timeline` folded into `view_frames`, and `render` split into `render_draft` and `export_video` (status 2026-12-17; it was draft-only at first). Sizes are in
 [docs/benchmarks/agent.md](../benchmarks/agent.md).
 
 `import_media` came with PROJECT-1 (core `addAsset`/`removeAsset`). Deferred from the first 10:
-`read_file` and `edit_file` (no scene code yet), final export (the later render/export phase) and `ask_user`
+`read_file` and `edit_file` (no scene code yet), final export (built since as `export_video`) and `ask_user`
 (asking stays in the reply; ask-tier tools go through the policy's `ask`).
 
 **First 10 as planned in AGENT-R1 (eager):**
@@ -167,13 +171,14 @@ budget lives in one place) and `read_transcript` (the only paid part, so the onl
 
 - `find_media`: library, stock and sound effects.
 - `generate_media`: images, video, music, sound effects, voice; budget tier.
-- `analyse_music`: beats, hit points, conform.
 - `process_media`: reframe, stabilise, colour match, remove background.
 - `render_3d`
 - `record_screen`
 - `control_app`: ask tier.
 - `spawn_agent`: off by default.
 - Room is left for a `publish` tool (ask tier).
+
+Status 2026-12-17: `analyse_music` (planned here for beats, hit points and conform) and final export are built; see Built.
 
 **Mapping supa's 107 tools.** Supa's registry has 107 contracts at `7de30c35` (`packages/video-editor-tools/src/contracts/registry.ts`), with 83 deferred (`DEFERRED_EDITOR_TOOL_NAMES`, `src/tools/create-editor-tools.ts:211-293`). The phase brief said 106 and 84. Every tool appears exactly once below (checked by script):
 
@@ -195,6 +200,8 @@ budget lives in one place) and `read_transcript` (the only paid part, so the onl
 | `control_app (deferred, ask tier)`            | 1     | `desktop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `spawn_agent (deferred, off by default)`      | 3     | `run_specialists`, `run_helpers`, `run_review`                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `dropped: the agent does it in its own reply` | 16    | `find_highlights`, `clip_by_prompt`, `time_narration`, `align_script`, `plan_first_cut`, `find_audience_peaks`, `write_storyboard`, `assemble_storyboard`, `propose_arc`, `brief_shots`, `analyze_hook`, `rewrite_hook`, `find_viral_moments`, `audit_retention`, `check_thumbnail_promise`, `write_youtube_metadata`                                                                                                                                                                       |
+
+Status 2026-12-17: `place_sfx` and `score_tonal_sfx` became their own tools, `place_sounds` and `score_tones`, instead of folding into `edit_timeline` and `generate_media`; `analyse_music` and `export_video` are built (see Built).
 
 Why so few:
 
