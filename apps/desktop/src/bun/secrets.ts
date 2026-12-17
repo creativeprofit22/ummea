@@ -43,7 +43,8 @@ export function createSecrets(
 
 // Same shapes as rpc-schema.ts (rpc.ts's typed handlers check they match); kept here so
 // scripts that import this file don't pull in Electrobun.
-export type KeyProvider = "assemblyai";
+export const KEY_PROVIDERS = ["assemblyai"] as const;
+export type KeyProvider = (typeof KEY_PROVIDERS)[number];
 export type KeyStatus = { provider: KeyProvider; status: "ok" | "rejected" | "missing" };
 
 const KEY_NAMES: Record<KeyProvider, string> = { assemblyai: ASSEMBLYAI_KEY };

@@ -10,7 +10,7 @@ import type {
 import type { RunManager } from "./agent-runs";
 import type { ClaudeCode, SignIn } from "./claude-code";
 import type { ProjectStore } from "./projects";
-import type { ProviderKeys } from "./secrets";
+import { KEY_PROVIDERS, type ProviderKeys } from "./secrets";
 
 type ClaudeAccountDeps = {
   // Lazy: the pinned binary is only resolved when the account is first used.
@@ -134,7 +134,7 @@ type ShellDeps = {
 // The view is a separate process; its params are checked before they reach the journal.
 const projectId = z.uuid();
 const revision = z.int().nonnegative();
-const provider = z.enum(["assemblyai"]);
+const provider = z.enum(KEY_PROVIDERS);
 const params = {
   create: z.object({ name: z.string().max(200).optional() }).optional(),
   open: z.object({ projectId }),
