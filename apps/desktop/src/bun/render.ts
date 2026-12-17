@@ -145,18 +145,15 @@ async function encodeOnce(
     options.motionBlur ??
     (options.quality === "export" ? motionBlurFrom(style.motion) : NO_MOTION_BLUR);
   const source = g
-    ? graphicsFrames(
-        g.items,
-        g.endFrame,
-        plan.width,
-        plan.height,
-        options.signal,
+    ? graphicsFrames({
+        items: g.items,
+        endFrame: g.endFrame,
+        width: plan.width,
+        height: plan.height,
+        signal: options.signal,
         blur,
-        style.type,
-        style.layout,
-        style.captionLook,
-        style.colour.palette,
-      )
+        style,
+      })
     : null;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads, keyGainsDb }), {
     label: `render ${options.quality}`,

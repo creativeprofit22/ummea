@@ -15,6 +15,8 @@ import {
   BUNDLED_FONT_FAMILIES,
   compileRenderPlan,
   DEFAULT_BUILD,
+  DEFAULT_STYLE_PRESET,
+  NO_MOTION_BLUR,
   projectSchema,
   sampleKeyframes,
   type Keyframe,
@@ -453,7 +455,14 @@ describe("render", () => {
           outPath,
         });
         const g = plan.graphics!;
-        const source = graphicsFrames(g.items, g.endFrame, plan.width, plan.height);
+        const source = graphicsFrames({
+          items: g.items,
+          endFrame: g.endFrame,
+          width: plan.width,
+          height: plan.height,
+          blur: NO_MOTION_BLUR,
+          style: DEFAULT_STYLE_PRESET,
+        });
         await runFfmpeg(tools.ffmpeg, plan.args({ threads }), {
           label: `threads ${threads}`,
           input: source.frames,
@@ -565,8 +574,8 @@ describe("render", () => {
 });
 
 test("a 10-frame fade then a 20-frame hold draws 11 times, not 30", async () => {
-  const source = graphicsFrames(
-    [
+  const source = graphicsFrames({
+    items: [
       {
         id: id(60),
         kind: "graphics",
@@ -585,10 +594,12 @@ test("a 10-frame fade then a 20-frame hold draws 11 times, not 30", async () => 
         ],
       },
     ],
-    30,
-    16,
-    16,
-  );
+    endFrame: 30,
+    width: 16,
+    height: 16,
+    blur: NO_MOTION_BLUR,
+    style: DEFAULT_STYLE_PRESET,
+  });
   const alphas: number[] = [];
   for await (const pixels of source.frames) alphas.push(pixels[3]!);
   expect(source.draws()).toBe(11);
@@ -608,7 +619,14 @@ test("a word-timed caption redraws as the highlight moves, then reuses its still
       { text: "two", startFrame: 20, endFrame: 30 },
     ],
   };
-  const source = graphicsFrames([caption], 60, 90, 160);
+  const source = graphicsFrames({
+    items: [caption],
+    endFrame: 60,
+    width: 90,
+    height: 160,
+    blur: NO_MOTION_BLUR,
+    style: DEFAULT_STYLE_PRESET,
+  });
   const frames: Uint8Array[] = [];
   for await (const pixels of source.frames) frames.push(pixels.slice());
   // Highlight on "one" (frame 8) and on "two" (frame 25) are different pictures, not one frozen buffer.
@@ -640,7 +658,14 @@ describe("motion blur", () => {
   ];
   const blur: MotionBlur = { samples: 8, shutter: 0.5, start: "centred" };
   const run = async (end: number, b = blur) => {
-    const source = graphicsFrames(moving(end), end, 32, 32, undefined, b);
+    const source = graphicsFrames({
+      items: moving(end),
+      endFrame: end,
+      width: 32,
+      height: 32,
+      blur: b,
+      style: DEFAULT_STYLE_PRESET,
+    });
     const frames: Uint8Array[] = [];
     for await (const pixels of source.frames) frames.push(pixels.slice());
     return { frames, draws: source.draws() };
@@ -739,7 +764,15 @@ describe("bundled fonts", () => {
     ];
     const run = async () => {
       const frames: Uint8Array[] = [];
-      for await (const px of graphicsFrames(items, 3, 320, 180).frames) frames.push(px.slice());
+      for await (const px of graphicsFrames({
+        items,
+        endFrame: 3,
+        width: 320,
+        height: 180,
+        blur: NO_MOTION_BLUR,
+        style: DEFAULT_STYLE_PRESET,
+      }).frames)
+        frames.push(px.slice());
       return frames;
     };
     const [a, b] = [await run(), await run()];

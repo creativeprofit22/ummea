@@ -3,9 +3,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import {
   captionLookFor,
   captionStateKey,
-  DEFAULT_STYLE_PRESET,
   drawGraphicsFrame,
-  NO_MOTION_BLUR,
   transformAt,
   type CaptionLook,
   type MotionBlur,
@@ -27,7 +25,11 @@ function blurOffsets(blur: MotionBlur): number[] {
   );
 }
 
-const timedCaption = (i: OverlayItem) => i.kind === "caption" && !!i.words?.length;
+type TimedCaption = Extract<OverlayItem, { kind: "caption" }> & {
+  words: NonNullable<Extract<OverlayItem, { kind: "caption" }>["words"]>;
+};
+const timedCaption = (i: OverlayItem): i is TimedCaption =>
+  i.kind === "caption" && !!i.words?.length;
 
 // Equal keys draw equal pixels: keyed transforms and caption word state (highlight, eases).
 const keyOf = (shown: readonly OverlayItem[], frame: number, look: Readonly<CaptionLook>) =>
@@ -36,7 +38,7 @@ const keyOf = (shown: readonly OverlayItem[], frame: number, look: Readonly<Capt
       let key = i.keyframes?.length
         ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
         : i.id;
-      if (i.kind === "caption" && i.words?.length)
+      if (timedCaption(i))
         key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
       return key;
     })
@@ -46,18 +48,25 @@ const keyOf = (shown: readonly OverlayItem[], frame: number, look: Readonly<Capt
 // items at the same keyframed values and caption word state reuse one buffer, so a still title is
 // drawn once, not once per frame, and a fade or highlight redraws only while it changes. With motion blur, only frames whose keyed
 // values change inside the shutter are sub-sampled; which items show is still the output frame's.
-export function graphicsFrames(
-  items: readonly OverlayItem[],
-  endFrame: number,
-  width: number,
-  height: number,
-  signal?: AbortSignal,
-  blur: MotionBlur = NO_MOTION_BLUR,
-  type: ReadonlyStylePreset["type"] = DEFAULT_STYLE_PRESET.type,
-  layout: ReadonlyStylePreset["layout"] = DEFAULT_STYLE_PRESET.layout,
-  captionLook: Readonly<CaptionLook> = DEFAULT_STYLE_PRESET.captionLook,
-  palette: ReadonlyStylePreset["colour"]["palette"] = DEFAULT_STYLE_PRESET.colour.palette,
-): FrameSource {
+export function graphicsFrames({
+  items,
+  endFrame,
+  width,
+  height,
+  signal,
+  blur,
+  style,
+}: {
+  items: readonly OverlayItem[];
+  endFrame: number;
+  width: number;
+  height: number;
+  signal?: AbortSignal;
+  blur: MotionBlur;
+  style: ReadonlyStylePreset;
+}): FrameSource {
+  const { type, layout, captionLook } = style;
+  const palette = style.colour.palette;
   let draws = 0;
   const offsets = blur.samples > 1 ? blurOffsets(blur) : [];
   async function* frames() {
