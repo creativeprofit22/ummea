@@ -199,24 +199,17 @@ describe("colour group", () => {
 });
 
 describe("layout group", () => {
-  test("defaults carry safe areas per platform, a caption band and a 4/12 grid", () => {
+  test("defaults carry a caption band, alignment and max text width", () => {
     const { layout } = resolveStylePreset();
-    expect(Object.keys(layout.safeArea).sort()).toEqual(["reels", "shorts", "tiktok", "youtube"]);
     expect(layout.captionBand.top).toBeLessThan(layout.captionBand.bottom);
-    expect(layout.gridColumnsVertical).toBe(4);
-    expect(layout.gridColumnsWide).toBe(12);
     expect(layout.align).toBe("left");
     expect(layout.maxTextWidth).toBe(0.9);
   });
 
-  test("one platform margin override keeps every other margin", () => {
-    const { layout } = resolveStylePreset({ layout: { safeArea: { reels: { bottom: 0.3 } } } });
-    expect(layout.safeArea.reels).toEqual({
-      ...DEFAULT_STYLE_PRESET.layout.safeArea.reels,
-      bottom: 0.3,
-    });
-    expect(layout.safeArea.tiktok).toEqual(DEFAULT_STYLE_PRESET.layout.safeArea.tiktok);
-    expect(layout.captionBand).toEqual(DEFAULT_STYLE_PRESET.layout.captionBand);
+  test("one caption band edge override keeps the other", () => {
+    const { layout } = resolveStylePreset({ layout: { captionBand: { top: 0.6 } } });
+    expect(layout.captionBand).toEqual({ ...DEFAULT_STYLE_PRESET.layout.captionBand, top: 0.6 });
+    expect(layout.align).toBe(DEFAULT_STYLE_PRESET.layout.align);
   });
 
   test("unknown layout keys and an upside-down caption band are rejected", () => {
@@ -224,10 +217,6 @@ describe("layout group", () => {
       typeof resolveStylePreset
     >[0];
     expect(() => resolveStylePreset(typo)).toThrow(/gridColumns/);
-    const platform = { layout: { safeArea: { snapchat: { top: 0.1 } } } } as unknown as Parameters<
-      typeof resolveStylePreset
-    >[0];
-    expect(() => resolveStylePreset(platform)).toThrow(/snapchat/);
     expect(() => resolveStylePreset({ layout: { captionBand: { top: 0.95 } } })).toThrow(
       /captionBand/,
     );

@@ -79,20 +79,11 @@ export { captionSrt } from "./srt";
 export type { DuckingWindow } from "./ducking";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
 export { loudnessPath, parseLoudnorm } from "./render-audio";
-export type {
-  Grade,
-  Layout,
-  Margins,
-  MotionBlur,
-  Palette,
-  Platform,
-  ReadonlyStylePreset,
-} from "./style-preset";
+export type { Grade, Layout, MotionBlur, Palette, ReadonlyStylePreset } from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
   LOOKS,
   NO_MOTION_BLUR,
-  PLATFORMS,
   lookPreset,
   motionBlurFrom,
   projectStyle,
