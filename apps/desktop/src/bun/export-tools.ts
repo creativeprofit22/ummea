@@ -45,7 +45,7 @@ function freeBase(dir: string, base: string): string {
 }
 
 // Renders through render(..., "export") (encoder probe and fallback included) into `dir`.
-export async function exportSequence(options: ExportOptions) {
+async function exportSequence(options: ExportOptions) {
   const { project, dir, frame } = options;
   const sequence = resolveSequence(project, options.sequenceId);
   const frames = sequenceEndFrame(sequence);

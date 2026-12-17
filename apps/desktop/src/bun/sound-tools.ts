@@ -67,7 +67,7 @@ type Deps = Pick<ViewFramesDeps, "analyse"> & {
   load: () => { project: Project; revision: number };
 };
 
-export type SoundInfo = {
+type SoundInfo = {
   assetId: string;
   path: string;
   durationUs: number;
@@ -77,7 +77,7 @@ export type SoundInfo = {
   tone: ToneReading | null;
 };
 
-export type Song = {
+type Song = {
   frames: { beats: number[]; downbeats: number[]; sections: number[] };
   key: KeyLike | null;
   tempoBpm: number | null;

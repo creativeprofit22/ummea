@@ -32,16 +32,10 @@ import { openJournal } from "./journal";
 import { CACHE_FILES, sourceDigest } from "./media-cache";
 import { resolveTools } from "./toolchain";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
-import {
-  beatLabel,
-  beatRows,
-  clampRegion,
-  createVideoTools,
-  musicKey,
-  musicSummary,
-  notesFor,
-  type VideoToolsContext,
-} from "./video-tools";
+import { clampRegion } from "./frame-tools";
+import { beatLabel, beatRows, musicKey, musicSummary } from "./music-tools";
+import type { VideoToolsContext } from "./video-shared";
+import { createVideoTools, notesFor } from "./video-tools";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;

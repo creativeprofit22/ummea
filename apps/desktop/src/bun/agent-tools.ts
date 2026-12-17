@@ -16,13 +16,13 @@ export async function guarded(work: () => Promise<ToolReturn>): Promise<ToolRetu
   }
 }
 
-export interface JournalTarget {
+interface JournalTarget {
   readonly journal: Journal;
   readonly projectId: string;
   readonly runId: string;
 }
 
-export interface JournaledToolSpec<P extends z.ZodObject> {
+interface JournaledToolSpec<P extends z.ZodObject> {
   readonly name: string;
   readonly description: string;
   readonly parameters: P;
