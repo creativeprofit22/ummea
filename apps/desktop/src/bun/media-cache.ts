@@ -219,7 +219,8 @@ export const CACHE_INPUTS = {
   probe: PROBE_VERSION,
   transcript: TRANSCRIPT_VERSION,
   audio: AUDIO_PASS_VERSION,
-  video: VIDEO_PASS_VERSION,
+  // Gradual cuts come from reference.ts maths, so its version also names the scene-cut cache.
+  video: `${VIDEO_PASS_VERSION}-${REFERENCE_VERSION}`,
   contactSheet: CONTACT_SHEET_VERSION,
   stills: STILLS_VERSION,
   music: `${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}`,

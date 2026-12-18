@@ -21,7 +21,8 @@ export type Loudness = {
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" | "gradual" };
 export type Still = { path: string; t: number };
 
-// Part of the scene-cut cache name: bump when these scores or the cut parser change.
+// Part of the scene-cut cache name: bump when these scores or the cut parser change. Gradual-cut
+// maths is versioned by REFERENCE_VERSION in reference.ts; both feed the video cache name.
 export const VIDEO_PASS_VERSION = 2;
 const HARD_CUT_SCORE = 10;
 const SOFT_CUT_SCORE = 6;

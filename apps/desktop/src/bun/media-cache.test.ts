@@ -17,7 +17,7 @@ import {
   type AnalyseOptions,
   type Part,
 } from "./media-cache";
-import { resetReferenceDecode } from "./reference";
+import { REFERENCE_VERSION, resetReferenceDecode } from "./reference";
 import { TranscriptError } from "./transcribe";
 
 const KEY = "fake-key-77e1c0d2";
@@ -373,6 +373,8 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
   expect(new Set(Object.values(CACHE_FILES)).size).toBe(all.length);
   expect(CACHE_FILES.music).toContain(MUSIC_PIPELINE_VERSION);
   expect(CACHE_FILES.music).toContain(DEFAULT_BUILD);
+  // Scene cuts include gradual cuts from reference.ts, so its version must rename the video cache.
+  expect(CACHE_FILES.video).toContain(`-${REFERENCE_VERSION}-`);
 });
 
 test("readReference measures once per source; the second call reads the cache", async () => {
