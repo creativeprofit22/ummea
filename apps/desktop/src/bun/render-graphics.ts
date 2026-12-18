@@ -33,6 +33,9 @@ type FrameSource = {
   stats: () => GraphicsStats;
 };
 type Rect = { x: number; y: number; w: number; h: number };
+// A frame's item keys at the drawn time `at`; sampleKeys holds per-sample keys when the items
+// move inside the shutter.
+type FrameKeys = { itemKeys: string[]; at: number; sampleKeys: string[][] | null };
 
 // Sub-frame offsets in frames, fixed per sample (diffusion-studio-2 @9186df4 encoder.mjs:41-57,
 // blobbies runtime.mjs:72-78): centred straddles the frame; "frame" opens at it, so hits land clean.
@@ -388,73 +391,93 @@ export function graphicsFrames({
 
     // Last key per item id, so an item counts as still only once it held for a frame.
     const lastKey = new Map<string, string>();
+    const keysAt = (shown: readonly OverlayItem[], at: number) =>
+      shown.map((i) => itemKey(i, at, captionLook, lottieAt));
+
+    // Keys at the output frame, or per blur sample when keyed values change inside the shutter.
+    const frameKeys = (shown: readonly OverlayItem[], frame: number): FrameKeys => {
+      const plain = { itemKeys: keysAt(shown, frame), at: frame, sampleKeys: null };
+      if (offsets.length === 0 || !shown.some(moving)) return plain;
+      const perSample = offsets.map((o) => keysAt(shown, frame + o));
+      const joined = perSample.map((k) => k.join(","));
+      if (joined.some((k) => k !== joined[0])) return { ...plain, sampleKeys: perSample };
+      // Still across the shutter: one plain draw, sharing the cache with unblurred frames.
+      return { itemKeys: perSample[0]!, at: frame + offsets[0]!, sampleKeys: null };
+    };
+
+    // How many bottom items hold still: same key at every sample and as last frame.
+    const stillCount = (shown: readonly OverlayItem[], { itemKeys, sampleKeys }: FrameKeys) => {
+      const steady = (i: OverlayItem, n: number) =>
+        (sampleKeys?.every((k) => k[n] === itemKeys[n]) ?? true) &&
+        (!moving(i) || lastKey.get(i.id) === itemKeys[n]);
+      const still = shown.findIndex((i, n) => !steady(i, n));
+      return still < 0 ? shown.length : still;
+    };
+
+    // First sample drawn in full; the others read back only over the movers' region.
+    const drawBlurred = (
+      shown: readonly OverlayItem[],
+      frame: number,
+      itemKeys: readonly string[],
+      sampleKeys: string[][],
+      still: number,
+    ) => {
+      const subKeys = sampleKeys.map((k) => k.join(","));
+      const runs = groups(subKeys);
+      const movers = shown.filter((_, n) => sampleKeys.some((k) => k[n] !== itemKeys[n]));
+      const r = coverage(
+        movers,
+        runs.map(({ s }) => frame + offsets[s]!),
+      );
+      paint(shown, frame + offsets[0]!, sampleKeys[0]!, still);
+      const pixels = read(full);
+      if (!r) return pixels;
+      const samples = [
+        { px: pixels, at: (r.y * width + r.x) * 4, stride: width * 4, weight: runs[0]!.weight },
+      ];
+      for (const { s, weight } of runs.slice(1)) {
+        paint(shown, frame + offsets[s]!, sampleKeys[s]!, still);
+        samples.push({ px: read(r), at: 0, stride: r.w * 4, weight });
+      }
+      average(pixels, r, samples, subKeys.length);
+      return pixels;
+    };
+
+    const drawFast = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
+      const still = stillCount(shown, keys);
+      if (keys.sampleKeys) return drawBlurred(shown, frame, keys.itemKeys, keys.sampleKeys, still);
+      paint(shown, keys.at, keys.itemKeys, still);
+      return read(full);
+    };
+
+    const drawReference = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) =>
+      keys.sampleKeys
+        ? averagePlain(
+            shown,
+            frame,
+            keys.sampleKeys.map((k) => k.join(",")),
+          )
+        : drawPlain(shown, keys.at);
+
+    const cacheKeyOf = ({ itemKeys, sampleKeys }: FrameKeys) =>
+      sampleKeys ? sampleKeys.map((k) => k.join(",")).join("|") : itemKeys.join(",");
+
+    const pixelsAt = (shown: readonly OverlayItem[], frame: number) => {
+      const keys = frameKeys(shown, frame);
+      const cacheKey = cacheKeyOf(keys);
+      let pixels = cache.get(cacheKey);
+      if (!pixels) {
+        pixels = (reference ? drawReference : drawFast)(shown, frame, keys);
+        remember(cacheKey, pixels);
+      }
+      shown.forEach((i, n) => lastKey.set(i.id, keys.itemKeys[n]!));
+      return pixels;
+    };
+
     for (let frame = 0; frame < endFrame; frame++) {
       if (signal?.aborted) return;
       const shown = items.filter((i) => i.range.in.value <= frame && frame < i.range.out.value);
-      if (shown.length === 0) {
-        yield empty;
-        continue;
-      }
-      const keysAt = (at: number) => shown.map((i) => itemKey(i, at, captionLook, lottieAt));
-      let itemKeys = keysAt(frame);
-      let at = frame;
-      let sampleKeys: string[][] | null = null;
-      if (offsets.length > 0 && shown.some(moving)) {
-        const perSample = offsets.map((o) => keysAt(frame + o));
-        const joined = perSample.map((k) => k.join(","));
-        if (joined.every((k) => k === joined[0])) {
-          // Still across the shutter: one plain draw, sharing the cache with unblurred frames.
-          itemKeys = perSample[0]!;
-          at = frame + offsets[0]!;
-        } else sampleKeys = perSample;
-      }
-      const subKeys = sampleKeys?.map((k) => k.join(",")) ?? null;
-      const cacheKey = subKeys ? subKeys.join("|") : itemKeys.join(",");
-      let pixels = cache.get(cacheKey);
-      if (!pixels) {
-        if (reference)
-          pixels = subKeys ? averagePlain(shown, frame, subKeys) : drawPlain(shown, at);
-        else {
-          const steady = shown.map(
-            (i, n) =>
-              (sampleKeys?.every((k) => k[n] === itemKeys[n]) ?? true) &&
-              (!moving(i) || lastKey.get(i.id) === itemKeys[n]),
-          );
-          let still = steady.indexOf(false);
-          if (still < 0) still = shown.length;
-          if (!sampleKeys) {
-            paint(shown, at, itemKeys, still);
-            pixels = read(full);
-          } else {
-            const runs = groups(subKeys!);
-            const movers = shown.filter((_, n) => sampleKeys!.some((k) => k[n] !== itemKeys[n]));
-            const r = coverage(
-              movers,
-              runs.map(({ s }) => frame + offsets[s]!),
-            );
-            paint(shown, frame + offsets[0]!, sampleKeys[0]!, still);
-            pixels = read(full);
-            if (r) {
-              const samples = [
-                {
-                  px: pixels,
-                  at: (r.y * width + r.x) * 4,
-                  stride: width * 4,
-                  weight: runs[0]!.weight,
-                },
-              ];
-              for (const { s, weight } of runs.slice(1)) {
-                paint(shown, frame + offsets[s]!, sampleKeys[s]!, still);
-                samples.push({ px: read(r), at: 0, stride: r.w * 4, weight });
-              }
-              average(pixels, r, samples, subKeys!.length);
-            }
-          }
-        }
-        remember(cacheKey, pixels);
-      }
-      shown.forEach((i, n) => lastKey.set(i.id, itemKeys[n]!));
-      yield pixels;
+      yield shown.length === 0 ? empty : pixelsAt(shown, frame);
     }
   }
   return {
