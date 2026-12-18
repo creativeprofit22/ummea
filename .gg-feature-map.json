@@ -43,7 +43,7 @@
       "id": "api-keys",
       "name": "Saved API Keys",
       "area": "Desktop App",
-      "say": "Keeps service keys like AssemblyAI in the OS keychain, never in files or logs.",
+      "say": "Keeps service keys like AssemblyAI in the OS keychain and checks they still work, never writing them to files or logs.",
       "files": ["apps/desktop/src/bun/secrets.ts", "scripts/set-assemblyai-key.ts"],
       "links": ["transcription"]
     },
@@ -77,8 +77,6 @@
       "files": [
         "apps/desktop/src/bun/video-tools.ts",
         "apps/desktop/src/bun/video-shared.ts",
-        "apps/desktop/src/bun/transcript-tools.ts",
-        "apps/desktop/src/bun/music-tools.ts",
         "apps/desktop/src/bun/edit-tools.ts",
         "apps/desktop/src/bun/agent-tools.ts",
         "packages/agent/src/tool.ts",
@@ -247,8 +245,8 @@
       "name": "Transcription",
       "area": "Media & Render",
       "say": "Turns speech in your footage into a word-timed transcript with AssemblyAI.",
-      "files": ["apps/desktop/src/bun/transcribe.ts"],
-      "links": ["media-analysis", "api-keys", "spend-budget"]
+      "files": ["apps/desktop/src/bun/transcribe.ts", "apps/desktop/src/bun/transcript-tools.ts"],
+      "links": ["media-analysis", "api-keys", "spend-budget", "agent-tools"]
     },
     {
       "id": "render-export",
@@ -326,7 +324,11 @@
       "name": "Music Analysis",
       "area": "Sound & Music",
       "say": "Reads a song's key, tempo, onsets and sections so edits and sounds can follow the music.",
-      "files": ["apps/desktop/src/bun/audio-analysis.ts", "packages/core/src/audio-analysis/"],
+      "files": [
+        "apps/desktop/src/bun/music-tools.ts",
+        "apps/desktop/src/bun/audio-analysis.ts",
+        "packages/core/src/audio-analysis/"
+      ],
       "links": ["beat-detection", "sound-effects", "media-analysis", "agent-tools"]
     },
     {
