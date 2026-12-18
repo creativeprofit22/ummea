@@ -25,7 +25,7 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 | Principle       | Enforced by                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------- |
 | Quality         | UI: uimaxxxing eyes, `page-sweep.mjs`. Video: craft docs, presets; advice, no gate (none planned)    |
-| Fast            | `scripts/budget.ts` (10 s); `.gg/bench/` test, typecheck, edit-loop, check, render, startup, install |
+| Fast            | `scripts/budget.ts` (17 s); `.gg/bench/` test, typecheck, edit-loop, check, render, startup, install |
 | Light on memory | `.gg/bench/render-memory.json` (peak memory, tested; Windows whole process tree)                     |
 | Lean and mean   | `packages/agent/src/dependency-ban.test.ts`, `packages/core/src/boundary.test.ts`; install           |
 | Secure          | `bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks if installed: `.githooks/pre-commit`         |
@@ -75,7 +75,7 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 ## Speed
 
 - Pre-commit hook: a few seconds.
-- Unit test suite: under 10 s; `bun run test` fails past it (`scripts/budget.ts`).
+- Unit test suite: `bun run test` fails past 17 s (`scripts/budget.ts`). That is a hard ceiling for a noisy machine, not the target: keep it as fast as you can (about 10 s today) and never let a change slow it.
 - Edit-to-test loop: under 20 s.
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.

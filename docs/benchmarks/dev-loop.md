@@ -476,3 +476,15 @@ Stopped after 14 of 30 runs.
 ```
 
 Budget check: `bun run test` three runs in a row with GG Coder and a browser open, all inside the 10 000 ms budget (bun's own times: 8.94 s, 9.16 s, 8.84 s). Headroom is under 1 s; heavier background load (Discord, video) can still push a run over.
+
+## Budget raised to 17 s (LOOK-13, 2026-12-18)
+
+The owner set the `bun run test` budget to 17 000 ms. After BENCH-5 the suite ran 9.9-10.4 s on this machine with GG Coder open and swung to 12-19 s under heavier load (Discord), so the 10 s gate failed on load, not on code. 17 s is the ceiling that keeps the gate from flapping; the aim stays as fast as possible.
+
+Test-only changes in the same pass, no assertion removed or loosened, no test skipped:
+
+- `key-every.test.ts`: each key reads 4 s of its chord loop instead of 6 s. 4 s is one whole progression (4 chords x 2 beats at 120 BPM); all 24 keys still read with confidence >= 0.5. Under 4 s of sound `readTone` skips tempo, which this test never asserts.
+- `render-graphics.test.ts` split: the 480x270 size moved to `render-graphics-large.test.ts`, fixtures shared from `render-graphics-fuzz.ts`. Same seeds, sizes, blurs and byte comparison.
+- `render-ducking.test.ts` split: the two note cases moved to `render-ducking-notes.test.ts`, fixtures shared from `render-ducking-fixtures.ts`. Same renders and checks.
+
+The splits let two test workers share the two files that used to finish last.
