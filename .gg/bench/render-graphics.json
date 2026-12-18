@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "reference", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --reference"] },
+    { "name": "fast", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts"] }
+  ],
+  "items": ["graphics-70-items-60s-1920x1080"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

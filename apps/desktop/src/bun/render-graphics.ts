@@ -1,9 +1,10 @@
 // Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin.
-import { createCanvas, LottieAnimation, type SKRSContext2D } from "@napi-rs/canvas";
+import { type Canvas, createCanvas, LottieAnimation, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   captionLookFor,
   captionStateKey,
   drawGraphicsFrame,
+  drawGraphicsItems,
   lottieFrame,
   transformAt,
   type CaptionLook,
@@ -16,8 +17,22 @@ import {
 import { DEFAULT_FONT } from "./render-fonts";
 
 const CACHE_BYTES = 256 * 1024 * 1024;
+// Blur region margin past the moving items' drawn pixels, against faint edges rounding to 0.
+const REGION_MARGIN = 2;
 
-type FrameSource = { frames: AsyncGenerator<Uint8Array>; draws: () => number };
+export type GraphicsStats = {
+  draws: number;
+  itemDraws: number;
+  drawMs: number;
+  readMs: number;
+  blendMs: number;
+};
+type FrameSource = {
+  frames: AsyncGenerator<Uint8Array>;
+  draws: () => number;
+  stats: () => GraphicsStats;
+};
+type Rect = { x: number; y: number; w: number; h: number };
 
 // Sub-frame offsets in frames, fixed per sample (diffusion-studio-2 @9186df4 encoder.mjs:41-57,
 // blobbies runtime.mjs:72-78): centred straddles the frame; "frame" opens at it, so hits land clean.
@@ -40,33 +55,79 @@ const LOTTIE_MAX_SIDE = 4096;
 const lottieLayers = (i: OverlayItem): LottieLayer[] =>
   i.kind === "graphics" ? i.layers.filter((l) => l.kind === "lottie") : [];
 
+const moving = (i: OverlayItem) =>
+  !!i.keyframes?.length || timedCaption(i) || lottieLayers(i).length > 0;
+
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 type LottieAt = (layer: LottieLayer, relFrame: number) => number;
 
 // Equal keys draw equal pixels: keyed transforms, caption word state (highlight, eases) and
 // Lottie frames.
-const keyOf = (
-  shown: readonly OverlayItem[],
+const itemKey = (
+  i: OverlayItem,
   frame: number,
   look: Readonly<CaptionLook>,
   lottieAt: LottieAt,
-) =>
-  shown
-    .map((i) => {
-      let key = i.keyframes?.length
-        ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
-        : i.id;
-      if (timedCaption(i))
-        key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
-      for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
-      return key;
-    })
-    .join(",");
+) => {
+  let key = i.keyframes?.length
+    ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
+    : i.id;
+  if (timedCaption(i))
+    key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
+  for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
+  return key;
+};
+
+// Full opacity, so the coverage pass marks every pixel a faded item could touch.
+const opaque = (i: OverlayItem): OverlayItem => {
+  const keyframes = i.keyframes?.filter((k) => k.property !== "opacityPermille");
+  return i.kind === "graphics"
+    ? { ...i, transform: { ...i.transform, opacityPermille: 1000 }, keyframes }
+    : { ...i, keyframes };
+};
+
+// Bounding box of the non-transparent pixels of premultiplied RGBA (any non-zero byte means
+// non-zero alpha), grown by the margin; null when nothing is drawn.
+function drawnBox(data: Uint8Array, width: number, height: number): Rect | null {
+  const px =
+    data.byteOffset % 4 === 0
+      ? new Uint32Array(data.buffer, data.byteOffset, width * height)
+      : new Uint32Array(data.slice().buffer);
+  let x0 = width;
+  let x1 = -1;
+  let y0 = height;
+  let y1 = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let a = 0;
+    while (a < width && px[row + a] === 0) a++;
+    if (a === width) continue;
+    let b = width - 1;
+    while (px[row + b] === 0) b--;
+    if (a < x0) x0 = a;
+    if (b > x1) x1 = b;
+    if (y < y0) y0 = y;
+    y1 = y;
+  }
+  if (x1 < 0) return null;
+  const x = Math.max(0, x0 - REGION_MARGIN);
+  const y = Math.max(0, y0 - REGION_MARGIN);
+  return {
+    x,
+    y,
+    w: Math.min(width, x1 + 1 + REGION_MARGIN) - x,
+    h: Math.min(height, y1 + 1 + REGION_MARGIN) - y,
+  };
+}
 
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
 // items at the same keyframed values and caption word state reuse one buffer, so a still title is
-// drawn once, not once per frame, and a fade or highlight redraws only while it changes. With motion blur, only frames whose keyed
-// values change inside the shutter are sub-sampled; which items show is still the output frame's.
+// drawn once, not once per frame, and a fade or highlight redraws only while it changes. With
+// motion blur, only frames whose keyed values change inside the shutter are sub-sampled; which
+// items show is still the output frame's. Samples differ only where the moving items draw, so
+// only that region is read back and averaged; elsewhere the first sample is exact. Items at the
+// bottom of the stack that hold still are drawn once into a snapshot and copied in; still items
+// above a moving one are redrawn, as compositing them from a raster would round differently.
 export function graphicsFrames({
   items,
   endFrame,
@@ -77,6 +138,8 @@ export function graphicsFrames({
   style,
   lottie = {},
   fps,
+  reference = false,
+  alwaysSnapshot = false,
 }: {
   items: readonly OverlayItem[];
   endFrame: number;
@@ -88,13 +151,19 @@ export function graphicsFrames({
   // Lottie file path by asset id, and the sequence rate it plays against.
   lottie?: Readonly<Record<string, string>>;
   fps?: number;
+  // Tests and bench only: the plain path (every shown item redrawn, full-frame reads).
+  reference?: boolean;
+  // Tests only: reuse the still-items snapshot even when redrawing measured cheaper.
+  alwaysSnapshot?: boolean;
 }): FrameSource {
   const { type, layout, captionLook } = style;
   const palette = style.colour.palette;
   let draws = 0;
+  const stats: GraphicsStats = { draws: 0, itemDraws: 0, drawMs: 0, readMs: 0, blendMs: 0 };
   const offsets = blur.samples > 1 ? blurOffsets(blur) : [];
   async function* frames() {
-    const ctx = createCanvas(width, height).getContext("2d");
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext("2d");
     // One player per file per render; seekFrame makes each draw independent of the last.
     const anims = new Map<string, LottieAnimation>();
     const animFor = (assetId: string) => {
@@ -135,11 +204,15 @@ export function graphicsFrames({
     const cache = new Map<string, Uint8Array>();
     let accA: Uint32Array | null = null;
     let accC: Uint32Array | null = null;
-    // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's rgba
-    // input would darken twice.
-    const draw = (shown: readonly OverlayItem[], at: number) => {
-      drawGraphicsFrame(
-        ctx,
+    const timed = <T>(field: "drawMs" | "readMs" | "blendMs", run: () => T): T => {
+      const t0 = performance.now();
+      const out = run();
+      stats[field] += performance.now() - t0;
+      return out;
+    };
+    const drawItems = (c: SKRSContext2D, shown: readonly OverlayItem[], at: number) => {
+      drawGraphicsItems(
+        c,
         shown,
         width,
         height,
@@ -151,47 +224,170 @@ export function graphicsFrames({
         palette,
         drawLottie,
       );
-      draws++;
-      const data = ctx.getImageData(0, 0, width, height).data;
-      return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      stats.itemDraws += shown.length;
     };
+    // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's rgba
+    // input would darken twice.
+    const read = (r: Rect) =>
+      timed("readMs", () => {
+        const data = ctx.getImageData(r.x, r.y, r.w, r.h).data;
+        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      });
+    const full: Rect = { x: 0, y: 0, w: width, h: height };
+
+    // Reference path: every shown item drawn onto the cleared canvas.
+    const drawPlain = (shown: readonly OverlayItem[], at: number) => {
+      timed("drawMs", () =>
+        drawGraphicsFrame(
+          ctx,
+          shown,
+          width,
+          height,
+          DEFAULT_FONT,
+          at,
+          type,
+          layout,
+          captionLook,
+          palette,
+          drawLottie,
+        ),
+      );
+      stats.itemDraws += shown.length;
+      draws++;
+      return read(full);
+    };
+
+    // The bottom `still` items drawn once, reused while their keys hold. Copying costs a blend of
+    // the drawn box, which can be dearer than redrawing cheap items, so it is reused only when the
+    // copy measured faster than drawing them (output is the same either way).
+    let base: Canvas | null = null;
+    let baseKey: string | null = null;
+    // Only the snapshot's drawn box is copied: outside it the snapshot is transparent.
+    let baseBox: Rect | null = null;
+    let useBase = false;
+    const copyBase = () => {
+      const b = baseBox;
+      if (b) ctx.drawImage(base!, b.x, b.y, b.w, b.h, b.x, b.y, b.w, b.h);
+    };
+    // Draws shown onto the cleared canvas, the bottom `still` items copied from the snapshot.
+    // Blur samples draw in full: clipping them to the region changed pixels inside it in Skia.
+    const paint = (
+      shown: readonly OverlayItem[],
+      at: number,
+      keys: readonly string[],
+      still: number,
+    ) =>
+      timed("drawMs", () => {
+        draws++;
+        ctx.clearRect(0, 0, width, height);
+        if (still > 0) {
+          const key = keys.slice(0, still).join(",");
+          if (key !== baseKey) {
+            base ??= createCanvas(width, height);
+            const bctx = base.getContext("2d");
+            // Skia draws lazily; a one-pixel read makes each timing include the raster work.
+            const t0 = performance.now();
+            bctx.clearRect(0, 0, width, height);
+            drawItems(bctx, shown.slice(0, still), at);
+            bctx.getImageData(0, 0, 1, 1);
+            const drawMs = performance.now() - t0;
+            baseKey = key;
+            baseBox = drawnBox(base.data(), width, height);
+            const t1 = performance.now();
+            copyBase();
+            ctx.getImageData(0, 0, 1, 1);
+            useBase = alwaysSnapshot || performance.now() - t1 < drawMs;
+          } else if (useBase) copyBase();
+          else drawItems(ctx, shown.slice(0, still), at);
+        }
+        drawItems(ctx, shown.slice(still), at);
+      });
+
+    let cover: Canvas | null = null;
+    // Pixels any moving item draws at any sample, as a box; null when none draws anything.
+    const coverage = (movers: readonly OverlayItem[], ats: readonly number[]) => {
+      cover ??= createCanvas(width, height);
+      const cctx = cover.getContext("2d");
+      timed("drawMs", () => {
+        cctx.clearRect(0, 0, width, height);
+        const solid = movers.map(opaque);
+        for (const at of ats) drawItems(cctx, solid, at);
+      });
+      const data = timed("readMs", () => cover!.data());
+      return timed("blendMs", () => drawnBox(data, width, height));
+    };
+
     const remember = (key: string, pixels: Uint8Array) => {
       if ((cache.size + 1) * pixels.length > CACHE_BYTES) cache.delete(cache.keys().next().value!);
       cache.set(key, pixels);
     };
     // Premultiplied integer average, so transparent samples add no dark fringe and identical
-    // samples return the exact input pixels.
-    const average = (shown: readonly OverlayItem[], frame: number, subKeys: string[]) => {
-      accA ??= new Uint32Array(width * height);
-      accC ??= new Uint32Array(width * height * 3);
-      accA.fill(0);
-      accC.fill(0);
+    // samples return the exact input pixels. Each sample is { px, at, stride } for the r region:
+    // pixel (x, y) of r is at px[at + y * stride + x * 4]. Writes the average over r into out.
+    const average = (
+      out: Uint8Array,
+      r: Rect,
+      samples: { px: Uint8Array; at: number; stride: number; weight: number }[],
+      n: number,
+    ) =>
+      timed("blendMs", () => {
+        const size = r.w * r.h;
+        if (!accA || accA.length < size) {
+          accA = new Uint32Array(width * height);
+          accC = new Uint32Array(width * height * 3);
+        }
+        const A = accA;
+        const C = accC!;
+        A.fill(0, 0, size);
+        C.fill(0, 0, size * 3);
+        for (const { px, at, stride, weight } of samples)
+          for (let y = 0, q = 0; y < r.h; y++)
+            for (let p = at + y * stride, end = p + r.w * 4; p < end; p += 4, q++) {
+              const a = px[p + 3]! * weight;
+              if (a === 0) continue;
+              A[q]! += a;
+              C[q * 3]! += px[p]! * a;
+              C[q * 3 + 1]! += px[p + 1]! * a;
+              C[q * 3 + 2]! += px[p + 2]! * a;
+            }
+        for (let y = 0, q = 0; y < r.h; y++)
+          for (let p = ((r.y + y) * width + r.x) * 4, end = p + r.w * 4; p < end; p += 4, q++) {
+            const a = A[q]!;
+            if (a === 0) {
+              out[p] = out[p + 1] = out[p + 2] = out[p + 3] = 0;
+              continue;
+            }
+            out[p] = Math.round(C[q * 3]! / a);
+            out[p + 1] = Math.round(C[q * 3 + 1]! / a);
+            out[p + 2] = Math.round(C[q * 3 + 2]! / a);
+            out[p + 3] = Math.round(a / n);
+          }
+      });
+    // Sample groups: runs of equal keys draw once, weighted by the run length.
+    const groups = (subKeys: readonly string[]) => {
+      const out: { s: number; weight: number }[] = [];
       for (let s = 0; s < subKeys.length;) {
         let weight = 1;
         while (subKeys[s + weight] === subKeys[s]) weight++;
-        const px = draw(shown, frame + offsets[s]!);
-        for (let p = 0, c = 0; p < px.length; p += 4, c += 3) {
-          const a = px[p + 3]! * weight;
-          if (a === 0) continue;
-          accA[p >> 2]! += a;
-          accC[c]! += px[p]! * a;
-          accC[c + 1]! += px[p + 1]! * a;
-          accC[c + 2]! += px[p + 2]! * a;
-        }
+        out.push({ s, weight });
         s += weight;
-      }
-      const n = subKeys.length;
-      const out = new Uint8Array(width * height * 4);
-      for (let p = 0, c = 0; p < out.length; p += 4, c += 3) {
-        const a = accA[p >> 2]!;
-        if (a === 0) continue;
-        out[p] = Math.round(accC[c]! / a);
-        out[p + 1] = Math.round(accC[c + 1]! / a);
-        out[p + 2] = Math.round(accC[c + 2]! / a);
-        out[p + 3] = Math.round(a / n);
       }
       return out;
     };
+    const averagePlain = (shown: readonly OverlayItem[], frame: number, subKeys: string[]) => {
+      const out = new Uint8Array(width * height * 4);
+      const samples = groups(subKeys).map(({ s, weight }) => ({
+        px: drawPlain(shown, frame + offsets[s]!),
+        at: 0,
+        stride: width * 4,
+        weight,
+      }));
+      average(out, full, samples, subKeys.length);
+      return out;
+    };
+
+    // Last key per item id, so an item counts as still only once it held for a frame.
+    const lastKey = new Map<string, string>();
     for (let frame = 0; frame < endFrame; frame++) {
       if (signal?.aborted) return;
       const shown = items.filter((i) => i.range.in.value <= frame && frame < i.range.out.value);
@@ -199,27 +395,71 @@ export function graphicsFrames({
         yield empty;
         continue;
       }
-      let key = keyOf(shown, frame, captionLook, lottieAt);
+      const keysAt = (at: number) => shown.map((i) => itemKey(i, at, captionLook, lottieAt));
+      let itemKeys = keysAt(frame);
       let at = frame;
-      let subKeys: string[] | null = null;
-      const moving = (i: OverlayItem) =>
-        i.keyframes?.length || timedCaption(i) || lottieLayers(i).length > 0;
+      let sampleKeys: string[][] | null = null;
       if (offsets.length > 0 && shown.some(moving)) {
-        const keys = offsets.map((o) => keyOf(shown, frame + o, captionLook, lottieAt));
-        if (keys.every((k) => k === keys[0])) {
+        const perSample = offsets.map((o) => keysAt(frame + o));
+        const joined = perSample.map((k) => k.join(","));
+        if (joined.every((k) => k === joined[0])) {
           // Still across the shutter: one plain draw, sharing the cache with unblurred frames.
-          key = keys[0]!;
+          itemKeys = perSample[0]!;
           at = frame + offsets[0]!;
-        } else subKeys = keys;
+        } else sampleKeys = perSample;
       }
-      const cacheKey = subKeys ? subKeys.join("|") : key;
+      const subKeys = sampleKeys?.map((k) => k.join(",")) ?? null;
+      const cacheKey = subKeys ? subKeys.join("|") : itemKeys.join(",");
       let pixels = cache.get(cacheKey);
       if (!pixels) {
-        pixels = subKeys ? average(shown, frame, subKeys) : draw(shown, at);
+        if (reference)
+          pixels = subKeys ? averagePlain(shown, frame, subKeys) : drawPlain(shown, at);
+        else {
+          const steady = shown.map(
+            (i, n) =>
+              (sampleKeys?.every((k) => k[n] === itemKeys[n]) ?? true) &&
+              (!moving(i) || lastKey.get(i.id) === itemKeys[n]),
+          );
+          let still = steady.indexOf(false);
+          if (still < 0) still = shown.length;
+          if (!sampleKeys) {
+            paint(shown, at, itemKeys, still);
+            pixels = read(full);
+          } else {
+            const runs = groups(subKeys!);
+            const movers = shown.filter((_, n) => sampleKeys!.some((k) => k[n] !== itemKeys[n]));
+            const r = coverage(
+              movers,
+              runs.map(({ s }) => frame + offsets[s]!),
+            );
+            paint(shown, frame + offsets[0]!, sampleKeys[0]!, still);
+            pixels = read(full);
+            if (r) {
+              const samples = [
+                {
+                  px: pixels,
+                  at: (r.y * width + r.x) * 4,
+                  stride: width * 4,
+                  weight: runs[0]!.weight,
+                },
+              ];
+              for (const { s, weight } of runs.slice(1)) {
+                paint(shown, frame + offsets[s]!, sampleKeys[s]!, still);
+                samples.push({ px: read(r), at: 0, stride: r.w * 4, weight });
+              }
+              average(pixels, r, samples, subKeys!.length);
+            }
+          }
+        }
         remember(cacheKey, pixels);
       }
+      shown.forEach((i, n) => lastKey.set(i.id, itemKeys[n]!));
       yield pixels;
     }
   }
-  return { frames: frames(), draws: () => draws };
+  return {
+    frames: frames(),
+    draws: () => draws,
+    stats: () => ({ ...stats, draws }),
+  };
 }

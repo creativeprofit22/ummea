@@ -20,6 +20,8 @@ export type RenderOptions = {
   cacheDir?: string;
   // Export at a delivery aspect instead of the sequence size.
   frame?: DeliveryFrame;
+  // Bench and tests only: draw graphics on the plain reference path.
+  graphicsReference?: boolean;
 };
 
 export const ms = (started: number) => Math.round(performance.now() - started);

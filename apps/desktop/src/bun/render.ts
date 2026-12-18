@@ -141,6 +141,7 @@ async function encodeOnce(
         style,
         lottie: g.lottie,
         fps: g.fps,
+        reference: options.graphicsReference ?? false,
       })
     : null;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads, keyGainsDb }), {
@@ -152,6 +153,13 @@ async function encodeOnce(
     ...(source ? { input: source.frames } : {}),
     ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}),
   });
+  if (source) {
+    const s = source.stats();
+    const f = (n: number) => Math.round(n);
+    options.log(
+      `render graphics: ${s.draws} draws, ${s.itemDraws} item draws, draw ${f(s.drawMs)} ms, read ${f(s.readMs)} ms, blend ${f(s.blendMs)} ms`,
+    );
+  }
   return { plan, draws: source?.draws() ?? 0 };
 }
 

@@ -690,3 +690,118 @@ vs graded: Stopped after 10 of 10 runs.
 vs captioned: Stopped after 10 of 10 runs.
 6 runs re-done because the machine was busy.
 ```
+
+## RENDER-3: many keyframed graphics items
+
+Recorded 2026-12-18 with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/render-graphics.json`). Output pasted as printed.
+
+- Script: `bun scripts/render-graphics-bench.ts [--reference]`: a 60 s 1920x1080 export over a testsrc2 backdrop with 70 graphics items in 20 three-second scenes: a still plate with a shadow, a title that slides and fades in then holds, a line that draws on, and on every other scene a dot orbiting the frame centre for the whole scene. Motion blur on (the style default: 8 samples, centred 180 degree shutter). `--reference` draws graphics on the plain path (every shown item redrawn, full-frame reads). The bench tool needs at least 10 runs.
+
+### Baseline
+
+Before the change both candidates ran the same code (the plain path), so this is the baseline:
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast and reference score the same on renderMs: any difference is under 8.5% (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 132 s | ⚪ about even |
+| graphics-70-items-60s-1920x1080 | 132 s | ⚪ about even (reference 132 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 132 s | 133 s |
+| CPU time | 247 s | 249 s |
+| Peak memory | 2,069 MB | 2,132 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+### Measured cause
+
+The render now logs one `render graphics:` line. One baseline run of the bench script printed:
+
+```text
+render graphics: 9570 draws, 35850 item draws, draw 7748 ms, read 36239 ms, blend 71675 ms
+render export done in 138533 ms, 1920x1080, encoder h264_nvenc, 9570 graphics draws
+```
+
+- 9570 full-frame draws over 1800 frames: nearly every frame has something moving (the orbiting dots), so motion blur sub-samples it, 8 draws per frame (fewer when samples share keys).
+- Each of those draws redraws every shown item (35850 item draws) and reads the whole 8 MB frame back with `getImageData`.
+- Drawing is the small part (7.7 s). Reading frames back (36 s) and the JavaScript averaging of 8 full frames of 2 M pixels (72 s) are most of the graphics cost, though the dots cover a small part of the frame.
+
+### Fix
+
+- Blurred frames: the moving items alone are drawn at every sub-sample onto a scratch canvas at full opacity, and the box of pixels they touch (plus 2 px) is the only region read back and averaged; elsewhere every sample is identical, so the first sample's pixels are exact. Samples still draw in full: clipping them to the region changed pixels inside it in Skia (shadow blur is computed from the clipped input), so the old-vs-new test failed with a clip.
+- Still items at the bottom of the stack are drawn once into a snapshot and only their drawn box copied in, but only when the copy measured faster than drawing them. On this bench the plates are cheap and a full-frame copy cost more than redrawing them (54 s without the snapshot vs 60–64 s with it on every draw), so the measurement keeps them redrawn here. Still items above a moving one are always redrawn: compositing them from a raster rounds differently.
+- `apps/desktop/src/bun/render-graphics.test.ts` checks the frames are byte-equal to the plain path on seeded fixtures (keyframed position, rotation, scale, opacity, draw-on and mask scale; shadows, masks, text, word-timed captions, Lottie; no blur, centred and frame-start blur; 64x36 and 480x270; snapshot measured and forced). Outside the suite, 156 more seeds passed the same check.
+
+One run after the fix printed `render graphics: 8590 draws, 29626 item draws, draw 6759 ms, read 21237 ms, blend 11407 ms` (before: read 36239 ms, blend 71675 ms).
+
+### After: `.gg/bench/render-graphics.json`
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast is 64–65% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 53 s | 🟢 **64–65% lower** (2.7–2.8x faster) |
+| graphics-70-items-60s-1920x1080 | 53 s | 🟢 **64% lower** (2.8x faster) (reference 147 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 148 s | 53 s |
+| CPU time | 252 s | 155 s |
+| Peak memory | 1,973 MB | 1,826 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+### After: `.gg/bench/render-memory.json`
+
+Export peak memory is in line with the last recorded run (2,936 MB above); the two extra scratch canvases are about 16 MB at 1080p.
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 264–275% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,913 MB | 🔴 **264–275% more memory** |
+| timeline-60s-1080x1920 | 2,913 MB | 🔴 **270% more** (draft 787 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 23 s | 48 s |
+| CPU time | 108 s | 199 s |
+| renderMs | 23 s | 47 s |
+
+Stopped after 10 of 10 runs.
+```

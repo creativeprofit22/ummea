@@ -1,0 +1,238 @@
+// Graphics-heavy export bench (RENDER-3): a 60 s 1920x1080 export of 70 graphics items in 20
+// three-second scenes over a backdrop video, most keyframed (sliding titles, draw-on lines,
+// orbiting dots), with the style's motion blur on. --reference draws graphics on the plain path
+// (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
+// Fixtures are built once, outside the timing.
+import { existsSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+  DEFAULT_BUILD,
+  DEFAULT_STYLE_PRESET,
+  motionBlurFrom,
+  settingsSchema,
+  type OverlayItem,
+  type Project,
+} from "../packages/core/src/index";
+import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
+import { render } from "../apps/desktop/src/bun/render";
+
+const reference = process.argv.includes("--reference");
+const ROOT = resolve(import.meta.dir, "..");
+const toolsDir = join(ROOT, ".gg/tools");
+const dir = join(ROOT, ".gg/tmp/render-graphics-bench");
+const log = (line: string) => console.error(line);
+const SECONDS = 60;
+const FRAMES = SECONDS * 30;
+const SCENES = 20;
+const SCENE = FRAMES / SCENES;
+const files = { video: join(dir, "video.mp4"), music: join(dir, "music.wav") };
+
+async function fixtures(ffmpeg: string) {
+  mkdirSync(dir, { recursive: true });
+  const make = async (out: string, args: string[]) => {
+    if (existsSync(out)) return;
+    await runFfmpeg(ffmpeg, [...args, "-y", out], { label: `fixture ${out}`, log });
+  };
+  const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
+  await make(files.video, [
+    ...lavfi(`testsrc2=s=1920x1080:r=30:d=${SECONDS}`),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "20",
+    "-pix_fmt",
+    "yuv420p",
+  ]);
+  await make(files.music, [
+    ...lavfi(`anoisesrc=color=pink:amplitude=0.2:sample_rate=48000:duration=${SECONDS}`),
+    "-ac",
+    "2",
+  ]);
+}
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
+const transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+const box = (x: number, y: number, w: number, h: number) => ({
+  xPermille: x,
+  yPermille: y,
+  widthPermille: w,
+  heightPermille: h,
+});
+type GraphicsItem = Extract<OverlayItem, { kind: "graphics" }>;
+const COLOURS = ["#ff5a36", "#ffd400", "#36c5ff", "#9d7bff", "#3ddc84"];
+
+// Per scene: a still plate, a title that slides and fades in then holds, a line that draws on,
+// and on every other scene a dot orbiting the frame centre for the whole scene.
+function scene(s: number): GraphicsItem[] {
+  const at = s * SCENE;
+  const colour = COLOURS[s % COLOURS.length]!;
+  const n = 1000 + s * 10;
+  const items: GraphicsItem[] = [
+    {
+      id: id(n),
+      kind: "graphics",
+      range: range(at, at + SCENE),
+      transform,
+      layers: [
+        {
+          kind: "rect",
+          box: box(60, 560, 880, 300),
+          color: "#101418cc",
+          shadow: { color: "#00000099", blurPermille: 20, offsetXPermille: 0, offsetYPermille: 8 },
+        },
+      ],
+    },
+    {
+      id: id(n + 1),
+      kind: "graphics",
+      range: range(at, at + SCENE),
+      transform,
+      layers: [
+        {
+          kind: "text",
+          box: box(100, 600, 800, 140),
+          text: `Scene ${s + 1}: designed motion`,
+          color: "#ffffff",
+          fontSizePermille: 90,
+        },
+      ],
+      keyframes: [
+        { property: "positionXPermille", frame: 0, value: -300, easing: "easeOut" },
+        { property: "positionXPermille", frame: 15, value: 0 },
+        { property: "opacityPermille", frame: 0, value: 0 },
+        { property: "opacityPermille", frame: 12, value: 1_000 },
+      ],
+    },
+    {
+      id: id(n + 2),
+      kind: "graphics",
+      range: range(at, at + SCENE),
+      transform,
+      layers: [
+        {
+          kind: "shape",
+          geometry: {
+            type: "line",
+            points: [
+              [100, 780],
+              [500, 780],
+              [600, 720],
+              [900, 720],
+            ],
+          },
+          stroke: colour,
+          strokeWidthPermille: 8,
+          cap: "round",
+        },
+      ],
+      keyframes: [
+        { property: "drawPermille", frame: 5, value: 0, easing: "easeInOut" },
+        { property: "drawPermille", frame: 30, value: 1_000 },
+      ],
+    },
+  ];
+  if (s % 2 === 0)
+    items.push({
+      id: id(n + 3),
+      kind: "graphics",
+      range: range(at, at + SCENE),
+      transform,
+      layers: [
+        {
+          kind: "shape",
+          geometry: { type: "ellipse", centre: [800, 250], rx: 40, ry: 40 },
+          stroke: "#ffffff",
+          strokeWidthPermille: 4,
+          fill: colour,
+        },
+      ],
+      keyframes: [
+        { property: "rotationMilliDegrees", frame: 0, value: 0, easing: "linear" },
+        { property: "rotationMilliDegrees", frame: SCENE - 1, value: 360_000 },
+      ],
+    });
+  return items;
+}
+
+const project: Project = {
+  id: id(99),
+  name: "Render graphics bench",
+  assets: [
+    { id: id(1), name: "video", path: files.video, media: "video" },
+    { id: id(3), name: "music", path: files.music, media: "audio" },
+  ],
+  sequences: [
+    {
+      id: id(10),
+      name: "Bench",
+      rate: { numerator: 30, denominator: 1 },
+      width: 1920,
+      height: 1080,
+      audioSampleRate: 48_000,
+      tracks: [
+        {
+          id: id(20),
+          kind: "video",
+          items: [
+            {
+              id: id(30),
+              kind: "video",
+              range: range(0, FRAMES),
+              source: { kind: "asset", assetId: id(1) },
+              sourceIn: t(0),
+              transform,
+              gainMilliDecibels: 0,
+            },
+          ],
+        },
+        {
+          id: id(21),
+          kind: "audio",
+          items: [
+            {
+              id: id(31),
+              kind: "audio",
+              range: range(0, FRAMES),
+              source: { kind: "asset", assetId: id(3) },
+              sourceIn: t(0),
+              gainMilliDecibels: -6_000,
+            },
+          ],
+        },
+        {
+          id: id(22),
+          kind: "graphics",
+          items: Array.from({ length: SCENES }, (_, s) => scene(s)).flat(),
+        },
+      ],
+    },
+  ],
+  activeSequenceId: id(10),
+};
+
+const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
+await fixtures(tools.ffmpeg);
+// The encoder probe runs once per launch; warm it so the bench times the render alone.
+await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
+const result = await render(project, id(10), {
+  quality: "export",
+  outPath: join(dir, `out${reference ? "-reference" : ""}.mp4`),
+  toolsDir,
+  log,
+  motionBlur: motionBlurFrom(DEFAULT_STYLE_PRESET.motion),
+  style: DEFAULT_STYLE_PRESET,
+  cacheDir: join(dir, "cache"),
+  graphicsReference: reference,
+});
+console.log(`BENCH renderMs=${result.ms}`);
