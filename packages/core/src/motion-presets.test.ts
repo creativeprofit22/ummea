@@ -541,14 +541,27 @@ describe("drawOn", () => {
     expect(keys.at(-1)).toMatchObject({ property: "drawPermille", frame: 59, value: 0 });
   });
 
-  test("a video item gets no draw keys", () => {
+  test("explicit drawOn on a video item fails loudly", () => {
     const p = project([clip(90)], "video");
-    const commands = motionPresetCommands(
-      p.sequences[0]!,
-      id(30),
-      { entrance: "drawOn", exit: "drawOn" },
-      style,
-    );
+    expect(() =>
+      motionPresetCommands(p.sequences[0]!, id(30), { entrance: "drawOn", exit: "none" }, style),
+    ).toThrow("drawOn draws shape strokes; this item has none");
+  });
+
+  test("explicit drawOn on a graphics item without shapes fails loudly", () => {
+    const p = project([graphic(60)]);
+    expect(() =>
+      motionPresetCommands(p.sequences[0]!, id(40), { entrance: "none", exit: "drawOn" }, style),
+    ).toThrow("drawOn draws shape strokes; this item has none");
+  });
+
+  test("drawOn from the style default is skipped on a video item", () => {
+    const p = project([clip(90)], "video");
+    const drawStyle = {
+      ...style,
+      motion: { ...style.motion, entrance: "drawOn", exit: "drawOn" },
+    } as const;
+    const commands = motionPresetCommands(p.sequences[0]!, id(30), {}, drawStyle);
     expect(keysOf(applyCommands(p, commands).project)).toEqual([]);
   });
 });

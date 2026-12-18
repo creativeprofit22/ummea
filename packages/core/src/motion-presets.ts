@@ -427,8 +427,19 @@ export function motionPresetCommands(
   const W = sequence.width;
   const H = sequence.height;
   const box = pictureBox(item, W, H, style);
-  const entrance = choice.entrance ?? style.motion.entrance;
-  const exit = choice.exit ?? style.motion.exit;
+  // drawOn only trims shape strokes: asked for explicitly elsewhere it fails loudly; from the style
+  // default it is skipped, since style defaults apply to every item.
+  const drawable = item.kind === "graphics" && item.layers.some((l) => l.kind === "shape");
+  if (!drawable && (choice.entrance === "drawOn" || choice.exit === "drawOn")) {
+    throw new CommandError(
+      "invalid_command",
+      "drawOn draws shape strokes; this item has none. Use another preset, or add a stroked shape layer.",
+    );
+  }
+  const pick = (c: MotionPresetChoice | undefined, d: MotionPresetChoice): MotionPresetChoice =>
+    c ?? (d === "drawOn" && !drawable ? "none" : d);
+  const entrance = pick(choice.entrance, style.motion.entrance);
+  const exit = pick(choice.exit, style.motion.exit);
   const length = item.range.out.value - item.range.in.value;
   const base = { box, frame: { width: W, height: H }, rate: sequence.rate, length };
   const inFrames = entrance === "none" ? -1 : motionPresetFrames(entrance, sequence.rate);
