@@ -5,8 +5,8 @@ import { EASING_HELP, easeBetween, easingSpec } from "./motion";
 import type { CaptionItem } from "./timeline";
 import { TYPE_ROLES } from "./type-scale";
 
-const PALETTE_COLOURS = ["bg", "surface", "ink", "sub", "accent", "accent2"] as const;
-type PaletteColour = (typeof PALETTE_COLOURS)[number];
+export const PALETTE_COLOURS = ["bg", "surface", "ink", "sub", "accent", "accent2"] as const;
+export type PaletteColour = (typeof PALETTE_COLOURS)[number];
 
 const colourRef = z
   .string()
@@ -87,7 +87,7 @@ export const DEFAULT_CAPTION_LOOK: Readonly<CaptionLook> = Object.freeze({
   liftInFrames: 12,
 });
 
-// Palette names resolve to the style's colours; #rrggbb passes through.
+// Palette names resolve to the style's colours; any #… (#rrggbb, #rrggbbaa) passes through.
 export const captionColour = (ref: string, palette: Readonly<Record<PaletteColour, string>>) =>
   ref.startsWith("#") ? ref : palette[ref as PaletteColour];
 

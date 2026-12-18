@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
 import { DEFAULT_STYLE_PRESET, drawGraphicsFrame, type OverlayItem } from "./index";
+import { timelineItemSchema } from "./timeline";
 import type { CaptionItem, GraphicsItem } from "./timeline";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
@@ -562,5 +563,61 @@ describe("shape layers", () => {
       for (const x of [30, 70]) expect(alpha(px, x, 100)).toBe(255);
       for (const x of [50, 90, 110, 150]) expect(alpha(px, x, 100)).toBe(0);
     });
+  });
+});
+
+describe("palette colours on graphics layers", () => {
+  const named: GraphicsItem = {
+    ...item,
+    layers: [
+      {
+        ...(item.layers[0] as Extract<GraphicsItem["layers"][number], { kind: "rect" }>),
+        color: "accent",
+      },
+      {
+        kind: "shape",
+        // 16 x 9 px square at 64 x 36; the 7.2 px stroke covers x 0..3.6, leaving (8, 4) filled.
+        geometry: {
+          type: "polygon",
+          points: [
+            [0, 0],
+            [250, 0],
+            [250, 250],
+            [0, 250],
+          ],
+        },
+        stroke: "ink",
+        strokeWidthPermille: 200,
+        fill: "accent2",
+      },
+    ],
+  };
+  const paint = (palette: typeof DEFAULT_STYLE_PRESET.colour.palette) => {
+    const canvas = createCanvas(64, 36);
+    const ctx = canvas.getContext("2d");
+    const { type, layout, captionLook } = DEFAULT_STYLE_PRESET;
+    drawGraphicsFrame(ctx, [named], 64, 36, "Inter", undefined, type, layout, captionLook, palette);
+    const data = canvas.data();
+    return (x: number, y: number) => [...data.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+  };
+  const base = DEFAULT_STYLE_PRESET.colour.palette;
+
+  test("the same item recolours with the palette", () => {
+    const warm = paint({ ...base, accent: "#ff0000", accent2: "#00ff00", ink: "#ffffff" });
+    const cool = paint({ ...base, accent: "#0000ff", accent2: "#ffff00", ink: "#ff00ff" });
+    expect(warm(20, 22)).toEqual([255, 0, 0, 255]);
+    expect(cool(20, 22)).toEqual([0, 0, 255, 255]);
+    expect(warm(8, 4)).toEqual([0, 255, 0, 255]);
+    expect(cool(8, 4)).toEqual([255, 255, 0, 255]);
+    expect(warm(1, 4)).toEqual([255, 255, 255, 255]);
+    expect(cool(1, 4)).toEqual([255, 0, 255, 255]);
+  });
+
+  test("graphics colours accept hex, hex with alpha and palette names only", () => {
+    const parse = (color: string) =>
+      timelineItemSchema.safeParse({ ...item, layers: [{ ...item.layers[0], color }] }).success;
+    for (const ok of ["accent", "accent2", "bg", "#ff000080", "#FF0000"])
+      expect(parse(ok)).toBe(true);
+    for (const bad of ["red", "Accent", "#ff00", "accent3"]) expect(parse(bad)).toBe(false);
   });
 });

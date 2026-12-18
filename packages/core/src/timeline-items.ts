@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { captionLookOverrideSchema } from "./caption-style";
+import { captionLookOverrideSchema, PALETTE_COLOURS } from "./caption-style";
 import { EASING_HELP } from "./motion";
 import { frameRangeSchema, nonNegativeInt, rationalTimeSchema } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
@@ -10,9 +10,13 @@ export const AUDIO_TIME_RATIO_MAX = 10;
 export const ITEM_GAIN_DB_MIN = -96;
 export const ITEM_GAIN_DB_MAX = 24;
 export const name = z.string().trim().min(1).max(200);
+// A regex, not a refine, so the palette names stay visible to the agent in the tool schema.
 const colorSchema = z
   .string()
-  .regex(/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i, "Colour must be #rrggbb or #rrggbbaa");
+  .regex(
+    new RegExp(`^(?:#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|${PALETTE_COLOURS.join("|")})$`),
+    `Colour must be #rrggbb, #rrggbbaa or a palette name (${PALETTE_COLOURS.join(", ")})`,
+  );
 
 export const assetSchema = z
   .object({

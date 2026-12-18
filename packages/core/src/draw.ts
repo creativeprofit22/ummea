@@ -291,17 +291,18 @@ function drawShape(
   width: number,
   height: number,
   draw: number,
+  palette: Palette,
 ): void {
   const px = (permille: number) => (permille * height) / 1000;
   ctx.save();
   shapePath(ctx, layer.geometry, width, height);
   if (layer.fill) {
-    ctx.fillStyle = layer.fill;
+    ctx.fillStyle = captionColour(layer.fill, palette);
     ctx.fill();
   }
   // Nothing drawn means no stroke at all: round caps would otherwise leave a dot.
   if (draw > 0) {
-    ctx.strokeStyle = layer.stroke;
+    ctx.strokeStyle = captionColour(layer.stroke, palette);
     ctx.lineWidth = px(layer.strokeWidthPermille);
     ctx.lineCap = layer.cap ?? "butt";
     ctx.lineJoin = layer.join ?? "miter";
@@ -425,13 +426,14 @@ function drawLayer(
   type: TypeStyle,
   layout: LayoutStyle,
   draw: number,
+  palette: Palette,
 ): void {
   if (layer.kind === "shape") {
-    drawShape(ctx, layer, width, height, draw);
+    drawShape(ctx, layer, width, height, draw, palette);
     return;
   }
   const box = layerBox(layer, width, height);
-  ctx.fillStyle = layer.color;
+  ctx.fillStyle = captionColour(layer.color, palette);
   if (layer.kind === "rect") {
     ctx.fillRect(box.x, box.y, box.w, box.h);
     return;
@@ -659,7 +661,7 @@ export function drawGraphicsFrame(
     else {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
       for (const layer of item.layers)
-        drawLayer(ctx, layer, width, height, font, type, layout, draw);
+        drawLayer(ctx, layer, width, height, font, type, layout, draw, palette);
     }
     ctx.restore();
   }

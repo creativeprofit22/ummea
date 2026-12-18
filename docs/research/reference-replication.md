@@ -100,25 +100,25 @@ Plates, timing and the text scene hold up best.
 
 ## Gaps
 
-| Element                                | Kind              | What                                                                                                                           | Phase        |
-| -------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| Footage, illustrations, 3D objects     | missing asset     | Player footage, comic art, rock, tunnel, world-map line art (confirmed: hatch rows are a crude stand-in)                       | no phase yet |
-| Brand fonts and logos                  | missing asset     | LoL wordmark face, WEBTOON logo, template's wide geometric sans; bundled fonts have no hexagon glyph                           | no phase yet |
-| Music                                  | missing asset     | No music for any reference                                                                                                     | no phase yet |
-| Stroked shapes and draw-on             | missing feature   | Confirmed: hairline circles, polygons, arcs, dashed and dotted strokes, rounded corners, trim-path reveal; glyph rings thicken | no phase yet |
-| Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles, lightning, shatter, smoke                                                                  | no phase yet |
-| Texture and matte on type              | missing feature   | Footage or texture inside letters (ESPORTS smoke)                                                                              | no phase yet |
-| Graphics text weight, italic, outline  | missing feature   | Text layers have no weight, width, italic or stroke (captions have weight); template needs wide heavy type                     | no phase yet |
-| Layers bleeding off-frame              | missing feature   | Layer boxes stop at the frame edge (x, y >= 0); glyphs near the edge shrink to fit instead of cropping                         | no phase yet |
-| Per-layer rotation and shadow          | missing feature   | One item per tilted card or diagonal line; rotation pivots only on the frame centre; no drop shadow                            | no phase yet |
-| Shape and glitch transitions           | missing feature   | Masked wipes (circle, chevron), RGB glitch hit; a scaled ● glyph fakes a circle wipe but masks nothing                         | no phase yet |
-| 3D motion                              | missing feature   | Rotating wireframe cube (confirmed), tunnel frame                                                                              | no phase yet |
-| Graphics colours are literal hex       | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                           | no phase yet |
-| draft_look misses small accents        | quality shortfall | Six share-sorted swatches drop small vivid accents (WEBTOON pink, lime)                                                        | no phase yet |
-| draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage   | no phase yet |
-| Cut count on wipe-based edits          | quality shortfall | Confirmed: 5 shots (median 14.2 s) against about 20 scenes (median about 2.6 s); wipes and morphs are missed                   | no phase yet |
-| Soft edges on moved or scaled graphics | quality shortfall | Sliding plates and scaled-up glyphs export with blurred edges (circle wipes, push wipes)                                       | no phase yet |
-| Export time with many keyed graphics   | quality shortfall | Video 3 (59 s, about 70 graphics items, most keyframed) took 330 s to export, against about 10 s for the 7 s sting             | no phase yet |
+| Element                                | Kind              | What                                                                                                                           | Phase           |
+| -------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| Footage, illustrations, 3D objects     | missing asset     | Player footage, comic art, rock, tunnel, world-map line art (confirmed: hatch rows are a crude stand-in)                       | no phase yet    |
+| Brand fonts and logos                  | missing asset     | LoL wordmark face, WEBTOON logo, template's wide geometric sans; bundled fonts have no hexagon glyph                           | no phase yet    |
+| Music                                  | missing asset     | No music for any reference                                                                                                     | no phase yet    |
+| Stroked shapes and draw-on             | missing feature   | Confirmed: hairline circles, polygons, arcs, dashed and dotted strokes, rounded corners, trim-path reveal; glyph rings thicken | no phase yet    |
+| Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles, lightning, shatter, smoke                                                                  | no phase yet    |
+| Texture and matte on type              | missing feature   | Footage or texture inside letters (ESPORTS smoke)                                                                              | no phase yet    |
+| Graphics text weight, italic, outline  | missing feature   | Text layers have no weight, width, italic or stroke (captions have weight); template needs wide heavy type                     | no phase yet    |
+| Layers bleeding off-frame              | missing feature   | Layer boxes stop at the frame edge (x, y >= 0); glyphs near the edge shrink to fit instead of cropping                         | no phase yet    |
+| Per-layer rotation and shadow          | missing feature   | One item per tilted card or diagonal line; rotation pivots only on the frame centre; no drop shadow                            | no phase yet    |
+| Shape and glitch transitions           | missing feature   | Masked wipes (circle, chevron), RGB glitch hit; a scaled ● glyph fakes a circle wipe but masks nothing                         | no phase yet    |
+| 3D motion                              | missing feature   | Rotating wireframe cube (confirmed), tunnel frame                                                                              | no phase yet    |
+| Graphics colours are literal hex       | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                           | closed by GFX-1 |
+| draft_look misses small accents        | quality shortfall | Six share-sorted swatches drop small vivid accents (WEBTOON pink, lime)                                                        | no phase yet    |
+| draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage   | no phase yet    |
+| Cut count on wipe-based edits          | quality shortfall | Confirmed: 5 shots (median 14.2 s) against about 20 scenes (median about 2.6 s); wipes and morphs are missed                   | no phase yet    |
+| Soft edges on moved or scaled graphics | quality shortfall | Sliding plates and scaled-up glyphs export with blurred edges (circle wipes, push wipes)                                       | no phase yet    |
+| Export time with many keyed graphics   | quality shortfall | Video 3 (59 s, about 70 graphics items, most keyframed) took 330 s to export, against about 10 s for the 7 s sting             | no phase yet    |
 
 Top gaps, ranked by how much closer they would get the three rebuilds:
 
