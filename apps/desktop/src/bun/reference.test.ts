@@ -6,6 +6,7 @@ import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, resolveStylePreset } from "@ummea/
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import {
+  accentSwatches,
   diffStyle,
   findGradual,
   kmeansLab,
@@ -188,6 +189,74 @@ test("swatches from frames and a slightly noisy copy pair up within ΔE76 5", ()
   expect(a).toHaveLength(6);
   expect(b).toHaveLength(6);
   expect(worstPair(a, b)).toBeLessThan(5);
+});
+
+const PINK = [255, 80, 160];
+
+// 64x64 frames of a smooth colour field pulled 60% toward grey (every swatch under chroma 40),
+// optionally with a pink patch on 2 rows of 61 px per frame: 2.98% of the pixels.
+function pinkPatchFrames(withPink = true): Uint8Array {
+  const side = 64;
+  const frames: number[] = [];
+  for (let f = 0; f < 4; f++) {
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        if (withPink && y >= 30 && y < 32 && x < 61) {
+          frames.push(...PINK);
+          continue;
+        }
+        const rgb = [(x * 4 + f * 37) % 256, (y * 4 + f * 61) % 256, ((x + y) * 2 + f * 89) % 256];
+        const grey = (rgb[0]! + rgb[1]! + rgb[2]!) / 3;
+        frames.push(...rgb.map((c) => Math.round(grey + (c - grey) * 0.4)));
+      }
+    }
+  }
+  return Uint8Array.from(frames);
+}
+
+describe("extra accents", () => {
+  const pink = rgbToLab(PINK[0]!, PINK[1]!, PINK[2]!);
+
+  test("a 3% pink patch absent from the six swatches is kept as an accent", () => {
+    const pixels = samplePixels(pinkPatchFrames());
+    const main = kmeansLab(pixels);
+    expect(main).toHaveLength(6);
+    expect(Math.min(...main.map((s) => deltaE(s.lab, pink)))).toBeGreaterThan(25);
+    const accents = accentSwatches(pixels, main);
+    expect(accents.length).toBeGreaterThanOrEqual(1);
+    expect(deltaE(accents[0]!.lab, pink)).toBeLessThan(5);
+    expect(accents[0]!.share).toBeCloseTo(0.03, 2);
+    // No swatch is vivid, so the pink becomes the draft's main accent.
+    const draft = lookDraft({
+      durationS: 4,
+      cutsS: [],
+      shotsS: [4],
+      shotS: { p10: 4, median: 4, p90: 4 },
+      swatches: main,
+      accents,
+      grade: { meanL: 50, spreadL: 22, meanChroma: 20, tintA: 0, warmthB: 0 },
+      energy: { level: "calm", meanDiff: 0 },
+    });
+    expect(draft.style.colour?.palette?.accent).toBe(accents[0]!.hex);
+  });
+
+  test("accents are identical across runs and within ΔE76 5 on a slightly noisy copy", () => {
+    const rgb = pinkPatchFrames();
+    const run = () => {
+      const pixels = samplePixels(rgb);
+      return accentSwatches(pixels, kmeansLab(pixels));
+    };
+    expect(run()).toEqual(run());
+    const noisy = samplePixels(nudged(rgb));
+    const b = accentSwatches(noisy, kmeansLab(noisy));
+    expect(b).toHaveLength(run().length);
+    expect(worstPair(run(), b)).toBeLessThan(5);
+  });
+
+  test("the same frames without the pink give no accents", () => {
+    const pixels = samplePixels(pinkPatchFrames(false));
+    expect(accentSwatches(pixels, kmeansLab(pixels))).toEqual([]);
+  });
 });
 
 test("motion energy skips frame pairs across a cut", () => {
@@ -504,6 +573,7 @@ describe("lookDraft", () => {
       sw("#203040", 0.05, [19, -2, -12]),
       sw("#30c0ff", 0.05, [72, -20, -40]),
     ],
+    accents: [],
     grade: { meanL: 30, spreadL: 30, meanChroma: 40, tintA: 0, warmthB: -6 },
     energy: { level: "high", meanDiff: 14 },
   };
@@ -535,6 +605,40 @@ describe("lookDraft", () => {
     expect(notes).toEqual([]);
     // The draft always resolves through the strict preset schema.
     expect(() => resolveStylePreset(style)).not.toThrow();
+  });
+
+  const lime = sw("#a0d33a", 0.02, [79, -40, 67]);
+  const pinkAccent = sw("#f179b1", 0.013, [67, 52, -10]);
+
+  test("an extra accent fills accent2 after one vivid swatch, and accent when there is none", () => {
+    const palette = (swatches: Swatch[], accents: Swatch[]) =>
+      lookDraft({ ...measure, swatches, accents }).style.colour?.palette;
+    // #30c0ff (chroma about 45) is coloured but not vivid, so the pink goes ahead of it.
+    expect(palette(measure.swatches, [pinkAccent])).toMatchObject({
+      accent: "#ff3030",
+      accent2: "#f179b1",
+    });
+    const noVivid = measure.swatches.map((s) =>
+      s.hex === "#ff3030" ? sw("#806060", 0.1, [44, 12, 5]) : s,
+    );
+    expect(palette(noVivid, [pinkAccent, lime])).toMatchObject({
+      accent: "#f179b1",
+      accent2: "#a0d33a",
+    });
+    expect(palette(noVivid, [pinkAccent])).toMatchObject({
+      accent: "#f179b1",
+      accent2: "#30c0ff",
+    });
+  });
+
+  test("an extra accent never displaces a vivid swatch", () => {
+    const twoVivid = measure.swatches.map((s) =>
+      s.hex === "#30c0ff" ? sw("#00c0ff", 0.05, [71, -20, -48]) : s,
+    );
+    expect(
+      lookDraft({ ...measure, swatches: twoVivid, accents: [pinkAccent, lime] }).style.colour
+        ?.palette,
+    ).toMatchObject({ accent: "#ff3030", accent2: "#00c0ff" });
   });
 
   test("few shots and few colours leave fields unchanged, with a note", () => {

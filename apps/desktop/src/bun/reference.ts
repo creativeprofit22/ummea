@@ -7,7 +7,7 @@ import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 3;
+export const REFERENCE_VERSION = 4;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -18,6 +18,16 @@ const MAX_FRAMES = 1200;
 const MAX_PIXELS = 60_000;
 const SWATCHES = 6;
 const KMEANS_MAX_ROUNDS = 30;
+// Extra accents (LOOK-12): small vivid colours the six share-sorted swatches absorb. Lab chroma that
+// reads as vivid, ΔE76 from every kept colour, gather radius, mean-shift rounds and minimum share.
+const VIVID_CHROMA = 45;
+const ACCENT_MIN_DE = 25;
+const ACCENT_RADIUS = 15;
+const ACCENT_ROUNDS = 3;
+const ACCENT_MIN_SHARE = 0.01;
+const MAX_ACCENTS = 2;
+// Seeds tried per accent: the fullest 5-bit RGB cells, so the cost stays bounded on busy footage.
+const ACCENT_SEEDS = 64;
 // Wu histogram: 5 bits per channel, plus a zero row so prefix sums need no bounds checks.
 const WU_SIDE = 33;
 // ummea defaults for mean |ΔL*| between sampled frames: taste, not standards; overridable later.
@@ -63,6 +73,8 @@ export type ReferenceMeasure = {
   shotsS: number[];
   shotS: ShotStats;
   swatches: Swatch[];
+  // 0-2 small vivid colours far from every swatch, by share.
+  accents: Swatch[];
   grade: GradeHints;
   energy: Energy;
 };
@@ -353,6 +365,73 @@ export function kmeansLab(pixels: Pixels, k = SWATCHES): Swatch[] {
   return swatches.sort(bySwatchOrder);
 }
 
+// Squared ΔE76: this runs over every vivid pixel per seed, and Math.hypot is slow.
+const labDistance2 = (lab: Float64Array, i: number, c: Lab) =>
+  (lab[i * 3]! - c[0]) ** 2 + (lab[i * 3 + 1]! - c[1]) ** 2 + (lab[i * 3 + 2]! - c[2]) ** 2;
+
+// Up to two vivid colours with a small share that no main swatch is near (docs/research/look.md
+// "Stable swatches"): seed at the densest of the fullest 5-bit RGB cells of the vivid leftovers,
+// then a few fixed mean-shift rounds in Lab. No random numbers, so it is as stable as kmeansLab.
+export function accentSwatches(pixels: Pixels, main: Swatch[]): Swatch[] {
+  const { lab, rgb, count } = pixels;
+  const kept = main.map((s) => s.lab);
+  const minDe2 = ACCENT_MIN_DE ** 2;
+  const radius2 = ACCENT_RADIUS ** 2;
+  let candidates: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (lab[i * 3 + 1]! ** 2 + lab[i * 3 + 2]! ** 2 < VIVID_CHROMA ** 2) continue;
+    if (kept.every((c) => labDistance2(lab, i, c) >= minDe2)) candidates.push(i);
+  }
+  const out: Swatch[] = [];
+  const cell = (i: number) =>
+    ((rgb[i * 3]! >> 3) << 10) | ((rgb[i * 3 + 1]! >> 3) << 5) | (rgb[i * 3 + 2]! >> 3);
+  const meanOf = (idx: number[], arr: ArrayLike<number>) =>
+    [0, 1, 2].map((c) => idx.reduce((sum, i) => sum + arr[i * 3 + c]!, 0) / idx.length);
+  const near = (centre: Lab) => candidates.filter((i) => labDistance2(lab, i, centre) < radius2);
+  const countNear = (centre: Lab) => {
+    let n = 0;
+    for (const i of candidates) if (labDistance2(lab, i, centre) < radius2) n++;
+    return n;
+  };
+  while (out.length < MAX_ACCENTS && candidates.length > 0) {
+    const groups = new Map<number, number[]>();
+    for (const i of candidates) {
+      const at = cell(i);
+      const group = groups.get(at);
+      if (group) group.push(i);
+      else groups.set(at, [i]);
+    }
+    // A spread-out colour (a lit gradient) fills many cells thinly, so rank seeds by neighbours.
+    const seeds = [...groups]
+      .sort((x, y) => y[1].length - x[1].length || x[0] - y[0])
+      .slice(0, ACCENT_SEEDS);
+    let best = seeds[0]![1];
+    let bestCount = 0;
+    for (const [, group] of seeds) {
+      const n = countNear(meanOf(group, lab) as Lab);
+      if (n > bestCount) [best, bestCount] = [group, n];
+    }
+    let gathered = near(meanOf(best, lab) as Lab);
+    for (let round = 0; round < ACCENT_ROUNDS; round++) {
+      const next = near(meanOf(gathered, lab) as Lab);
+      if (next.length === 0) break;
+      gathered = next;
+    }
+    if (gathered.length / count < ACCENT_MIN_SHARE) break;
+    const [L, a, b] = meanOf(gathered, lab) as Lab;
+    const [r, g, bl] = meanOf(gathered, rgb);
+    const accent: Lab = [round(L, 1), round(a, 1), round(b, 1)];
+    out.push({
+      hex: `#${hex(r!)}${hex(g!)}${hex(bl!)}`,
+      share: round(gathered.length / count, 3),
+      lab: accent,
+    });
+    const taken = new Set(gathered);
+    candidates = candidates.filter((i) => !taken.has(i) && labDistance2(lab, i, accent) >= minDe2);
+  }
+  return out.sort(bySwatchOrder);
+}
+
 function gradeHints({ lab, count }: Pixels): GradeHints {
   if (count === 0) return { meanL: 0, spreadL: 0, meanChroma: 0, tintA: 0, warmthB: 0 };
   let L = 0;
@@ -594,12 +673,14 @@ async function measureOnce(
     const cutsS = mergeCuts([...hard, ...findGradual(rgb, rate, hard)], durationS);
     const shotsS = shotLengths(cutsS, round(durationS, 3));
     const pixels = samplePixels(rgb);
+    const swatches = kmeansLab(pixels);
     return {
       durationS: round(durationS, 3),
       cutsS,
       shotsS,
       shotS: shotStats(shotsS),
-      swatches: kmeansLab(pixels),
+      swatches,
+      accents: accentSwatches(pixels, swatches),
       grade: gradeHints(pixels),
       energy: motionEnergy(rgb, rate, cutsS),
     };
@@ -618,7 +699,7 @@ const clampRound = (n: number, lo: number, hi: number) => {
 };
 const chroma = (s: Swatch) => Math.hypot(s.lab[1], s.lab[2]);
 
-function draftPalette(swatches: Swatch[]): Record<string, string> {
+function draftPalette(swatches: Swatch[], accents: Swatch[]): Record<string, string> {
   const [bg, ...rest] = swatches;
   if (!bg) return {};
   const take = (pick: (s: Swatch) => number, keep: (s: Swatch) => boolean = () => true) => {
@@ -631,10 +712,15 @@ function draftPalette(swatches: Swatch[]): Record<string, string> {
   const out: Record<string, string> = { bg: bg.hex };
   const ink = take((s) => Math.abs(s.lab[0] - bg.lab[0]));
   if (ink) out.ink = ink.hex;
-  const vivid = (s: Swatch) => chroma(s) >= ACCENT_MIN_CHROMA;
-  const accent = take(chroma, vivid);
+  // Accent slots: vivid main swatches first, then extra accents by share, then any coloured swatch.
+  const extra = [...accents];
+  const pickAccent = () =>
+    take(chroma, (s) => chroma(s) >= VIVID_CHROMA) ??
+    extra.shift() ??
+    take(chroma, (s) => chroma(s) >= ACCENT_MIN_CHROMA);
+  const accent = pickAccent();
   if (accent) out.accent = accent.hex;
-  const accent2 = take(chroma, vivid);
+  const accent2 = pickAccent();
   if (accent2) out.accent2 = accent2.hex;
   const surface = take((s) => -Math.abs(s.lab[0] - bg.lab[0]));
   if (surface) out.surface = surface.hex;
@@ -667,7 +753,7 @@ export function lookDraft(measure: ReferenceMeasure): {
     };
   } else notes.push(`pacing unchanged: ${measure.shotsS.length} shot(s) is too few to read`);
   const g = measure.grade;
-  const palette = draftPalette(measure.swatches);
+  const palette = draftPalette(measure.swatches, measure.accents);
   style.colour = {
     palette,
     grade: {

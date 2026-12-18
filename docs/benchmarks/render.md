@@ -926,3 +926,36 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## LOOK-12: extra accent swatches
+
+`measureReference` now runs `accentSwatches` after k-means: vivid sampled pixels far from every swatch, seeded at the densest of the 64 fullest 5-bit RGB cells, then 3 mean-shift rounds, up to twice. [`reference.json`](../../.gg/bench/reference.json) on the LOOK-7 fixture (testsrc2, smptebars and mandelbrot, so most pixels are vivid: a worst case for this step). Recorded 2026-12-18, after squared distances replaced `Math.hypot` (a first run with `Math.hypot` read 6.7–11% higher).
+
+```text
+bench: comparing reference with ffmpeg-pass, up to 10 runs, seed 1
+**reference is 5.6–7.8% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.64 s | 🔴 **5.6–7.8% higher** |
+| reference-60s-1920x1080 | 2.64 s | 🔴 **6.3% higher** (ffmpeg-pass 2.48 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.61 s | 2.77 s |
+| CPU time | 1.3 s | 1.64 s |
+| Peak memory | 234 MB | 234 MB |
+
+Stopped after 10 of 10 runs.
+3 runs re-done because the machine was busy.
+```
+
+The tested gap to the FFmpeg pass went from 3.2–5.7% (LOOK-11 after) to 5.6–7.8%, so the accent step costs a few percent on a 60 s clip full of vivid colour.

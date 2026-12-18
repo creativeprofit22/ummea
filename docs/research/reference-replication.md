@@ -47,11 +47,16 @@ draft_look: bg #1e4e4b, ink #ccc5b2, accent #2bc756, accent2 #1d8a59, surface #7
 saturation +0.39, temperature +0.38, tint -0.5, pacing 0.39 / 1.3 / 2.88 s. Rebuild: 11 undo
 steps, exported in under 3 s.
 
+LOOK-12 re-measure (cpu decode): extra accents #f179b1 (pink, 1.3%) and #50318f (deep violet,
+1.1%); draft_look now gives accent #2cc757, accent2 #f179b1, and the dull #1d8b5a moves to sub.
+Lime is not kept: it is spread over a lit gradient, so no 15-ΔE gather reaches the 1% share.
+LoL and the template drafts are unchanged (no vivid leftovers above 1%).
+
 | Element                      | Result  | Note                                                           |
 | ---------------------------- | ------- | -------------------------------------------------------------- |
 | Shot timing and order        | matched | Same 19 cuts.                                                  |
 | Green and purple palette     | matched | From draft_look.                                               |
-| Pink and lime accents        | partial | Missed by draft_look; picked by eye with `eyes/palette.mjs`.   |
+| Pink and lime accents        | partial | Pink from draft_look since LOOK-12; lime still picked by eye.  |
 | Comic illustrations          | missing | Assets; flat palette panels stand in.                          |
 | Collage frames, tilted cards | partial | Flat rects; tilt and drop shadow closed by GFX-3; no halftone. |
 | Glitch hit                   | partial | Static RGB bars.                                               |
@@ -122,7 +127,7 @@ is found, wipes included (2.6, 17.9, 24.2, 53.8, 58.5). Missed: the one-step tra
 | Shape and glitch transitions           | missing feature   | Masked wipes (circle, chevron), RGB glitch hit; a scaled ● glyph fakes a circle wipe but masks nothing                         | no phase yet       |
 | 3D motion                              | missing feature   | Rotating wireframe cube (confirmed), tunnel frame                                                                              | no phase yet       |
 | Graphics colours are literal hex       | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                           | closed by GFX-1    |
-| draft_look misses small accents        | quality shortfall | Six share-sorted swatches drop small vivid accents (WEBTOON pink, lime)                                                        | no phase yet       |
+| draft_look misses small accents        | quality shortfall | Six share-sorted swatches dropped small vivid accents; pink now kept, lime (a spread gradient) still missed                    | closed by LOOK-12  |
 | draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage   | no phase yet       |
 | Cut count on wipe-based edits          | quality shortfall | Wipes and dissolves now found: 12 shots (median 4.2 s), was 5; same-plate draw-ons and morphs (about 8) are still missed       | partial (LOOK-11)  |
 | Soft edges on moved or scaled graphics | quality shortfall | Sliding plates and scaled-up glyphs export with blurred edges (circle wipes, push wipes)                                       | closed by RENDER-4 |
@@ -139,4 +144,4 @@ Top gaps, ranked by how much closer they would get the three rebuilds:
 3. Palette-linked graphics colours (makes a draft_look actually restyle graphics).
 4. Particle and texture effects (fire sweep, smoke type, sparkles).
 5. Masked shape wipes (circle and chevron wipes carry most scene changes in video 3).
-6. Small-accent swatches in draft_look (pink and lime in video 2).
+6. Small-accent swatches in draft_look (pink and lime in video 2): pink closed by LOOK-12.
