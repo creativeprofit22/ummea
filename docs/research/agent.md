@@ -120,29 +120,30 @@ Keep `ModelTransport` (`send(body, signal, context, onDelta)`, `7de30c35:package
 
 ## Tools
 
-**Built (status 2026-12-17: 16, eager; registered in `apps/desktop/src/bun/video-tools.ts` from the `*-tools.ts` files):**
+**Built (status 2026-12-17: 17, eager; registered in `apps/desktop/src/bun/video-tools.ts` from the `*-tools.ts` files):**
 
-| Tool              | Tier   | What it does                                                                                                            |
-| ----------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `read_project`    | auto   | Revision, assets, sequences, tracks and items (paged, optional frame window) and the last 10 edits by anyone.           |
-| `read_craft_doc`  | auto   | One `docs/craft` doc plus the matching style preset values.                                                             |
-| `read_transcript` | budget | Word timings for an asset in a seconds range, 400 words per call. Priced from the probed length; 0 once cached.         |
-| `analyse_music`   | auto   | Beats (downbeats marked), tempo, key and sections of an asset's audio, cached; an item id gives sequence frames.        |
-| `measure`         | auto   | Loudness, silences and scene cuts of the draft or an asset, with advice notes against the style preset.                 |
-| `view_frames`     | auto   | Draft frames, asset seconds or a contact sheet, with an optional zoom region; 6 images per call, 20 per run.            |
-| `edit_timeline`   | auto   | A list of `@ummea/core` commands applied through the journal as one undo step.                                          |
-| `import_media`    | auto   | Probes files and adds them as assets in one undo step; paths must sit inside the project or app data folder.            |
-| `punch_in`        | auto   | Zooms every other segment between jump cuts on a track, journaled as one undo step.                                     |
-| `motion_preset`   | auto   | Keys a named entrance and/or exit on an item, sized to its box, journaled as one undo step.                             |
-| `make_captions`   | auto   | Caption cues from cached transcripts under given items, timed by the `caption` preset; refits, one undo step.           |
-| `place_sounds`    | auto   | Sound effects with each attack on its frame, optionally tuned to a song's key and snapped to beats; one undo step.      |
-| `score_tones`     | auto   | Plans and places tonal sounds as melody notes and section textures on a song's beats, off the voice; one undo step.     |
-| `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                          |
-| `render_draft`    | auto   | Draft MP4 of a sequence at the current revision, reused until the next edit.                                            |
-| `export_video`    | auto   | Final MP4 (plus `.srt` if captioned) into the project's exports folder, never overwriting; optional aspect crop or pad. |
+| Tool              | Tier   | What it does                                                                                                                                                                                                                                                                               |
+| ----------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `read_project`    | auto   | Revision, assets, sequences, tracks and items (paged, optional frame window) and the last 10 edits by anyone.                                                                                                                                                                              |
+| `read_craft_doc`  | auto   | One `docs/craft` doc plus the matching style preset values.                                                                                                                                                                                                                                |
+| `read_transcript` | budget | Word timings for an asset in a seconds range, 400 words per call. Priced from the probed length; 0 once cached.                                                                                                                                                                            |
+| `analyse_music`   | auto   | Beats (downbeats marked), tempo, key and sections of an asset's audio, cached; an item id gives sequence frames.                                                                                                                                                                           |
+| `measure`         | auto   | Loudness, silences and scene cuts of the draft or an asset, with advice notes against the style preset.                                                                                                                                                                                    |
+| `view_frames`     | auto   | Draft frames, asset seconds or a contact sheet, with an optional zoom region; 6 images per call, 20 per run (shared with `draft_look`).                                                                                                                                                    |
+| `draft_look`      | auto   | Reads a reference video (absolute path, inside the allowed roots) into a style draft: changed preset fields only, merged over the project's saved style, plus its contact sheet (1 image from the per-run budget). Advice; apply with edit_timeline setProperty on the project, key style. |
+| `edit_timeline`   | auto   | A list of `@ummea/core` commands applied through the journal as one undo step.                                                                                                                                                                                                             |
+| `import_media`    | auto   | Probes files and adds them as assets in one undo step; paths must sit inside the project or app data folder.                                                                                                                                                                               |
+| `punch_in`        | auto   | Zooms every other segment between jump cuts on a track, journaled as one undo step.                                                                                                                                                                                                        |
+| `motion_preset`   | auto   | Keys a named entrance and/or exit on an item, sized to its box, journaled as one undo step.                                                                                                                                                                                                |
+| `make_captions`   | auto   | Caption cues from cached transcripts under given items, timed by the `caption` preset; refits, one undo step.                                                                                                                                                                              |
+| `place_sounds`    | auto   | Sound effects with each attack on its frame, optionally tuned to a song's key and snapped to beats; one undo step.                                                                                                                                                                         |
+| `score_tones`     | auto   | Plans and places tonal sounds as melody notes and section textures on a song's beats, off the voice; one undo step.                                                                                                                                                                        |
+| `undo`            | auto   | Undoes this run's last steps; stops at a step that isn't this run's, so the user's edits stay.                                                                                                                                                                                             |
+| `render_draft`    | auto   | Draft MP4 of a sequence at the current revision, reused until the next edit.                                                                                                                                                                                                               |
+| `export_video`    | auto   | Final MP4 (plus `.srt` if captioned) into the project's exports folder, never overwriting; optional aspect crop or pad.                                                                                                                                                                    |
 
-`inspect_media` (below) was split three ways: `measure` (text), `view_frames` (images, so the image
-budget lives in one place) and `read_transcript` (the only paid part, so the only budget tool).
+`inspect_media` (below) was split three ways: `measure` (text), `view_frames` (images; the per-run image
+budget is shared with `draft_look` through `createImageBudget` in `frame-tools.ts`) and `read_transcript` (the only paid part, so the only budget tool).
 `view_timeline` folded into `view_frames`, and `render` split into `render_draft` and `export_video` (status 2026-12-17; it was draft-only at first). Sizes are in
 [docs/benchmarks/agent.md](../benchmarks/agent.md).
 
