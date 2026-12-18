@@ -98,6 +98,14 @@ on over time and the rebuild only has filled rects and font glyphs that appear w
 end card look clumsy (thick glyph rings crowd the text); the hexagon network and cube read as noise.
 Plates, timing and the text scene hold up best.
 
+LOOK-11 re-measure (gradual-change pass, cpu decode): 12 shots (median 4.209 s), cuts 2.875,
+13.125, 15.767, 18.125, 24.625, 28.267, 36.625, 42.433, 46.375, 54.125, 58.6 s. Every plate change
+is found, wipes included (2.6, 17.9, 24.2, 53.8, 58.5). Missed: the one-step trace exit at 4.6
+(under half the blocks change) and the same-plate draw-ons and morphs at 5.7, 10, 30, 49, 52.5 and
+56, where the 1 s change in 8x8 block means is 0.7-3.9 grey levels, inside ordinary motion
+(for example 3-4 per step during the 30 s zoom). 36.4/36.9 and 46.3/46.7 each read as one change at
+4 fps. Brightness only: two plates of equal grey would also be missed.
+
 ## Gaps
 
 | Element                                | Kind              | What                                                                                                                           | Phase              |
@@ -116,7 +124,7 @@ Plates, timing and the text scene hold up best.
 | Graphics colours are literal hex       | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                           | closed by GFX-1    |
 | draft_look misses small accents        | quality shortfall | Six share-sorted swatches drop small vivid accents (WEBTOON pink, lime)                                                        | no phase yet       |
 | draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage   | no phase yet       |
-| Cut count on wipe-based edits          | quality shortfall | Confirmed: 5 shots (median 14.2 s) against about 20 scenes (median about 2.6 s); wipes and morphs are missed                   | no phase yet       |
+| Cut count on wipe-based edits          | quality shortfall | Wipes and dissolves now found: 12 shots (median 4.2 s), was 5; same-plate draw-ons and morphs (about 8) are still missed       | partial (LOOK-11)  |
 | Soft edges on moved or scaled graphics | quality shortfall | Sliding plates and scaled-up glyphs export with blurred edges (circle wipes, push wipes)                                       | closed by RENDER-4 |
 | Export time with many keyed graphics   | quality shortfall | Video 3 (59 s, about 70 graphics items, most keyframed) took 330 s to export, against about 10 s for the 7 s sting             | no phase yet       |
 

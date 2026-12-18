@@ -7,6 +7,7 @@ import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import {
   diffStyle,
+  findGradual,
   kmeansLab,
   lookDraft,
   mergeStyle,
@@ -196,6 +197,67 @@ test("motion energy skips frame pairs across a cut", () => {
   expect(motionEnergy(rgb, 4, []).level).toBe("high");
 });
 
+describe("gradual scene changes", () => {
+  const RATE = 4;
+  type Pic = (x: number, y: number) => number[];
+  // Textured shots with different brightness: a base colour plus a fixed 8-px pattern.
+  const shot =
+    (base: number[]): Pic =>
+    (x, y) =>
+      base.map((c) =>
+        Math.max(0, Math.min(255, c + (((x >> 3) * 7 + (y >> 3) * 13) % 5) * 12 - 24)),
+      );
+  const frames = (seconds: number, at: (t: number) => Pic) => {
+    const n = Math.round(seconds * RATE);
+    const out = new Uint8Array(n * 64 * 64 * 3);
+    for (let f = 0; f < n; f++) {
+      const pic = at(f / RATE);
+      for (let y = 0; y < 64; y++)
+        for (let x = 0; x < 64; x++) out.set(pic(x, y), ((f * 64 + y) * 64 + x) * 3);
+    }
+    return out;
+  };
+  const [a, b, c, d] = [
+    [40, 40, 60],
+    [210, 200, 190],
+    [190, 60, 60],
+    [80, 160, 220],
+  ].map(shot);
+  // Hard cut at 2 s, left-to-right wipe 4-5 s, dissolve 7-8 s, 10 s at 4 fps.
+  const edit = frames(10, (t) => {
+    if (t < 2) return a!;
+    if (t < 4) return b!;
+    if (t < 5) return (x, y) => (x < (t - 4) * 64 ? c! : b!)(x, y);
+    if (t < 7) return c!;
+    if (t < 8)
+      return (x, y) => c!(x, y).map((v, i) => Math.round(v * (8 - t) + d!(x, y)[i]! * (t - 7)));
+    return d!;
+  });
+
+  test("a hard cut, a wipe and a dissolve give three boundaries", () => {
+    const gradual = findGradual(edit, RATE, [2]);
+    expect(gradual).toHaveLength(2);
+    const cuts = mergeCuts([2, ...gradual], 10);
+    expect(cuts).toHaveLength(3);
+    [2, 4.5, 7.5].forEach((want, i) => expect(Math.abs(cuts[i]! - want)).toBeLessThan(0.3));
+    expect(findGradual(edit, RATE, [2])).toEqual(gradual);
+  });
+
+  test("a slow pan across one textured picture gives none", () => {
+    const wide = (x: number, y: number) => {
+      const v = 128 + 90 * Math.sin(x / 9) * Math.cos(y / 11);
+      return [v, v * 0.8, 255 - v].map(Math.round);
+    };
+    expect(
+      findGradual(
+        frames(10, (t) => (x, y) => wide(x + t * 4, y)),
+        RATE,
+        [],
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("reference measurements with the pinned FFmpeg", () => {
   let tools: Tools;
   let dir: string;
@@ -229,10 +291,35 @@ describe("reference measurements with the pinned FFmpeg", () => {
   let moving: string;
   let colourful: string;
   let cutsFirst: Awaited<ReturnType<typeof measure>>;
+  let transitions: string;
 
   beforeAll(async () => {
     tools = await resolveTools(DEFAULT_BUILD, toolsDir);
     dir = mkdtempSync(join(tmpdir(), "ummea-reference-"));
+    transitions = join(dir, "transitions.mp4");
+    const plate = (c: string, d: number) => ["-f", "lavfi", "-i", `color=c=${c}:${size}:d=${d}`];
+    const transitionsDone = runFfmpeg(
+      tools.ffmpeg,
+      [
+        ...plate("0x202020", 2),
+        ...plate("0xe0e0e0", 3),
+        ...plate("0xc03030", 3.5),
+        ...plate("0x60c0f0", 2.5),
+        "-filter_complex",
+        // Hard cut at 2 s, wipe 4-5 s, dissolve 6.5-7.5 s.
+        "[0][1]concat=n=2:v=1:a=0,settb=AVTB[ab];[2]settb=AVTB[c];[3]settb=AVTB[d];" +
+          "[ab][c]xfade=transition=wipeleft:duration=1:offset=4[abc];" +
+          "[abc][d]xfade=transition=fade:duration=1:offset=6.5,format=yuv420p[v]",
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        transitions,
+      ],
+      { label: "fixture" },
+    );
     [cuts, twoColour, moving, colourful] = await Promise.all([
       clip("cuts.mp4", [
         `color=c=black:${size}:d=1`,
@@ -250,6 +337,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
         "mandelbrot=s=480x270:r=25,trim=duration=1",
       ]),
     ]);
+    await transitionsDone;
   }, 300_000);
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -292,6 +380,12 @@ describe("reference measurements with the pinned FFmpeg", () => {
     });
     expect(plain.swatches.length).toBeGreaterThan(3);
     expect(worstPair(plain.swatches, small.swatches)).toBeLessThan(5);
+  });
+
+  test("a hard cut, a wipe and a dissolve are three cuts", async () => {
+    const m = await measure(transitions, 9);
+    expect(m.cutsS).toHaveLength(3);
+    [2, 4.5, 7].forEach((want, i) => expect(Math.abs(m.cutsS[i]! - want)).toBeLessThan(0.3));
   });
 
   test("two runs give identical output", async () => {

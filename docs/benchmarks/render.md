@@ -805,3 +805,67 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## LOOK-11: gradual scene changes
+
+`measureReference` now runs a TypeScript pass over the 64x64 sampled frames to find wipes, slides and dissolves (`findGradual`), merged with the FFmpeg cuts. [`reference.json`](../../.gg/bench/reference.json) on the LOOK-7 fixture, before and after. Recorded 2026-12-18.
+
+### Before
+
+```text
+bench: comparing reference with ffmpeg-pass, up to 10 runs, seed 1
+**reference is 2.2–4.1% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.61 s | 🔴 **2.2–4.1% higher** |
+| reference-60s-1920x1080 | 2.61 s | 🔴 **3.3% higher** (ffmpeg-pass 2.53 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.66 s | 2.73 s |
+| CPU time | 1.35 s | 1.65 s |
+| Peak memory | 234 MB | 233 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+### After
+
+```text
+bench: comparing reference with ffmpeg-pass, up to 10 runs, seed 1
+**reference is 3.2–5.7% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.63 s | 🔴 **3.2–5.7% higher** |
+| reference-60s-1920x1080 | 2.63 s | 🔴 **4.6% higher** (ffmpeg-pass 2.52 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.64 s | 2.76 s |
+| CPU time | 1.23 s | 1.52 s |
+| Peak memory | 234 MB | 234 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+The full measurement stays a few percent above the FFmpeg pass alone (tested rows: 2.2–4.1% before, 3.2–5.7% after), so the gradual pass adds little time on a 60 s clip.

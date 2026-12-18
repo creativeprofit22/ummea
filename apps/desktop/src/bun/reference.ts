@@ -7,7 +7,7 @@ import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 2;
+export const REFERENCE_VERSION = 3;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -25,6 +25,26 @@ const CALM_MAX = 3;
 const HIGH_MIN = 12;
 // A cuda run with no progress for this long is treated as failed and retried on the CPU.
 const CUDA_STALL_MS = 15_000;
+// Gradual scene changes (wipes, slides, dissolves), ideas from rea-video find_gradual (LOOK-11):
+// window lengths tried, how still the picture must be outside a window (share of the change across it),
+// share of grid blocks that must change, and grey-level floors for "changed".
+const GRADUAL_S = [0.35, 0.6, 1.0, 1.5];
+const PLATEAU = 0.3;
+const MIN_CHANGED = 0.5;
+const MIN_END_DIFF = 10;
+const MIN_BLOCK_DIFF = 10;
+const GRID = 8;
+const CELLS = GRID * GRID;
+// Best of small shifts, so ordinary motion between the window ends doesn't read as a change.
+const SHIFT = 2;
+const SHIFTS = [
+  [0, 0],
+  [SHIFT, 0],
+  [-SHIFT, 0],
+  [0, SHIFT],
+  [0, -SHIFT],
+] as const;
+const INNER = FRAME_SIDE - 2 * SHIFT;
 
 export type Lab = [number, number, number];
 export type Swatch = { hex: string; share: number; lab: Lab };
@@ -386,6 +406,86 @@ export function motionEnergy(rgb: Uint8Array, rate: number, cuts: number[]): Ene
   return { level, meanDiff };
 }
 
+const INNER_CELL = Int32Array.from({ length: FRAME_SIDE }, (_, x) =>
+  Math.min(GRID - 1, Math.max(0, Math.floor(((x - SHIFT) * GRID) / INNER))),
+);
+const INNER_COUNT = (() => {
+  const n = new Float64Array(CELLS);
+  for (let y = SHIFT; y < FRAME_SIDE - SHIFT; y++)
+    for (let x = SHIFT; x < FRAME_SIDE - SHIFT; x++) n[INNER_CELL[y]! * GRID + INNER_CELL[x]!]!++;
+  return n;
+})();
+
+// Share of grid blocks whose mean |Δgrey| between frames a and b stays high at every small shift.
+function blockDiff(grey: Uint8Array, a: number, b: number): number {
+  const px = FRAME_SIDE * FRAME_SIDE;
+  const best = new Float64Array(CELLS).fill(Infinity);
+  const sums = new Float64Array(CELLS);
+  for (const [dx, dy] of SHIFTS) {
+    sums.fill(0);
+    for (let y = SHIFT; y < FRAME_SIDE - SHIFT; y++) {
+      const rowA = a * px + y * FRAME_SIDE;
+      const rowB = b * px + (y + dy) * FRAME_SIDE + dx;
+      const cellRow = INNER_CELL[y]! * GRID;
+      for (let x = SHIFT; x < FRAME_SIDE - SHIFT; x++)
+        sums[cellRow + INNER_CELL[x]!]! += Math.abs(grey[rowA + x]! - grey[rowB + x]!);
+    }
+    for (let c = 0; c < CELLS; c++) best[c] = Math.min(best[c]!, sums[c]! / INNER_COUNT[c]!);
+  }
+  let changed = 0;
+  for (let c = 0; c < CELLS; c++) if (best[c]! > MIN_BLOCK_DIFF) changed++;
+  return changed / CELLS;
+}
+
+// Gradual boundaries (seconds) in sampled 64x64 frames: a window whose ends differ over most blocks,
+// with the picture steady just outside it. Windows near a `taken` cut or an earlier find are skipped.
+export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): number[] {
+  const frames = Math.floor(rgb.length / FRAME_BYTES);
+  const px = FRAME_SIDE * FRAME_SIDE;
+  const cellSide = FRAME_SIDE / GRID;
+  const grey = new Uint8Array(frames * px);
+  const small = new Float32Array(frames * CELLS);
+  for (let f = 0; f < frames; f++) {
+    for (let p = 0; p < px; p++) {
+      const i = (f * px + p) * 3;
+      const g = Math.round(0.299 * rgb[i]! + 0.587 * rgb[i + 1]! + 0.114 * rgb[i + 2]!);
+      grey[f * px + p] = g;
+      const cell =
+        Math.floor(p / FRAME_SIDE / cellSide) * GRID + Math.floor((p % FRAME_SIDE) / cellSide);
+      small[f * CELLS + cell]! += g;
+    }
+    for (let c = 0; c < CELLS; c++) small[f * CELLS + c]! /= cellSide * cellSide;
+  }
+  const smallDiff = (a: number, b: number) => {
+    let sum = 0;
+    for (let c = 0; c < CELLS; c++) sum += Math.abs(small[a * CELLS + c]! - small[b * CELLS + c]!);
+    return sum / CELLS;
+  };
+  const found: number[] = [];
+  const near = (lo: number, hi: number) =>
+    taken.some((t) => t >= lo && t <= hi) || found.some((t) => t >= lo && t <= hi);
+  const lengths = [...new Set(GRADUAL_S.map((sec) => Math.max(1, Math.round(sec * rate))))];
+  for (const len of lengths) {
+    const pad = Math.max(1, Math.ceil(len / 2));
+    for (let s = pad; s + len + pad < frames; s++) {
+      const e = s + len;
+      const ends = smallDiff(s, e);
+      if (ends < MIN_END_DIFF) continue;
+      if (smallDiff(s - pad, s) > PLATEAU * ends || smallDiff(e, e + pad) > PLATEAU * ends)
+        continue;
+      if (near((s - pad) / rate, (e + pad) / rate)) continue;
+      if (blockDiff(grey, s, e) < MIN_CHANGED) continue;
+      let f = s + 1;
+      for (; f < e; f++) {
+        const da = smallDiff(f, s);
+        if (da / (da + smallDiff(f, e)) >= 0.5) break;
+      }
+      found.push(round((f - 0.5) / rate, 3));
+    }
+  }
+  return found.sort((a, b) => a - b);
+}
+
 export const sampleRate = (durationS: number) =>
   Math.min(MAX_RATE, MAX_FRAMES / Math.max(durationS, 0.001));
 
@@ -486,7 +586,9 @@ async function measureOnce(
       log,
     });
     const rgb = new Uint8Array(readFileSync(frames));
-    const cutsS = mergeCuts(parseMetadataCuts(stderr), durationS);
+    const rate = sampleRate(durationS);
+    const hard = mergeCuts(parseMetadataCuts(stderr), durationS);
+    const cutsS = mergeCuts([...hard, ...findGradual(rgb, rate, hard)], durationS);
     const shotsS = shotLengths(cutsS, round(durationS, 3));
     const pixels = samplePixels(rgb);
     return {
@@ -496,7 +598,7 @@ async function measureOnce(
       shotS: shotStats(shotsS),
       swatches: kmeansLab(pixels),
       grade: gradeHints(pixels),
-      energy: motionEnergy(rgb, sampleRate(durationS), cutsS),
+      energy: motionEnergy(rgb, rate, cutsS),
     };
   } finally {
     rmSync(work, { recursive: true, force: true });
