@@ -182,6 +182,8 @@
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
+        "packages/core/src/motion-preset-data.ts",
+        "packages/core/src/motion-preset-pose.ts",
         "packages/core/src/keyframes.ts",
         "packages/core/src/draw.ts",
         "packages/core/src/draw-shape.ts",
