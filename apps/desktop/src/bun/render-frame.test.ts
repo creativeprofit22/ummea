@@ -102,17 +102,23 @@ async function decodeRaw(args: string[]): Promise<Uint8Array> {
   return new Uint8Array(out);
 }
 
-async function pixel(path: string, at: number, x: number, y: number): Promise<number[]> {
+// One decode per frame, many pixels: [x, y] points give their RGB in order.
+async function pixels(
+  path: string,
+  at: number,
+  width: number,
+  points: [number, number][],
+): Promise<number[][]> {
   const rgb = await decodeRaw(
     ["-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1"].concat([
       "-vf",
-      `crop=1:1:${x}:${y},format=rgb24`,
+      "format=rgb24",
       "-f",
       "rawvideo",
       "-",
     ]),
   );
-  return [...rgb];
+  return points.map(([x, y]) => [...rgb.subarray((y * width + x) * 3, (y * width + x) * 3 + 3)]);
 }
 
 let dir: string;
@@ -181,8 +187,14 @@ describe("colour grade", () => {
     expect(await sha(join(root, "graded-1.mp4"))).toBe(await sha(join(root, "graded-2.mp4")));
 
     const cube = parseCube(gradeToCube(style.colour.grade).text);
-    const plain = await pixel(join(root, "plain.mp4"), 0.1, 120, 70);
-    const got = await pixel(join(root, "graded-1.mp4"), 0.1, 120, 70);
+    const [plain, rectPlain] = (await pixels(join(root, "plain.mp4"), 0.1, 160, [
+      [120, 70],
+      [40, 13],
+    ])) as [number[], number[]];
+    const [got, rectGraded] = (await pixels(join(root, "graded-1.mp4"), 0.1, 160, [
+      [120, 70],
+      [40, 13],
+    ])) as [number[], number[]];
     const want = applyCube(cube, plain.map((v) => v / 255) as [number, number, number]).map((v) =>
       Math.round(v * 255),
     );
@@ -190,8 +202,6 @@ describe("colour grade", () => {
     expect(Math.max(...got.map((v, ch) => Math.abs(v - plain[ch]!)))).toBeGreaterThan(10);
 
     // Inside the rect (x 16-63, y 9-17): the palette colour, untouched by the grade.
-    const rectPlain = await pixel(join(root, "plain.mp4"), 0.1, 40, 13);
-    const rectGraded = await pixel(join(root, "graded-1.mp4"), 0.1, 40, 13);
     for (let ch = 0; ch < 3; ch++)
       expect(Math.abs(rectGraded[ch]! - rectPlain[ch]!)).toBeLessThanOrEqual(3);
   }, 60_000);
@@ -251,17 +261,23 @@ describe("transitions", () => {
     );
     return projectSchema.parse(p);
   };
+  // Each output is decoded once, all frames; frame n is the nth decoded picture.
+  const decoded = new Map<string, Promise<Uint8Array>>();
   async function frameRgb(path: string, frame: number): Promise<number[]> {
-    const rgb = await decodeRaw(
-      ["-v", "error", "-i", path, "-vf", `select=eq(n\\,${frame}),format=rgb24`].concat([
-        "-frames:v",
-        "1",
-        "-f",
-        "rawvideo",
-        "-",
-      ]),
-    );
-    const at = (45 * 160 + 80) * 3;
+    let all = decoded.get(path);
+    if (!all) {
+      all = decodeRaw(
+        ["-v", "error", "-i", path, "-vf", "format=rgb24", "-fps_mode", "passthrough"].concat([
+          "-f",
+          "rawvideo",
+          "-",
+        ]),
+      );
+      decoded.set(path, all);
+    }
+    const rgb = await all;
+    expect(rgb.length).toBe(160 * 90 * 3 * 60);
+    const at = frame * 160 * 90 * 3 + (45 * 160 + 80) * 3;
     return [rgb[at]!, rgb[at + 1]!, rgb[at + 2]!];
   }
   let faded: string;
@@ -410,8 +426,12 @@ test("a 16:9 clip exported at 9:16 crops around the focus point", async () => {
     const info = await probeMedia(tools.ffprobe, out);
     expect([info.video?.width, info.video?.height]).toEqual([1080, 1920]);
     // A centred crop would show blue on the right; focus at the left edge keeps it all red.
-    for (const x of [0, 540, 1079]) {
-      const [r, g, b] = await pixel(out, 0.05, x, 960);
+    const row = await pixels(out, 0.05, 1080, [
+      [0, 960],
+      [540, 960],
+      [1079, 960],
+    ]);
+    for (const [r, g, b] of row) {
       expect(r).toBeGreaterThan(200);
       expect(Math.max(g!, b!)).toBeLessThan(60);
     }
@@ -453,7 +473,8 @@ describe("plate edges", () => {
       180,
     ),
   );
-  async function edgeWidth(path: string, frame: number): Promise<number> {
+  // Edge widths at frames 3 and 9 from one decode.
+  async function edgeWidths(path: string): Promise<[number, number]> {
     const rgb = await decodeRaw(
       [
         "-v",
@@ -461,13 +482,17 @@ describe("plate edges", () => {
         "-i",
         path,
         "-vf",
-        `select=eq(n\\,${frame}),format=rgb24,crop=320:1:0:90`,
-      ].concat(["-frames:v", "1", "-f", "rawvideo", "-"]),
+        "select=eq(n\\,3)+eq(n\\,9),format=rgb24,crop=320:1:0:90",
+      ].concat(["-fps_mode", "passthrough", "-f", "rawvideo", "-"]),
     );
-    const red = Array.from({ length: 320 }, (_, x) => rgb[x * 3]!);
-    const lo = Math.min(...red);
-    const step = Math.max(...red) - lo;
-    return red.filter((r) => r > lo + step * 0.1 && r < lo + step * 0.9).length;
+    expect(rgb.length).toBe(320 * 3 * 2);
+    const width = (row: number) => {
+      const red = Array.from({ length: 320 }, (_, x) => rgb[(row * 320 + x) * 3]!);
+      const lo = Math.min(...red);
+      const step = Math.max(...red) - lo;
+      return red.filter((r) => r > lo + step * 0.1 && r < lo + step * 0.9).length;
+    };
+    return [width(0), width(1)];
   }
   const widths: Record<string, number> = {};
 
@@ -489,13 +514,8 @@ describe("plate edges", () => {
         exportWith("plate-blur", DEFAULT_STYLE_PRESET.motion.blurSamples),
         exportWith("plate-sharp", 1),
       ]);
-      [widths.held, widths.movingBlurOn, widths.movingBlurOff, widths.heldBlurOff] =
-        await Promise.all([
-          edgeWidth(blurOn, 9),
-          edgeWidth(blurOn, 3),
-          edgeWidth(blurOff, 3),
-          edgeWidth(blurOff, 9),
-        ]);
+      [[widths.movingBlurOn, widths.held], [widths.movingBlurOff, widths.heldBlurOff]] =
+        await Promise.all([edgeWidths(blurOn), edgeWidths(blurOff)]);
       console.log(`plate edge widths (px): ${JSON.stringify(widths)}`);
     } finally {
       choose.mockRestore();

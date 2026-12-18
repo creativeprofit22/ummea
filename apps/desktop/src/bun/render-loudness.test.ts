@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, type Project } from "@ummea/core";
+import { parseLoudness } from "./analyse";
 import { runFfmpeg } from "./ffmpeg";
 import { render } from "./render";
-import { measureLoudness } from "./render-measure";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -91,9 +91,18 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+// Integrated loudness by ebur128: the same BS.1770 gating as loudnorm's input_i, without its
+// 192 kHz true-peak resampling, and independent of the loudnorm the render used.
 const loudnessOf = async (path: string) => {
-  const args = ["-i", path, "-af", "loudnorm=print_format=json", "-f", "null", "-"];
-  return Number((await measureLoudness(tools.ffmpeg, args, { label: "check loudness" }))!.inputI);
+  let stderr = "";
+  await runFfmpeg(tools.ffmpeg, ["-i", path, "-vn", "-af", "ebur128", "-f", "null", "-"], {
+    label: "check loudness",
+    logLevel: "info",
+    onStderr: (text) => (stderr += text),
+  });
+  const lufs = parseLoudness(stderr).integratedLufs;
+  if (lufs === null) throw new Error(`${path} measured silent`);
+  return lufs;
 };
 
 test("two-pass loudness hits -16 and -23 LUFS within 1 LU", async () => {

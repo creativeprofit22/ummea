@@ -107,6 +107,21 @@ const clipTrack = (frames: number): Track => ({
     },
   ],
 });
+// The silent 1.4 s box clip: for tests whose claim is not about sound, so render skips the
+// loudness measure and audio encode.
+const BOX = id(3);
+const boxTrack = (frames: number): Track => ({
+  id: id(20),
+  kind: "video",
+  items: [
+    { ...clipTrack(frames).items[0]!, source: { kind: "asset", assetId: BOX } },
+  ] as Track["items"],
+});
+function boxProject(tracks: Track[], width = 160, height = 90): Project {
+  const p = project(tracks, width, height);
+  p.assets.push({ id: BOX, name: "box", path: boxClip, media: "video" });
+  return p;
+}
 const rect = (n: number, a: number, b: number, color = "#ffcc00"): Track["items"][number] => ({
   id: id(n),
   kind: "graphics",
@@ -151,17 +166,24 @@ async function pixel(path: string, at: number, x: number, y: number): Promise<nu
 }
 
 // Sub-pixel box edges from coverage: brightness-weighted centre and total along the middle row and
-// column of the box.
-async function boxEdges(path: string, frame: number) {
+// column of the box. One decode for all asked frames (ascending), so one FFmpeg run per output.
+async function boxEdges(path: string, frames: number[]) {
+  const pick = frames.map((f) => `eq(n\\,${f})`).join("+");
   const rgb = await decodeRaw(
-    ["-v", "error", "-i", path, "-vf", `select=eq(n\\,${frame}),format=rgb24`].concat([
-      "-frames:v",
-      "1",
+    ["-v", "error", "-i", path, "-vf", `select=${pick},format=rgb24`].concat([
+      "-fps_mode",
+      "passthrough",
       "-f",
       "rawvideo",
       "-",
     ]),
   );
+  const size = 160 * 90 * 3;
+  expect(rgb.length).toBe(size * frames.length);
+  return frames.map((_, i) => edgesOf(rgb.subarray(i * size, (i + 1) * size)));
+}
+
+function edgesOf(rgb: Uint8Array) {
   const at = (x: number, y: number) => rgb[(y * 160 + x) * 3]! / 255;
   const span = (values: number[]) => {
     const total = values.reduce((a, v) => a + v, 0);
@@ -343,7 +365,7 @@ describe("render", () => {
     await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
     // Frame 6 is where easeInOut and linear differ by ~4 px; frame 30 is mid-spring.
     const frames = [6, 10, 30];
-    const edges = await Promise.all(frames.map((frame) => boxEdges(out, frame)));
+    const edges = await boxEdges(out, frames);
     for (const [i, frame] of frames.entries()) {
       const s = sampleKeyframes(keyframes, "scaleXPermille", frame)! / 1000;
       const cx = 80 + (sampleKeyframes(keyframes, "positionXPermille", frame)! / 1000) * 160;
@@ -390,7 +412,7 @@ describe("render", () => {
     const out = join(dir, "seam.mp4");
     await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
     const frames = [9, 10, 13, 15, 16, 29, 30];
-    const edges = await Promise.all(frames.map((frame) => boxEdges(out, frame)));
+    const edges = await boxEdges(out, frames);
     for (const [i, frame] of frames.entries()) {
       const s = sampleKeyframes(keyframes, "scaleXPermille", frame)! / 1000;
       const want = { left: 80 - 20 * s, right: 80 + 20 * s, top: 45 - 10 * s, bottom: 45 + 10 * s };
@@ -430,7 +452,7 @@ describe("render", () => {
     p.assets.push({ id: id(3), name: "box", path: boxClip, media: "video" });
     const out = join(dir, "turn.mp4");
     await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
-    const edges = await boxEdges(out, 20);
+    const edges = (await boxEdges(out, [20]))[0]!;
     // A quarter turn swaps the box's 40x20 extent. Size, not centre: the turn's centre sits ~1.1 px
     // right on the unsplit path too.
     const s = sampleKeyframes(keyframes, "scaleXPermille", 20)! / 1000;
@@ -479,13 +501,13 @@ describe("render", () => {
   test("a second render waits for the first", async () => {
     const order: string[] = [];
     const tag = (name: string) => (line: string) => order.push(`${name}: ${line}`);
-    const a = render(project([clipTrack(15)]), SEQ, {
+    const a = render(boxProject([boxTrack(15)]), SEQ, {
       quality: "draft",
       outPath: join(dir, "a.mp4"),
       toolsDir,
       log: tag("a"),
     });
-    const b = render(project([clipTrack(15)]), SEQ, {
+    const b = render(boxProject([boxTrack(15)]), SEQ, {
       quality: "draft",
       outPath: join(dir, "b.mp4"),
       toolsDir,
@@ -502,7 +524,7 @@ describe("render", () => {
   test("abort cancels a render and leaves no output", async () => {
     const out = join(dir, "abort.mp4");
     const controller = new AbortController();
-    const result = render(project([clipTrack(120), graphicsTrack], 1080, 1920), SEQ, {
+    const result = render(boxProject([boxTrack(40), graphicsTrack], 1080, 1920), SEQ, {
       quality: "draft",
       outPath: out,
       toolsDir,

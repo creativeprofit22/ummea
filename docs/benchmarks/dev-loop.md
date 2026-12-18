@@ -433,3 +433,46 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 30 of 30 runs.
 7 runs re-done because the machine was busy.
 ```
+
+## BENCH-5: unit suite back under the 10 s budget (2026-12-18)
+
+A spawn-recording preload (scratch, `.gg/runs/bench-5/`) showed where test CPU goes: about 28 s in FFmpeg/ffprobe children and 32 s in the test processes over one `--parallel=6` run. Cuts remove work only; no assertion was removed or loosened, no test skipped, budget still 10 000 ms. Each change, and why its claim still holds:
+
+- `render.test.ts` keyed-scale, seam and rotation tests: one FFmpeg decode per output for all checked frames (`select` of several frames, `-fps_mode passthrough`) instead of one per frame. Same frames, same edge maths; a frame-count check was added.
+- `render.test.ts` "a second render waits" and "abort cancels": the silent box clip instead of the clip with a sine track. Queueing and abort happen in `render()` whatever the media; without sound the render skips the loudness measure and audio encode. Setting `MAX_RENDERS = 2` still fails the queue test.
+- `render-frame.test.ts`: the transition outputs are decoded once each (all 60 frames) instead of once per checked frame; grade, crop and plate-edge checks read all their pixels or frames from one decode per output. Same pixels and rows; plate edge widths printed identical before and after. Sound stays where it is asserted (transitions check `audio.length` and `acrossfade`). Shortening the xfade still fails the mid-window test.
+- `reference.test.ts`: the CPU measure of the colourful clip runs once and is shared by the three tests that compare against it; measures are deterministic ("two runs give identical output").
+- `ffmpeg.test.ts` "a failed choice is not cached": the retry's encoder probe is a spy, plus a new check that the retry probed again. The real libx264 probe is still run and checked by the first encoder test. Caching the failed choice still fails the test.
+- `render-loudness.test.ts`: the output check measures integrated loudness with `ebur128` (same BS.1770 gating, no 192 kHz true-peak resampling) instead of `loudnorm`'s `input_i`; on these outputs they agree within 0.2 LU, and the check is now independent of the filter the render used. Same 1 LU tolerance. Moving the target or the fixed gain by 2 dB still fails both tests.
+
+Not changed, because their work is the claim: loudness and ducking measure passes, the render-graphics fast-vs-reference fuzz, the GPU reference tests.
+
+`.gg/runs/bench-5/suite.json` (scratch): `base` a worktree of `a6ac666` (HEAD), `yours` this tree (including LOOK-13's uncommitted `sound-tools.test.ts` trim), both `bun test --parallel=6`, wallMs. Output as printed:
+
+```text
+bench: comparing yours with base, up to 30 runs, seed 1
+**yours is 4.8–9.5% faster than base (sure).**
+
+🟢 = yours better · ⚪ = about even · 🔴 = yours worse · ❔ = not sure. "67% less" means yours needs 33 where the other needs 100.
+
+## ⚡ Time
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 8.97 s | 🟢 **4.8–9.5% less time** |
+| all | 8.97 s | ⚪ about even (base 9.58 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | base | yours |
+|---|---|---|
+| CPU time | 59 s | 53 s |
+| Peak memory | 1,362 MB | 1,222 MB |
+
+Stopped after 14 of 30 runs.
+2 runs re-done because the machine was busy.
+```
+
+Budget check: `bun run test` three runs in a row with GG Coder and a browser open, all inside the 10 000 ms budget (bun's own times: 8.94 s, 9.16 s, 8.84 s). Headroom is under 1 s; heavier background load (Discord, video) can still push a run over.

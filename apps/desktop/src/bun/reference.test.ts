@@ -366,6 +366,10 @@ describe("reference measurements with the pinned FFmpeg", () => {
   let colourful: string;
   let boxAppears: string;
   let cutsFirst: Awaited<ReturnType<typeof measure>>;
+  // The cpu measure of the colourful clip, measured once for the tests that compare against it;
+  // measures are deterministic ("two runs give identical output").
+  let colourfulPlain: ReturnType<typeof measure> | undefined;
+  const plainColourful = () => (colourfulPlain ??= measure(colourful, 3));
   let transitions: string;
 
   beforeAll(async () => {
@@ -450,7 +454,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
         args.map((a) => a.replace("[0:V:0]split=2", "[0:V:0]scale=320:-2,split=2")),
         options,
       );
-    const plain = await measure(colourful, 3);
+    const plain = await plainColourful();
     const { measure: small } = await measureReference(tools.ffmpeg, colourful, {
       durationS: 3,
       tmpDir: dir,
@@ -484,7 +488,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
   test.skipIf(!cudaWorks)(
     "shrink cuda decode gives the cpu cuts and swatches within ΔE76 5",
     async () => {
-      const plain = await measure(colourful, 3);
+      const plain = await plainColourful();
       const gpu = await onGpu(colourful, "shrink");
       expect(gpu.decode).toBe("cuda");
       expect(gpu.measure.cutsS).toHaveLength(plain.cutsS.length);
@@ -493,7 +497,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
   );
 
   test.skipIf(!cudaWorks)("exact cuda decode gives the cpu swatches and beats", async () => {
-    const plain = await measure(colourful, 3);
+    const plain = await plainColourful();
     const gpu = await onGpu(colourful, "exact");
     expect(gpu.measure.cutsS).toHaveLength(plain.cutsS.length);
     // Sampled frames match cpu byte for byte, so everything but the hard cuts is identical.

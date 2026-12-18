@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,6 +16,7 @@ import {
   runFfmpeg,
   withThreadCap,
 } from "./ffmpeg";
+import * as ffmpeg from "./ffmpeg";
 import { referenceArgs } from "./reference";
 import { resolveTools, type Tools } from "./toolchain";
 
@@ -252,7 +253,14 @@ describe("encoder probe and choice", () => {
       if (saved === undefined) delete process.env.UMMEA_FFMPEG_DIR;
       else process.env.UMMEA_FFMPEG_DIR = saved;
     }
-    expect((await chooseEncoder({ settings, toolsDir, log })).encoder).toBe("libx264");
+    // The real libx264 probe is covered above; here only that the retry probes again.
+    const probe = spyOn(ffmpeg, "probeEncoder").mockResolvedValue({ ok: true, detail: "ok" });
+    try {
+      expect((await chooseEncoder({ settings, toolsDir, log })).encoder).toBe("libx264");
+      expect(probe).toHaveBeenCalledTimes(1);
+    } finally {
+      probe.mockRestore();
+    }
     resetEncoderChoice();
   });
 

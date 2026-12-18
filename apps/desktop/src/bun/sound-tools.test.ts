@@ -291,7 +291,7 @@ describe("score_tones", () => {
       ...base,
       assetIds: [HIT, PAD],
       voiceItemId: SONG_ITEM,
-      toFrame: 120,
+      toFrame: 90,
     });
     expect(out.isError).toBeUndefined();
     expect(out.content).toContain(
