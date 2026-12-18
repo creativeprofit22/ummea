@@ -1,13 +1,13 @@
 // Compiles a CORE-2 sequence into one FFmpeg run: inputs, video filter graph, graphics stdin input
 // and audio mix (render-audio.ts). Ported (cut down) from supa 7de30c35
 // packages/video-render/src/compile-render-plan.ts.
+// The track walk lives in render-collect.ts, render-sound.ts and render-walk.ts.
 import {
   colorFilter,
   DRAFT_ENCODER,
   draftCodecArgs,
   encoderCodecArgs,
   encoderPixFmt,
-  inputPath,
   type Encoder,
   type MediaInfo,
 } from "./media";
@@ -15,34 +15,20 @@ import type { OverlayItem } from "./draw";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
 import {
   compileAudio,
-  type AudioSource,
   type Duck,
   type LoudnessMeasured,
   type LoudnessTarget,
 } from "./render-audio";
 import { seconds } from "./render-format";
-import type { StretchParams } from "./stretch";
-import {
-  itemInput,
-  lut3d,
-  transitionChains,
-  videoItemChains,
-  type ChainMember,
-  type Fit,
-  type Focus,
-  type VideoContext,
-} from "./render-video";
-import { rationalTimeToMicroseconds, sequenceUs } from "./time";
-import {
-  itemAssetId,
-  sequenceEndFrame,
-  shortfall,
-  sourceFrames,
-  tailHandleFrames,
-  transitionWindow,
-} from "./timeline";
-import type { Project, Sequence, TimelineItem, Track, Transition } from "./timeline";
-import { hasTransitions } from "./timeline-items";
+import { lut3d, type Fit, type Focus } from "./render-video";
+import { sequenceUs } from "./time";
+import { sequenceEndFrame } from "./timeline";
+import type { Project } from "./timeline";
+import { collectItems } from "./render-collect";
+import { RenderPlanError, type StretchJob } from "./render-walk";
+
+export { audioStretchJob } from "./render-sound";
+export { RenderPlanError, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
 export const RENDER_RECIPE_VERSION = 13;
@@ -65,25 +51,6 @@ const AUDIO_BITRATE = "192k";
 // libx264 output depends on its thread count, so it stays fixed for the same bytes on every machine.
 const ENCODER_THREADS = 6;
 
-type RenderPlanErrorCode =
-  | "nested_sequence_unsupported"
-  | "midi_needs_stem"
-  | "missing_media"
-  | "empty_sequence"
-  | "unknown_sequence"
-  | "not_enough_handle"
-  | "stretch_not_prepared";
-
-export class RenderPlanError extends Error {
-  constructor(
-    readonly code: RenderPlanErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = "RenderPlanError";
-  }
-}
-
 type GraphicsInput = {
   endFrame: number;
   items: OverlayItem[];
@@ -100,17 +67,6 @@ type ArgsOptions = {
   keyGainsDb?: readonly number[];
 };
 type MeasureOptions = { keyGainsDb?: readonly number[]; tapPath?: string };
-
-// One stretched audio item: its source window (handles included) and the length it plays over.
-export type StretchJob = {
-  itemId: string;
-  path: string;
-  sourceInUs: number;
-  sourceLenUs: number;
-  outLenUs: number;
-  sampleRate: number;
-  params: StretchParams;
-};
 
 export type RenderPlan = {
   width: number;
@@ -153,361 +109,6 @@ export function renderSize(
   if (quality === "export" || short <= DRAFT_SHORT_SIDE) return { width, height };
   const scale = DRAFT_SHORT_SIDE / short;
   return { width: even(width * scale), height: even(height * scale) };
-}
-
-type ItemContext = Omit<VideoContext, "input" | "last"> & { dur: string };
-
-type CollectedItems = {
-  inputs: string[][];
-  chains: string[];
-  last: string;
-  overlays: OverlayItem[];
-  lottie: Record<string, string>;
-  audioSources: { trackId: string; source: AudioSource }[];
-  stretchJobs: Omit<StretchJob, "sampleRate">[];
-};
-
-type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
-type AssetFor = (
-  assetId: string,
-  need: "video" | "audio",
-  itemId: string,
-) => { path: string; info: MediaInfo };
-
-// The transitions of the track being walked, by the item they leave and the item they enter.
-type Links = {
-  items: ReadonlyMap<string, TimelineItem>;
-  outgoing: ReadonlyMap<string, Transition>;
-  incoming: ReadonlyMap<string, Transition>;
-};
-
-type Walk = {
-  ctx: ItemContext;
-  assetFor: AssetFor;
-  lottiePath: (assetId: string, itemId: string) => string;
-  audible: (t: Track) => boolean;
-  out: CollectedItems;
-  media: ReadonlyMap<string, MediaInfo>;
-  rate: Sequence["rate"];
-  links: Links;
-  stretched: ReadonlyMap<string, string>;
-  // Items already drawn as part of a transition chain.
-  drawn: Set<string>;
-};
-
-type Collect<K extends TimelineItem["kind"]> = (walk: Walk, track: Track, item: ItemOf<K>) => void;
-
-const nestedError = (itemId: string) =>
-  new RenderPlanError(
-    "nested_sequence_unsupported",
-    `item ${itemId} uses a nested sequence, which render does not support yet`,
-  );
-
-const isHidden = (track: Track) => track.kind !== "audio" && !!track.hidden;
-
-function assetLookup(project: Project, media: ReadonlyMap<string, MediaInfo>): AssetFor {
-  const assets = new Map(project.assets.map((a) => [a.id, a]));
-  return (assetId, need, itemId) => {
-    const asset = assets.get(assetId);
-    const info = media.get(assetId);
-    if (!asset || !info)
-      throw new RenderPlanError("missing_media", `item ${itemId}: no media info for ${assetId}`);
-    const hasStream = need === "video" ? !!info.video : info.audio.length > 0;
-    if (!hasStream)
-      throw new RenderPlanError(
-        "missing_media",
-        `item ${itemId}: ${asset.name} has no ${need} stream`,
-      );
-    return { path: inputPath(asset.path), info };
-  };
-}
-
-// Any soloed audio track silences every unsoloed track, video sound included.
-function audibility(sequence: Sequence): (t: Track) => boolean {
-  const anySolo = sequence.tracks.some((t) => t.kind === "audio" && t.solo);
-  return (t) => {
-    if (t.kind === "audio") return !t.muted && (!anySolo || !!t.solo);
-    return t.kind === "video" && !anySolo;
-  };
-}
-
-// The asset a video, image or audio item plays; graphics, caption and midi never get here,
-// so null means a nested sequence.
-function requireAssetId(item: ItemOf<"video" | "image" | "audio">): string {
-  const assetId = itemAssetId(item);
-  if (assetId === null) throw nestedError(item.id);
-  return assetId;
-}
-
-function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
-  if (isHidden(track)) return;
-  walk.out.overlays.push(item);
-  if (item.kind !== "graphics") return;
-  for (const layer of item.layers)
-    if (layer.kind === "lottie")
-      walk.out.lottie[layer.assetId] = walk.lottiePath(layer.assetId, item.id);
-}
-
-function lottieLookup(project: Project): Walk["lottiePath"] {
-  const assets = new Map(project.assets.map((a) => [a.id, a]));
-  return (assetId, itemId) => {
-    const asset = assets.get(assetId);
-    if (asset?.media !== "lottie")
-      throw new RenderPlanError("missing_media", `item ${itemId}: no Lottie asset ${assetId}`);
-    return inputPath(asset.path);
-  };
-}
-
-const checkMidi: Collect<"midi"> = (walk, track, item) => {
-  if (!walk.audible(track)) return;
-  throw new RenderPlanError(
-    "midi_needs_stem",
-    `MIDI item ${item.id} needs a rendered audio stem before it can be mixed`,
-  );
-};
-
-function trackLinks(track: Track): Links {
-  const transitions = hasTransitions(track) ? track.transitions : [];
-  return {
-    items: new Map(track.items.map((item) => [item.id, item])),
-    outgoing: new Map(transitions?.map((t) => [t.fromItemId, t])),
-    incoming: new Map(transitions?.map((t) => [t.toItemId, t])),
-  };
-}
-
-// Source after the out point that a transition reads, re-checked against the probed length.
-function tailFor(walk: Walk, item: TimelineItem, transition: Transition): number {
-  const { tail } = transitionWindow(transition.durationFrames);
-  const assetId = itemAssetId(item);
-  const info = assetId === null ? undefined : walk.media.get(assetId);
-  const have = tailHandleFrames(item, info?.durationUs, walk.rate);
-  if (item.kind !== "image" && have !== null && have < tail)
-    throw new RenderPlanError("not_enough_handle", shortfall(tail, have, "after", item.id));
-  return tail;
-}
-
-const sourceStartUs = (item: ItemOf<"video" | "audio">, head: number) =>
-  rationalTimeToMicroseconds(
-    { ...item.sourceIn, value: item.sourceIn.value - sourceFrames(item, head) },
-    "nearestTiesAwayFromZero",
-  );
-
-function hasSound(walk: Walk, track: Track, item: TimelineItem | undefined): boolean {
-  if (!item || !walk.audible(track)) return false;
-  if (item.kind === "audio") return true;
-  const assetId = item.kind === "video" ? itemAssetId(item) : null;
-  return assetId !== null && (walk.media.get(assetId)?.audio.length ?? 0) > 0;
-}
-
-// Crossfade handles for an item's sound: only where the neighbour across the cut has sound too,
-// otherwise that side is a hard cut.
-function soundLink(
-  walk: Walk,
-  track: Track,
-  item: ItemOf<"video" | "audio">,
-): Pick<AudioSource, "id" | "sourceInUs" | "handles" | "crossfadeNext"> {
-  const into = walk.links.incoming.get(item.id);
-  const outOf = walk.links.outgoing.get(item.id);
-  const fromSound = !!into && hasSound(walk, track, walk.links.items.get(into.fromItemId));
-  const toSound = !!outOf && hasSound(walk, track, walk.links.items.get(outOf.toItemId));
-  const head = fromSound ? transitionWindow(into.durationFrames).head : 0;
-  const tail = toSound ? tailFor(walk, item, outOf) : 0;
-  return {
-    id: item.id,
-    sourceInUs: sourceStartUs(item, head),
-    ...(head + tail > 0 ? { handles: { head, tail } } : {}),
-    ...(toSound ? { crossfadeNext: outOf.toItemId } : {}),
-  };
-}
-
-function stretchParams(item: ItemOf<"audio">): StretchParams | null {
-  const { pitchSemitones = 0, formant, timeRatio = 1 } = item;
-  if (pitchSemitones === 0 && timeRatio === 1 && (formant?.semitones ?? 0) === 0) return null;
-  return {
-    ...(pitchSemitones !== 0 ? { pitchSemitones } : {}),
-    ...(formant ? { formant } : {}),
-    ...(timeRatio !== 1 ? { timeRatio } : {}),
-  };
-}
-
-// The stretch job of an audio item reading `path` (handles in frames), or null when it plays as is.
-// Exported so sound placement can prepare (and re-measure) the same cached file the render uses.
-export function audioStretchJob(
-  item: ItemOf<"audio">,
-  path: string,
-  rate: Sequence["rate"],
-  handles = { head: 0, tail: 0 },
-): Omit<StretchJob, "sampleRate"> | null {
-  const params = stretchParams(item);
-  if (!params) return null;
-  const us = sequenceUs(rate);
-  const { head, tail } = handles;
-  const played = head + item.range.out.value - item.range.in.value + tail;
-  return {
-    itemId: item.id,
-    path,
-    sourceInUs: sourceStartUs(item, head),
-    sourceLenUs: us(sourceFrames(item, played)),
-    outLenUs: us(item.range.out.value + tail) - us(item.range.in.value - head),
-    params,
-  };
-}
-
-// A stretched item plays its prepared file from 0; until then it carries the params and the job.
-function stretchSource(walk: Walk, item: ItemOf<"audio">, source: AudioSource): AudioSource {
-  const job = audioStretchJob(item, source.path, walk.rate, source.handles);
-  if (!job) return source;
-  const params = job.params;
-  walk.out.stretchJobs.push(job);
-  const prepared = walk.stretched.get(item.id);
-  return prepared ? { ...source, path: prepared, sourceInUs: 0 } : { ...source, stretch: params };
-}
-
-const collectAudio: Collect<"audio"> = (walk, track, item) => {
-  if (!walk.audible(track)) return;
-  const { path } = walk.assetFor(requireAssetId(item), "audio", item.id);
-  const source: AudioSource = {
-    path,
-    range: item.range,
-    gain: item.gainMilliDecibels,
-    ...(item.fades ? { fades: item.fades } : {}),
-    ...(item.voiceCleanup ? { cleanup: true } : {}),
-    ...soundLink(walk, track, item),
-  };
-  walk.out.audioSources.push({ trackId: track.id, source: stretchSource(walk, item, source) });
-};
-
-// A video item's own sound joins the mix when its track is audible and the file has audio.
-function collectClipAudio(
-  walk: Walk,
-  track: Track,
-  item: ItemOf<"video">,
-  path: string,
-  info: MediaInfo,
-): void {
-  if (!walk.audible(track) || info.audio.length === 0) return;
-  walk.out.audioSources.push({
-    trackId: track.id,
-    source: {
-      path,
-      range: item.range,
-      gain: item.gainMilliDecibels,
-      ...(item.voiceCleanup ? { cleanup: true } : {}),
-      ...soundLink(walk, track, item),
-    },
-  });
-}
-
-function drawVisual(
-  walk: Walk,
-  item: ItemOf<"video" | "image">,
-  path: string,
-  sourceInUs: number,
-): void {
-  const { us } = walk.ctx;
-  const startUs = us(item.range.in.value);
-  const lenUs = us(item.range.out.value) - startUs;
-  const input = itemInput(item.kind, path, sourceInUs, lenUs);
-  emit(walk.out, videoItemChains(item, walk.out.inputs.length, videoCtx(walk, input)));
-}
-
-function videoCtx(walk: Walk, input: string[]): VideoContext {
-  const { dur: _dur, ...ctx } = walk.ctx;
-  return { ...ctx, input, last: walk.out.last };
-}
-
-function emit(out: Walk["out"], built: { inputs: string[][]; chains: string[]; last: string }) {
-  out.inputs.push(...built.inputs);
-  out.chains.push(...built.chains);
-  out.last = built.last;
-}
-
-// A run of items joined by transitions, drawn once, where its first item in track order is met.
-function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
-  if (walk.drawn.has(item.id)) return;
-  const { links } = walk;
-  let first: TimelineItem = item;
-  for (let t = links.incoming.get(first.id); t; t = links.incoming.get(first.id))
-    first = links.items.get(t.fromItemId)!;
-  const members: ChainMember[] = [];
-  for (let m: TimelineItem | undefined = first; m;) {
-    if (m.kind !== "video" && m.kind !== "image") break;
-    const into = links.incoming.get(m.id);
-    const outOf = links.outgoing.get(m.id);
-    const head = into ? transitionWindow(into.durationFrames).head : 0;
-    const tail = outOf ? tailFor(walk, m, outOf) : 0;
-    const { path } = walk.assetFor(requireAssetId(m), "video", m.id);
-    const sourceInUs = m.kind === "video" ? sourceStartUs(m, head) : 0;
-    members.push({ item: m, path, sourceInUs, head, tail, into: into ?? null });
-    walk.drawn.add(m.id);
-    m = outOf ? links.items.get(outOf.toItemId) : undefined;
-  }
-  emit(walk.out, transitionChains(members, walk.out.inputs.length, videoCtx(walk, [])));
-}
-
-const linked = (walk: Walk, item: TimelineItem) =>
-  walk.links.incoming.has(item.id) || walk.links.outgoing.has(item.id);
-
-const collectVideo: Collect<"video"> = (walk, track, item) => {
-  const { path, info } = walk.assetFor(requireAssetId(item), "video", item.id);
-  collectClipAudio(walk, track, item, path, info);
-  if (isHidden(track)) return;
-  if (linked(walk, item)) drawChain(walk, item);
-  else drawVisual(walk, item, path, sourceStartUs(item, 0));
-};
-
-const collectImage: Collect<"image"> = (walk, track, item) => {
-  const { path } = walk.assetFor(requireAssetId(item), "video", item.id);
-  if (isHidden(track)) return;
-  if (linked(walk, item)) drawChain(walk, item);
-  else drawVisual(walk, item, path, 0);
-};
-
-const COLLECTORS: { [K in TimelineItem["kind"]]: Collect<K> } = {
-  graphics: collectOverlay,
-  caption: collectOverlay,
-  midi: checkMidi,
-  audio: collectAudio,
-  video: collectVideo,
-  image: collectImage,
-};
-
-// Walks the tracks in order: tracks[0] is the bottom layer.
-function collectItems(
-  sequence: Sequence,
-  project: Project,
-  media: ReadonlyMap<string, MediaInfo>,
-  ctx: ItemContext,
-  stretched: ReadonlyMap<string, string>,
-): CollectedItems {
-  const { W, H, rateText, dur } = ctx;
-  const out: CollectedItems = {
-    inputs: [],
-    chains: [`color=c=black:s=${W}x${H}:r=${rateText}:d=${dur}[base]`],
-    last: "base",
-    overlays: [],
-    lottie: {},
-    audioSources: [],
-    stretchJobs: [],
-  };
-  const walk: Walk = {
-    ctx,
-    assetFor: assetLookup(project, media),
-    lottiePath: lottieLookup(project),
-    audible: audibility(sequence),
-    out,
-    media,
-    rate: sequence.rate,
-    links: trackLinks({ id: "", kind: "caption", items: [] }),
-    stretched,
-    drawn: new Set(),
-  };
-  for (const track of sequence.tracks) {
-    walk.links = trackLinks(track);
-    for (const item of track.items)
-      (COLLECTORS[item.kind] as Collect<TimelineItem["kind"]>)(walk, track, item);
-  }
-  return out;
 }
 
 // The rawvideo stdin input the graphics are drawn into, overlaid on `last` as one layer.

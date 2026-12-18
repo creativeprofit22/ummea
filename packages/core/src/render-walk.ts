@@ -1,0 +1,170 @@
+// Shared state and lookups for walking a sequence's tracks into a render plan (render-plan.ts).
+import { inputPath, type MediaInfo } from "./media";
+import type { OverlayItem } from "./draw";
+import type { AudioSource } from "./render-audio";
+import type { StretchParams } from "./stretch";
+import type { VideoContext } from "./render-video";
+import { rationalTimeToMicroseconds } from "./time";
+import {
+  itemAssetId,
+  shortfall,
+  sourceFrames,
+  tailHandleFrames,
+  transitionWindow,
+} from "./timeline";
+import type { Project, Sequence, TimelineItem, Track, Transition } from "./timeline";
+import { hasTransitions } from "./timeline-items";
+
+type RenderPlanErrorCode =
+  | "nested_sequence_unsupported"
+  | "midi_needs_stem"
+  | "missing_media"
+  | "empty_sequence"
+  | "unknown_sequence"
+  | "not_enough_handle"
+  | "stretch_not_prepared";
+
+export class RenderPlanError extends Error {
+  constructor(
+    readonly code: RenderPlanErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "RenderPlanError";
+  }
+}
+
+// One stretched audio item: its source window (handles included) and the length it plays over.
+export type StretchJob = {
+  itemId: string;
+  path: string;
+  sourceInUs: number;
+  sourceLenUs: number;
+  outLenUs: number;
+  sampleRate: number;
+  params: StretchParams;
+};
+
+export type ItemContext = Omit<VideoContext, "input" | "last"> & { dur: string };
+
+export type CollectedItems = {
+  inputs: string[][];
+  chains: string[];
+  last: string;
+  overlays: OverlayItem[];
+  lottie: Record<string, string>;
+  audioSources: { trackId: string; source: AudioSource }[];
+  stretchJobs: Omit<StretchJob, "sampleRate">[];
+};
+
+export type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
+type AssetFor = (
+  assetId: string,
+  need: "video" | "audio",
+  itemId: string,
+) => { path: string; info: MediaInfo };
+
+// The transitions of the track being walked, by the item they leave and the item they enter.
+type Links = {
+  items: ReadonlyMap<string, TimelineItem>;
+  outgoing: ReadonlyMap<string, Transition>;
+  incoming: ReadonlyMap<string, Transition>;
+};
+
+export type Walk = {
+  ctx: ItemContext;
+  assetFor: AssetFor;
+  lottiePath: (assetId: string, itemId: string) => string;
+  audible: (t: Track) => boolean;
+  out: CollectedItems;
+  media: ReadonlyMap<string, MediaInfo>;
+  rate: Sequence["rate"];
+  links: Links;
+  stretched: ReadonlyMap<string, string>;
+  // Items already drawn as part of a transition chain.
+  drawn: Set<string>;
+};
+
+export type Collect<K extends TimelineItem["kind"]> = (
+  walk: Walk,
+  track: Track,
+  item: ItemOf<K>,
+) => void;
+
+const nestedError = (itemId: string) =>
+  new RenderPlanError(
+    "nested_sequence_unsupported",
+    `item ${itemId} uses a nested sequence, which render does not support yet`,
+  );
+
+export const isHidden = (track: Track) => track.kind !== "audio" && !!track.hidden;
+
+export function assetLookup(project: Project, media: ReadonlyMap<string, MediaInfo>): AssetFor {
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
+  return (assetId, need, itemId) => {
+    const asset = assets.get(assetId);
+    const info = media.get(assetId);
+    if (!asset || !info)
+      throw new RenderPlanError("missing_media", `item ${itemId}: no media info for ${assetId}`);
+    const hasStream = need === "video" ? !!info.video : info.audio.length > 0;
+    if (!hasStream)
+      throw new RenderPlanError(
+        "missing_media",
+        `item ${itemId}: ${asset.name} has no ${need} stream`,
+      );
+    return { path: inputPath(asset.path), info };
+  };
+}
+
+// Any soloed audio track silences every unsoloed track, video sound included.
+export function audibility(sequence: Sequence): (t: Track) => boolean {
+  const anySolo = sequence.tracks.some((t) => t.kind === "audio" && t.solo);
+  return (t) => {
+    if (t.kind === "audio") return !t.muted && (!anySolo || !!t.solo);
+    return t.kind === "video" && !anySolo;
+  };
+}
+
+// The asset a video, image or audio item plays; graphics, caption and midi never get here,
+// so null means a nested sequence.
+export function requireAssetId(item: ItemOf<"video" | "image" | "audio">): string {
+  const assetId = itemAssetId(item);
+  if (assetId === null) throw nestedError(item.id);
+  return assetId;
+}
+
+export function lottieLookup(project: Project): Walk["lottiePath"] {
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
+  return (assetId, itemId) => {
+    const asset = assets.get(assetId);
+    if (asset?.media !== "lottie")
+      throw new RenderPlanError("missing_media", `item ${itemId}: no Lottie asset ${assetId}`);
+    return inputPath(asset.path);
+  };
+}
+
+export function trackLinks(track: Track): Links {
+  const transitions = hasTransitions(track) ? track.transitions : [];
+  return {
+    items: new Map(track.items.map((item) => [item.id, item])),
+    outgoing: new Map(transitions?.map((t) => [t.fromItemId, t])),
+    incoming: new Map(transitions?.map((t) => [t.toItemId, t])),
+  };
+}
+
+// Source after the out point that a transition reads, re-checked against the probed length.
+export function tailFor(walk: Walk, item: TimelineItem, transition: Transition): number {
+  const { tail } = transitionWindow(transition.durationFrames);
+  const assetId = itemAssetId(item);
+  const info = assetId === null ? undefined : walk.media.get(assetId);
+  const have = tailHandleFrames(item, info?.durationUs, walk.rate);
+  if (item.kind !== "image" && have !== null && have < tail)
+    throw new RenderPlanError("not_enough_handle", shortfall(tail, have, "after", item.id));
+  return tail;
+}
+
+export const sourceStartUs = (item: ItemOf<"video" | "audio">, head: number) =>
+  rationalTimeToMicroseconds(
+    { ...item.sourceIn, value: item.sourceIn.value - sourceFrames(item, head) },
+    "nearestTiesAwayFromZero",
+  );
