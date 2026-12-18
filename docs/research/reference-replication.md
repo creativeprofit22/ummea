@@ -127,7 +127,9 @@ LOOK-14 on cuda (the app's Windows path): the old chain (GPU bicubic shrink to 3
 1.375, 7.375, 9.375, 41.125, 47.875, 48.625 out), because beats flip on sub-grey-level frame changes: even an
 exact CPU 2x area halving first drops 47.875. Fix (REFERENCE_VERSION 6): the measure branch now downloads
 full frames only at the 4 fps sample rate, so its frames match cpu byte for byte; cuda gives the same 19
-beats, swatches and energy. Only hard cuts still come from the 320-wide GPU shrink.
+beats, swatches and energy. Only hard cuts still come from the 320-wide GPU shrink. The app keeps the
+faster old chain by default (`CUDA_FRAMES = "shrink"`) until replication runs show which beats are
+better; set it to `"exact"` to switch.
 
 ## Gaps
 

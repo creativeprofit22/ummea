@@ -1,10 +1,41 @@
 {
   "candidates": [
-    { "name": "cpu", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cpu"] },
-    { "name": "cuda", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cuda"] },
-    { "name": "cuda-full", "command": "bash", "args": ["-c", "bun scripts/reference-bench.ts --decode cuda-full"] }
+    {
+      "name": "cpu",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/reference-bench.ts --decode cpu"
+      ]
+    },
+    {
+      "name": "cuda-shrink",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/reference-bench.ts --decode cuda-shrink"
+      ]
+    },
+    {
+      "name": "cuda-exact",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/reference-bench.ts --decode cuda-exact"
+      ]
+    },
+    {
+      "name": "cuda-full",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/reference-bench.ts --decode cuda-full"
+      ]
+    }
   ],
-  "items": ["reference-60s-1920x1080"],
+  "items": [
+    "reference-60s-1920x1080"
+  ],
   "metric": "referenceMs",
   "direction": "lower",
   "maxRuns": 10,

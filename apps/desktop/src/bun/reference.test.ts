@@ -6,6 +6,8 @@ import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, resolveStylePreset } from "@ummea/
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import {
+  CUDA_FRAMES,
+  type CudaFrames,
   accentSwatches,
   diffStyle,
   findBeats,
@@ -470,24 +472,36 @@ describe("reference measurements with the pinned FFmpeg", () => {
   });
 
   // Runs only where NVDEC works (skipped in CI and without NVIDIA).
-  test.skipIf(!cudaWorks)("cuda decode gives the cpu cuts, swatches and beats", async () => {
-    const plain = await measure(colourful, 3);
-    const gpu = await measureReference(tools.ffmpeg, colourful, {
+  const onGpu = (source: string, cudaFrames: CudaFrames) =>
+    measureReference(tools.ffmpeg, source, {
       durationS: 3,
       tmpDir: dir,
       decode: "cuda",
+      run: (exe, args, options) =>
+        runFfmpeg(exe, referenceArgs(source, 3, args.at(-1)!, "cuda", cudaFrames), options),
     });
-    expect(gpu.decode).toBe("cuda");
+
+  test.skipIf(!cudaWorks)(
+    "shrink cuda decode gives the cpu cuts and swatches within ΔE76 5",
+    async () => {
+      const plain = await measure(colourful, 3);
+      const gpu = await onGpu(colourful, "shrink");
+      expect(gpu.decode).toBe("cuda");
+      expect(gpu.measure.cutsS).toHaveLength(plain.cutsS.length);
+      expect(worstPair(plain.swatches, gpu.measure.swatches)).toBeLessThan(5);
+    },
+  );
+
+  test.skipIf(!cudaWorks)("exact cuda decode gives the cpu swatches and beats", async () => {
+    const plain = await measure(colourful, 3);
+    const gpu = await onGpu(colourful, "exact");
     expect(gpu.measure.cutsS).toHaveLength(plain.cutsS.length);
     // Sampled frames match cpu byte for byte, so everything but the hard cuts is identical.
     const { beatsS, beatS, swatches, accents, grade, energy } = plain;
     expect(gpu.measure).toMatchObject({ beatsS, beatS, swatches, accents, grade, energy });
-    const opts = { durationS: 3, tmpDir: dir };
-    const box = await measureReference(tools.ffmpeg, boxAppears, { ...opts, decode: "cpu" });
-    const boxGpu = await measureReference(tools.ffmpeg, boxAppears, { ...opts, decode: "cuda" });
-    expect(boxGpu.decode).toBe("cuda");
-    expect(box.measure.beatsS).toHaveLength(1);
-    expect(boxGpu.measure.beatsS).toEqual(box.measure.beatsS);
+    const box = await measure(boxAppears, 3);
+    expect(box.beatsS).toHaveLength(1);
+    expect((await onGpu(boxAppears, "exact")).measure.beatsS).toEqual(box.beatsS);
   });
 });
 
@@ -505,12 +519,22 @@ test("k-means handles no pixels, a single centre and tied shares", () => {
   ]);
 });
 
-test("cuda args shrink the cut branch on the GPU and download sampled frames at full size", () => {
+test("shrink cuda args decode with NVDEC and shrink on the GPU before the split", () => {
   const cpu = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb");
-  const cuda = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb", "cuda");
+  const cuda = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb", "cuda", "shrink");
   expect(cpu).not.toContain("-hwaccel");
   expect(cuda.slice(0, 4)).toEqual(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
   expect(cuda.indexOf("-i")).toBe(4);
+  const gpuChain = "[0:V:0]scale_cuda=320:-2,hwdownload,format=nv12,split=2";
+  expect(cuda.slice(4)).toEqual(cpu.map((a) => a.replace("[0:V:0]split=2", gpuChain)));
+  expect(CUDA_FRAMES).toBe("shrink");
+  expect(referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb", "cuda")).toEqual(cuda);
+});
+
+test("exact cuda args shrink the cut branch on the GPU and download sampled frames at full size", () => {
+  const cpu = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb");
+  const cuda = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb", "cuda", "exact");
+  expect(cuda.slice(0, 4)).toEqual(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
   const download = "hwdownload,format=nv12,";
   const toGpu = (a: string) =>
     a

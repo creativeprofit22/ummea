@@ -358,6 +358,7 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
     music: ["music"],
     beats: ["beats"],
     reference: ["reference", "referenceCuda"],
+    cudaFrames: ["referenceCuda"],
   };
   expect(Object.keys(feeds).sort()).toEqual(Object.keys(CACHE_INPUTS).sort());
   for (const [input, parts] of Object.entries(feeds)) {

@@ -39,6 +39,7 @@ import { BeatError, detectBeats, type Beats } from "./beats";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
 import {
   measureReference,
+  CUDA_FRAMES,
   REFERENCE_VERSION,
   referenceDecode,
   type Decode,
@@ -227,6 +228,7 @@ export const CACHE_INPUTS = {
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
   beats: `${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}`,
   reference: REFERENCE_VERSION,
+  cudaFrames: CUDA_FRAMES,
 };
 
 export function cacheFiles(v: typeof CACHE_INPUTS) {
@@ -243,7 +245,7 @@ export function cacheFiles(v: typeof CACHE_INPUTS) {
     beats: `beats-${v.beats}-${ff}.json`,
     reference: `reference-v${v.reference}-${ff}.json`,
     // GPU-decoded results are kept apart so cpu and cuda measurements are never mixed.
-    referenceCuda: `reference-v${v.reference}-cuda-${ff}.json`,
+    referenceCuda: `reference-v${v.reference}-cuda-${v.cudaFrames}-${ff}.json`,
   } as const;
 }
 

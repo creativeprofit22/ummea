@@ -2,8 +2,9 @@
 // .gg/tmp/reference-bench/), timed through measureReference uncached (one FFmpeg decode with cut
 // detection and small frames, then Lab k-means, grade hints and energy), or with --ffmpeg the
 // FFmpeg pass alone. Prints BENCH referenceMs=. --decode auto (default) takes the app's path (cuda on
-// Windows, cpu retry on failure); cpu and cuda force one path; cuda-full decodes with NVDEC and
-// downloads full frames; --compare runs cpu, cuda and cuda-full once and checks each agrees with cpu
+// Windows, cpu retry on failure); cpu, cuda-shrink and cuda-exact force one path (CUDA_FRAMES in
+// reference.ts picks the app's); cuda-full decodes with NVDEC and downloads every full frame; --compare
+// runs them all once and checks each agrees with cpu
 // (cuts, swatches, beats, energy).
 // --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
 // --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
@@ -75,7 +76,7 @@ if (!existsSync(source)) {
   log(`fixture built in ${Math.round(performance.now() - started)} ms`);
 }
 
-const DECODES = ["auto", "cpu", "cuda", "cuda-full"] as const;
+const DECODES = ["auto", "cpu", "cuda-shrink", "cuda-exact", "cuda-full"] as const;
 type Decode = (typeof DECODES)[number];
 const flag = (name: string) => {
   const i = process.argv.indexOf(name);
@@ -108,7 +109,9 @@ function toCudaFull(args: string[]): string[] {
 const passArgs = (d: Decode, frames: string) =>
   d === "cuda-full"
     ? toCudaFull(referenceArgs(source, DURATION_S, frames, "cpu"))
-    : referenceArgs(source, DURATION_S, frames, d === "auto" ? referenceDecode() : d);
+    : d === "cuda-shrink" || d === "cuda-exact"
+      ? referenceArgs(source, DURATION_S, frames, "cuda", d === "cuda-exact" ? "exact" : "shrink")
+      : referenceArgs(source, DURATION_S, frames, d === "auto" ? referenceDecode() : d);
 
 async function measure(d: Decode, dir: string): Promise<ReferenceMeasure> {
   const base = { durationS: DURATION_S, tmpDir: dir, log };
@@ -121,8 +124,13 @@ async function measure(d: Decode, dir: string): Promise<ReferenceMeasure> {
         run: (ffmpeg, args, opts) => runFfmpeg(ffmpeg, toCudaFull(args), opts),
       })
     ).measure;
-  const result = await measureReference(tools.ffmpeg, source, { ...base, decode: d });
-  if (result.decode !== d) throw new Error(`asked for ${d} decode, ran on ${result.decode}`);
+  const want = d === "cpu" ? "cpu" : "cuda";
+  const result = await measureReference(tools.ffmpeg, source, {
+    ...base,
+    decode: want,
+    run: (ffmpeg, args, opts) => runFfmpeg(ffmpeg, passArgs(d, args.at(-1)!), opts),
+  });
+  if (result.decode !== want) throw new Error(`asked for ${d} decode, ran on ${result.decode}`);
   return result.measure;
 }
 
@@ -172,11 +180,11 @@ try {
     console.log(`BENCH referenceMs=${Math.round(performance.now() - started)}`);
   } else if (process.argv.includes("--compare")) {
     const results = {} as Record<Decode, ReferenceMeasure>;
-    for (const d of ["cpu", "cuda", "cuda-full"] as const) {
+    for (const d of ["cpu", "cuda-shrink", "cuda-exact", "cuda-full"] as const) {
       results[d] = await measure(d, dir);
       show(d, results[d]);
     }
-    for (const d of ["cuda", "cuda-full"] as const) {
+    for (const d of ["cuda-shrink", "cuda-exact", "cuda-full"] as const) {
       const misses = compare(results.cpu, results[d]);
       console.log(
         misses.length ? `compare ${d}: MISMATCH (${misses.join("; ")})` : `compare ${d}: match`,

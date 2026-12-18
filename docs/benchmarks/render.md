@@ -1047,4 +1047,6 @@ Stopped after 10 of 10 runs.
 2 runs re-done because the machine was busy.
 ```
 
-cuda loses its 4.5–17% wall-time lead (MEDIA-5) but keeps the CPU-time win (2.57 s against 22 s), so it stays the Windows default.
+cuda loses its 4.5–17% wall-time lead (MEDIA-5) but keeps the CPU-time win (2.57 s against 22 s).
+
+**Decision (2026-12-18): keep the fast `shrink` path as the default** until real replication runs show whether its beats are worse or better; the exact path stays one switch away (`CUDA_FRAMES` in `apps/desktop/src/bun/reference.ts`, `"shrink"` or `"exact"`; the cuda cache name carries the mode). The bench names them `--decode cuda-shrink` and `--decode cuda-exact`. `--compare` on the bench fixture, as printed: `cuda-shrink: 10 beats` against cpu's 11, `compare cuda-shrink: MISMATCH (beat count 11 vs 10)`, `compare cuda-exact: match`, `compare cuda-full: match`.
