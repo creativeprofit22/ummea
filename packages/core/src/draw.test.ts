@@ -363,3 +363,137 @@ describe("text layer styling", () => {
     expect(log.filter((l) => l.startsWith("fillText(")).length).toBe(1);
   });
 });
+
+describe("shape layers", () => {
+  const S = 200;
+  type Shape = Extract<GraphicsItem["layers"][number], { kind: "shape" }>;
+  const shape = (layer: Omit<Shape, "kind">): GraphicsItem => ({
+    ...item,
+    layers: [{ kind: "shape", ...layer }],
+  });
+  const ring = (extra: Partial<Shape> = {}) =>
+    shape({
+      geometry: { type: "ellipse", centre: [500, 500], rx: 400, ry: 400 },
+      stroke: "#ffffff",
+      strokeWidthPermille: 5,
+      ...extra,
+    });
+  const alpha = (px: ReturnType<typeof render>, x: number, y: number) => px(x, y)[3]!;
+
+  test("a hairline ring inks the circle and leaves the centre and outside empty", () => {
+    const px = render(S, S, [ring()]);
+    // Radius 80 px, 1 px stroke: the top of the ring straddles rows 19 and 20.
+    expect(alpha(px, 100, 19) + alpha(px, 100, 20)).toBeGreaterThan(100);
+    expect(alpha(px, 180, 100) + alpha(px, 179, 100)).toBeGreaterThan(100);
+    for (const [x, y] of [
+      [100, 100],
+      [100, 30],
+      [100, 5],
+      [195, 100],
+    ] as const)
+      expect(alpha(px, x, y)).toBe(0);
+  });
+
+  test("a dashed circle inks its dashes and leaves the gaps empty", () => {
+    // 2 px stroke, 20 px on / 20 px off, starting at 3 o'clock and running clockwise.
+    const px = render(S, S, [ring({ strokeWidthPermille: 10, dashPermille: [100, 100] })]);
+    const at = (s: number) => {
+      const a = s / 80;
+      return [Math.floor(100 + 80 * Math.cos(a)), Math.floor(100 + 80 * Math.sin(a))] as const;
+    };
+    for (let k = 0; k < 6; k++) {
+      expect(alpha(px, ...at(40 * k + 10))).toBeGreaterThan(128);
+      expect(alpha(px, ...at(40 * k + 30))).toBe(0);
+    }
+  });
+
+  test("a filled hexagon fills inside, strokes its vertex and leaves outside its edges empty", () => {
+    const hexagon = shape({
+      geometry: { type: "regularPolygon", centre: [500, 500], radius: 400, sides: 6 },
+      stroke: "#0000ff",
+      strokeWidthPermille: 10,
+      fill: "#00ff00",
+    });
+    const px = render(S, S, [hexagon]);
+    expect(px(100, 100)).toEqual([0, 255, 0, 255]);
+    // Three-quarters of the way to each vertex (top vertex at 12 o'clock) is filled.
+    for (let i = 0; i < 6; i++) {
+      const a = ((i * 60 - 90) * Math.PI) / 180;
+      const x = Math.floor(100 + 60 * Math.cos(a));
+      const y = Math.floor(100 + 60 * Math.sin(a));
+      expect(px(x, y)).toEqual([0, 255, 0, 255]);
+    }
+    // Flat sides sit at x = 100 ± 69.3 (left stroke spans 29.7..31.7); the top vertex at y = 20.
+    expect(px(30, 100)).toEqual([0, 0, 255, 255]);
+    for (const [x, y] of [
+      [25, 100],
+      [175, 100],
+      [100, 10],
+      [100, 190],
+    ] as const)
+      expect(alpha(px, x, y)).toBe(0);
+  });
+
+  test("a dashed round-capped shape leaves no stroke state for later layers", () => {
+    const canvas = createCanvas(S, S);
+    const ctx = canvas.getContext("2d");
+    const dashed = ring({ dashPermille: [50, 50], cap: "round", join: "round" });
+    drawGraphicsFrame(ctx, [{ ...dashed, layers: [...dashed.layers, ...item.layers] }], S, S);
+    expect(ctx.getLineDash()).toEqual([]);
+    expect(ctx.lineCap).toBe("butt");
+    expect(ctx.lineJoin).toBe("miter");
+    expect(ctx.lineWidth).toBe(1);
+    const data = canvas.data();
+    const at = (x: number, y: number) => [...data.subarray((y * S + x) * 4, (y * S + x) * 4 + 4)];
+    expect(at(60, 110)).toEqual([255, 0, 0, 255]);
+  });
+
+  test("every geometry draws byte-identically across two runs", () => {
+    const layers: Shape[] = [
+      {
+        kind: "shape",
+        geometry: {
+          type: "line",
+          points: [
+            [100, 100],
+            [900, 300],
+            [400, 900],
+          ],
+        },
+        stroke: "#ff00ff",
+        strokeWidthPermille: 12,
+        cap: "round",
+        join: "bevel",
+      },
+      {
+        kind: "shape",
+        geometry: {
+          type: "polygon",
+          points: [
+            [200, 200],
+            [800, 250],
+            [500, 800],
+          ],
+        },
+        stroke: "#00ffff",
+        strokeWidthPermille: 3.5,
+        dashPermille: [20, 10],
+      },
+      {
+        kind: "shape",
+        geometry: { type: "arc", centre: [500, 500], radius: 300, startDeg: 0, endDeg: 270 },
+        stroke: "#ffff00",
+        strokeWidthPermille: 20,
+        cap: "square",
+      },
+    ];
+    const once = () => {
+      const canvas = createCanvas(320, 180);
+      drawGraphicsFrame(canvas.getContext("2d"), [{ ...item, layers }], 320, 180);
+      return Buffer.from(canvas.data());
+    };
+    const first = once();
+    expect(first.some((b) => b !== 0)).toBe(true);
+    expect(once().equals(first)).toBe(true);
+  });
+});

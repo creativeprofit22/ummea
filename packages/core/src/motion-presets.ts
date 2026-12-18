@@ -5,7 +5,7 @@
 // Advice and defaults only: callers may pick any preset or "none".
 import { z } from "zod";
 import { CommandError, type Command } from "./commands";
-import { captionBox, captionLookFor } from "./draw";
+import { captionBox, captionLookFor, layerBounds } from "./draw";
 import { easeBetween } from "./motion";
 import { transformAt } from "./keyframes";
 import type { ReadonlyStylePreset } from "./style-preset";
@@ -338,16 +338,12 @@ function pictureBox(
     return captionBox(W, H, captionLookFor(item, style.captionLook), style.type, style.layout);
   if (item.kind !== "graphics" || item.layers.length === 0)
     return { x: 0, y: 0, width: W, height: H };
-  const l = Math.min(...item.layers.map((g) => g.box.xPermille));
-  const t = Math.min(...item.layers.map((g) => g.box.yPermille));
-  const r = Math.max(...item.layers.map((g) => g.box.xPermille + g.box.widthPermille));
-  const b = Math.max(...item.layers.map((g) => g.box.yPermille + g.box.heightPermille));
-  return {
-    x: (l * W) / 1000,
-    y: (t * H) / 1000,
-    width: ((r - l) * W) / 1000,
-    height: ((b - t) * H) / 1000,
-  };
+  const boxes = item.layers.map((g) => layerBounds(g, W, H));
+  const l = Math.min(...boxes.map((b) => b.x));
+  const t = Math.min(...boxes.map((b) => b.y));
+  const r = Math.max(...boxes.map((b) => b.x + b.width));
+  const b = Math.max(...boxes.map((b) => b.y + b.height));
+  return { x: l, y: t, width: r - l, height: b - t };
 }
 
 // Per property: entrance keys, then existing keys outside the touched windows, then exit keys.

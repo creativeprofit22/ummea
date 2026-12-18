@@ -795,3 +795,59 @@ describe("project look", () => {
     ).toThrow('unknown look "neon"');
   });
 });
+
+describe("graphics shape layers", () => {
+  const withShape = (geometry: Loose) =>
+    mutate((p) => {
+      for (const track of p.sequences[0].tracks)
+        for (const item of track.items)
+          if (item.kind === "graphics")
+            item.layers.push({
+              kind: "shape",
+              geometry,
+              stroke: "#ffffff",
+              strokeWidthPermille: 0.5,
+              dashPermille: [10, 5],
+              cap: "round",
+              join: "bevel",
+              fill: "#00000080",
+            });
+    });
+
+  test("a shape layer parses", () => {
+    for (const geometry of [
+      {
+        type: "line",
+        points: [
+          [0, 0],
+          [1000, 1000],
+        ],
+      },
+      {
+        type: "polygon",
+        points: [
+          [0, 0],
+          [1000, 0],
+          [500, 1000],
+        ],
+      },
+      { type: "regularPolygon", centre: [500, 500], radius: 200, sides: 6, rotationDeg: 30 },
+      { type: "ellipse", centre: [500, 500], rx: 100, ry: 50 },
+      { type: "arc", centre: [500, 500], radius: 100, startDeg: 0, endDeg: 90 },
+    ])
+      expect(projectSchema.safeParse(withShape(geometry)).success).toBe(true);
+  });
+
+  test("a 2-sided regular polygon and an out-of-range point are rejected", () => {
+    const twoSided = { type: "regularPolygon", centre: [500, 500], radius: 200, sides: 2 };
+    expect(projectSchema.safeParse(withShape(twoSided)).success).toBe(false);
+    const far = {
+      type: "line",
+      points: [
+        [0, 0],
+        [2000, 0],
+      ],
+    };
+    expect(projectSchema.safeParse(withShape(far)).success).toBe(false);
+  });
+});

@@ -443,3 +443,46 @@ describe("motionPresetCommands", () => {
     expect(plan.videoFilter.length).toBeLessThan(60_000);
   });
 });
+
+describe("shape layers", () => {
+  test("a shape-only graphic moves by its geometry bounds plus half its stroke", () => {
+    const lineItem: TimelineItem = {
+      ...(graphic(60) as Extract<TimelineItem, { kind: "graphics" }>),
+      layers: [
+        {
+          kind: "shape",
+          geometry: {
+            type: "line",
+            points: [
+              [400, 300],
+              [600, 500],
+            ],
+          },
+          stroke: "#ffffff",
+          strokeWidthPermille: 32,
+        },
+      ],
+    };
+    // Half of 32 permille of 1080 is 17.28 px: 9 permille of 1920 and 16 permille of 1080.
+    const boxItem: TimelineItem = {
+      ...(graphic(60) as Extract<TimelineItem, { kind: "graphics" }>),
+      layers: [
+        {
+          kind: "rect",
+          box: { xPermille: 391, yPermille: 284, widthPermille: 218, heightPermille: 232 },
+          color: "#ffffff",
+        },
+      ],
+    };
+    const keysFor = (it: TimelineItem) => {
+      const p = project([it]);
+      const options = { entrance: "cursorDrag", exit: "rockSlide" } as const;
+      return keysOf(
+        applyCommands(p, motionPresetCommands(p.sequences[0]!, id(40), options, style)).project,
+      );
+    };
+    const shapeKeys = keysFor(lineItem);
+    expect(shapeKeys.length).toBeGreaterThan(0);
+    expect(shapeKeys).toEqual(keysFor(boxItem));
+  });
+});

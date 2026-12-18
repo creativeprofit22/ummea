@@ -144,6 +144,35 @@ const boxSchema = z
   })
   .strict();
 
+// Points are permille of frame width/height; lengths (radius, rx, ry) are permille of frame height.
+const pointSchema = z.tuple([int.min(-500).max(1_500), int.min(-500).max(1_500)]);
+const lengthSchema = z.number().positive().max(2_000);
+const shapeGeometrySchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("line"), points: z.array(pointSchema).min(2).max(1_000) }).strict(),
+  z.object({ type: z.literal("polygon"), points: z.array(pointSchema).min(3).max(1_000) }).strict(),
+  z
+    .object({
+      type: z.literal("regularPolygon"),
+      centre: pointSchema,
+      radius: lengthSchema,
+      sides: int.min(3).max(64),
+      rotationDeg: z.number().min(-360).max(360).optional(),
+    })
+    .strict(),
+  z
+    .object({ type: z.literal("ellipse"), centre: pointSchema, rx: lengthSchema, ry: lengthSchema })
+    .strict(),
+  z
+    .object({
+      type: z.literal("arc"),
+      centre: pointSchema,
+      radius: lengthSchema,
+      startDeg: z.number().min(-720).max(720).describe("0 = 12 o'clock, clockwise"),
+      endDeg: z.number().min(-720).max(720),
+    })
+    .strict(),
+]);
+
 const graphicsLayerSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -163,6 +192,20 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       message: "text layer needs fontSizePermille or step",
     }),
   z.object({ kind: z.literal("rect"), box: boxSchema, color: colorSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("shape"),
+      geometry: shapeGeometrySchema,
+      stroke: colorSchema,
+      strokeWidthPermille: z.number().positive().max(200),
+      dashPermille: z
+        .tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)])
+        .optional(),
+      cap: z.enum(["butt", "round", "square"]).optional(),
+      join: z.enum(["miter", "round", "bevel"]).optional(),
+      fill: colorSchema.optional(),
+    })
+    .strict(),
 ]);
 
 const graphicsItemSchema = z

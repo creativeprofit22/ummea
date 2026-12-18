@@ -22,6 +22,7 @@ export interface Canvas2D {
   strokeStyle: unknown;
   lineWidth: number;
   lineJoin: string;
+  lineCap: string;
   save(): void;
   restore(): void;
   translate(x: number, y: number): void;
@@ -34,6 +35,21 @@ export interface Canvas2D {
   beginPath(): void;
   roundRect(x: number, y: number, width: number, height: number, radius: number): void;
   fill(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  closePath(): void;
+  arc(x: number, y: number, radius: number, start: number, end: number, ccw?: boolean): void;
+  ellipse(
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    rotation: number,
+    start: number,
+    end: number,
+  ): void;
+  stroke(): void;
+  setLineDash(segments: number[]): void;
   measureText(text: string): { width: number };
 }
 
@@ -153,13 +169,112 @@ function applyTransform(ctx: Canvas2D, t: Transform, width: number, height: numb
 type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
 type Box = { x: number; y: number; w: number; h: number };
 
-function layerBox(layer: GraphicsLayer, width: number, height: number): Box {
+type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
+type BoxLayer = Exclude<GraphicsLayer, ShapeLayer>;
+
+function layerBox(layer: BoxLayer, width: number, height: number): Box {
   return {
     x: (layer.box.xPermille * width) / 1000,
     y: (layer.box.yPermille * height) / 1000,
     w: (layer.box.widthPermille * width) / 1000,
     h: (layer.box.heightPermille * height) / 1000,
   };
+}
+
+// Shape angles: 0 = 12 o'clock, clockwise; canvas angles start at 3 o'clock.
+const toCanvasAngle = (deg: number) => ((deg - 90) * Math.PI) / 180;
+
+function regularPolygonPoints(
+  g: Extract<ShapeLayer["geometry"], { type: "regularPolygon" }>,
+  width: number,
+  height: number,
+): [number, number][] {
+  const cx = (g.centre[0] * width) / 1000;
+  const cy = (g.centre[1] * height) / 1000;
+  const r = (g.radius * height) / 1000;
+  return Array.from({ length: g.sides }, (_, i) => {
+    const a = toCanvasAngle((g.rotationDeg ?? 0) + (i * 360) / g.sides);
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+}
+
+const pixelPoints = (points: readonly (readonly [number, number])[], w: number, h: number) =>
+  points.map(([x, y]) => [(x * w) / 1000, (y * h) / 1000] as [number, number]);
+
+function shapePath(ctx: Canvas2D, g: ShapeLayer["geometry"], width: number, height: number) {
+  ctx.beginPath();
+  if (g.type === "ellipse" || g.type === "arc") {
+    const cx = (g.centre[0] * width) / 1000;
+    const cy = (g.centre[1] * height) / 1000;
+    if (g.type === "ellipse")
+      ctx.ellipse(cx, cy, (g.rx * height) / 1000, (g.ry * height) / 1000, 0, 0, 2 * Math.PI);
+    else
+      ctx.arc(
+        cx,
+        cy,
+        (g.radius * height) / 1000,
+        toCanvasAngle(g.startDeg),
+        toCanvasAngle(g.endDeg),
+        g.endDeg < g.startDeg,
+      );
+    return;
+  }
+  const points =
+    g.type === "regularPolygon"
+      ? regularPolygonPoints(g, width, height)
+      : pixelPoints(g.points, width, height);
+  points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  if (g.type !== "line") ctx.closePath();
+}
+
+// Stroke width and dashes scale with frame height only, so shapes stay crisp at any output size.
+function drawShape(ctx: Canvas2D, layer: ShapeLayer, width: number, height: number): void {
+  const px = (permille: number) => (permille * height) / 1000;
+  ctx.save();
+  shapePath(ctx, layer.geometry, width, height);
+  if (layer.fill) {
+    ctx.fillStyle = layer.fill;
+    ctx.fill();
+  }
+  ctx.strokeStyle = layer.stroke;
+  ctx.lineWidth = px(layer.strokeWidthPermille);
+  ctx.lineCap = layer.cap ?? "butt";
+  ctx.lineJoin = layer.join ?? "miter";
+  if (layer.dashPermille) ctx.setLineDash(layer.dashPermille.map(px));
+  ctx.stroke();
+  ctx.restore();
+}
+
+// A layer's pixel bounds: its box, or a shape's extent plus half its stroke (arcs count their full circle).
+export function layerBounds(
+  layer: GraphicsLayer,
+  width: number,
+  height: number,
+): { x: number; y: number; width: number; height: number } {
+  if (layer.kind !== "shape") {
+    const b = layerBox(layer, width, height);
+    return { x: b.x, y: b.y, width: b.w, height: b.h };
+  }
+  const g = layer.geometry;
+  const half = (layer.strokeWidthPermille * height) / 2000;
+  let l: number, t: number, r: number, b: number;
+  if (g.type === "ellipse" || g.type === "arc") {
+    const cx = (g.centre[0] * width) / 1000;
+    const cy = (g.centre[1] * height) / 1000;
+    const rx = ((g.type === "ellipse" ? g.rx : g.radius) * height) / 1000;
+    const ry = ((g.type === "ellipse" ? g.ry : g.radius) * height) / 1000;
+    [l, t, r, b] = [cx - rx, cy - ry, cx + rx, cy + ry];
+  } else {
+    const points =
+      g.type === "regularPolygon"
+        ? regularPolygonPoints(g, width, height)
+        : pixelPoints(g.points, width, height);
+    l = Math.min(...points.map((p) => p[0]));
+    t = Math.min(...points.map((p) => p[1]));
+    r = Math.max(...points.map((p) => p[0]));
+    b = Math.max(...points.map((p) => p[1]));
+  }
+  return { x: l - half, y: t - half, width: r - l + 2 * half, height: b - t + 2 * half };
 }
 
 // Never wider than the box, the style's max text width or the space left in the frame.
@@ -241,6 +356,10 @@ function drawLayer(
   type: TypeStyle,
   layout: LayoutStyle,
 ): void {
+  if (layer.kind === "shape") {
+    drawShape(ctx, layer, width, height);
+    return;
+  }
   const box = layerBox(layer, width, height);
   ctx.fillStyle = layer.color;
   if (layer.kind === "rect") {

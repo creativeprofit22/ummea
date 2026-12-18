@@ -1088,8 +1088,9 @@ describe("video tools", () => {
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
     // AUDIO-5's place_sounds and score_tones (25,654 measured, next 500 up), to 27,000 for PROJECT-1's
     // import_media and asset commands (26,785 measured; owner's calls), to 28,000 for DELIVER-1's
-    // export_video (27,502 measured, next 500 up), to 28,500 for LOOK-8's draft_look (28,174 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(28_500);
+    // export_video (27,502 measured, next 500 up), to 28,500 for LOOK-8's draft_look (28,174 measured),
+    // to 31,000 for SHAPE-1's shape layers (30,587 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(31_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });
