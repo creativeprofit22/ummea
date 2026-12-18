@@ -178,7 +178,7 @@
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, shapes, masks and Lottie animations on graphics layers and moves them with keyframes, easing and named entrance, exit and wipe presets.",
+      "say": "Draws titles, shapes, masks and Lottie animations on graphics layers and moves them with keyframes, easing, motion blur and named entrance, exit and wipe presets.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -349,6 +349,7 @@
         "apps/desktop/src/bun/fake-beat-runner.ts",
         "tools/beat-detect/src/",
         "tools/beat-detect/Cargo.toml",
+        "tools/beat-detect/Cargo.lock",
         "tools/beat-detect/NOTICE.md",
         "scripts/bootstrap-beats.ts"
       ],
@@ -406,6 +407,7 @@
     "scripts/bench-song.ts",
     "scripts/agent-bench.ts",
     "scripts/agent-request-size.ts",
-    "scripts/reference-bench.ts"
+    "scripts/reference-bench.ts",
+    "scripts/render-graphics-bench.ts"
   ]
 }
