@@ -1,9 +1,10 @@
 // FFmpeg media analysis for the video tools in video-tools.ts (docs/research/agent.md "Media understanding"):
 // silences + loudness in one audio pass, scene cuts in one low-size video pass, and frames.
-import { readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { inputPath } from "@ummea/core";
 import { runFfmpeg, type Log, type RunOptions } from "./ffmpeg";
+import { findGradual, framesFilter, mergeCuts, sampleRate } from "./reference";
 
 export type Runner = (exe: string, args: string[], options: RunOptions) => Promise<void>;
 type PassOptions = { run?: Runner; signal?: AbortSignal; log?: Log };
@@ -16,11 +17,12 @@ export type Loudness = {
   // Short-term (3 s window) loudness each second; null while too quiet to measure.
   shortTerm: { t: number; lufs: number | null }[];
 };
-export type SceneCut = { t: number; score: number; kind: "hard" | "soft" };
+// gradual: a wipe, slide or dissolve found the way references find them (reference.ts findGradual); score 0.
+export type SceneCut = { t: number; score: number; kind: "hard" | "soft" | "gradual" };
 export type Still = { path: string; t: number };
 
 // Part of the scene-cut cache name: bump when these scores or the cut parser change.
-export const VIDEO_PASS_VERSION = 1;
+export const VIDEO_PASS_VERSION = 2;
 const HARD_CUT_SCORE = 10;
 const SOFT_CUT_SCORE = 6;
 const SILENT_LUFS = -70;
@@ -155,22 +157,69 @@ const videoInput = (source: string, filter: string) => [
   filter,
 ];
 
+// Shot boundaries for pacing, matching a reference's shots (reference.ts measureOnce): hard plus gradual.
+export function shotCuts(cuts: SceneCut[], durationS: number): number[] {
+  return mergeCuts(
+    cuts.filter((c) => c.kind !== "soft").map((c) => c.t),
+    durationS,
+  );
+}
+
+// Without a duration and a scratch folder only scdet runs (hard and soft cuts, no gradual ones).
 export async function analyseVideo(
   ffmpeg: string,
   source: string,
-  options: PassOptions = {},
+  options: PassOptions & { durationS?: number | null; tmpDir?: string } = {},
 ): Promise<{ sceneCuts: SceneCut[] }> {
-  const { run = runFfmpeg, signal, log } = options;
+  const { run = runFfmpeg, signal, log, durationS, tmpDir } = options;
   const sink = stderrSink();
-  const filter = `scale=320:-2,scdet=threshold=${SOFT_CUT_SCORE}`;
-  await run(ffmpeg, [...videoInput(source, filter), "-f", "null", "-"], {
-    label: "analyse video",
-    logLevel: "info",
-    onStderr: sink.onStderr,
-    signal,
-    log,
-  });
-  return { sceneCuts: parseSceneCuts(sink.text()) };
+  const scdet = `scale=320:-2,scdet=threshold=${SOFT_CUT_SCORE}`;
+  const pass = (args: string[]) =>
+    run(ffmpeg, args, {
+      label: "analyse video",
+      logLevel: "info",
+      onStderr: sink.onStderr,
+      signal,
+      log,
+    });
+  if (!durationS || !tmpDir) {
+    await pass([...videoInput(source, scdet), "-f", "null", "-"]);
+    return { sceneCuts: parseSceneCuts(sink.text()) };
+  }
+  const work = mkdtempSync(join(tmpDir, "video-"));
+  try {
+    const frames = join(work, "frames.rgb");
+    const filter = `[0:V:0]split=2[a][b];[a]${scdet}[c];[b]${framesFilter(durationS)}[d]`;
+    await pass([
+      "-i",
+      inputPath(source),
+      "-an",
+      "-filter_complex",
+      filter,
+      "-map",
+      "[c]",
+      "-f",
+      "null",
+      "-",
+      "-map",
+      "[d]",
+      "-f",
+      "rawvideo",
+      "-y",
+      frames,
+    ]);
+    const cuts = parseSceneCuts(sink.text());
+    const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
+    const rgb = new Uint8Array(readFileSync(frames));
+    const gradual = findGradual(rgb, sampleRate(durationS), hard).map((t): SceneCut => ({
+      t,
+      score: 0,
+      kind: "gradual",
+    }));
+    return { sceneCuts: [...cuts, ...gradual].sort((a, b) => a.t - b.t) };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 }
 
 // Part of the contact sheet cache name: bump when the grid or the sheet filter changes.

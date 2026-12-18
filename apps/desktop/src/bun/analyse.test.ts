@@ -15,6 +15,7 @@ import {
   parseSilences,
   pickStills,
   sceneStills,
+  shotCuts,
   type Runner,
 } from "./analyse";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
@@ -181,6 +182,15 @@ describe("passes with a recorded runner", () => {
     expect(calls[0]).toContain("scale=320:-2,scdet=threshold=6");
     expect(out.sceneCuts.map((c) => c.t)).toEqual([1, 2]);
   });
+
+  test("shot cuts keep hard and gradual boundaries, not soft ones", () => {
+    const cuts = [
+      { t: 2, score: 40, kind: "hard" as const },
+      { t: 3, score: 7, kind: "soft" as const },
+      { t: 4.5, score: 0, kind: "gradual" as const },
+    ];
+    expect(shotCuts(cuts, 9)).toEqual([2, 4.5]);
+  });
 });
 
 describe("frames with the pinned FFmpeg", () => {
@@ -188,11 +198,41 @@ describe("frames with the pinned FFmpeg", () => {
   let tools: Tools;
   let dir: string;
   let source: string;
+  let transitions: string;
 
   beforeAll(async () => {
     tools = await resolveTools(DEFAULT_BUILD, toolsDir);
     dir = mkdtempSync(join(tmpdir(), "ummea-analyse-"));
     source = join(dir, "scenes.mp4");
+    transitions = join(dir, "transitions.mp4");
+    const plate = (c: string, d: number) => [
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=${c}:s=160x90:r=25:d=${d}`,
+    ];
+    const transitionsDone = runFfmpeg(
+      tools.ffmpeg,
+      [
+        ...plate("0x202020", 2),
+        ...plate("0xe0e0e0", 3),
+        ...plate("0xc03030", 3.5),
+        ...plate("0x60c0f0", 2.5),
+        "-filter_complex",
+        // Hard cut at 2 s, wipe 4-5 s, dissolve 6.5-7.5 s (same fixture as reference.test.ts).
+        "[0][1]concat=n=2:v=1:a=0,settb=AVTB[ab];[2]settb=AVTB[c];[3]settb=AVTB[d];" +
+          "[ab][c]xfade=transition=wipeleft:duration=1:offset=4[abc];" +
+          "[abc][d]xfade=transition=fade:duration=1:offset=6.5,format=yuv420p[v]",
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        transitions,
+      ],
+      { label: "fixture" },
+    );
     const scenes = ["testsrc2=", "color=c=red:", "smptebars="].flatMap((s) => [
       "-f",
       "lavfi",
@@ -215,9 +255,22 @@ describe("frames with the pinned FFmpeg", () => {
       ],
       { label: "fixture" },
     );
+    await transitionsDone;
   }, 300_000);
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("video pass finds the wipe and dissolve as gradual cuts, so pacing sees three shots' edges", async () => {
+    const durationS = 9;
+    const { sceneCuts } = await analyseVideo(tools.ffmpeg, transitions, { durationS, tmpDir: dir });
+    expect(sceneCuts.filter((c) => c.kind === "hard").map((c) => c.t)).toEqual([2]);
+    expect(sceneCuts.filter((c) => c.kind === "gradual")).toHaveLength(2);
+    const shots = shotCuts(sceneCuts, durationS);
+    expect(shots).toHaveLength(3);
+    expect(Math.abs(shots[1]! - 4.5)).toBeLessThan(0.6);
+    expect(Math.abs(shots[2]! - 7)).toBeLessThan(0.6);
+    expect(readdirSync(dir).filter((f) => f.startsWith("video-"))).toEqual([]);
+  });
 
   test("contact sheet is one JPEG with long edge at most 1568 px", async () => {
     const out = join(dir, "sheet.jpg");

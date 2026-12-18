@@ -23,6 +23,7 @@ import shotDoc from "../../../../docs/craft/shot-design.md" with { type: "text" 
 import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "text" };
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { guarded } from "./agent-tools";
+import { shotCuts } from "./analyse";
 import { beatRunnerFor } from "./beats";
 import { createMakeCaptionsTool } from "./caption-tools";
 import { createDraftRenderer } from "./draft-render";
@@ -301,8 +302,9 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         out.cuts = isPartError(sceneCuts)
           ? partReason(sceneCuts)
           : cuts.map((c) => `${at(c.t)} ${c.kind}`);
-        const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
-        out.notes = notesFor(styleOf(load().project), result, hard, result.durationS);
+        const durationS = result.durationS;
+        const shots = durationS === null ? [] : shotCuts(cuts, durationS);
+        out.notes = notesFor(styleOf(load().project), result, shots, durationS);
         return JSON.stringify(out);
       }),
   });

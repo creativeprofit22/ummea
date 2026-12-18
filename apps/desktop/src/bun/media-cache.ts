@@ -360,13 +360,14 @@ function audioPart(ctx: PartContext) {
 }
 
 function sceneCutsPart(ctx: PartContext) {
-  const { tools, path, run } = ctx;
+  const { tools, path, dir, run, durationS } = ctx;
   return cachedPart(ctx, {
     name: "sceneCuts",
     file: "video",
     needs: ctx.hasVideo,
     missing: "no_video",
-    work: (signal, log) => analyseVideo(tools.ffmpeg, path, { run, signal, log }),
+    work: (signal, log) =>
+      analyseVideo(tools.ffmpeg, path, { durationS, tmpDir: dir, run, signal, log }),
   }).then((v) => void (ctx.result.sceneCuts = "error" in v ? v : v.sceneCuts));
 }
 

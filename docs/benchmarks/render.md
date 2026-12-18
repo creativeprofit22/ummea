@@ -869,3 +869,60 @@ Stopped after 10 of 10 runs.
 ```
 
 The full measurement stays a few percent above the FFmpeg pass alone (tested rows: 2.2–4.1% before, 3.2–5.7% after), so the gradual pass adds little time on a 60 s clip.
+
+## Measure tool: gradual cuts in the video pass
+
+The `measure` tool's video pass (`analyseVideo`) now decodes once into two outputs, scdet cuts plus the reference pass's 64x64 frames, and runs `findGradual` so wipes and dissolves count as shot edges, as they do for a reference. [`video-pass.json`](../../.gg/bench/video-pass.json) times it on the LOOK-7 60 s 1920x1080 clip (`scripts/reference-bench.ts --video`) against the same pass without a duration, which is scdet alone, the pass before this change (`--video-scdet`). Recorded 2026-12-18. Output as printed:
+
+```text
+**scdet-gradual and scdet-only score the same on referenceMs: any difference is under 28% (sure).**
+
+🟢 = scdet-gradual better · ⚪ = about even · 🔴 = scdet-gradual worse · ❔ = not sure. "67% less" means scdet-gradual needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | scdet-gradual | vs scdet-only |
+|---|---|---|
+| All items (tested) | 2.67 s | ⚪ about even |
+| reference-60s-1920x1080 | 2.67 s | ⚪ about even (scdet-only 2.56 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | scdet-only | scdet-gradual |
+|---|---|---|
+| Wall time | 2.69 s | 2.79 s |
+| CPU time | 21 s | 22 s |
+| Peak memory | 185 MB | 191 MB |
+
+Stopped after 10 of 10 runs.
+10 runs re-done because the machine was busy.
+```
+
+The reference pass only moved its frame filter into the shared `framesFilter` (same string). `reference.json` after the change, as printed:
+
+```text
+**reference is 3.7–5.7% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.63 s | 🔴 **3.7–5.7% higher** |
+| reference-60s-1920x1080 | 2.63 s | 🔴 **4.7% higher** (ffmpeg-pass 2.51 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.63 s | 2.76 s |
+| CPU time | 1.72 s | 1.74 s |
+| Peak memory | 234 MB | 234 MB |
+
+Stopped after 10 of 10 runs.
+```

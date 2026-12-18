@@ -53,8 +53,11 @@ const run: Runner = async (_exe, args, options) => {
   const out = args.at(-1)!;
   const emit = (text: string) => options.onStderr?.(text);
   if (options.label === "analyse audio") emit(await fixture("ffmpeg", "audio-pass.txt"));
-  else if (options.label === "analyse video") emit(await fixture("ffmpeg", "video-pass.txt"));
-  else if (options.label === "contact sheet" || options.label === "extract flac")
+  else if (options.label === "analyse video") {
+    emit(await fixture("ffmpeg", "video-pass.txt"));
+    // No frames: the gradual-cut finder sees nothing, so only the recorded scdet cuts come back.
+    if (out !== "-") writeFileSync(out, "");
+  } else if (options.label === "contact sheet" || options.label === "extract flac")
     writeFileSync(out, "jpg-or-flac");
   else if (options.label === "analyse music") {
     // Two raw f32 outputs; silence reads as no tone, no onsets and no sections.

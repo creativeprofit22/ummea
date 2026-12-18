@@ -4,9 +4,12 @@
 // FFmpeg pass alone. Prints BENCH referenceMs=. --decode auto (default) takes the app's path (cuda on
 // Windows, cpu retry on failure); cpu and cuda force one path; cuda-full decodes with NVDEC and
 // downloads full frames; --compare runs cpu, cuda and cuda-full once and checks each agrees with cpu.
+// --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
+// --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "../packages/core/src/index";
+import { analyseVideo } from "../apps/desktop/src/bun/analyse";
 import { runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import {
   measureReference,
@@ -147,7 +150,16 @@ const show = (d: Decode, m: ReferenceMeasure) => {
 
 const dir = mkdtempSync(join(tmpRoot, "run-"));
 try {
-  if (process.argv.includes("--compare")) {
+  const video = process.argv.find((a) => a === "--video" || a === "--video-scdet");
+  if (video) {
+    const started = performance.now();
+    const { sceneCuts } = await analyseVideo(tools.ffmpeg, source, {
+      ...(video === "--video" && { durationS: DURATION_S, tmpDir: dir }),
+      log,
+    });
+    log(`video pass: ${sceneCuts.map((c) => `${c.t} ${c.kind}`).join(", ")}`);
+    console.log(`BENCH referenceMs=${Math.round(performance.now() - started)}`);
+  } else if (process.argv.includes("--compare")) {
     const results = {} as Record<Decode, ReferenceMeasure>;
     for (const d of ["cpu", "cuda", "cuda-full"] as const) {
       results[d] = await measure(d, dir);

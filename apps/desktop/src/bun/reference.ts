@@ -491,6 +491,10 @@ export const sampleRate = (durationS: number) =>
 
 export type Decode = "cpu" | "cuda";
 
+// The small-frame branch shared with the measure tool's video pass (analyse.ts), so both find the same boundaries.
+export const framesFilter = (durationS: number) =>
+  `fps=${sampleRate(durationS).toFixed(6)},scale=${FRAME_SIDE}:${FRAME_SIDE}:flags=area,format=rgb24`;
+
 // One decode, two outputs: scene cuts logged on stderr, small RGB frames written to `frames`.
 // cuda decodes with NVDEC and shrinks to 320 wide on the GPU, so only small frames are downloaded.
 export function referenceArgs(
@@ -499,13 +503,12 @@ export function referenceArgs(
   frames: string,
   decode: Decode = "cpu",
 ): string[] {
-  const rate = sampleRate(durationS).toFixed(6);
   const gpu = decode === "cuda";
   const filter =
     `[0:V:0]${gpu ? "scale_cuda=320:-2,hwdownload,format=nv12," : ""}split=2[a][b];` +
     // Frame 0 always passes so a clip with no cuts still feeds the null output; mergeCuts drops it.
     `[a]scale=160:-2,select='gt(scene\\,${SCENE_THRESHOLD})+eq(n\\,0)',metadata=print[c];` +
-    `[b]fps=${rate},scale=${FRAME_SIDE}:${FRAME_SIDE}:flags=area,format=rgb24[d]`;
+    `[b]${framesFilter(durationS)}[d]`;
   return [
     ...(gpu ? ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] : []),
     "-i",
