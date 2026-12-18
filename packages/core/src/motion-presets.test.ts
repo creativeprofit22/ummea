@@ -290,6 +290,25 @@ const keysOf = (p: Project, n = 0) =>
   (p.sequences[0]!.tracks[0]!.items[n] as { keyframes?: Keyframe[] }).keyframes ?? [];
 
 describe("motionPresetCommands", () => {
+  test("an unknown item or one without a picture fails loudly", () => {
+    const p = project([graphic(60)]);
+    expect(() => motionPresetCommands(p.sequences[0]!, id(77), {}, style)).toThrow(
+      `Item ${id(77)} does not exist`,
+    );
+    const song = {
+      id: id(50),
+      kind: "audio",
+      range: { in: time(0), out: time(60) },
+      source: { kind: "asset", assetId: CLIP },
+      sourceIn: time(0),
+      gainMilliDecibels: 0,
+    } as TimelineItem;
+    const withSong = project([song]);
+    withSong.sequences[0]!.tracks[0] = { id: id(20), kind: "audio", items: [song] } as never;
+    expect(() => motionPresetCommands(withSong.sequences[0]!, id(50), {}, style)).toThrow(
+      "A audio item has no picture to animate",
+    );
+  });
   test("defaults come from the style preset and the result is a valid timeline", () => {
     const p = project([graphic(60)]);
     const commands = motionPresetCommands(p.sequences[0]!, id(40), {}, style);

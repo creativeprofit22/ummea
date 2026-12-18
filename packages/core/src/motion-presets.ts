@@ -491,32 +491,29 @@ function mergeKeys(
   return keys;
 }
 
-// Commands giving the item an entrance and/or exit (a wipe first sets its mask), one undo step. Unset choices come from the
-// style preset; "none" skips one. Existing keys outside the entrance/exit windows stay, and each
-// preset settles onto the existing animation at its window edge.
-export function motionPresetCommands(
-  sequence: Sequence,
-  itemId: string,
-  choice: { entrance?: MotionPresetChoice | undefined; exit?: MotionPresetChoice | undefined },
-  // The whole preset, so the box always matches what render draws (no hand-picked groups).
-  style: ReadonlyStylePreset,
-): Command[] {
+type PictureItem = Extract<TimelineItem, { kind: "video" | "image" | "graphics" | "caption" }>;
+const PICTURE_KINDS: ReadonlySet<TimelineItem["kind"]> = new Set([
+  "video",
+  "image",
+  "graphics",
+  "caption",
+]);
+type PresetChoices = {
+  entrance?: MotionPresetChoice | undefined;
+  exit?: MotionPresetChoice | undefined;
+};
+
+function findPictureItem(sequence: Sequence, itemId: string): PictureItem {
   const item = sequence.tracks.flatMap((t) => t.items).find((i) => i.id === itemId);
   if (!item) throw new CommandError("unknown_item", `Item ${itemId} does not exist`);
-  if (
-    item.kind !== "video" &&
-    item.kind !== "image" &&
-    item.kind !== "graphics" &&
-    item.kind !== "caption"
-  ) {
+  if (!PICTURE_KINDS.has(item.kind)) {
     throw new CommandError("invalid_command", `A ${item.kind} item has no picture to animate`);
   }
-  const W = sequence.width;
-  const H = sequence.height;
-  const box = pictureBox(item, W, H, style);
-  // drawOn only trims shape strokes: asked for explicitly elsewhere it fails loudly; from the style
-  // default it is skipped, since style defaults apply to every item.
-  const drawable = item.kind === "graphics" && item.layers.some((l) => l.kind === "shape");
+  return item as PictureItem;
+}
+
+// Explicit choices the item can't take fail loudly; style defaults are filtered by pickChoice instead.
+function assertChoicesFit(item: PictureItem, choice: PresetChoices, drawable: boolean): void {
   if (!drawable && (choice.entrance === "drawOn" || choice.exit === "drawOn")) {
     throw new CommandError(
       "invalid_command",
@@ -524,100 +521,148 @@ export function motionPresetCommands(
     );
   }
   // Wipes clip the item's layers, so the same rules hold for graphics items only.
-  if (item.kind !== "graphics") {
-    for (const c of [choice.entrance, choice.exit]) {
-      if (c !== undefined && presetMask(c)) {
-        throw new CommandError(
-          "invalid_command",
-          `${c} masks graphics layers; this is a ${item.kind} item. Use another preset, or put the content in a graphics item.`,
-        );
-      }
-    }
+  if (item.kind === "graphics") return;
+  for (const c of [choice.entrance, choice.exit]) {
+    if (c === undefined || !presetMask(c)) continue;
+    throw new CommandError(
+      "invalid_command",
+      `${c} masks graphics layers; this is a ${item.kind} item. Use another preset, or put the content in a graphics item.`,
+    );
   }
-  const pick = (c: MotionPresetChoice | undefined, d: MotionPresetChoice): MotionPresetChoice =>
-    c ??
-    ((d === "drawOn" && !drawable) || (presetMask(d) && item.kind !== "graphics") ? "none" : d);
-  const entrance = pick(choice.entrance, style.motion.entrance);
-  const exit = pick(choice.exit, style.motion.exit);
-  const length = item.range.out.value - item.range.in.value;
-  const base = { box, frame: { width: W, height: H }, rate: sequence.rate, length };
-  const inFrames = entrance === "none" ? -1 : motionPresetFrames(entrance, sequence.rate);
-  const outFrames = exit === "none" ? -1 : motionPresetFrames(exit, sequence.rate);
-  const exitStart = length - 1 - outFrames;
+}
+
+// An unset choice takes the style default, or "none" when the item can't show that default.
+function pickChoice(
+  c: MotionPresetChoice | undefined,
+  d: MotionPresetChoice,
+  item: PictureItem,
+  drawable: boolean,
+): MotionPresetChoice {
+  if (c !== undefined) return c;
+  if (d === "drawOn" && !drawable) return "none";
+  if (presetMask(d) && item.kind !== "graphics") return "none";
+  return d;
+}
+
+// The entrance's last frame and the exit's first frame (-1 frames when a side is "none").
+function presetWindows(
+  entrance: MotionPresetChoice,
+  exit: MotionPresetChoice,
+  rate: FrameRate,
+  length: number,
+): { inFrames: number; exitStart: number } {
+  const inFrames = entrance === "none" ? -1 : motionPresetFrames(entrance, rate);
+  const outFrames = exit === "none" ? -1 : motionPresetFrames(exit, rate);
   if (inFrames >= 0 && outFrames >= 0 && inFrames + outFrames > length - 1) {
     throw new CommandError(
       "invalid_command",
       `The ${entrance} entrance and ${exit} exit need ${inFrames + outFrames + 1} frames; the item has ${length}. Lengthen the item or set entrance or exit to "none".`,
     );
   }
+  return { inFrames, exitStart: length - 1 - outFrames };
+}
+
+// The mask (and maskInvert reset) a wipe needs, before its keys are set.
+function wipeCommands(
+  item: PictureItem,
+  entrance: MotionPresetChoice,
+  exit: MotionPresetChoice,
+  windows: { inFrames: number; exitStart: number },
+  box: PixelBox,
+  frame: { width: number; height: number },
+): Command[] {
   const wipes = [entrance, exit].filter((c): c is MotionPresetName => !!presetMask(c));
-  const maskKinds = new Set(wipes.map(presetMask));
-  if (maskKinds.size > 1) {
+  if (new Set(wipes.map(presetMask)).size > 1) {
     throw new CommandError(
       "invalid_command",
       `The ${entrance} entrance and ${exit} exit need different masks on one item. Use the same wipe for both, or another preset for one.`,
     );
   }
+  const wipe = wipes[0];
+  if (wipe === undefined || item.kind !== "graphics") return [];
   const commands: Command[] = [];
-  if (wipes.length > 0 && item.kind === "graphics") {
-    const mask = wipeMask(wipes[0]!, presetMask(wipes[0]!)!, box, W, H);
-    if (JSON.stringify(item.mask) !== JSON.stringify(mask)) {
-      // Mask keys this call keeps (the other window's wipe) would animate the new shape.
-      const kept = (item.keyframes ?? []).some(
-        (k) =>
-          k.property === "maskScalePermille" &&
-          !(presetMask(entrance) && k.frame <= inFrames) &&
-          !(presetMask(exit) && k.frame >= exitStart),
+  const mask = wipeMask(wipe, presetMask(wipe)!, box, frame.width, frame.height);
+  if (JSON.stringify(item.mask) !== JSON.stringify(mask)) {
+    // Mask keys this call keeps (the other window's wipe) would animate the new shape.
+    const kept = (item.keyframes ?? []).some(
+      (k) =>
+        k.property === "maskScalePermille" &&
+        !(presetMask(entrance) && k.frame <= windows.inFrames) &&
+        !(presetMask(exit) && k.frame >= windows.exitStart),
+    );
+    if (kept) {
+      throw new CommandError(
+        "invalid_command",
+        `This item's other wipe uses a different mask than ${wipe}. Use the same wipe for both, or set that one to "none" first.`,
       );
-      if (kept) {
-        throw new CommandError(
-          "invalid_command",
-          `This item's other wipe uses a different mask than ${wipes[0]}. Use the same wipe for both, or set that one to "none" first.`,
-        );
-      }
-      commands.push({ type: "setProperty", target: "item", id: item.id, key: "mask", value: mask });
     }
-    // A wipe always reveals the inside, so it clears an inverted mask in the same undo step.
-    if (item.maskInvert)
-      commands.push({
-        type: "setProperty",
-        target: "item",
-        id: item.id,
-        key: "maskInvert",
-        value: undefined,
-      });
+    commands.push({ type: "setProperty", target: "item", id: item.id, key: "mask", value: mask });
   }
-  const existing = item.keyframes ?? [];
-  const restAt = (offset: number): Transform => {
-    const t = transformAt(item, item.range.in.value + offset);
-    const out = { ...t };
-    for (const p of TRANSFORM_PROPERTIES) {
-      const v = t[p];
-      if (v !== undefined) out[p] = Math.round(v);
-    }
-    return out;
-  };
-  // render-plan only renders static opacity on video/image items, so keyed fades would be lost
-  // there; only graphics items have strokes to draw on.
-  const keep = (k: Keyframe) =>
-    k.property === "drawPermille" || k.property === "maskScalePermille"
-      ? item.kind === "graphics"
-      : item.kind === "graphics" || item.kind === "caption" || k.property !== "opacityPermille";
-  const enter =
-    entrance === "none"
+  // A wipe always reveals the inside, so it clears an inverted mask in the same undo step.
+  if (item.maskInvert) {
+    commands.push({
+      type: "setProperty",
+      target: "item",
+      id: item.id,
+      key: "maskInvert",
+      value: undefined,
+    });
+  }
+  return commands;
+}
+
+// The item's transform at an offset, rounded to whole units so preset keys land on it.
+function restAt(item: PictureItem, offset: number): Transform {
+  const t = transformAt(item, item.range.in.value + offset);
+  const out = { ...t };
+  for (const p of TRANSFORM_PROPERTIES) {
+    const v = t[p];
+    if (v !== undefined) out[p] = Math.round(v);
+  }
+  return out;
+}
+
+// render-plan only renders static opacity on video/image items, so keyed fades would be lost
+// there; only graphics items have strokes to draw on.
+function keyRenders(item: PictureItem, k: Keyframe): boolean {
+  if (item.kind === "graphics") return true;
+  if (k.property === "drawPermille" || k.property === "maskScalePermille") return false;
+  return item.kind === "caption" || k.property !== "opacityPermille";
+}
+
+// Commands giving the item an entrance and/or exit (a wipe first sets its mask), one undo step. Unset choices come from the
+// style preset; "none" skips one. Existing keys outside the entrance/exit windows stay, and each
+// preset settles onto the existing animation at its window edge.
+export function motionPresetCommands(
+  sequence: Sequence,
+  itemId: string,
+  choice: PresetChoices,
+  // The whole preset, so the box always matches what render draws (no hand-picked groups).
+  style: ReadonlyStylePreset,
+): Command[] {
+  const item = findPictureItem(sequence, itemId);
+  const frame = { width: sequence.width, height: sequence.height };
+  const box = pictureBox(item, frame.width, frame.height, style);
+  // drawOn only trims shape strokes: asked for explicitly elsewhere it fails loudly; from the style
+  // default it is skipped, since style defaults apply to every item.
+  const drawable = item.kind === "graphics" && item.layers.some((l) => l.kind === "shape");
+  assertChoicesFit(item, choice, drawable);
+  const entrance = pickChoice(choice.entrance, style.motion.entrance, item, drawable);
+  const exit = pickChoice(choice.exit, style.motion.exit, item, drawable);
+  const length = item.range.out.value - item.range.in.value;
+  const windows = presetWindows(entrance, exit, sequence.rate, length);
+  const commands = wipeCommands(item, entrance, exit, windows, box, frame);
+  const base = { box, frame, rate: sequence.rate, length };
+  const presetKeys = (name: MotionPresetChoice, offset: number, direction: "in" | "out") =>
+    name === "none"
       ? []
-      : motionPresetKeyframes(entrance, {
-          ...base,
-          rest: restAt(inFrames),
-          direction: "in",
-        }).filter(keep);
-  const leave =
-    exit === "none"
-      ? []
-      : motionPresetKeyframes(exit, { ...base, rest: restAt(exitStart), direction: "out" }).filter(
-          keep,
+      : motionPresetKeyframes(name, { ...base, rest: restAt(item, offset), direction }).filter(
+          (k) => keyRenders(item, k),
         );
-  const keys = mergeKeys(existing, enter, leave, inFrames, exitStart);
+  const enter = presetKeys(entrance, windows.inFrames, "in");
+  const leave = presetKeys(exit, windows.exitStart, "out");
+  const existing = item.keyframes ?? [];
+  const keys = mergeKeys(existing, enter, leave, windows.inFrames, windows.exitStart);
   commands.push({
     type: "setProperty",
     target: "item",
