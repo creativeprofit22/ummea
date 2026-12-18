@@ -19,6 +19,7 @@ export interface Canvas2D {
   textAlign: string;
   textBaseline: string;
   letterSpacing?: string;
+  fontStretch?: string;
   strokeStyle: unknown;
   lineWidth: number;
   lineJoin: string;
@@ -141,10 +142,14 @@ function fitText(
   box: { width: number; height: number },
   lineHeight: number,
   trackingPercent?: number,
+  fontPrefix = "",
+  stretch?: string,
 ): { size: number; lines: string[] } {
   for (let k = 0; ; k++) {
     const size = Math.max(floor, start * (1 - k / FIT_STEPS));
-    ctx.font = `${size}px ${family}`;
+    ctx.font = `${fontPrefix}${size}px ${family}`;
+    // Setting font resets fontStretch, so it goes after.
+    if (stretch !== undefined) ctx.fontStretch = stretch;
     if (trackingPercent !== undefined) ctx.letterSpacing = `${(size * trackingPercent) / 100}px`;
     const atFloor = size <= floor;
     const lines = wrap(ctx, text, box.width, atFloor);
@@ -357,6 +362,11 @@ function fitArea(box: Box, width: number, height: number, layout: LayoutStyle) {
 
 // A layer with neither role nor step keeps the legacy look: no tracking, default line height.
 const isPlain = (layer: TextLayer) => layer.role === undefined && layer.step === undefined;
+// Anything that sets letterSpacing, fontStretch or stroke state must not leak into later layers.
+const needsSave = (layer: TextLayer) =>
+  !isPlain(layer) || layer.width !== undefined || layer.outline !== undefined;
+const fontPrefix = (layer: TextLayer) =>
+  `${layer.italic ? "italic " : ""}${layer.weight === undefined ? "" : `${layer.weight} `}`;
 
 function textTracking(layer: TextLayer, type: TypeStyle): number | undefined {
   if (isPlain(layer)) return undefined;
@@ -388,6 +398,7 @@ function drawText(
   font: string,
   type: TypeStyle,
   layout: LayoutStyle,
+  palette: Palette,
 ): void {
   const fit = fitArea(box, width, height, layout);
   const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
@@ -405,16 +416,27 @@ function drawText(
     fit,
     lineHeight,
     textTracking(layer, type),
+    fontPrefix(layer),
+    layer.width,
   );
   ctx.textAlign = centre ? "center" : "left";
   ctx.textBaseline = "top";
   const left = textLeft(box, fit.width, width, centre);
   const { size, lines } = fitted;
   // Lines that would start past the frame's bottom are dropped; the first line always draws.
-  const shown = Math.max(1, Math.floor((height - box.y - size) / (size * lineHeight)) + 1);
-  lines
-    .slice(0, shown)
-    .forEach((line, i) => ctx.fillText(line, left, box.y + i * size * lineHeight));
+  const shown = lines.slice(
+    0,
+    Math.max(1, Math.floor((height - box.y - size) / (size * lineHeight)) + 1),
+  );
+  const outline = layer.outline;
+  if (outline) {
+    // Half the stroke hides under the fill, as with caption outlines.
+    ctx.strokeStyle = captionColour(outline.color, palette);
+    ctx.lineWidth = (2 * outline.widthPermille * size) / 1000;
+    ctx.lineJoin = "round";
+    shown.forEach((line, i) => ctx.strokeText(line, left, box.y + i * size * lineHeight));
+  }
+  shown.forEach((line, i) => ctx.fillText(line, left, box.y + i * size * lineHeight));
 }
 
 function drawLayer(
@@ -438,13 +460,12 @@ function drawLayer(
     ctx.fillRect(box.x, box.y, box.w, box.h);
     return;
   }
-  if (isPlain(layer)) {
-    drawText(ctx, layer, box, width, height, font, type, layout);
+  if (!needsSave(layer)) {
+    drawText(ctx, layer, box, width, height, font, type, layout, palette);
     return;
   }
-  // Styled text sets letterSpacing, so it must not leak into later layers.
   ctx.save();
-  drawText(ctx, layer, box, width, height, font, type, layout);
+  drawText(ctx, layer, box, width, height, font, type, layout, palette);
   ctx.restore();
 }
 

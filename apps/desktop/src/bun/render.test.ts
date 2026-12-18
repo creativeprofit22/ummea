@@ -822,4 +822,85 @@ describe("bundled fonts", () => {
     a.forEach((f, i) => expect(Buffer.compare(f, b[i]!)).toBe(0));
     expect(a[0]!.some((v, i) => i % 4 === 3 && v > 0)).toBe(true);
   });
+  describe("styled graphics text in Archivo", () => {
+    const W = 320;
+    const H = 180;
+    const style = {
+      ...DEFAULT_STYLE_PRESET,
+      type: {
+        ...DEFAULT_STYLE_PRESET.type,
+        roles: { ...DEFAULT_STYLE_PRESET.type.roles, display: "Archivo" as const },
+      },
+    };
+    const frame = async (extra: object) => {
+      registerFonts(log);
+      const layer = {
+        kind: "text" as const,
+        box: { xPermille: 50, yPermille: 200, widthPermille: 900, heightPermille: 600 },
+        text: "WIDE",
+        color: "#ffffff",
+        fontSizePermille: 200,
+        role: "display" as const,
+        ...extra,
+      };
+      const items = [
+        { id: id(82), kind: "graphics" as const, range: range(0, 1), transform, layers: [layer] },
+      ];
+      for await (const px of graphicsFrames({
+        items,
+        endFrame: 1,
+        width: W,
+        height: H,
+        blur: NO_MOTION_BLUR,
+        style,
+      }).frames)
+        return px.slice();
+      throw new Error("no frame");
+    };
+    // Inked columns' span and summed alpha.
+    const ink = (px: Uint8Array) => {
+      let left = W;
+      let right = -1;
+      let sum = 0;
+      for (let i = 3; i < px.length; i += 4) {
+        if (px[i]! === 0) continue;
+        const x = ((i - 3) / 4) % W;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        sum += px[i]!;
+      }
+      return { width: right - left + 1, sum };
+    };
+
+    test("weight 900 at expanded width draws wider and heavier than weight 400", async () => {
+      const regular = ink(await frame({ weight: 400 }));
+      const wide = ink(await frame({ weight: 900, width: "expanded" }));
+      const heavy = ink(await frame({ weight: 900 }));
+      expect(heavy.sum).toBeGreaterThan(regular.sum * 1.3);
+      // Width alone, at the same weight, so it proves fontStretch drives the wdth axis.
+      expect(wide.width).toBeGreaterThan(heavy.width * 1.1);
+    });
+
+    test("an italic outlined title picks the italic face, draws its outline and repeats", async () => {
+      const outline = { color: "#ff0000", widthPermille: 80 };
+      const upright = await frame({ weight: 900, outline });
+      const italic = await frame({ weight: 900, italic: true, outline });
+      expect(Buffer.compare(upright, italic)).not.toBe(0);
+      expect(Buffer.compare(italic, await frame({ weight: 900, italic: true, outline }))).toBe(0);
+      const red = (px: Uint8Array) => {
+        let n = 0;
+        for (let i = 0; i < px.length; i += 4)
+          if (px[i]! > 200 && px[i + 1]! < 60 && px[i + 3]! > 200) n++;
+        return n;
+      };
+      expect(red(italic)).toBeGreaterThan(50);
+      expect(red(await frame({ weight: 900, italic: true }))).toBe(0);
+      // Registered with an italic descriptor, so Skia picks the italic file, not a synthetic slant.
+      expect(
+        GlobalFonts.families
+          .find((f) => f.family === "Archivo")
+          ?.styles.some((s) => s.style === "italic"),
+      ).toBe(true);
+    });
+  });
 });

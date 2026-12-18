@@ -363,6 +363,41 @@ describe("text layer styling", () => {
     expect(log).toContain("textAlign=center");
     expect(log.filter((l) => l.startsWith("fillText(")).length).toBe(1);
   });
+
+  test("weight, italic and width style the font used to fit, inside its own save", () => {
+    const log = record({ weight: 900, italic: true, width: "expanded" });
+    const fonts = log.filter((l) => l.startsWith("font="));
+    expect(fonts.length).toBeGreaterThan(0);
+    expect(fonts.every((f) => /^font=italic 900 [\d.]+px /.test(f))).toBe(true);
+    // Setting font resets fontStretch, so each font is followed by the stretch.
+    expect(log[log.indexOf(fonts.at(-1)!) + 1]).toBe("fontStretch=expanded");
+    expect(saves(log)).toBe(2);
+    expect(tracking(log)).toEqual([]);
+  });
+
+  test("an outline strokes every line with a round join before filling it", () => {
+    const log = record({ text: "one\ntwo", outline: { color: "#ff0000", widthPermille: 50 } });
+    const strokes = log.flatMap((l, i) => (l.startsWith("strokeText(") ? [i] : []));
+    const fills = log.flatMap((l, i) => (l.startsWith("fillText(") ? [i] : []));
+    expect(strokes.length).toBe(2);
+    expect(fills.length).toBe(2);
+    expect(Math.max(...strokes)).toBeLessThan(Math.min(...fills));
+    expect(log).toContain("lineJoin=round");
+    expect(log).toContain("strokeStyle=#ff0000");
+    const size = parseFloat(
+      /([\d.]+)px/.exec(log.filter((l) => l.startsWith("font=")).at(-1)!)![1]!,
+    );
+    expect(log).toContain(`lineWidth=${(2 * 50 * size) / 1000}`);
+    expect(log.at(-2)).toBe("restore()");
+  });
+
+  test("a plain layer keeps its legacy font string and sets no stretch or stroke", () => {
+    const log = record({});
+    expect(log.filter((l) => l.startsWith("font=")).every((f) => /^font=[\d.]+px /.test(f))).toBe(
+      true,
+    );
+    expect(log.some((l) => /^(fontStretch|lineJoin|strokeText)/.test(l))).toBe(false);
+  });
 });
 
 describe("shape layers", () => {

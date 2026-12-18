@@ -607,6 +607,29 @@ describe("graphics text layers", () => {
       "text layer needs fontSizePermille or step",
     );
   });
+
+  test("weight, italic, width and outline are accepted", () => {
+    const project = mutate((p) =>
+      Object.assign(textLayer(p), {
+        weight: 900,
+        italic: true,
+        width: "expanded",
+        outline: { color: "ink", widthPermille: 60 },
+      }),
+    );
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
+  test.each([
+    { weight: 950 },
+    { weight: 50 },
+    { width: "wide" },
+    { outline: { color: "#000000", widthPermille: 60, join: "miter" } },
+    { outline: { color: "#000000", widthPermille: 0 } },
+  ])("a bad text style is rejected: %j", (style) => {
+    const project = mutate((p) => Object.assign(textLayer(p), style));
+    expect(projectSchema.safeParse(project).success).toBe(false);
+  });
 });
 
 describe("transitions", () => {

@@ -180,6 +180,19 @@ const shapeGeometrySchema = z.discriminatedUnion("type", [
     .strict(),
 ]);
 
+// CSS fontStretch keywords.
+const FONT_WIDTHS = [
+  "ultra-condensed",
+  "extra-condensed",
+  "condensed",
+  "semi-condensed",
+  "normal",
+  "semi-expanded",
+  "expanded",
+  "extra-expanded",
+  "ultra-expanded",
+] as const;
+
 const graphicsLayerSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -193,6 +206,14 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       step: int.min(-4).max(8).optional(),
       // Overrides the style's layout.align for this layer.
       align: z.enum(["left", "centre"]).optional(),
+      weight: int.min(100).max(900).optional(),
+      italic: z.boolean().optional(),
+      width: z.enum(FONT_WIDTHS).optional(),
+      // widthPermille: of the fitted font size, so it scales as the text shrinks to fit.
+      outline: z
+        .object({ color: colorSchema, widthPermille: z.number().positive().max(200) })
+        .strict()
+        .optional(),
     })
     .strict()
     .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {

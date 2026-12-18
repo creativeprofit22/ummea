@@ -5,25 +5,31 @@
       "family": "Inter",
       "file": "inter/Inter-Italic[opsz,wght].ttf",
       "sha256": "acd98e64795781b2058f07b18475e0ecee2a0fe2b42a49e2f9e37d0d6bf66ce6",
-      "licence": "inter/OFL.txt"
+      "licence": "inter/OFL.txt",
+      "weight": "100 900"
     },
     {
       "family": "Inter",
       "file": "inter/Inter[opsz,wght].ttf",
       "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
-      "licence": "inter/OFL.txt"
+      "licence": "inter/OFL.txt",
+      "weight": "100 900"
     },
     {
       "family": "Archivo",
       "file": "archivo/Archivo-Italic[wdth,wght].ttf",
       "sha256": "305d13b4eb80e62f7d517f78d7c045250d977552a420f2dbed906f314e761305",
-      "licence": "archivo/OFL.txt"
+      "licence": "archivo/OFL.txt",
+      "weight": "100 900",
+      "stretch": "62% 125%"
     },
     {
       "family": "Archivo",
       "file": "archivo/Archivo[wdth,wght].ttf",
       "sha256": "0e094a7d3c7c4c25cf1310c4b30014f1dae9332220b1c2c88f4fa996f0b05053",
-      "licence": "archivo/OFL.txt"
+      "licence": "archivo/OFL.txt",
+      "weight": "100 900",
+      "stretch": "62% 125%"
     },
     {
       "family": "Anton",
@@ -47,31 +53,37 @@
       "family": "Fraunces",
       "file": "fraunces/Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
       "sha256": "b24448c43702fac4ee856781d461a0dfba8d8e594b6e8e190234b75fed2c0e01",
-      "licence": "fraunces/OFL.txt"
+      "licence": "fraunces/OFL.txt",
+      "weight": "100 900"
     },
     {
       "family": "Fraunces",
       "file": "fraunces/Fraunces[SOFT,WONK,opsz,wght].ttf",
       "sha256": "177ff6c0f14e5550a3c624247cd1189611d4eb65d000b14944c63d967958abbb",
-      "licence": "fraunces/OFL.txt"
+      "licence": "fraunces/OFL.txt",
+      "weight": "100 900"
     },
     {
       "family": "Bricolage Grotesque",
       "file": "bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf",
       "sha256": "413e7357809ddd12fd80a96a8a396de0e401638d4acd3cb3e37532f0472ac682",
-      "licence": "bricolagegrotesque/OFL.txt"
+      "licence": "bricolagegrotesque/OFL.txt",
+      "weight": "200 800",
+      "stretch": "75% 100%"
     },
     {
       "family": "JetBrains Mono",
       "file": "jetbrainsmono/JetBrainsMono-Italic[wght].ttf",
       "sha256": "85ae2a5cd3f56baf1ce1c21a851322c58e3d8fbe8e8ad4a4d090a820dd7fe558",
-      "licence": "jetbrainsmono/OFL.txt"
+      "licence": "jetbrainsmono/OFL.txt",
+      "weight": "100 800"
     },
     {
       "family": "JetBrains Mono",
       "file": "jetbrainsmono/JetBrainsMono[wght].ttf",
       "sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
-      "licence": "jetbrainsmono/OFL.txt"
+      "licence": "jetbrainsmono/OFL.txt",
+      "weight": "100 800"
     }
   ]
 }
