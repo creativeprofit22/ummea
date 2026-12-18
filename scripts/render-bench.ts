@@ -4,7 +4,8 @@
 // --grade adds a fixed colour grade (one lut3d per video chain); --captions swaps the caption for
 // word-timed karaoke cues (two lifted keywords) over frames 600-900; --aspect 9:16 makes the source and
 // sequence 1920x1080 and exports at that aspect, cropped around the centre; --loudness prints the
-// output's integrated loudness and true peak. Prints BENCH renderMs=.
+// output's integrated loudness and true peak; --lottie adds the test Lottie, looping in a full-width
+// square over the whole 60 s. Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -40,6 +41,7 @@ const style = process.argv.includes("--grade")
     })
   : DEFAULT_STYLE_PRESET;
 const captions = process.argv.includes("--captions");
+const lottie = process.argv.includes("--lottie");
 const aspect = process.argv.includes("--aspect")
   ? (process.argv[process.argv.indexOf("--aspect") + 1] as Aspect)
   : null;
@@ -59,6 +61,7 @@ const files = {
   video: join(dir, aspect ? "video-16x9.mp4" : "video.mp4"),
   voice: join(dir, "voice.wav"),
   music: join(dir, "music.wav"),
+  lottie: join(ROOT, "apps/desktop/src/bun/fixtures/lottie-square.json"),
 };
 
 async function fixtures(ffmpeg: string) {
@@ -127,6 +130,9 @@ const unkeyed: Project = {
     { id: id(1), name: "video", path: files.video, media: "video" },
     { id: id(2), name: "voice", path: files.voice, media: "audio" },
     { id: id(3), name: "music", path: files.music, media: "audio" },
+    ...(lottie
+      ? [{ id: id(4), name: "lottie", path: files.lottie, media: "lottie" as const }]
+      : []),
   ],
   sequences: [
     {
@@ -214,6 +220,35 @@ const unkeyed: Project = {
                 },
               ],
         },
+        ...(lottie
+          ? [
+              {
+                id: id(25),
+                kind: "graphics" as const,
+                items: [
+                  {
+                    id: id(43),
+                    kind: "graphics" as const,
+                    range: range(0, FRAMES),
+                    transform,
+                    layers: [
+                      {
+                        kind: "lottie" as const,
+                        assetId: id(4),
+                        box: {
+                          xPermille: 0,
+                          yPermille: 200,
+                          widthPermille: 1_000,
+                          heightPermille: 563,
+                        },
+                        loop: true,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ]
+          : []),
       ],
     },
   ],
@@ -267,7 +302,8 @@ await fixtures(tools.ffmpeg);
 if (quality === "export")
   await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
 const aspectTag = aspect ? `-${aspect.replace(":", "x")}` : "";
-const outPath = join(dir, `out-${quality}${captions ? "-captions" : ""}${aspectTag}.mp4`);
+const tags = `${captions ? "-captions" : ""}${lottie ? "-lottie" : ""}${aspectTag}`;
+const outPath = join(dir, `out-${quality}${tags}.mp4`);
 const result = await render(project, id(10), {
   quality,
   outPath,

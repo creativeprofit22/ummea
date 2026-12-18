@@ -4,7 +4,8 @@
     { "name": "export", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export"] },
     { "name": "blur", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --blur"] },
     { "name": "graded", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --grade"] },
-    { "name": "captioned", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --captions"] }
+    { "name": "captioned", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --captions"] },
+    { "name": "lottie", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality export --lottie"] }
   ],
   "items": ["timeline-60s-1080x1920"],
   "metric": "renderMs",

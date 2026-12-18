@@ -655,3 +655,38 @@ Stopped after 10 of 10 runs.
 ```
 
 `bun scripts/reference-bench.ts --compare` after the move into `referenceArgs`: identical to the MEDIA-5 output above, ending `compare cuda: match` and `compare cuda-full: match`.
+
+## FX-1: Lottie layers
+
+New `lottie` candidate: the export bench plus `--lottie`, the 1 s test Lottie (`apps/desktop/src/bun/fixtures/lottie-square.json`) looping in a full-width 1080x1080 box over all 60 s. Each Lottie draw goes through Skottie into a scratch canvas, then `drawImage`, because Skottie ignores the context's opacity, transform and clip. The 30-frame loop repeats, so the frame cache serves most frames (a single run logged 173 graphics draws); a long non-looping Lottie would redraw every frame and cost more. i7-8700, GTX 1080. Recorded 2026-12-18. Output as printed:
+
+```text
+bench: comparing lottie with draft, export, blur, graded, captioned, up to 10 runs, seed 1
+**lottie is 129–157% higher on renderMs than draft (sure). lottie is 13–22% higher on renderMs than export (sure). lottie is 8.2–18% higher on renderMs than blur (sure). lottie is 8.9–14% lower on renderMs than graded (sure). lottie is 13–18% higher on renderMs than captioned (sure).**
+
+🟢 = lottie better · ⚪ = about even · 🔴 = lottie worse · ❔ = not sure. "67% less" means lottie needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | lottie | vs draft | vs export | vs blur | vs graded | vs captioned |
+|---|---|---|---|---|---|---|
+| All items (tested) | 53 s | 🔴 **129–157% higher** | 🔴 **13–22% higher** | 🔴 **8.2–18% higher** | 🟢 **8.9–14% lower** (1.1–1.2x faster) | 🔴 **13–18% higher** |
+| timeline-60s-1080x1920 | 53 s | 🔴 **147% higher** (draft 22 s) | ⚪ about even (export 46 s) | ⚪ about even (blur 47 s) | ⚪ about even (graded 60 s) | ⚪ about even (captioned 46 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur | graded | captioned | lottie |
+|---|---|---|---|---|---|---|
+| Wall time | 22 s | 46 s | 48 s | 61 s | 47 s | 54 s |
+| CPU time | 106 s | 201 s | 205 s | 283 s | 203 s | 243 s |
+| Peak memory | 781 MB | 2,910 MB | 3,056 MB | 2,970 MB | 3,208 MB | 3,381 MB |
+
+vs draft: Stopped after 10 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+vs blur: Stopped after 10 of 10 runs.
+vs graded: Stopped after 10 of 10 runs.
+vs captioned: Stopped after 10 of 10 runs.
+6 runs re-done because the machine was busy.
+```
