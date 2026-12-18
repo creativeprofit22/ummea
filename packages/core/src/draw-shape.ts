@@ -1,0 +1,243 @@
+// Shape outlines, item masks and stroke maths for graphics layers.
+import { captionColour } from "./caption-style";
+import type { Canvas2D } from "./draw";
+import type { ReadonlyStylePreset } from "./style-preset";
+import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
+
+type Palette = ReadonlyStylePreset["colour"]["palette"];
+export type Box = { x: number; y: number; w: number; h: number };
+export type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
+export type BoxLayer = Exclude<GraphicsLayer, ShapeLayer>;
+
+export function layerBox(layer: BoxLayer, width: number, height: number): Box {
+  return {
+    x: (layer.box.xPermille * width) / 1000,
+    y: (layer.box.yPermille * height) / 1000,
+    w: (layer.box.widthPermille * width) / 1000,
+    h: (layer.box.heightPermille * height) / 1000,
+  };
+}
+
+// Shape angles: 0 = 12 o'clock, clockwise; canvas angles start at 3 o'clock.
+const toCanvasAngle = (deg: number) => ((deg - 90) * Math.PI) / 180;
+
+function regularPolygonPoints(
+  g: Extract<ShapeLayer["geometry"], { type: "regularPolygon" }>,
+  width: number,
+  height: number,
+): [number, number][] {
+  const cx = (g.centre[0] * width) / 1000;
+  const cy = (g.centre[1] * height) / 1000;
+  const r = (g.radius * height) / 1000;
+  return Array.from({ length: g.sides }, (_, i) => {
+    const a = toCanvasAngle((g.rotationDeg ?? 0) + (i * 360) / g.sides);
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+}
+
+const pixelPoints = (points: readonly (readonly [number, number])[], w: number, h: number) =>
+  points.map(([x, y]) => [(x * w) / 1000, (y * h) / 1000] as [number, number]);
+
+function shapePath(ctx: Canvas2D, g: ShapeLayer["geometry"], width: number, height: number) {
+  ctx.beginPath();
+  if (g.type === "ellipse" || g.type === "arc") {
+    const cx = (g.centre[0] * width) / 1000;
+    const cy = (g.centre[1] * height) / 1000;
+    if (g.type === "ellipse")
+      ctx.ellipse(
+        cx,
+        cy,
+        (g.rx * height) / 1000,
+        (g.ry * height) / 1000,
+        0,
+        -Math.PI / 2,
+        (3 * Math.PI) / 2,
+      );
+    else
+      ctx.arc(
+        cx,
+        cy,
+        (g.radius * height) / 1000,
+        toCanvasAngle(g.startDeg),
+        toCanvasAngle(g.endDeg),
+        g.endDeg < g.startDeg,
+      );
+    return;
+  }
+  const points =
+    g.type === "regularPolygon"
+      ? regularPolygonPoints(g, width, height)
+      : pixelPoints(g.points, width, height);
+  points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  if (g.type !== "line") ctx.closePath();
+}
+
+// The mask outline at `scale` (> 0) about its centre (the polygon's bounding-box centre). Scaled
+// here rather than with ctx.scale, which a 0 scale would break.
+function maskPath(ctx: Canvas2D, g: MaskGeometry, scale: number, width: number, height: number) {
+  if (g.type === "ellipse") {
+    const cx = (g.centre[0] * width) / 1000;
+    const cy = (g.centre[1] * height) / 1000;
+    const rx = (g.rx * height * scale) / 1000;
+    const ry = (g.ry * height * scale) / 1000;
+    ctx.moveTo(cx + rx, cy);
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
+    return;
+  }
+  const points =
+    g.type === "regularPolygon"
+      ? regularPolygonPoints({ ...g, radius: g.radius * scale }, width, height)
+      : pixelPoints(g.points, width, height);
+  let [cx, cy] = [0, 0];
+  if (g.type === "polygon") {
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  }
+  points.forEach(([x, y], i) => {
+    const [px, py] = g.type === "polygon" ? [cx + (x - cx) * scale, cy + (y - cy) * scale] : [x, y];
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+}
+
+// Layers live within -1..5 frames of the item's origin, so this rect stands in for "everything".
+const INVERT_REACH = 8;
+
+// Clips to the item's mask; false when the mask hides everything.
+export function clipToMask(
+  ctx: Canvas2D,
+  item: GraphicsItem,
+  t: Transform,
+  width: number,
+  height: number,
+) {
+  if (!item.mask) return true;
+  const scale = Math.max(0, t.maskScalePermille ?? 1000) / 1000;
+  if (scale === 0) return !!item.maskInvert;
+  ctx.beginPath();
+  if (item.maskInvert)
+    ctx.rect(
+      -INVERT_REACH * width,
+      -INVERT_REACH * height,
+      (2 * INVERT_REACH + 1) * width,
+      (2 * INVERT_REACH + 1) * height,
+    );
+  maskPath(ctx, item.mask, scale, width, height);
+  ctx.clip(item.maskInvert ? "evenodd" : "nonzero");
+  return true;
+}
+
+const pathLength = (points: readonly [number, number][], closed: boolean) => {
+  let sum = 0;
+  const n = closed ? points.length : points.length - 1;
+  for (let i = 0; i < n; i++) {
+    const [x0, y0] = points[i]!;
+    const [x1, y1] = points[(i + 1) % points.length]!;
+    sum += Math.hypot(x1 - x0, y1 - y0);
+  }
+  return sum;
+};
+
+// Pixel length of a shape's stroke path; ellipses use Ramanujan's fixed formula.
+export function shapeLength(g: ShapeLayer["geometry"], width: number, height: number): number {
+  if (g.type === "arc") {
+    const sweep = Math.abs(g.endDeg - g.startDeg) * (Math.PI / 180);
+    return ((g.radius * height) / 1000) * Math.min(sweep, 2 * Math.PI);
+  }
+  if (g.type === "ellipse") {
+    const a = (g.rx * height) / 1000;
+    const b = (g.ry * height) / 1000;
+    return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+  }
+  const points =
+    g.type === "regularPolygon"
+      ? regularPolygonPoints(g, width, height)
+      : pixelPoints(g.points, width, height);
+  return pathLength(points, g.type !== "line");
+}
+
+// A dash list showing only the first `visible` pixels of a `total`-long path, keeping the
+// shape's own dash pattern inside that span. Always even-length, so canvas never doubles it.
+export function trimDash(visible: number, total: number, own?: readonly number[]): number[] {
+  const pattern = own && own.some((d) => d > 0) ? (own.length % 2 ? [...own, ...own] : own) : [];
+  if (pattern.length === 0) return [visible, total];
+  const out: number[] = [];
+  let pos = 0;
+  for (let i = 0; ; i += 2) {
+    const dash = pattern[i % pattern.length]!;
+    const gap = pattern[(i + 1) % pattern.length]!;
+    if (pos + dash >= visible) return [...out, visible - pos, total];
+    out.push(dash);
+    pos += dash;
+    if (pos + gap >= visible) return [...out, gap + total];
+    out.push(gap);
+    pos += gap;
+  }
+}
+
+// Stroke width and dashes scale with frame height only, so shapes stay crisp at any output size.
+// draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
+export function drawShape(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  draw: number,
+  palette: Palette,
+): void {
+  const px = (permille: number) => (permille * height) / 1000;
+  ctx.save();
+  shapePath(ctx, layer.geometry, width, height);
+  if (layer.fill) {
+    ctx.fillStyle = captionColour(layer.fill, palette);
+    ctx.fill();
+  }
+  // Nothing drawn means no stroke at all: round caps would otherwise leave a dot.
+  if (draw > 0) {
+    ctx.strokeStyle = captionColour(layer.stroke, palette);
+    ctx.lineWidth = px(layer.strokeWidthPermille);
+    ctx.lineCap = layer.cap ?? "butt";
+    ctx.lineJoin = layer.join ?? "miter";
+    const dash = layer.dashPermille?.map(px);
+    const total = draw < 1000 ? shapeLength(layer.geometry, width, height) : 0;
+    if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
+    else if (dash) ctx.setLineDash(dash);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// A layer's pixel bounds: its box, or a shape's extent plus half its stroke (arcs count their full circle).
+export function layerBounds(
+  layer: GraphicsLayer,
+  width: number,
+  height: number,
+): { x: number; y: number; width: number; height: number } {
+  if (layer.kind !== "shape") {
+    const b = layerBox(layer, width, height);
+    return { x: b.x, y: b.y, width: b.w, height: b.h };
+  }
+  const g = layer.geometry;
+  const half = (layer.strokeWidthPermille * height) / 2000;
+  let l: number, t: number, r: number, b: number;
+  if (g.type === "ellipse" || g.type === "arc") {
+    const cx = (g.centre[0] * width) / 1000;
+    const cy = (g.centre[1] * height) / 1000;
+    const rx = ((g.type === "ellipse" ? g.rx : g.radius) * height) / 1000;
+    const ry = ((g.type === "ellipse" ? g.ry : g.radius) * height) / 1000;
+    [l, t, r, b] = [cx - rx, cy - ry, cx + rx, cy + ry];
+  } else {
+    const points =
+      g.type === "regularPolygon"
+        ? regularPolygonPoints(g, width, height)
+        : pixelPoints(g.points, width, height);
+    l = Math.min(...points.map((p) => p[0]));
+    t = Math.min(...points.map((p) => p[1]));
+    r = Math.max(...points.map((p) => p[0]));
+    b = Math.max(...points.map((p) => p[1]));
+  }
+  return { x: l - half, y: t - half, width: r - l + 2 * half, height: b - t + 2 * half };
+}

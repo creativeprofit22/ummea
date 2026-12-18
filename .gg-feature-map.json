@@ -184,6 +184,9 @@
         "packages/core/src/motion-presets.ts",
         "packages/core/src/keyframes.ts",
         "packages/core/src/draw.ts",
+        "packages/core/src/draw-shape.ts",
+        "packages/core/src/draw-text.ts",
+        "packages/core/src/draw-caption.ts",
         "packages/core/src/motion.fixtures.json",
         "apps/desktop/assets/fonts/"
       ],
