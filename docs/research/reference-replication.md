@@ -111,6 +111,17 @@ is found, wipes included (2.6, 17.9, 24.2, 53.8, 58.5). Missed: the one-step tra
 (for example 3-4 per step during the 30 s zoom). 36.4/36.9 and 46.3/46.7 each read as one change at
 4 fps. Brightness only: two plates of equal grey would also be missed.
 
+LOOK-14 re-measure (beat pass, cpu decode; cuts unchanged from LOOK-11): 19 beats, spacing median
+1.358 s (p10 0.7, p90 2.55): 1.375, 5.625, 6.125, 7.375, 8.375, 9.375, 10.625, 17.125, 20.375,
+29.625, 41.125, 44.125, 44.875, 47.875, 48.625, 50.125, 50.625, 53.125, 56.125 s. Hits on the listed
+draw-ons and morphs: 5 of 6 (5.7, 10, 30, 49, 56; 10 gets two, the network collapsing at 9.4 and
+the lattice folding at 10.6). Missed: 52.5 (the folding lines keep moving, so
+no blocks hold still first). False: 53.125, the leading edge of the 53.8 push wipe, just outside the
+0.75 s gap around its cut. The other 12 are unlisted moves, checked on frames: traces drawing in
+(1.4), hexagons drawing in (6.1-8.4), dot grid shift (17.1), polygons and arcs (20.4), map rings
+(41.1), words appearing (44.1, 44.9), maze lines (47.9), pivoting lines (50.1, 50.6). The 30-36 s
+zoom gives no beats.
+
 ## Gaps
 
 | Element                                | Kind              | What                                                                                                                           | Phase              |
@@ -129,7 +140,7 @@ is found, wipes included (2.6, 17.9, 24.2, 53.8, 58.5). Missed: the one-step tra
 | Graphics colours are literal hex       | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                           | closed by GFX-1    |
 | draft_look misses small accents        | quality shortfall | Six share-sorted swatches dropped small vivid accents; pink now kept, lime (a spread gradient) still missed                    | closed by LOOK-12  |
 | draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage   | no phase yet       |
-| Cut count on wipe-based edits          | quality shortfall | Wipes and dissolves now found: 12 shots (median 4.2 s), was 5; same-plate draw-ons and morphs (about 8) are still missed       | partial (LOOK-11)  |
+| Cut count on wipe-based edits          | quality shortfall | 12 shots (median 4.2 s), was 5; draw-ons and morphs are reported as beats, not cuts: 5 of 6 found, 52.5 s morph missed         | closed by LOOK-14  |
 | Soft edges on moved or scaled graphics | quality shortfall | Sliding plates and scaled-up glyphs export with blurred edges (circle wipes, push wipes)                                       | closed by RENDER-4 |
 | Export time with many keyed graphics   | quality shortfall | Video 3 (59 s, about 70 graphics items, most keyframed) took 330 s to export, against about 10 s for the 7 s sting             | no phase yet       |
 

@@ -8,6 +8,7 @@ import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import {
   accentSwatches,
   diffStyle,
+  findBeats,
   findGradual,
   kmeansLab,
   lookDraft,
@@ -232,6 +233,8 @@ describe("extra accents", () => {
       cutsS: [],
       shotsS: [4],
       shotS: { p10: 4, median: 4, p90: 4 },
+      beatsS: [],
+      beatS: { p10: 0, median: 0, p90: 0 },
       swatches: main,
       accents,
       grade: { meanL: 50, spreadL: 22, meanChroma: 20, tintA: 0, warmthB: 0 },
@@ -565,6 +568,8 @@ describe("lookDraft", () => {
     cutsS: [1.5, 3, 6],
     shotsS: [1.5, 1.5, 3, 4],
     shotS: { p10: 1.5, median: 2.25, p90: 3.7 },
+    beatsS: [],
+    beatS: { p10: 0, median: 0, p90: 0 },
     swatches: [
       sw("#101820", 0.5, [8, 0, -6]),
       sw("#f0f0f0", 0.2, [95, 0, 0]),
@@ -658,6 +663,17 @@ describe("lookDraft", () => {
     ]);
   });
 
+  test("beats add one note on their spacing and leave the style alone", () => {
+    const beats = {
+      ...measure,
+      beatsS: [0.6, 2.2, 4, 7.6],
+      beatS: { p10: 0.9, median: 1.65, p90: 1.75 },
+    };
+    const { style, notes } = lookDraft(beats);
+    expect(notes).toEqual(["new element about every 1.7 s inside shots (0.9-1.8 s, 4 beats)"]);
+    expect(style).toEqual(lookDraft(measure).style);
+  });
+
   test("diffStyle keeps only changed fields; mergeStyle layers over a saved style", () => {
     const draft = {
       pacing: { shotMinS: 1, shotDefaultS: 2 },
@@ -674,5 +690,66 @@ describe("lookDraft", () => {
       pacing: { shotMinS: 0.5, shotDefaultS: 2 },
       mix: { duckUnderVoDb: 9 },
     });
+  });
+});
+
+describe("animation beats", () => {
+  const RATE = 4;
+  type Pic = (x: number, y: number) => number[];
+  const frames = (seconds: number, at: (t: number) => Pic) => {
+    const n = Math.round(seconds * RATE);
+    const out = new Uint8Array(n * 64 * 64 * 3);
+    for (let f = 0; f < n; f++) {
+      const pic = at(f / RATE);
+      for (let y = 0; y < 64; y++)
+        for (let x = 0; x < 64; x++) out.set(pic(x, y), ((f * 64 + y) * 64 + x) * 3);
+    }
+    return out;
+  };
+  const plate =
+    (base: number): Pic =>
+    (x, y) => {
+      const v = base + (((x >> 3) * 7 + (y >> 3) * 13) % 5) * 12 - 24;
+      return [v, v, v + 10];
+    };
+  const wide = (x: number, y: number) => {
+    const v = 128 + 90 * Math.sin(x / 9) * Math.cos(y / 11);
+    return [v, v * 0.8, 255 - v].map(Math.round);
+  };
+  const near = (got: number[], want: number[]) => {
+    expect(got).toHaveLength(want.length);
+    want.forEach((w, i) => expect(Math.abs(got[i]! - w)).toBeLessThan(0.3));
+  };
+
+  // Still plate, a stroke drawing on 2-3 s, a hold, a square appearing at 5 s, a hold to 7 s.
+  const bg = plate(70);
+  const drawOn = frames(7, (t) => (x, y) => {
+    if (y >= 16 && y < 32 && t >= 2 && x < Math.min(1, t - 2) * 64) return [240, 230, 220];
+    if (t >= 5 && x >= 40 && x < 56 && y >= 40 && y < 56) return [220, 60, 60];
+    return bg(x, y);
+  });
+
+  test("a stroke drawing on and a shape appearing give two beats", () => {
+    near(findBeats(drawOn, RATE, []), [2, 5]);
+  });
+
+  test("two runs give identical beats", () => {
+    expect(findBeats(drawOn, RATE, [])).toEqual(findBeats(drawOn, RATE, []));
+  });
+
+  test("a steady slow pan or zoom gives none", () => {
+    const pan = frames(10, (t) => (x, y) => wide(x + t * 4, y));
+    expect(findBeats(pan, RATE, [])).toEqual([]);
+    const zoom = frames(10, (t) => (x, y) => {
+      const s = 1 + 0.04 * t;
+      return wide(40 + (x - 32) / s, 30 + (y - 32) / s);
+    });
+    expect(findBeats(zoom, RATE, [])).toEqual([]);
+  });
+
+  test("a hard cut is not also a beat", () => {
+    const other = plate(170);
+    const cut = frames(6, (t) => (t < 3 ? bg : other));
+    expect(findBeats(cut, RATE, [3])).toEqual([]);
   });
 });

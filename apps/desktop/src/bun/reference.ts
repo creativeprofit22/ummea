@@ -7,7 +7,7 @@ import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 4;
+export const REFERENCE_VERSION = 5;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -55,6 +55,20 @@ const SHIFTS = [
   [0, -SHIFT],
 ] as const;
 const INNER = FRAME_SIDE - 2 * SHIFT;
+// Animation beats inside shots (LOOK-14): a finer grey block grid so thin strokes register, grey-level
+// steps that count as still or moving, how long a block must hold still, how many blocks must start at
+// once, the not-still share before (already busy) and at the onset (whole-frame zoom or pan) that rule a
+// beat out, and the gaps around cuts and between beats.
+const BEAT_GRID = 16;
+const BEAT_CELLS = BEAT_GRID * BEAT_GRID;
+const BEAT_STILL = 1;
+const BEAT_MOVE = 3;
+const BEAT_HOLD_S = 0.5;
+const BEAT_MIN_BLOCKS = 16;
+const BEAT_MAX_BUSY = 0.25;
+const BEAT_MAX_AREA = 0.6;
+const BEAT_CUT_PAD_S = 0.75;
+const BEAT_MERGE_S = 0.5;
 
 export type Lab = [number, number, number];
 export type Swatch = { hex: string; share: number; lab: Lab };
@@ -72,6 +86,9 @@ export type ReferenceMeasure = {
   cutsS: number[];
   shotsS: number[];
   shotS: ShotStats;
+  // Moments inside a shot where something new starts moving; spacing is time since the shot start or last beat.
+  beatsS: number[];
+  beatS: ShotStats;
   swatches: Swatch[];
   // 0-2 small vivid colours far from every swatch, by share.
   accents: Swatch[];
@@ -565,6 +582,63 @@ export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): num
   return found.sort((a, b) => a - b);
 }
 
+// Animation beats (seconds): steps where blocks that held still for BEAT_HOLD_S start moving together,
+// in a local area while most of the frame was not already moving (a pan or zoom moves most blocks a little). Onsets in a run merge into the first.
+export function findBeats(rgb: Uint8Array, rate: number, cuts: number[]): number[] {
+  const frames = Math.floor(rgb.length / FRAME_BYTES);
+  const px = FRAME_SIDE * FRAME_SIDE;
+  const side = FRAME_SIDE / BEAT_GRID;
+  const means = new Float32Array(frames * BEAT_CELLS);
+  for (let f = 0; f < frames; f++) {
+    for (let p = 0; p < px; p++) {
+      const i = (f * px + p) * 3;
+      const cell =
+        Math.floor(p / FRAME_SIDE / side) * BEAT_GRID + Math.floor((p % FRAME_SIDE) / side);
+      means[f * BEAT_CELLS + cell]! += 0.299 * rgb[i]! + 0.587 * rgb[i + 1]! + 0.114 * rgb[i + 2]!;
+    }
+    for (let c = 0; c < BEAT_CELLS; c++) means[f * BEAT_CELLS + c]! /= side * side;
+  }
+  const hold = Math.max(1, Math.ceil(BEAT_HOLD_S * rate));
+  const stillRun = new Int32Array(BEAT_CELLS);
+  const out: number[] = [];
+  let busyBefore = 1;
+  let lastOnset = -Infinity;
+  for (let f = 0; f + 1 < frames; f++) {
+    let moving = 0;
+    let active = 0;
+    let onsets = 0;
+    for (let c = 0; c < BEAT_CELLS; c++) {
+      const d = Math.abs(means[(f + 1) * BEAT_CELLS + c]! - means[f * BEAT_CELLS + c]!);
+      if (d > BEAT_MOVE) {
+        moving++;
+        if (stillRun[c]! >= hold) onsets++;
+        stillRun[c] = 0;
+      } else if (d <= BEAT_STILL) stillRun[c]!++;
+      if (d > BEAT_STILL) active++;
+    }
+    const t = (f + 0.5) / rate;
+    if (
+      onsets >= BEAT_MIN_BLOCKS &&
+      busyBefore < BEAT_MAX_BUSY &&
+      moving / BEAT_CELLS < BEAT_MAX_AREA &&
+      !cuts.some((c) => Math.abs(c - t) < BEAT_CUT_PAD_S)
+    ) {
+      if (t - lastOnset >= BEAT_MERGE_S) out.push(round(t, 3));
+      lastOnset = t;
+    }
+    busyBefore = active / BEAT_CELLS;
+  }
+  return out;
+}
+
+// Per beat, seconds since the start of its shot or the beat before it in the same shot.
+export function beatSpacing(beats: number[], cuts: number[]): number[] {
+  return beats.map((t, i) => {
+    const shotStart = cuts.filter((c) => c <= t).at(-1) ?? 0;
+    return round(t - Math.max(shotStart, i > 0 ? beats[i - 1]! : 0), 3);
+  });
+}
+
 export const sampleRate = (durationS: number) =>
   Math.min(MAX_RATE, MAX_FRAMES / Math.max(durationS, 0.001));
 
@@ -672,6 +746,7 @@ async function measureOnce(
     const hard = mergeCuts(parseMetadataCuts(stderr), durationS);
     const cutsS = mergeCuts([...hard, ...findGradual(rgb, rate, hard)], durationS);
     const shotsS = shotLengths(cutsS, round(durationS, 3));
+    const beatsS = findBeats(rgb, rate, cutsS);
     const pixels = samplePixels(rgb);
     const swatches = kmeansLab(pixels);
     return {
@@ -679,6 +754,8 @@ async function measureOnce(
       cutsS,
       shotsS,
       shotS: shotStats(shotsS),
+      beatsS,
+      beatS: shotStats(beatSpacing(beatsS, cutsS)),
       swatches,
       accents: accentSwatches(pixels, swatches),
       grade: gradeHints(pixels),
@@ -768,6 +845,13 @@ export function lookDraft(measure: ReferenceMeasure): {
   if (missing.length > 0) notes.push(`palette keeps current ${missing.join(", ")}`);
   const entrance = { high: "slam", medium: "pop", calm: "tiltIn" } as const;
   style.motion = { entrance: entrance[measure.energy.level] };
+  if (measure.beatsS.length > 0) {
+    const { p10, median, p90 } = measure.beatS;
+    const n = measure.beatsS.length;
+    notes.push(
+      `new element about every ${round(median, 1)} s inside shots (${round(p10, 1)}-${round(p90, 1)} s, ${n} beat${n === 1 ? "" : "s"})`,
+    );
+  }
   return { style, notes };
 }
 

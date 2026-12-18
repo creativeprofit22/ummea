@@ -144,6 +144,7 @@ function compare(cpu: ReferenceMeasure, cuda: ReferenceMeasure): string[] {
 }
 const show = (d: Decode, m: ReferenceMeasure) => {
   console.log(`${d}: ${m.cutsS.length} cuts [${m.cutsS.join(", ")}]`);
+  console.log(`${d}: ${m.beatsS.length} beats [${m.beatsS.join(", ")}]`);
   console.log(`${d}: swatches ${m.swatches.map((s) => `${s.hex} ${s.share}`).join(", ")}`);
   console.log(`${d}: energy ${m.energy.level} (meanDiff ${m.energy.meanDiff})`);
 };
