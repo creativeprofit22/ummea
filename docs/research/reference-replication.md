@@ -1,14 +1,15 @@
-# Reference replication (LOOK-8)
+# Reference replication (LOOK-8, LOOK-10)
 
 Three user-supplied references, rebuilt in ummea on 2026-12-17 with `draft_look` plus existing
 tools (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a
-scratch script with no model. Exports and side-by-side frames are in git-ignored
-`.gg/runs/look-8/<video>/` (`compare.png`: reference top row, rebuild bottom row). No new engine
-features were built; everything missing is a gap below.
+scratch script with no model (video 3 on 2026-12-17 under LOOK-10). Exports and side-by-side
+frames are in git-ignored `.gg/runs/look-8/<video>/` and `.gg/runs/look-10/template/`
+(`compare.png`: reference above rebuild). No new engine features were built; everything missing
+is a gap below.
 
 Plainly: the rebuilds match **timing, cut structure, palette and layout**, and look clearly
-worse everywhere the reference relies on art (illustration, 3D, particles, textured type). They
-are animatics of the references, not replicas.
+worse everywhere the reference relies on art (illustration, 3D, particles, textured type) or on
+thin strokes (all of video 3). They are animatics of the references, not replicas.
 
 ## 1. LoL Esports sting (`mxs5l5uw-m2-res_1080p_8_.mp4`, 1920x1080, 7.0 s): rebuilt
 
@@ -60,40 +61,70 @@ steps, exported in under 3 s.
 | Logo, store badges           | partial | Rect and text stand-ins.                                     |
 | Music                        | missing | No audio placed.                                             |
 
-## 3. Motion-graphics template (`mxs5l5v2-redvid_io_aep_001___murilo.mp4`, 1920x1080, 59.4 s): deferred
+## 3. Motion-graphics template (`mxs5l5v2-redvid_io_aep_001___murilo.mp4`, 1920x1080, 59.4 s): rebuilt
 
-Size check: continuous line-drawn shape animation for 59 s (circuit traces, hexagon icon network,
-wireframe cube, orbit rings with dotted strokes, line-hatched world map, circle wipes). Nearly every
-element needs a feature ummea lacks, and building it here would not fit next to the other two.
-Drafted as **LOOK-10** (pending approval) with the full breakdown. draft_look: 5 shots only
-(wipes are not hard cuts), energy calm, bg #1d1941, ink #e3e7f9, accent #fa495b, accent2 #04b4d6.
--14.3 LUFS, LRA 9.8 LU. Expected gaps are in the table below, to be confirmed by LOOK-10.
+Breakdown: about 20 scenes (median about 2.6 s) on four flat plates (light #e4e8f9, navy #1c1941,
+cyan #00b5d7, red #fb485a), all thin line art with draw-on: circuit traces into a cyan tile icon
+(0-2.6 s); chevron push wipe to navy (2.6); hexagon icon network (5.7-10); iso lattice folding into
+a rotating wireframe cube (10-13.3); tile icon (13.3); cyan dot grid (15.7); downward wipe to
+floating outline polygons and dotted arcs (17.9); cyan circle wipe to dashed orbit rings (24.2);
+ring of red dots (28.1); orbit system zooming out to a ring cluster (30-36.4); line-hatched world map
+with red arcs (36.9); "See", "my", "work at", "murilo.me" at the ends of red lines in a wide heavy
+geometric sans (41.8); navy circle shrinking on red (46.3); rounded circuit maze (46.7); pivoting
+lines folding into a hexagon (49); push wipe to the tile icon (53.8); end card "DOWNLOAD THIS
+PROJECT FOR FREE / MURILO.ME/AEP001" in wide caps inside rings (56); circle wipe back to the start
+frame (58.5). Smooth eased motion, nothing slams. Music, -14.3 LUFS, LRA 9.8 LU. draft_look:
+5 shots (median 14.2 s), calm, bg #1d1941, ink #e3e7f9, accent #fa495b, accent2 #04b4d6, motion
+tiltIn. Rebuild: about 70 graphics items, 8 undo steps, exported in 330 s (11,781 graphics draws).
+
+| Element                        | Result  | Note                                                                                      |
+| ------------------------------ | ------- | ----------------------------------------------------------------------------------------- |
+| Scene timing, order, plates    | matched | Times from 1 fps and 4 fps frames plus an FFmpeg scene pass; plates from `palette.mjs`.   |
+| Circuit traces, dot grid, maze | partial | Right-angle rect runs and square dots; no draw-on, no rounded corners, no dashes.         |
+| Diagonal lines (rays, pivots)  | partial | One item per line, turned by item rotation about the frame centre; works, but no draw-on. |
+| Orbiting dots                  | matched | Item rotation keyframes about the frame centre orbit a dot.                               |
+| Hexagon network                | missing | No hexagon glyph in the bundled fonts; vertex dots and flat edges read as scattered dots. |
+| Wireframe cube                 | missing | Two outlined □ glyphs turning; no 3D.                                                     |
+| Orbit rings, end-card rings    | partial | ○ glyphs; stroke thickens with size, so rings are heavy donuts, never dashed or dotted.   |
+| Floating polygons              | partial | △ □ ◇ ○ glyphs drift and turn; no pentagons, quads or ellipses, no dotted outlines.       |
+| World map                      | partial | Hand-placed hatch rows; crude blobs, not the line-art map.                                |
+| Circle wipes                   | partial | Scaled ● glyph; edge goes soft when scaled up and nothing masks the content inside.       |
+| Push and downward wipes        | partial | Plate slides by position keyframes; square edge, not the chevron; edges look soft.        |
+| Words on lines                 | partial | Layout and pop timing match; Archivo regular width, not the wide heavy face.              |
+| Music                          | missing | No audio placed.                                                                          |
+
+Looks worse where: every scene, because the reference is made of hairline and dotted strokes drawn
+on over time and the rebuild only has filled rects and font glyphs that appear whole. The rings and
+end card look clumsy (thick glyph rings crowd the text); the hexagon network and cube read as noise.
+Plates, timing and the text scene hold up best.
 
 ## Gaps
 
-| Element                               | Kind              | What                                                                                                                         | Phase        |
-| ------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Footage, illustrations, 3D objects    | missing asset     | Player footage, comic art, rock, tunnel, world-map line art                                                                  | no phase yet |
-| Brand fonts and logos                 | missing asset     | LoL wordmark face, WEBTOON logo, template's geometric sans                                                                   | no phase yet |
-| Music                                 | missing asset     | No music for any reference                                                                                                   | no phase yet |
-| Stroked shapes and draw-on            | missing feature   | Lines, circles, polygons, dotted strokes, trim-path reveal                                                                   | no phase yet |
-| Particles and organic effects         | missing feature   | Fire and dust sweep, ice, sparkles, lightning, shatter, smoke                                                                | no phase yet |
-| Texture and matte on type             | missing feature   | Footage or texture inside letters (ESPORTS smoke)                                                                            | no phase yet |
-| Graphics text weight, italic, outline | missing feature   | Text layers have no weight, italic or stroke (captions have weight)                                                          | no phase yet |
-| Layers bleeding off-frame             | missing feature   | Layer boxes stop at the frame edge (x, y >= 0)                                                                               | no phase yet |
-| Per-layer rotation and shadow         | missing feature   | Tilted collage cards need one item each; no drop shadow                                                                      | no phase yet |
-| Shape and glitch transitions          | missing feature   | Circle wipes, RGB glitch hit                                                                                                 | no phase yet |
-| 3D motion                             | missing feature   | Rotating wireframe cube, tunnel frame                                                                                        | no phase yet |
-| Graphics colours are literal hex      | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                         | no phase yet |
-| draft_look misses small accents       | quality shortfall | Six share-sorted swatches drop small vivid accents (WEBTOON pink, lime)                                                      | no phase yet |
-| draft_look grade on graphic videos    | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage | no phase yet |
-| Cut count on wipe-based edits         | quality shortfall | Scene detection gives 5 shots for the template, so its pacing draft is off                                                   | no phase yet |
-| Template replication itself           | deferred          | Third video                                                                                                                  | LOOK-10      |
+| Element                                | Kind              | What                                                                                                                           | Phase        |
+| -------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| Footage, illustrations, 3D objects     | missing asset     | Player footage, comic art, rock, tunnel, world-map line art (confirmed: hatch rows are a crude stand-in)                       | no phase yet |
+| Brand fonts and logos                  | missing asset     | LoL wordmark face, WEBTOON logo, template's wide geometric sans; bundled fonts have no hexagon glyph                           | no phase yet |
+| Music                                  | missing asset     | No music for any reference                                                                                                     | no phase yet |
+| Stroked shapes and draw-on             | missing feature   | Confirmed: hairline circles, polygons, arcs, dashed and dotted strokes, rounded corners, trim-path reveal; glyph rings thicken | no phase yet |
+| Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles, lightning, shatter, smoke                                                                  | no phase yet |
+| Texture and matte on type              | missing feature   | Footage or texture inside letters (ESPORTS smoke)                                                                              | no phase yet |
+| Graphics text weight, italic, outline  | missing feature   | Text layers have no weight, width, italic or stroke (captions have weight); template needs wide heavy type                     | no phase yet |
+| Layers bleeding off-frame              | missing feature   | Layer boxes stop at the frame edge (x, y >= 0); glyphs near the edge shrink to fit instead of cropping                         | no phase yet |
+| Per-layer rotation and shadow          | missing feature   | One item per tilted card or diagonal line; rotation pivots only on the frame centre; no drop shadow                            | no phase yet |
+| Shape and glitch transitions           | missing feature   | Masked wipes (circle, chevron), RGB glitch hit; a scaled ● glyph fakes a circle wipe but masks nothing                         | no phase yet |
+| 3D motion                              | missing feature   | Rotating wireframe cube (confirmed), tunnel frame                                                                              | no phase yet |
+| Graphics colours are literal hex       | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                           | no phase yet |
+| draft_look misses small accents        | quality shortfall | Six share-sorted swatches drop small vivid accents (WEBTOON pink, lime)                                                        | no phase yet |
+| draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage   | no phase yet |
+| Cut count on wipe-based edits          | quality shortfall | Confirmed: 5 shots (median 14.2 s) against about 20 scenes (median about 2.6 s); wipes and morphs are missed                   | no phase yet |
+| Soft edges on moved or scaled graphics | quality shortfall | Sliding plates and scaled-up glyphs export with blurred edges (circle wipes, push wipes)                                       | no phase yet |
+| Export time with many keyed graphics   | quality shortfall | Video 3 (59 s, about 70 graphics items, most keyframed) took 330 s to export, against about 10 s for the 7 s sting             | no phase yet |
 
 Top gaps, ranked by how much closer they would get the three rebuilds:
 
-1. Stroked shapes with draw-on (blocks most of video 3 and the bracket marks in video 1).
-2. Graphics text weight, italic and outline (every title card in videos 1 and 2).
+1. Stroked shapes with draw-on (blocks nearly all of video 3 and the bracket marks in video 1).
+2. Graphics text weight, width, italic and outline (every title card in all three videos).
 3. Palette-linked graphics colours (makes a draft_look actually restyle graphics).
 4. Particle and texture effects (fire sweep, smoke type, sparkles).
-5. Small-accent swatches in draft_look (pink and lime in video 2).
+5. Masked shape wipes (circle and chevron wipes carry most scene changes in video 3).
+6. Small-accent swatches in draft_look (pink and lime in video 2).
