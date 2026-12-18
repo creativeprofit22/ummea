@@ -47,19 +47,19 @@ draft_look: bg #1e4e4b, ink #ccc5b2, accent #2bc756, accent2 #1d8a59, surface #7
 saturation +0.39, temperature +0.38, tint -0.5, pacing 0.39 / 1.3 / 2.88 s. Rebuild: 11 undo
 steps, exported in under 3 s.
 
-| Element                      | Result  | Note                                                         |
-| ---------------------------- | ------- | ------------------------------------------------------------ |
-| Shot timing and order        | matched | Same 19 cuts.                                                |
-| Green and purple palette     | matched | From draft_look.                                             |
-| Pink and lime accents        | partial | Missed by draft_look; picked by eye with `eyes/palette.mjs`. |
-| Comic illustrations          | missing | Assets; flat palette panels stand in.                        |
-| Collage frames, tilted cards | partial | Flat rects only; no tilt, drop shadow or halftone.           |
-| Glitch hit                   | partial | Static RGB bars.                                             |
-| Title cards                  | partial | Right words and timing; regular weight, not heavy italic.    |
-| Outlined "NOW" repeats       | partial | Filled text; no outline stroke on graphics text.             |
-| Sparkles, lightning, shatter | missing | Effects.                                                     |
-| Logo, store badges           | partial | Rect and text stand-ins.                                     |
-| Music                        | missing | No audio placed.                                             |
+| Element                      | Result  | Note                                                           |
+| ---------------------------- | ------- | -------------------------------------------------------------- |
+| Shot timing and order        | matched | Same 19 cuts.                                                  |
+| Green and purple palette     | matched | From draft_look.                                               |
+| Pink and lime accents        | partial | Missed by draft_look; picked by eye with `eyes/palette.mjs`.   |
+| Comic illustrations          | missing | Assets; flat palette panels stand in.                          |
+| Collage frames, tilted cards | partial | Flat rects; tilt and drop shadow closed by GFX-3; no halftone. |
+| Glitch hit                   | partial | Static RGB bars.                                               |
+| Title cards                  | partial | Right words and timing; regular weight, not heavy italic.      |
+| Outlined "NOW" repeats       | partial | Filled text; no outline stroke on graphics text.               |
+| Sparkles, lightning, shatter | missing | Effects.                                                       |
+| Logo, store badges           | partial | Rect and text stand-ins.                                       |
+| Music                        | missing | No audio placed.                                               |
 
 ## 3. Motion-graphics template (`mxs5l5v2-redvid_io_aep_001___murilo.mp4`, 1920x1080, 59.4 s): rebuilt
 
@@ -109,8 +109,8 @@ Plates, timing and the text scene hold up best.
 | Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles, lightning, shatter, smoke                                                                  | no phase yet    |
 | Texture and matte on type              | missing feature   | Footage or texture inside letters (ESPORTS smoke)                                                                              | no phase yet    |
 | Graphics text weight, italic, outline  | missing feature   | Text layers have no weight, width, italic or stroke (captions have weight); template needs wide heavy type                     | closed by GFX-2 |
-| Layers bleeding off-frame              | missing feature   | Layer boxes stop at the frame edge (x, y >= 0); glyphs near the edge shrink to fit instead of cropping                         | no phase yet    |
-| Per-layer rotation and shadow          | missing feature   | One item per tilted card or diagonal line; rotation pivots only on the frame centre; no drop shadow                            | no phase yet    |
+| Layers bleeding off-frame              | missing feature   | Layer boxes stop at the frame edge (x, y >= 0); glyphs near the edge shrink to fit instead of cropping                         | closed by GFX-3 |
+| Per-layer rotation and shadow          | missing feature   | One item per tilted card or diagonal line; rotation pivots only on the frame centre; no drop shadow                            | closed by GFX-3 |
 | Shape and glitch transitions           | missing feature   | Masked wipes (circle, chevron), RGB glitch hit; a scaled ● glyph fakes a circle wipe but masks nothing                         | no phase yet    |
 | 3D motion                              | missing feature   | Rotating wireframe cube (confirmed), tunnel frame                                                                              | no phase yet    |
 | Graphics colours are literal hex       | quality shortfall | Text and rect colours don't follow the palette, so a new draft doesn't recolour them                                           | closed by GFX-1 |
