@@ -10,7 +10,7 @@ One name per idea, in code, docs, tool text and the agent's prompt. Types live i
 | Track          | A lane in a sequence: video, audio, caption or graphics (`Track`).                                                             |                   |
 | Item           | One thing placed on a track for a frame range: video, audio, image, caption, graphics or midi (`TimelineItem`).                | clip, segment     |
 | Item source    | What an item plays: an asset or another sequence (`itemSourceSchema`).                                                         |                   |
-| Graphics layer | A text or rect shape inside a graphics item (`GraphicsLayer`).                                                                 | layer for a track |
+| Graphics layer | A text, rect or stroked shape (line, polygon, regular polygon, ellipse, arc) inside a graphics item (`GraphicsLayer`).         | layer for a track |
 | Keyframe       | A property value at a frame offset from the item start, eased into the next key (`Keyframe`).                                  |                   |
 | Command        | One undoable timeline change (`Command`, `packages/core/src/command-schema.ts`).                                               |                   |
 | Journal        | The undo history: every command applied, by the user or the agent (`apps/desktop/src/bun/journal.ts`).                         | log               |
