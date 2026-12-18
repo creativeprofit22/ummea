@@ -108,7 +108,7 @@ Plates, timing and the text scene hold up best.
 | Stroked shapes and draw-on             | missing feature   | Confirmed: hairline circles, polygons, arcs, dashed and dotted strokes, rounded corners, trim-path reveal; glyph rings thicken | no phase yet    |
 | Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles, lightning, shatter, smoke                                                                  | no phase yet    |
 | Texture and matte on type              | missing feature   | Footage or texture inside letters (ESPORTS smoke)                                                                              | no phase yet    |
-| Graphics text weight, italic, outline  | missing feature   | Text layers have no weight, width, italic or stroke (captions have weight); template needs wide heavy type                     | no phase yet    |
+| Graphics text weight, italic, outline  | missing feature   | Text layers have no weight, width, italic or stroke (captions have weight); template needs wide heavy type                     | closed by GFX-2 |
 | Layers bleeding off-frame              | missing feature   | Layer boxes stop at the frame edge (x, y >= 0); glyphs near the edge shrink to fit instead of cropping                         | no phase yet    |
 | Per-layer rotation and shadow          | missing feature   | One item per tilted card or diagonal line; rotation pivots only on the frame centre; no drop shadow                            | no phase yet    |
 | Shape and glitch transitions           | missing feature   | Masked wipes (circle, chevron), RGB glitch hit; a scaled ● glyph fakes a circle wipe but masks nothing                         | no phase yet    |
@@ -119,6 +119,10 @@ Plates, timing and the text scene hold up best.
 | Cut count on wipe-based edits          | quality shortfall | Confirmed: 5 shots (median 14.2 s) against about 20 scenes (median about 2.6 s); wipes and morphs are missed                   | no phase yet    |
 | Soft edges on moved or scaled graphics | quality shortfall | Sliding plates and scaled-up glyphs export with blurred edges (circle wipes, push wipes)                                       | no phase yet    |
 | Export time with many keyed graphics   | quality shortfall | Video 3 (59 s, about 70 graphics items, most keyframed) took 330 s to export, against about 10 s for the 7 s sting             | no phase yet    |
+
+GFX-2 finding: `@napi-rs/canvas` drives Archivo's variable `wdth` axis from `fontStretch` (WIDE at
+900: 114.8 px normal, 136.7 px expanded), so no static wide instance is bundled. Setting `font`
+resets `fontStretch`, so it is set after; italic needs faces registered with descriptors.
 
 Top gaps, ranked by how much closer they would get the three rebuilds:
 
