@@ -7,7 +7,7 @@ import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 5;
+export const REFERENCE_VERSION = 6;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -645,11 +645,12 @@ export const sampleRate = (durationS: number) =>
 export type Decode = "cpu" | "cuda";
 
 // The small-frame branch shared with the measure tool's video pass (analyse.ts), so both find the same boundaries.
-export const framesFilter = (durationS: number) =>
-  `fps=${sampleRate(durationS).toFixed(6)},scale=${FRAME_SIDE}:${FRAME_SIDE}:flags=area,format=rgb24`;
+export const framesFilter = (durationS: number, afterFps = "") =>
+  `fps=${sampleRate(durationS).toFixed(6)},${afterFps}scale=${FRAME_SIDE}:${FRAME_SIDE}:flags=area,format=rgb24`;
 
 // One decode, two outputs: scene cuts logged on stderr, small RGB frames written to `frames`.
-// cuda decodes with NVDEC and shrinks to 320 wide on the GPU, so only small frames are downloaded.
+// cuda decodes with NVDEC; the cut branch shrinks to 320 wide on the GPU, the measure branch downloads
+// full frames only at the sample rate so its 64x64 frames match cpu byte for byte (beats flip on 1/255 shifts).
 export function referenceArgs(
   source: string,
   durationS: number,
@@ -657,11 +658,12 @@ export function referenceArgs(
   decode: Decode = "cpu",
 ): string[] {
   const gpu = decode === "cuda";
+  const download = "hwdownload,format=nv12,";
   const filter =
-    `[0:V:0]${gpu ? "scale_cuda=320:-2,hwdownload,format=nv12," : ""}split=2[a][b];` +
+    `[0:V:0]split=2[a][b];[a]${gpu ? `scale_cuda=320:-2,${download}` : ""}` +
     // Frame 0 always passes so a clip with no cuts still feeds the null output; mergeCuts drops it.
-    `[a]scale=160:-2,select='gt(scene\\,${SCENE_THRESHOLD})+eq(n\\,0)',metadata=print[c];` +
-    `[b]${framesFilter(durationS)}[d]`;
+    `scale=160:-2,select='gt(scene\\,${SCENE_THRESHOLD})+eq(n\\,0)',metadata=print[c];` +
+    `[b]${framesFilter(durationS, gpu ? download : "")}[d]`;
   return [
     ...(gpu ? ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] : []),
     "-i",

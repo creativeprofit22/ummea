@@ -362,6 +362,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
   let twoColour: string;
   let moving: string;
   let colourful: string;
+  let boxAppears: string;
   let cutsFirst: Awaited<ReturnType<typeof measure>>;
   let transitions: string;
 
@@ -392,7 +393,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
       ],
       { label: "fixture" },
     );
-    [cuts, twoColour, moving, colourful] = await Promise.all([
+    [cuts, twoColour, moving, colourful, boxAppears] = await Promise.all([
       clip("cuts.mp4", [
         `color=c=black:${size}:d=1`,
         `color=c=white:${size}:d=2`,
@@ -407,6 +408,10 @@ describe("reference measurements with the pinned FFmpeg", () => {
         "testsrc2=s=480x270:r=25:d=1",
         "smptebars=s=480x270:r=25:d=1",
         "mandelbrot=s=480x270:r=25,trim=duration=1",
+      ]),
+      // One animation beat: a box appears at 1.5 s on a still frame.
+      clip("box.mp4", [
+        "color=c=0x204060:s=480x270:r=25:d=3,drawbox=x=60:y=40:w=120:h=90:color=white:t=fill:enable='gte(t\\,1.5)'",
       ]),
     ]);
     await transitionsDone;
@@ -465,7 +470,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
   });
 
   // Runs only where NVDEC works (skipped in CI and without NVIDIA).
-  test.skipIf(!cudaWorks)("cuda decode gives the cpu cuts and swatches within ΔE76 5", async () => {
+  test.skipIf(!cudaWorks)("cuda decode gives the cpu cuts, swatches and beats", async () => {
     const plain = await measure(colourful, 3);
     const gpu = await measureReference(tools.ffmpeg, colourful, {
       durationS: 3,
@@ -474,7 +479,15 @@ describe("reference measurements with the pinned FFmpeg", () => {
     });
     expect(gpu.decode).toBe("cuda");
     expect(gpu.measure.cutsS).toHaveLength(plain.cutsS.length);
-    expect(worstPair(plain.swatches, gpu.measure.swatches)).toBeLessThan(5);
+    // Sampled frames match cpu byte for byte, so everything but the hard cuts is identical.
+    const { beatsS, beatS, swatches, accents, grade, energy } = plain;
+    expect(gpu.measure).toMatchObject({ beatsS, beatS, swatches, accents, grade, energy });
+    const opts = { durationS: 3, tmpDir: dir };
+    const box = await measureReference(tools.ffmpeg, boxAppears, { ...opts, decode: "cpu" });
+    const boxGpu = await measureReference(tools.ffmpeg, boxAppears, { ...opts, decode: "cuda" });
+    expect(boxGpu.decode).toBe("cuda");
+    expect(box.measure.beatsS).toHaveLength(1);
+    expect(boxGpu.measure.beatsS).toEqual(box.measure.beatsS);
   });
 });
 
@@ -492,15 +505,21 @@ test("k-means handles no pixels, a single centre and tied shares", () => {
   ]);
 });
 
-test("cuda args decode with NVDEC and shrink on the GPU before the split", () => {
+test("cuda args shrink the cut branch on the GPU and download sampled frames at full size", () => {
   const cpu = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb");
   const cuda = referenceArgs(join(tmpdir(), "in.mp4"), 10, "f.rgb", "cuda");
   expect(cpu).not.toContain("-hwaccel");
   expect(cuda.slice(0, 4)).toEqual(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
   expect(cuda.indexOf("-i")).toBe(4);
-  const gpuChain = "[0:V:0]scale_cuda=320:-2,hwdownload,format=nv12,split=2";
-  expect(cuda.slice(4)).toEqual(cpu.map((a) => a.replace("[0:V:0]split=2", gpuChain)));
-  expect(cuda[cuda.indexOf("-filter_complex") + 1]).toStartWith(`${gpuChain}[a][b];`);
+  const download = "hwdownload,format=nv12,";
+  const toGpu = (a: string) =>
+    a
+      .replace("[a]scale=160", `[a]scale_cuda=320:-2,${download}scale=160`)
+      .replace(/(\[b\]fps=[\d.]+,)/, `$1${download}`);
+  expect(cuda.slice(4)).toEqual(cpu.map(toGpu));
+  const graph = cuda[cuda.indexOf("-filter_complex") + 1]!;
+  expect(graph).toStartWith(`[0:V:0]split=2[a][b];[a]scale_cuda=320:-2,${download}`);
+  expect(graph).toContain(`[b]fps=4.000000,${download}scale=64:64:flags=area`);
 });
 
 test("a failed cuda run retries once on the cpu and cuda stays off for the launch", async () => {

@@ -122,6 +122,13 @@ no blocks hold still first). False: 53.125, the leading edge of the 53.8 push wi
 (41.1), words appearing (44.1, 44.9), maze lines (47.9), pivoting lines (50.1, 50.6). The 30-36 s
 zoom gives no beats.
 
+LOOK-14 on cuda (the app's Windows path): the old chain (GPU bicubic shrink to 320 wide before the
+64x64 area scale) gave 18 beats with 7 moved, added or lost (1.625, 9.125, 19.625, 49.125, 51.375 in;
+1.375, 7.375, 9.375, 41.125, 47.875, 48.625 out), because beats flip on sub-grey-level frame changes: even an
+exact CPU 2x area halving first drops 47.875. Fix (REFERENCE_VERSION 6): the measure branch now downloads
+full frames only at the 4 fps sample rate, so its frames match cpu byte for byte; cuda gives the same 19
+beats, swatches and energy. Only hard cuts still come from the 320-wide GPU shrink.
+
 ## Gaps
 
 | Element                                | Kind              | What                                                                                                                           | Phase              |

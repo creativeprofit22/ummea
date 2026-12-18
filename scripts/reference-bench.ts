@@ -3,7 +3,8 @@
 // detection and small frames, then Lab k-means, grade hints and energy), or with --ffmpeg the
 // FFmpeg pass alone. Prints BENCH referenceMs=. --decode auto (default) takes the app's path (cuda on
 // Windows, cpu retry on failure); cpu and cuda force one path; cuda-full decodes with NVDEC and
-// downloads full frames; --compare runs cpu, cuda and cuda-full once and checks each agrees with cpu.
+// downloads full frames; --compare runs cpu, cuda and cuda-full once and checks each agrees with cpu
+// (cuts, swatches, beats, energy).
 // --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
 // --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
@@ -15,6 +16,7 @@ import {
   measureReference,
   referenceArgs,
   referenceDecode,
+  sampleRate,
   type ReferenceMeasure,
 } from "../apps/desktop/src/bun/reference";
 
@@ -138,6 +140,14 @@ function compare(cpu: ReferenceMeasure, cuda: ReferenceMeasure): string[] {
     const nearest = Math.min(...cuda.swatches.map((t) => deltaE76(s.lab, t.lab)));
     if (!(nearest < 5)) misses.push(`swatch ${s.hex} nearest ΔE76 ${nearest.toFixed(2)}`);
   }
+  // Beats paired within one sample step.
+  const step = 1 / sampleRate(DURATION_S);
+  if (cpu.beatsS.length !== cuda.beatsS.length)
+    misses.push(`beat count ${cpu.beatsS.length} vs ${cuda.beatsS.length}`);
+  else
+    cpu.beatsS.forEach((b, i) => {
+      if (Math.abs(b - cuda.beatsS[i]!) > step) misses.push(`beat ${b} vs ${cuda.beatsS[i]}`);
+    });
   if (cpu.energy.level !== cuda.energy.level)
     misses.push(`energy ${cpu.energy.level} vs ${cuda.energy.level}`);
   return misses;

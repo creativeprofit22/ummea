@@ -1023,3 +1023,28 @@ Stopped after 10 of 10 runs.
 ```
 
 The tested gap to the FFmpeg pass went from 4.2–9.6% to 5.2–11%; the ranges overlap, so the beat pass costs little next to the decode.
+
+## LOOK-14: cuda beats match cpu
+
+The cuda chain made different beats from cpu on the LOOK-14 template (18 against 19, 7 moved, added or lost; docs/research/reference-replication.md). Now the cut branch still shrinks to 320 wide on the GPU, but the measure branch downloads full frames after `fps` (4 fps here), so its 64x64 frames match cpu byte for byte. `bun scripts/reference-bench.ts --compare` now also pairs beats (same count, each within one sample step) and ends `compare cuda: match` and `compare cuda-full: match` (11 beats each). `reference-decode.json` with cpu and cuda only (scratch copy), i7-8700, GTX 1080, pinned FFmpeg 8.1.2. Recorded 2026-12-18. Output as printed:
+
+```text
+bench: comparing cuda with cpu, up to 10 runs, seed 1
+**cuda and cpu score the same on referenceMs: any difference is under 15% (sure).**
+
+| Item | cuda | vs cpu |
+|---|---|---|
+| All items (tested) | 2.71 s | ⚪ about even |
+| reference-60s-1920x1080 | 2.71 s | ⚪ about even (cpu 2.68 s) |
+
+| Reading | cpu | cuda |
+|---|---|---|
+| Wall time | 2.82 s | 2.83 s |
+| CPU time | 22 s | 2.57 s |
+| Peak memory | 191 MB | 241 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```
+
+cuda loses its 4.5–17% wall-time lead (MEDIA-5) but keeps the CPU-time win (2.57 s against 22 s), so it stays the Windows default.
