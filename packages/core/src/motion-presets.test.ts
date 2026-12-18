@@ -636,6 +636,38 @@ describe("wipes", () => {
     ).toThrow("need different masks on one item");
   });
 
+  test("an exit wipe with a different mask than the kept entrance wipe fails loudly", () => {
+    const p = project([graphic(60)]);
+    const first = applyCommands(
+      p,
+      motionPresetCommands(p.sequences[0]!, id(40), { entrance: "circleWipe" }, style),
+    ).project;
+    expect(() =>
+      motionPresetCommands(first.sequences[0]!, id(40), { exit: "chevronWipe" }, style),
+    ).toThrow("other wipe uses a different mask");
+    // Clearing the entrance in the same call lets the new mask through.
+    const ok = motionPresetCommands(
+      first.sequences[0]!,
+      id(40),
+      { entrance: "circleWipe", exit: "circleWipe" },
+      style,
+    );
+    expect(graphicsAt(applyCommands(first, ok).project).mask?.type).toBe("ellipse");
+  });
+
+  test("a wipe on an inverted mask clears the invert in the same list", () => {
+    const p = project([{ ...graphic(60), maskInvert: true } as TimelineItem]);
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(40),
+      { entrance: "circleWipe" },
+      style,
+    );
+    const next = graphicsAt(applyCommands(p, commands).project);
+    expect(next.maskInvert).toBeUndefined();
+    expect(pixels(next, 0).some((b) => b !== 0)).toBe(false);
+  });
+
   test("explicit wipes on a video item fail; from the style default they are skipped", () => {
     const p = project([clip(90)], "video");
     expect(() =>

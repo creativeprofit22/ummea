@@ -561,8 +561,31 @@ export function motionPresetCommands(
   const commands: Command[] = [];
   if (wipes.length > 0 && item.kind === "graphics") {
     const mask = wipeMask(wipes[0]!, presetMask(wipes[0]!)!, box, W, H);
-    if (JSON.stringify(item.mask) !== JSON.stringify(mask))
+    if (JSON.stringify(item.mask) !== JSON.stringify(mask)) {
+      // Mask keys this call keeps (the other window's wipe) would animate the new shape.
+      const kept = (item.keyframes ?? []).some(
+        (k) =>
+          k.property === "maskScalePermille" &&
+          !(presetMask(entrance) && k.frame <= inFrames) &&
+          !(presetMask(exit) && k.frame >= exitStart),
+      );
+      if (kept) {
+        throw new CommandError(
+          "invalid_command",
+          `This item's other wipe uses a different mask than ${wipes[0]}. Use the same wipe for both, or set that one to "none" first.`,
+        );
+      }
       commands.push({ type: "setProperty", target: "item", id: item.id, key: "mask", value: mask });
+    }
+    // A wipe always reveals the inside, so it clears an inverted mask in the same undo step.
+    if (item.maskInvert)
+      commands.push({
+        type: "setProperty",
+        target: "item",
+        id: item.id,
+        key: "maskInvert",
+        value: undefined,
+      });
   }
   const existing = item.keyframes ?? [];
   const restAt = (offset: number): Transform => {
