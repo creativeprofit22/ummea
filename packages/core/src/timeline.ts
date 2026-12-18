@@ -104,6 +104,8 @@ export const projectSchema = z
     id: z.uuid(),
     name,
     look: lookNameSchema.optional(),
+    // Preset overrides over the look; shape only here, style-preset.ts validates the values.
+    style: z.record(z.string(), z.unknown()).optional(),
     assets: z.array(assetSchema),
     sequences: z.array(sequenceSchema),
     activeSequenceId: z.uuid().nullable(),

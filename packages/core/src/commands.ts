@@ -11,6 +11,7 @@ import {
 import { rippleDelete } from "./command-ripple";
 import { commandSchema, type Command } from "./command-schema";
 import { splitItem, type Step } from "./command-split";
+import { projectStyle } from "./style-preset";
 import { hasTransitions, isPlayable, itemAssetId } from "./timeline-items";
 import { projectSchema, type Project, type TimelineItem, type Transition } from "./timeline";
 
@@ -227,6 +228,14 @@ export function applyCommands(
   const parsed = projectSchema.safeParse(draft);
   if (!parsed.success) {
     throw new CommandError("invalid_project", z.prettifyError(parsed.error));
+  }
+  // A bad style fails the edit here rather than the next render.
+  try {
+    projectStyle(parsed.data);
+  } catch (error) {
+    const message =
+      error instanceof z.ZodError ? z.prettifyError(error) : String((error as Error).message);
+    throw new CommandError("invalid_project", `style: ${message}`);
   }
   return { project: parsed.data, inverse };
 }

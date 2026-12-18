@@ -333,3 +333,22 @@ describe("looks", () => {
     expect(() => projectStyle({ look: "neon" })).toThrow('unknown look "neon"');
   });
 });
+
+describe("project style overrides", () => {
+  test("layer over the look and keep everything else", () => {
+    const style = projectStyle({
+      look: "punch",
+      style: { pacing: { shotDefaultS: 2 }, colour: { palette: { bg: "#102030" } } },
+    });
+    expect(style.pacing.shotDefaultS).toBe(2);
+    expect(style.colour.palette.bg).toBe("#102030");
+    expect(style.type.roles.display).toBe(lookPreset("punch").type.roles.display);
+  });
+
+  test("bad values and unknown keys are errors", () => {
+    expect(() => projectStyle({ style: { colour: { palette: { bg: "red" } } } })).toThrow(
+      "not a colour",
+    );
+    expect(() => projectStyle({ style: { sparkle: {} } })).toThrow("unknown style preset group");
+  });
+});

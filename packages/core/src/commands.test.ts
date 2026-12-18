@@ -118,6 +118,16 @@ const roundTrips: [string, Command][] = [
     "setProperty changes an item",
     { type: "setProperty", target: "item", id: CLIP, key: "gainMilliDecibels", value: -6_000 },
   ],
+  [
+    "setProperty sets the project style",
+    {
+      type: "setProperty",
+      target: "project",
+      id: id(99),
+      key: "style",
+      value: { pacing: { shotDefaultS: 2 } },
+    },
+  ],
 ];
 
 describe("applyCommand", () => {
@@ -211,6 +221,17 @@ describe("applyCommand", () => {
     [
       "invalid value",
       { type: "setProperty", target: "item", id: CLIP, key: "gainMilliDecibels", value: "loud" },
+      "invalid_project",
+    ],
+    [
+      "bad style value",
+      {
+        type: "setProperty",
+        target: "project",
+        id: id(99),
+        key: "style",
+        value: { colour: { palette: { bg: "red" } } },
+      },
       "invalid_project",
     ],
     [

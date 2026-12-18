@@ -336,8 +336,14 @@ export function lookPreset(name: string): StylePreset {
 }
 
 // The style a project renders with when nothing more specific is passed.
-export function projectStyle(project: { look?: string | undefined }): ReadonlyStylePreset {
-  return project.look === undefined ? DEFAULT_STYLE_PRESET : lookPreset(project.look);
+export function projectStyle(project: {
+  look?: string | undefined;
+  style?: Record<string, unknown> | undefined;
+}): ReadonlyStylePreset {
+  const base = project.look === undefined ? DEFAULT_STYLE_PRESET : lookPreset(project.look);
+  return project.style === undefined
+    ? base
+    : resolveStylePreset([project.style as StylePresetOverrides], base);
 }
 
 export type MotionBlur = { samples: number; shutter: number; start: "centred" | "frame" };
