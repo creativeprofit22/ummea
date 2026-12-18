@@ -508,6 +508,34 @@ describe("keyframes", () => {
       { path: [...media, 1, "keyframes", 0, "frame"], message: "Keyframe must be within the item" },
     ]);
   });
+
+  test("rejects drawPermille keys on video and caption items, not graphics", () => {
+    const draw = [
+      { property: "drawPermille", frame: 0, value: 0 },
+      { property: "drawPermille", frame: 20, value: 1_000 },
+    ];
+    const trackOf = (p: Loose, kind: string): number =>
+      p.sequences[0].tracks.findIndex((t: Loose) => t.kind === kind);
+    const message = "Only graphics items can key drawPermille (shape draw-on)";
+    const onVideo = mutate((p) => (p.sequences[0].tracks[0].items[0].keyframes = draw));
+    expect(issues(onVideo)).toEqual([
+      { path: [...media, 0, "keyframes", 0, "property"], message },
+      { path: [...media, 0, "keyframes", 1, "property"], message },
+    ]);
+    let captionTrack = -1;
+    const onCaption = mutate((p) => {
+      captionTrack = trackOf(p, "caption");
+      p.sequences[0].tracks[captionTrack].items[0].keyframes = draw;
+    });
+    expect(issues(onCaption)[0]).toEqual({
+      path: ["sequences", 0, "tracks", captionTrack, "items", 0, "keyframes", 0, "property"],
+      message,
+    });
+    const onGraphics = mutate((p) => {
+      p.sequences[0].tracks[trackOf(p, "graphics")].items[0].keyframes = draw;
+    });
+    expect(projectSchema.safeParse(onGraphics).success).toBe(true);
+  });
 });
 
 describe("sequenceEndFrame", () => {

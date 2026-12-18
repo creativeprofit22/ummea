@@ -114,6 +114,18 @@ function checkVisualKeyframes(
       }
     });
   }
+  if (item.kind !== "graphics") {
+    item.keyframes.forEach((key, i) => {
+      if (key.property === "drawPermille") {
+        ctx.issue("Only graphics items can key drawPermille (shape draw-on)", [
+          ...itemPath,
+          "keyframes",
+          i,
+          "property",
+        ]);
+      }
+    });
+  }
   checkKeyframes(item.keyframes, itemLength(item), [...itemPath, "keyframes"], ctx.issue);
 }
 
