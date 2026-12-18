@@ -23,7 +23,7 @@ export const assetSchema = z
     id: z.uuid(),
     name,
     path: z.string().min(1),
-    media: z.enum(["video", "audio", "image"]),
+    media: z.enum(["video", "audio", "image", "lottie"]),
     // Probed source length; when set, transitions check the tail handle against it.
     durationUs: z.int().positive().optional(),
   })
@@ -273,6 +273,18 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       cap: z.enum(["butt", "round", "square"]).optional(),
       join: z.enum(["miter", "round", "bevel"]).optional(),
       fill: colorSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("lottie"),
+      assetId: z.uuid(),
+      box: boxSchema,
+      // Lottie frame shown at the item start.
+      startFrame: nonNegativeInt.optional(),
+      speedPermille: int.min(1).max(10_000).optional(),
+      // Past the last frame: wrap when true, else hold the last frame.
+      loop: z.boolean().optional(),
     })
     .strict(),
 ]);

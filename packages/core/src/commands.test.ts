@@ -911,3 +911,37 @@ describe("assets", () => {
     ).toThrow(/cannot be set directly/);
   });
 });
+
+test("removeAsset refuses an asset a lottie layer uses", () => {
+  const FX = id(5);
+  const GFX = id(40);
+  const start = applyCommands(project(), [
+    { type: "addAsset", asset: { id: FX, name: "fx", path: "fx.json", media: "lottie" } },
+    {
+      type: "addTrack",
+      sequenceId: SEQ,
+      index: 3,
+      track: { id: id(23), kind: "graphics", items: [] },
+    },
+    {
+      type: "addItem",
+      sequenceId: SEQ,
+      trackId: id(23),
+      index: 0,
+      item: {
+        id: GFX,
+        kind: "graphics",
+        range: range(0, 30),
+        transform,
+        layers: [
+          {
+            kind: "lottie",
+            assetId: FX,
+            box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+          },
+        ],
+      },
+    },
+  ]).project;
+  expect(() => applyCommand(start, { type: "removeAsset", assetId: FX })).toThrow(GFX);
+});

@@ -43,13 +43,18 @@ function addAsset(draft: Project, command: Of<"addAsset">): Command[] {
   return [{ type: "removeAsset", assetId: command.asset.id }];
 }
 
+const usesAsset = (item: TimelineItem, assetId: string) =>
+  itemAssetId(item) === assetId ||
+  (item.kind === "graphics" &&
+    item.layers.some((l) => l.kind === "lottie" && l.assetId === assetId));
+
 function removeAsset(draft: Project, command: Of<"removeAsset">): Command[] {
   const index = draft.assets.findIndex((a) => a.id === command.assetId);
   if (index < 0) {
     throw new CommandError("unknown_asset", `Asset ${command.assetId} does not exist`);
   }
   const users = draft.sequences.flatMap((s) =>
-    s.tracks.flatMap((t) => t.items.filter((item) => itemAssetId(item) === command.assetId)),
+    s.tracks.flatMap((t) => t.items.filter((item) => usesAsset(item, command.assetId))),
   );
   if (users.length > 0) {
     throw new CommandError(

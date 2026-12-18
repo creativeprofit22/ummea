@@ -1091,8 +1091,9 @@ describe("video tools", () => {
     // export_video (27,502 measured, next 500 up), to 28,500 for LOOK-8's draft_look (28,174 measured),
     // to 31,000 for SHAPE-1's shape layers (30,587 measured), to 31,500 for GFX-2's text weight, width,
     // italic and outline (31,459 measured), to 32,500 for GFX-3's layer rotation and shadow (32,206
-    // measured), to 33,000 for GFX-4's shape masks and wipes (32,672 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(33_000);
+    // measured), to 33,000 for GFX-4's shape masks and wipes (32,672 measured), to 33,500 for FX-1's
+    // lottie layers (33,060 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(33_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

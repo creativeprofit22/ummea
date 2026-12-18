@@ -1,11 +1,14 @@
 // Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin.
-import { createCanvas } from "@napi-rs/canvas";
+import { createCanvas, LottieAnimation, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   captionLookFor,
   captionStateKey,
   drawGraphicsFrame,
+  lottieFrame,
   transformAt,
   type CaptionLook,
+  type LottieDrawer,
+  type LottieLayer,
   type MotionBlur,
   type OverlayItem,
   type ReadonlyStylePreset,
@@ -31,8 +34,23 @@ type TimedCaption = Extract<OverlayItem, { kind: "caption" }> & {
 const timedCaption = (i: OverlayItem): i is TimedCaption =>
   i.kind === "caption" && !!i.words?.length;
 
-// Equal keys draw equal pixels: keyed transforms and caption word state (highlight, eases).
-const keyOf = (shown: readonly OverlayItem[], frame: number, look: Readonly<CaptionLook>) =>
+// Scratch side cap, so a huge item scale can't allocate an unbounded canvas.
+const LOTTIE_MAX_SIDE = 4096;
+
+const lottieLayers = (i: OverlayItem): LottieLayer[] =>
+  i.kind === "graphics" ? i.layers.filter((l) => l.kind === "lottie") : [];
+
+// The Lottie frame a layer shows relFrame sequence frames into its item.
+type LottieAt = (layer: LottieLayer, relFrame: number) => number;
+
+// Equal keys draw equal pixels: keyed transforms, caption word state (highlight, eases) and
+// Lottie frames.
+const keyOf = (
+  shown: readonly OverlayItem[],
+  frame: number,
+  look: Readonly<CaptionLook>,
+  lottieAt: LottieAt,
+) =>
   shown
     .map((i) => {
       let key = i.keyframes?.length
@@ -40,6 +58,7 @@ const keyOf = (shown: readonly OverlayItem[], frame: number, look: Readonly<Capt
         : i.id;
       if (timedCaption(i))
         key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
+      for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
       return key;
     })
     .join(",");
@@ -56,6 +75,8 @@ export function graphicsFrames({
   signal,
   blur,
   style,
+  lottie = {},
+  fps,
 }: {
   items: readonly OverlayItem[];
   endFrame: number;
@@ -64,6 +85,9 @@ export function graphicsFrames({
   signal?: AbortSignal;
   blur: MotionBlur;
   style: ReadonlyStylePreset;
+  // Lottie file path by asset id, and the sequence rate it plays against.
+  lottie?: Readonly<Record<string, string>>;
+  fps?: number;
 }): FrameSource {
   const { type, layout, captionLook } = style;
   const palette = style.colour.palette;
@@ -71,6 +95,42 @@ export function graphicsFrames({
   const offsets = blur.samples > 1 ? blurOffsets(blur) : [];
   async function* frames() {
     const ctx = createCanvas(width, height).getContext("2d");
+    // One player per file per render; seekFrame makes each draw independent of the last.
+    const anims = new Map<string, LottieAnimation>();
+    const animFor = (assetId: string) => {
+      let anim = anims.get(assetId);
+      if (anim) return anim;
+      const path = lottie[assetId];
+      if (path === undefined) throw new Error(`No Lottie file for asset ${assetId}`);
+      anim = LottieAnimation.loadFromFile(path);
+      anims.set(assetId, anim);
+      return anim;
+    };
+    const lottieAt: LottieAt = (layer, relFrame) => {
+      if (fps === undefined) throw new Error("Lottie layers need the sequence fps");
+      const anim = animFor(layer.assetId);
+      return lottieFrame(layer, relFrame, fps, anim.fps, anim.frames);
+    };
+    // Skottie ignores the context's alpha, transform and clip, so it draws into a scratch canvas
+    // at on-screen resolution that drawImage then places like any other layer.
+    const scratch = createCanvas(1, 1);
+    const drawLottie: LottieDrawer = (c, layer, box, relFrame) => {
+      const anim = animFor(layer.assetId);
+      const ctx2 = c as SKRSContext2D;
+      const m = ctx2.getTransform();
+      const side = (n: number) => Math.min(LOTTIE_MAX_SIDE, Math.max(1, Math.ceil(n)));
+      const w = side(box.width * Math.hypot(m.a, m.b));
+      const h = side(box.height * Math.hypot(m.c, m.d));
+      if (scratch.width !== w || scratch.height !== h) {
+        scratch.width = w;
+        scratch.height = h;
+      }
+      const sctx = scratch.getContext("2d");
+      sctx.clearRect(0, 0, w, h);
+      anim.seekFrame(lottieAt(layer, relFrame));
+      anim.render(sctx, { x: 0, y: 0, width: w, height: h });
+      ctx2.drawImage(scratch, box.x, box.y, box.width, box.height);
+    };
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();
     let accA: Uint32Array | null = null;
@@ -89,6 +149,7 @@ export function graphicsFrames({
         layout,
         captionLook,
         palette,
+        drawLottie,
       );
       draws++;
       const data = ctx.getImageData(0, 0, width, height).data;
@@ -138,11 +199,13 @@ export function graphicsFrames({
         yield empty;
         continue;
       }
-      let key = keyOf(shown, frame, captionLook);
+      let key = keyOf(shown, frame, captionLook, lottieAt);
       let at = frame;
       let subKeys: string[] | null = null;
-      if (offsets.length > 0 && shown.some((i) => i.keyframes?.length || timedCaption(i))) {
-        const keys = offsets.map((o) => keyOf(shown, frame + o, captionLook));
+      const moving = (i: OverlayItem) =>
+        i.keyframes?.length || timedCaption(i) || lottieLayers(i).length > 0;
+      if (offsets.length > 0 && shown.some(moving)) {
+        const keys = offsets.map((o) => keyOf(shown, frame + o, captionLook, lottieAt));
         if (keys.every((k) => k === keys[0])) {
           // Still across the shutter: one plain draw, sharing the cache with unblurred frames.
           key = keys[0]!;

@@ -45,7 +45,7 @@ import type { Project, Sequence, TimelineItem, Track, Transition } from "./timel
 import { hasTransitions } from "./timeline-items";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 12;
+export const RENDER_RECIPE_VERSION = 13;
 
 export type RenderQuality = "draft" | "export";
 
@@ -87,6 +87,10 @@ export class RenderPlanError extends Error {
 type GraphicsInput = {
   endFrame: number;
   items: OverlayItem[];
+  // Lottie file path by asset id, for every lottie layer drawn.
+  lottie: Record<string, string>;
+  // Sequence frames per second, to map item frames to Lottie frames.
+  fps: number;
 };
 
 type ArgsOptions = {
@@ -158,6 +162,7 @@ type CollectedItems = {
   chains: string[];
   last: string;
   overlays: OverlayItem[];
+  lottie: Record<string, string>;
   audioSources: { trackId: string; source: AudioSource }[];
   stretchJobs: Omit<StretchJob, "sampleRate">[];
 };
@@ -179,6 +184,7 @@ type Links = {
 type Walk = {
   ctx: ItemContext;
   assetFor: AssetFor;
+  lottiePath: (assetId: string, itemId: string) => string;
   audible: (t: Track) => boolean;
   out: CollectedItems;
   media: ReadonlyMap<string, MediaInfo>;
@@ -234,7 +240,22 @@ function requireAssetId(item: ItemOf<"video" | "image" | "audio">): string {
 }
 
 function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
-  if (!isHidden(track)) walk.out.overlays.push(item);
+  if (isHidden(track)) return;
+  walk.out.overlays.push(item);
+  if (item.kind !== "graphics") return;
+  for (const layer of item.layers)
+    if (layer.kind === "lottie")
+      walk.out.lottie[layer.assetId] = walk.lottiePath(layer.assetId, item.id);
+}
+
+function lottieLookup(project: Project): Walk["lottiePath"] {
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
+  return (assetId, itemId) => {
+    const asset = assets.get(assetId);
+    if (asset?.media !== "lottie")
+      throw new RenderPlanError("missing_media", `item ${itemId}: no Lottie asset ${assetId}`);
+    return inputPath(asset.path);
+  };
 }
 
 const checkMidi: Collect<"midi"> = (walk, track, item) => {
@@ -465,12 +486,14 @@ function collectItems(
     chains: [`color=c=black:s=${W}x${H}:r=${rateText}:d=${dur}[base]`],
     last: "base",
     overlays: [],
+    lottie: {},
     audioSources: [],
     stretchJobs: [],
   };
   const walk: Walk = {
     ctx,
     assetFor: assetLookup(project, media),
+    lottiePath: lottieLookup(project),
     audible: audibility(sequence),
     out,
     media,
@@ -490,6 +513,8 @@ function collectItems(
 // The rawvideo stdin input the graphics are drawn into, overlaid on `last` as one layer.
 function graphicsInput(
   overlays: OverlayItem[],
+  lottie: Record<string, string>,
+  fps: number,
   index: number,
   W: number,
   H: number,
@@ -513,6 +538,8 @@ function graphicsInput(
     graphics: {
       endFrame: Math.max(...overlays.map((o) => o.range.out.value)),
       items: overlays,
+      lottie,
+      fps,
     },
     chains: lut
       ? [
@@ -549,7 +576,18 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   let graphics: GraphicsInput | null = null;
   if (overlays.length > 0) {
     const graphicsLut = options.grade?.graphics ? lut : null;
-    const g = graphicsInput(overlays, inputs.length, W, H, rateText, last, graphicsLut);
+    const fps = rate.numerator / rate.denominator;
+    const g = graphicsInput(
+      overlays,
+      collected.lottie,
+      fps,
+      inputs.length,
+      W,
+      H,
+      rateText,
+      last,
+      graphicsLut,
+    );
     inputs.push(g.input);
     graphics = g.graphics;
     chains.push(...g.chains);

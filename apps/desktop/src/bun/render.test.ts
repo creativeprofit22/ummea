@@ -21,6 +21,7 @@ import {
   sampleKeyframes,
   type Keyframe,
   type MotionBlur,
+  type OverlayItem,
   type Project,
   type Track,
 } from "@ummea/core";
@@ -902,5 +903,93 @@ describe("bundled fonts", () => {
           ?.styles.some((s) => s.style === "italic"),
       ).toBe(true);
     });
+  });
+});
+
+describe("lottie layers", () => {
+  const FX = id(70);
+  const lottie = { [FX]: resolve(import.meta.dir, "fixtures/lottie-square.json") };
+  const fxItem = (extra: object = {}): OverlayItem =>
+    ({
+      id: id(71),
+      kind: "graphics",
+      range: range(0, 60),
+      transform,
+      layers: [
+        {
+          kind: "lottie",
+          assetId: FX,
+          box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+        },
+      ],
+      ...extra,
+    }) as OverlayItem;
+  const draw = async (item: OverlayItem) => {
+    const source = graphicsFrames({
+      items: [item],
+      endFrame: 60,
+      width: 200,
+      height: 200,
+      blur: NO_MOTION_BLUR,
+      style: DEFAULT_STYLE_PRESET,
+      lottie,
+      fps: 30,
+    });
+    const frames: Uint8Array[] = [];
+    for await (const px of source.frames) frames.push(px.slice());
+    return { frames, draws: source.draws() };
+  };
+  // Covered columns on row 100 (the square's middle), as [first, last].
+  const span = (px: Uint8Array, minAlpha = 128): [number, number] | null => {
+    const xs = [];
+    for (let x = 0; x < 200; x++) if (px[(100 * 200 + x) * 4 + 3]! >= minAlpha) xs.push(x);
+    return xs.length ? [xs[0]!, xs.at(-1)!] : null;
+  };
+
+  test("the same frames render to identical pixels twice", async () => {
+    const a = await draw(fxItem());
+    const b = await draw(fxItem());
+    a.frames.forEach((px, i) => expect(Buffer.compare(px, b.frames[i]!)).toBe(0));
+  });
+
+  test("the test Lottie shows its square where its frame puts it", async () => {
+    const { frames } = await draw(fxItem());
+    // 100 px animation in a 200 px box: centre x = 2 * (10 + 80 * frame / 30).
+    for (const [frame, centre] of [
+      [0, 20],
+      [6, 52],
+      [15, 100],
+    ] as const) {
+      const [l, r] = span(frames[frame]!)!;
+      expect(Math.abs((l + r + 1) / 2 - centre)).toBeLessThanOrEqual(1);
+      expect(r - l + 1).toBeWithin(39, 42);
+    }
+  });
+
+  test("a moving Lottie redraws every frame, then holds its last frame from the cache", async () => {
+    const { frames, draws } = await draw(fxItem());
+    expect(Buffer.compare(frames[5]!, frames[6]!)).not.toBe(0);
+    expect(Buffer.compare(frames[29]!, frames[59]!)).toBe(0);
+    expect(draws).toBe(30);
+  });
+
+  test("item opacity and mask apply to the Lottie", async () => {
+    const { frames } = await draw(
+      fxItem({
+        transform: { ...transform, opacityPermille: 500 },
+        mask: {
+          type: "polygon",
+          points: [
+            [0, 0],
+            [500, 0],
+            [500, 1000],
+            [0, 1000],
+          ],
+        },
+      }),
+    );
+    const alpha = frames[6]![(100 * 200 + 52) * 4 + 3]!;
+    expect(alpha).toBeWithin(120, 136);
+    expect(span(frames[25]!, 1)).toBeNull();
   });
 });

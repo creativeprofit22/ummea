@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { DEFAULT_STYLE_PRESET, drawGraphicsFrame, type OverlayItem } from "./index";
+import {
+  DEFAULT_STYLE_PRESET,
+  drawGraphicsFrame,
+  lottieFrame,
+  type LottieDrawer,
+  type OverlayItem,
+} from "./index";
 import { timelineItemSchema } from "./timeline";
 import type { CaptionItem, GraphicsItem } from "./timeline";
 
@@ -877,5 +883,47 @@ describe("shape masks", () => {
     expect(timelineItemSchema.safeParse({ ...white, mask: line }).success).toBe(false);
     const arc = { type: "arc", centre: [500, 500], radius: 100, startDeg: 0, endDeg: 90 };
     expect(timelineItemSchema.safeParse({ ...white, mask: arc }).success).toBe(false);
+  });
+});
+
+describe("lottie layers", () => {
+  const layer = {
+    kind: "lottie" as const,
+    assetId: "00000000-0000-4000-8000-000000000009",
+    box: { xPermille: 250, yPermille: 500, widthPermille: 500, heightPermille: 250 },
+  };
+  const fx: GraphicsItem = { ...item, range: { in: t(10), out: t(70) }, layers: [layer] };
+
+  test("lottieFrame maps sequence frames by fps ratio, offset and speed", () => {
+    expect(lottieFrame(layer, 15, 30, 60, 1000)).toBe(30);
+    expect(lottieFrame({ ...layer, startFrame: 7 }, 15, 30, 30, 1000)).toBe(22);
+    expect(lottieFrame({ ...layer, speedPermille: 500 }, 15, 30, 30, 1000)).toBe(7.5);
+    expect(lottieFrame(layer, 1, 30, 25, 1000)).toBe(0.833);
+  });
+
+  test("lottieFrame wraps when looping and holds the last frame otherwise", () => {
+    expect(lottieFrame({ ...layer, loop: true }, 35, 30, 30, 30)).toBe(5);
+    expect(lottieFrame(layer, 35, 30, 30, 30)).toBe(29);
+    expect(lottieFrame({ ...layer, loop: true, startFrame: 25 }, 10, 30, 30, 30)).toBe(5);
+  });
+
+  test("drawGraphicsFrame hands the drawer the pixel box and item-relative frame", () => {
+    const canvas = createCanvas(200, 100);
+    const calls: unknown[] = [];
+    const drawer: LottieDrawer = (_ctx, l, box, rel) => calls.push([l.assetId, box, rel]);
+    const s = DEFAULT_STYLE_PRESET;
+    const args = [s.type, s.layout, s.captionLook, s.colour.palette, drawer] as const;
+    drawGraphicsFrame(canvas.getContext("2d"), [fx], 200, 100, "Inter", 25, ...args);
+    drawGraphicsFrame(canvas.getContext("2d"), [fx], 200, 100, "Inter", undefined, ...args);
+    const box = { x: 50, y: 50, width: 100, height: 25 };
+    expect(calls).toEqual([
+      [layer.assetId, box, 15],
+      [layer.assetId, box, 0],
+    ]);
+  });
+
+  test("without a drawer a lottie layer draws nothing", () => {
+    const px = render(64, 36, [fx]);
+    for (let y = 0; y < 36; y += 3) for (let x = 0; x < 64; x += 3) expect(px(x, y)[3]).toBe(0);
   });
 });

@@ -182,6 +182,33 @@ type Box = { x: number; y: number; w: number; h: number };
 
 type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
 type BoxLayer = Exclude<GraphicsLayer, ShapeLayer>;
+export type LottieLayer = Extract<GraphicsLayer, { kind: "lottie" }>;
+type StyledLayer = Exclude<BoxLayer, LottieLayer>;
+
+// Draws a lottie layer into box (pixels) at relFrame sequence frames after its item's start.
+// Injected by the host so core stays free of any canvas package.
+export type LottieDrawer = (
+  ctx: Canvas2D,
+  layer: LottieLayer,
+  box: { x: number; y: number; width: number; height: number },
+  relFrame: number,
+) => void;
+
+// The Lottie frame shown relFrames sequence frames into the item; rounded to 1/1000 frame so
+// cache keys and the drawn frame agree.
+export function lottieFrame(
+  layer: LottieLayer,
+  relFrames: number,
+  sequenceFps: number,
+  lottieFps: number,
+  lottieFrames: number,
+): number {
+  const speed = (layer.speedPermille ?? 1000) / 1000;
+  const raw = (layer.startFrame ?? 0) + (relFrames / sequenceFps) * lottieFps * speed;
+  const total = Math.max(1, lottieFrames);
+  const f = layer.loop ? raw % total : Math.min(raw, total - 1);
+  return Math.round(Math.max(0, f) * 1000) / 1000;
+}
 
 function layerBox(layer: BoxLayer, width: number, height: number): Box {
   return {
@@ -530,12 +557,18 @@ function drawLayer(
   layout: LayoutStyle,
   draw: number,
   palette: Palette,
+  relFrame: number,
+  lottie: LottieDrawer | undefined,
 ): void {
   if (layer.kind === "shape") {
     drawShape(ctx, layer, width, height, draw, palette);
     return;
   }
   const box = layerBox(layer, width, height);
+  if (layer.kind === "lottie") {
+    lottie?.(ctx, layer, { x: box.x, y: box.y, width: box.w, height: box.h }, relFrame);
+    return;
+  }
   const styled = !!layer.rotationMilliDegrees || layer.shadow !== undefined;
   if (styled) {
     ctx.save();
@@ -556,7 +589,7 @@ function drawLayer(
 // Canvas shadow offsets ignore the transform: a tilted card's shadow still falls straight down.
 function pivotAndShadow(
   ctx: Canvas2D,
-  layer: BoxLayer,
+  layer: StyledLayer,
   box: Box,
   height: number,
   palette: Palette,
@@ -778,6 +811,7 @@ export function drawGraphicsFrame(
   layout: ReadonlyStylePreset["layout"] = DEFAULT_STYLE_PRESET.layout,
   captionLook: Readonly<CaptionLook> = DEFAULT_STYLE_PRESET.captionLook,
   palette: Palette = DEFAULT_STYLE_PRESET.colour.palette,
+  lottie?: LottieDrawer,
 ): void {
   ctx.clearRect(0, 0, width, height);
   for (const item of items) {
@@ -789,8 +823,9 @@ export function drawGraphicsFrame(
       drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
     else if (clipToMask(ctx, item, t, width, height)) {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
+      const relFrame = frame === undefined ? 0 : frame - item.range.in.value;
       for (const layer of item.layers)
-        drawLayer(ctx, layer, width, height, font, type, layout, draw, palette);
+        drawLayer(ctx, layer, width, height, font, type, layout, draw, palette, relFrame, lottie);
     }
     ctx.restore();
   }

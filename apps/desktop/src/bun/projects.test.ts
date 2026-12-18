@@ -143,4 +143,31 @@ describe("project store", () => {
     });
     expect(result.failed).toEqual([{ path: clip, reason: "ffprobe said no" }]);
   });
+
+  test("a Lottie .json imports as a lottie asset without FFmpeg; other JSON fails", async () => {
+    const { project } = store.create("Lottie");
+    const fx = resolve(import.meta.dir, "fixtures/lottie-square.json");
+    const junk = join(dir, "junk.json");
+    writeFileSync(junk, '{"hello": 1}');
+    const probe = () => Promise.reject(new Error("probed"));
+    const result = await importMedia({
+      journal,
+      projectId: project.id,
+      paths: [fx, junk],
+      probe,
+      actor: "user",
+      log,
+    });
+    expect(result.added).toMatchObject([
+      {
+        name: "lottie-square.json",
+        media: "lottie",
+        durationUs: 1_000_000,
+        width: 100,
+        height: 100,
+      },
+    ]);
+    expect(result.failed).toEqual([{ path: junk, reason: "not a Lottie animation" }]);
+    expect(journal.load(project.id).project.assets[0]).toMatchObject({ media: "lottie" });
+  });
 });

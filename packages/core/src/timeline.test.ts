@@ -937,3 +937,49 @@ describe("graphics shape layers", () => {
     expect(projectSchema.safeParse(withShape(far)).success).toBe(false);
   });
 });
+
+describe("lottie layers", () => {
+  const FX = id(4);
+  const lottieLayer = {
+    kind: "lottie",
+    assetId: FX,
+    box: { xPermille: 0, yPermille: 0, widthPermille: 500, heightPermille: 500 },
+    startFrame: 5,
+    speedPermille: 1_500,
+    loop: true,
+  };
+  const withLottie = (assetId: string) =>
+    mutate((p) => {
+      p.assets.push({ id: FX, name: "sparkle", path: "sparkle.json", media: "lottie" });
+      p.sequences[0].tracks[4].items[0].layers.push({ ...lottieLayer, assetId });
+    });
+  const at = ["sequences", 0, "tracks", 4, "items", 0, "layers", 2, "assetId"];
+
+  test("a lottie asset and layer parse", () => {
+    const parsed = projectSchema.parse(withLottie(FX));
+    expect(parsed.assets.at(-1)!.media).toBe("lottie");
+    expect(parsed.sequences[0]!.tracks[4]!.items[0]).toMatchObject({
+      layers: [{}, {}, lottieLayer],
+    });
+  });
+
+  test("a lottie layer needs an existing lottie asset", () => {
+    expect(issues(withLottie(VIDEO_ASSET))).toEqual([
+      { path: at, message: "A lottie item cannot use a video asset" },
+    ]);
+    expect(issues(withLottie(id(500)))).toEqual([{ path: at, message: "Asset does not exist" }]);
+  });
+
+  test("video and image items refuse a lottie asset", () => {
+    const project = mutate((p) => {
+      p.assets.push({ id: FX, name: "sparkle", path: "sparkle.json", media: "lottie" });
+      p.sequences[0].tracks[0].items[1].assetId = FX;
+    });
+    expect(issues(project)).toEqual([
+      {
+        path: ["sequences", 0, "tracks", 0, "items", 1, "assetId"],
+        message: "A image item cannot use a lottie asset",
+      },
+    ]);
+  });
+});

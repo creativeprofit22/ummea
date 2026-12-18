@@ -1,6 +1,7 @@
 // Projects and media import over the journal; shared by the RPC handlers and the import_media tool.
 import { mkdirSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
+import { LottieAnimation } from "@napi-rs/canvas";
 import { inputPath, type MediaInfo, type Project } from "@ummea/core";
 import type { Log } from "./ffmpeg";
 import type { MediaImported, ProjectSummary } from "../shared/rpc-schema";
@@ -30,9 +31,32 @@ const samePath = (path: string) => {
   return process.platform === "win32" ? full.toLowerCase() : full;
 };
 
+// Skottie parses it; FFmpeg can't read Lottie, so .json never reaches the probe.
+function lottieAsset(path: string): ImportedAsset {
+  let anim: LottieAnimation;
+  try {
+    anim = LottieAnimation.loadFromFile(path);
+  } catch {
+    throw new Error("not a Lottie animation");
+  }
+  if (!(anim.frames > 0 && anim.fps > 0)) throw new Error("not a Lottie animation");
+  const asset: ImportedAsset = {
+    id: crypto.randomUUID(),
+    name: basename(path),
+    path,
+    media: "lottie",
+    width: anim.width,
+    height: anim.height,
+  };
+  const us = Math.round(anim.duration * 1_000_000);
+  if (us > 0) asset.durationUs = us;
+  return asset;
+}
+
 async function probeOne(path: string, probe: Probe): Promise<ImportedAsset> {
   inputPath(path);
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error("file not found");
+  if (extname(path).toLowerCase() === ".json") return lottieAsset(path);
   const info = await probe(path);
   const media: Asset["media"] = IMAGE_EXTENSIONS.has(extname(path).toLowerCase())
     ? "image"

@@ -1017,3 +1017,48 @@ describe("delivery frame", () => {
     expect(padded.videoFilter).not.toContain("crop=");
   });
 });
+
+describe("lottie layers", () => {
+  const FX = id(5);
+  const fx = (assetId: string): Track => ({
+    id: id(23),
+    kind: "graphics",
+    items: [
+      {
+        ...graphic,
+        layers: [
+          {
+            kind: "lottie",
+            assetId,
+            box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+          },
+        ],
+      } as TimelineItem,
+    ],
+  });
+  const withFx = (track: Track) => {
+    const p = project([track]);
+    p.assets.push({ id: FX, name: "fx", path: "C:/m/fx.json", media: "lottie" });
+    return compileRenderPlan({
+      project: p,
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+    });
+  };
+
+  test("the plan carries each lottie file and the sequence fps", () => {
+    expect(withFx(fx(FX)).graphics).toMatchObject({
+      endFrame: 30,
+      lottie: { [FX]: "C:/m/fx.json" },
+      fps: 30,
+    });
+  });
+
+  test("a lottie layer without a lottie asset is missing media", () => {
+    expect(codeOf(() => withFx(fx(id(500))))).toBe("missing_media");
+    expect(codeOf(() => withFx(fx(CLIP)))).toBe("missing_media");
+  });
+});

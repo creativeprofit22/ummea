@@ -139,6 +139,8 @@ async function encodeOnce(
         signal: options.signal,
         blur,
         style,
+        lottie: g.lottie,
+        fps: g.fps,
       })
     : null;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads, keyGainsDb }), {
