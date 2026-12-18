@@ -67,7 +67,7 @@ export const BUILDS: Record<FfmpegBuild, Build> = {
   },
 };
 
-export const TAR = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+const TAR = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
 // Empties staging and unpacks zip (or only the given members) into it with Windows tar.
 export function extractArchive(zip: string, staging: string, members: string[] = []): void {
