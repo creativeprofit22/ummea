@@ -174,6 +174,28 @@ export function drawGraphicsFrame(
   items: readonly OverlayItem[],
   width: number,
   height: number,
+  ...rest: DrawArgs
+): void {
+  ctx.clearRect(0, 0, width, height);
+  drawGraphicsItems(ctx, items, width, height, ...rest);
+}
+
+type DrawArgs = [
+  font?: string,
+  frame?: number,
+  type?: ReadonlyStylePreset["type"],
+  layout?: ReadonlyStylePreset["layout"],
+  captionLook?: Readonly<CaptionLook>,
+  palette?: Palette,
+  lottie?: LottieDrawer,
+];
+
+// drawGraphicsFrame without the clear: draws over what the canvas already holds.
+export function drawGraphicsItems(
+  ctx: Canvas2D,
+  items: readonly OverlayItem[],
+  width: number,
+  height: number,
   font = "Inter",
   frame?: number,
   type: ReadonlyStylePreset["type"] = DEFAULT_STYLE_PRESET.type,
@@ -182,7 +204,6 @@ export function drawGraphicsFrame(
   palette: Palette = DEFAULT_STYLE_PRESET.colour.palette,
   lottie?: LottieDrawer,
 ): void {
-  ctx.clearRect(0, 0, width, height);
   for (const item of items) {
     ctx.save();
     const base = item.kind === "caption" ? IDENTITY_TRANSFORM : item.transform;

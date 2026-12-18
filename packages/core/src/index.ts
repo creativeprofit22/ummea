@@ -48,7 +48,7 @@ export {
   settingsSchema,
 } from "./media";
 export type { LottieDrawer, LottieLayer, OverlayItem } from "./draw";
-export { captionLookFor, drawGraphicsFrame, lottieFrame } from "./draw";
+export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";
 export type { CaptionLook } from "./caption-style";
 export { captionStateKey } from "./caption-style";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
