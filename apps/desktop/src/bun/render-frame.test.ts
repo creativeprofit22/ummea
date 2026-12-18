@@ -419,3 +419,99 @@ test("a 16:9 clip exported at 9:16 crops around the focus point", async () => {
     choose.mockRestore();
   }
 }, 30_000);
+
+// RENDER-4: a full-frame red plate slides over navy at 32 px/frame (frames 0..5), then holds with
+// its edge at x=160. Edge width = row pixels strictly between 10% and 90% of the red step.
+describe("plate edges", () => {
+  const plate = (n: number, color: string): Track["items"][number] => ({
+    id: id(n),
+    kind: "graphics",
+    range: range(0, 12),
+    transform,
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 0, yPermille: 0, widthPermille: 1000, heightPermille: 1000 },
+        color,
+      },
+    ],
+  });
+  const slide = {
+    ...plate(71, "#fb485a"),
+    keyframes: [
+      { property: "positionXPermille" as const, frame: 0, value: -1000, easing: "linear" },
+      { property: "positionXPermille" as const, frame: 5, value: -500 },
+    ],
+  };
+  const p = projectSchema.parse(
+    project(
+      [
+        { id: id(24), kind: "graphics", items: [plate(70, "#1c1941")] },
+        { id: id(25), kind: "graphics", items: [slide] },
+      ],
+      320,
+      180,
+    ),
+  );
+  async function edgeWidth(path: string, frame: number): Promise<number> {
+    const rgb = await decodeRaw(
+      [
+        "-v",
+        "error",
+        "-i",
+        path,
+        "-vf",
+        `select=eq(n\\,${frame}),format=rgb24,crop=320:1:0:90`,
+      ].concat(["-frames:v", "1", "-f", "rawvideo", "-"]),
+    );
+    const red = Array.from({ length: 320 }, (_, x) => rgb[x * 3]!);
+    const lo = Math.min(...red);
+    const step = Math.max(...red) - lo;
+    return red.filter((r) => r > lo + step * 0.1 && r < lo + step * 0.9).length;
+  }
+  const widths: Record<string, number> = {};
+
+  beforeAll(async () => {
+    const choose = spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
+      encoder: "libx264",
+      build: DEFAULT_BUILD,
+      tools,
+      results: [],
+    });
+    try {
+      const exportWith = async (name: string, blurSamples: number) => {
+        const out = join(dir, `${name}.mp4`);
+        const style = resolveStylePreset({ motion: { blurSamples } });
+        await render(p, SEQ, { quality: "export", outPath: out, toolsDir, log, style });
+        return out;
+      };
+      const [blurOn, blurOff] = await Promise.all([
+        exportWith("plate-blur", DEFAULT_STYLE_PRESET.motion.blurSamples),
+        exportWith("plate-sharp", 1),
+      ]);
+      [widths.held, widths.movingBlurOn, widths.movingBlurOff, widths.heldBlurOff] =
+        await Promise.all([
+          edgeWidth(blurOn, 9),
+          edgeWidth(blurOn, 3),
+          edgeWidth(blurOff, 3),
+          edgeWidth(blurOff, 9),
+        ]);
+      console.log(`plate edge widths (px): ${JSON.stringify(widths)}`);
+    } finally {
+      choose.mockRestore();
+    }
+  }, 60_000);
+
+  test("a held plate edge is crisp", () => {
+    expect(widths.held).toBeLessThanOrEqual(2);
+    expect(widths.heldBlurOff).toBeLessThanOrEqual(2);
+  });
+
+  test("a moving edge is crisp with motion blur off", () => {
+    expect(widths.movingBlurOff).toBeLessThanOrEqual(2);
+  });
+
+  test("the default export motion blur smears a moving edge by about half its travel", () => {
+    expect(widths.movingBlurOn).toBeGreaterThanOrEqual(10);
+  });
+});

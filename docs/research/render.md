@@ -169,3 +169,11 @@ Save with /unbox2 learn.
 - Electrobun WebGPU on this GTX 1080 / Windows 10: the docs page `blackboard.sh/electrobun/docs/apis/webgpu` returned 404 on 2026-12-12, so this rests on the source code above.
 - NVENC with an FFmpeg build on n12.2 headers (test above).
 - Speed of CPU Skia export frames per second on this PC, measured with `/bench`.
+
+## RENDER-4: soft edges on moved and scaled graphics
+
+- Cause: the export motion blur, on by default. `DEFAULT_STYLE_PRESET.motion` is `blurSamples: 8`, `blurShutter: 0.5`, `blurStart: "centred"` (a 180° shutter), applied to `quality: "export"` only; drafts never blur, so stills and drafts look crisp.
+- A 180° shutter smears a moving edge by about half its travel per frame. A push wipe across 1920 px in 12 eased frames peaks well over 200 px/frame, so a 100+ px soft edge; a scaled-up ● glyph's edge grows the same way through its scale keys.
+- Measured (`render-frame.test.ts`, "plate edges": 320x180 libx264 export, red plate sliding over navy at 32 px/frame; width = pixels between 10% and 90% of the step): held edge 0 px, moving edge with `blurSamples: 1` 0 px, moving edge with the default blur 12 px.
+- Ruled out: yuv420 chroma subsampling, sub-pixel positions, a scale filter (graphics are drawn by Skia at output size, overlaid at 0,0) and x264 all stay within 2 px; they measured 0 px here.
+- Not a bug: no render change, no recipe bump. Hard-edged wipes set the project style `motion.blurSamples` to 1 (see `docs/craft/motion-and-graphics.md`). A per-item blur switch is a possible follow-up, not built.
