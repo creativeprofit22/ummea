@@ -291,6 +291,81 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("the agent drafts a look from a reference, applies it in one step with zero asks, and undo restores it", async () => {
+    const { journal, tools, call: direct } = setup({ referenceDecode: "cpu" });
+    const before = journal.load(PROJECT).project;
+    // Read-only and cached, so the scripted model can pass back exactly what the tool returns.
+    const first = await direct("draft_look", { path: clip });
+    expect(first.isError).toBeUndefined();
+    expect(first.images).toHaveLength(1);
+    const result = JSON.parse(first.content) as { draft: Record<string, unknown>; fonts: string[] };
+    expect(Object.keys(result.draft).length).toBeGreaterThan(0);
+    expect(result.fonts).toContain("Inter");
+    const asked: AskRequest[] = [];
+    const policy = createPolicy({
+      tools,
+      projectId: PROJECT,
+      roots: [dir],
+      ask: async (request) => {
+        asked.push(request);
+        return false;
+      },
+    });
+    const turn = (name: string, input: Record<string, unknown> = {}): FakeTurn => ({
+      tool: { name: `mcp__ummea__${name}`, input },
+    });
+    const outside = resolve(dir, "..", "outside.mp4");
+    const apply = {
+      type: "setProperty",
+      target: "project",
+      id: PROJECT,
+      key: "style",
+      value: result.draft,
+    };
+    const fake = createFakeClaudeCode([
+      turn("draft_look", { path: clip }),
+      turn("draft_look", { path: outside }),
+      turn("edit_timeline", { commands: [apply] }),
+      { text: "Applied the reference look, then undid it.", ...turn("undo") },
+    ]);
+    const run = await runAgent({
+      query: fake.query,
+      executable: "C:/fake/claude.exe",
+      env: {},
+      cwd: dir,
+      system: VIDEO_AGENT_PROMPT,
+      prompt: "Match this reference.",
+      tools,
+      policy,
+      model: "claude-sonnet-4-5",
+    });
+    const [drafted, refused, applied, undone] = fake.runs[0]!.toolResults;
+    expect(run.ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(drafted!.text).toBe(first.content);
+    expect(refused!.text).toContain(`Path not allowed: ${outside}`);
+    expect(applied!.isError).toBeFalsy();
+    expect(journal.history(PROJECT)).toHaveLength(1);
+    expect(undone!.text).toStartWith("Undid 1 step.");
+    expect(journal.load(PROJECT).project).toEqual(before);
+    journal.close();
+  }, 30_000);
+
+  test("draft_look on a file with no video says what to pass instead", async () => {
+    const { call, journal } = setup();
+    const { ffmpeg } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    const audio = join(dir, "tone.m4a");
+    await runFfmpeg(
+      ffmpeg,
+      ["-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-c:a", "aac", "-y", audio],
+      { label: "audio fixture" },
+    );
+    const result = await call("draft_look", { path: audio });
+    expect(result.isError).toBe(true);
+    expect(result.content).toBe(`${audio} has no video stream. Pass a video file.`);
+    journal.close();
+  }, 30_000);
+
   test("a cancelled call stops analysis instead of running on in the background", async () => {
     const { call, journal } = setup();
     const aborted = AbortSignal.abort();
@@ -323,6 +398,7 @@ describe("video tools", () => {
       analyse_music: "auto",
       measure: "auto",
       view_frames: "auto",
+      draft_look: "auto",
       import_media: "auto",
       edit_timeline: "auto",
       punch_in: "auto",
@@ -993,14 +1069,14 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(16);
+    expect(listed.map((tool) => tool.name)).toHaveLength(17);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
     // AUDIO-5's place_sounds and score_tones (25,654 measured, next 500 up), to 27,000 for PROJECT-1's
     // import_media and asset commands (26,785 measured; owner's calls), to 28,000 for DELIVER-1's
-    // export_video (27,502 measured, next 500 up).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(28_000);
+    // export_video (27,502 measured, next 500 up), to 28,500 for LOOK-8's draft_look (28,174 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(28_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

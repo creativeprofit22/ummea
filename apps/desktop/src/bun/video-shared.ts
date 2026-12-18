@@ -4,6 +4,7 @@ import type { ToolImage } from "@ummea/agent";
 import { itemAssetId, type Project, type ReadonlyStylePreset, type Sequence } from "@ummea/core";
 import { z } from "zod";
 import type { Runner } from "./analyse";
+import type { Decode } from "./reference";
 import type { Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import type { PartError } from "./media-cache";
@@ -24,6 +25,8 @@ export interface VideoToolsContext {
   readonly projectFolder?: string | null;
   // Test seam: replaces FFmpeg for frame grabs and analysis.
   readonly run?: Runner;
+  // Test seam: the reference decode path to try first (else the app picks).
+  readonly referenceDecode?: Decode;
 }
 
 export const uuid = z.uuid();

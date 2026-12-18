@@ -3,8 +3,8 @@
 Measured 2026-12-15 (AUDIO-5) by building the 13 video tools, calling the tool server's `tools/list`
 and taking `JSON.stringify` lengths in characters (names, descriptions and input schemas, as Claude
 Code receives them). These are sizes, not timings, so they don't go through `/bench`.
-`apps/desktop/src/bun/video-tools.test.ts` holds the ceilings (it now expects 16 tools): schemas at
-most 28,000 characters, prompt at most 6,000.
+`apps/desktop/src/bun/video-tools.test.ts` holds the ceilings (it now expects 17 tools): schemas at
+most 28,500 characters, prompt at most 6,000.
 
 ## Per request
 
@@ -37,6 +37,30 @@ This run compared the tree with itself. Output as printed:
 | tools | 14 | 14 |
 | promptChars | 3,998 | 3,998 |
 | toolListChars | 26,785 | 26,785 |
+```
+
+## Remeasure, LOOK-8 (2026-12-17)
+
+`draft_look` (one `path` field, 17 tools) took the tool list from 27,826 to 28,174, so the ceiling
+rose to 28,500; its prompt line took the prompt to 4,390. Compared with the tree itself. Output as
+printed:
+
+```
+**yours and base score the same on agentRequestChars: any difference is under 2% (sure).**
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 32,564 | ⚪ about even |
+| video-agent-request | 32,564 | ⚪ about even (base 32,564) |
+
+| Reading | base | yours |
+|---|---|---|
+| Wall time | 239 ms | 269 ms |
+| CPU time | 320 ms | 359 ms |
+| Peak memory | 67 MB | 67 MB |
+| tools | 17 | 17 |
+| promptChars | 4,390 | 4,390 |
+| toolListChars | 28,174 | 28,174 |
 ```
 
 ## Real-token run (AGENT-4)

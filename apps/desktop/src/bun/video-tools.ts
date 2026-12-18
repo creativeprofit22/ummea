@@ -4,8 +4,9 @@
 //
 // Descriptions, results and errors follow uimaxxxing methodology/11-microcopy.md "Agent-facing
 // text" (A1-A6): exact terms, limits once, errors name the fix, advice as notes.
-import { defineTool, type AgentTool } from "@ummea/agent";
+import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
+  BUNDLED_FONT_FAMILIES,
   DEFAULT_BUILD,
   projectStyle,
   framesToSeconds,
@@ -27,10 +28,11 @@ import { createMakeCaptionsTool } from "./caption-tools";
 import { createDraftRenderer } from "./draft-render";
 import { createEditTools } from "./edit-tools";
 import { createExportTool } from "./export-tools";
-import { createViewFramesTool } from "./frame-tools";
+import { createImageBudget, createViewFramesTool } from "./frame-tools";
 import { createSoundTools } from "./sound-tools";
 import { toolsFor } from "./ffmpeg";
-import { analyseMedia, type MediaAnalysis } from "./media-cache";
+import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
+import { diffStyle, lookDraft, mergeStyle } from "./reference";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
 import {
@@ -38,6 +40,7 @@ import {
   draftSource,
   fps,
   isPartError,
+  jpegImage,
   partReason,
   pickAsset,
   round2,
@@ -201,7 +204,59 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const readTranscript = createReadTranscriptTool(ctx, { analyse, load });
   const analyseMusic = createAnalyseMusicTool({ analyse, load });
-  const viewFrames = createViewFramesTool(ctx, { analyse, draft, load });
+  const budget = createImageBudget(ctx.maxImagesPerRun);
+  const viewFrames = createViewFramesTool(ctx, { analyse, draft, load, budget });
+
+  const REFERENCE_ERRORS: Record<string, string> = {
+    no_video: "has no video stream. Pass a video file.",
+    duration_unknown: "has no readable duration. Re-encode it or pass another file.",
+  };
+  const draftLook = defineTool({
+    name: "draft_look",
+    description:
+      "Read a reference video (absolute path) into a style draft: changed preset fields only, plus its contact sheet for type and caption choices. Advice; apply with edit_timeline setProperty project key style.",
+    parameters: z.object({ path: z.string().min(1) }),
+    effect: "read",
+    tier: "auto",
+    paths: ({ path }) => [path],
+    execute: ({ path }, { signal }) =>
+      guarded(async () => {
+        const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
+        const [measure, sheetResult] = await Promise.all([
+          readReference(path, {
+            tools,
+            cacheDir: ctx.cacheDir,
+            signal,
+            log: ctx.log,
+            ...(ctx.run ? { run: ctx.run } : {}),
+            ...(ctx.referenceDecode ? { decode: ctx.referenceDecode } : {}),
+          }).catch((error: Error) => {
+            const fix = REFERENCE_ERRORS[error.message];
+            throw fix ? new Error(`${path} ${fix}`) : error;
+          }),
+          analyse(path, ["contactSheet"], signal),
+        ]);
+        const { project } = load();
+        const { style, notes } = lookDraft(measure);
+        const changed = diffStyle(style, styleOf(project));
+        const sheet = sheetResult.contactSheet;
+        const images: ToolImage[] = [];
+        if (!sheet || isPartError(sheet)) notes.push(`no contact sheet (${partReason(sheet)})`);
+        else if (budget.reserve(1) === 0) notes.push("contact sheet skipped: image budget used");
+        else images.push(await jpegImage(sheet.path));
+        if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
+        const content = JSON.stringify({
+          shots: measure.shotsS.length,
+          shotS: measure.shotS,
+          energy: measure.energy.level,
+          // The full value for key style: the project's saved style with this draft on top.
+          draft: mergeStyle(project.style ?? {}, changed),
+          fonts: BUNDLED_FONT_FAMILIES,
+          notes,
+        });
+        return images.length ? { content, images } : content;
+      }),
+  });
   const soundTools = createSoundTools(ctx, { analyse, load });
 
   const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
@@ -274,6 +329,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     analyseMusic,
     measure,
     viewFrames,
+    draftLook,
     edits.importMediaTool,
     edits.editTimeline,
     edits.punchIn,

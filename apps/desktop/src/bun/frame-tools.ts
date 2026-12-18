@@ -26,6 +26,25 @@ const MAX_IMAGES_PER_CALL = 6;
 const MAX_IMAGES_PER_RUN = 20;
 const FRAME_EDGE = 768;
 
+// One image budget per run, shared by every tool that returns images.
+export function createImageBudget(limit: number = MAX_IMAGES_PER_RUN) {
+  let sent = 0;
+  return {
+    limit,
+    left: () => limit - sent,
+    // Reserve before awaiting so concurrent calls can't overspend; release what wasn't sent.
+    reserve: (n: number) => {
+      const take = Math.max(0, Math.min(n, limit - sent));
+      sent += take;
+      return take;
+    },
+    release: (n: number) => {
+      sent -= n;
+    },
+  };
+}
+export type ImageBudget = ReturnType<typeof createImageBudget>;
+
 // Integer region inside a WxH frame, at least 2 px a side (grabFrame's minimum); null if it starts outside.
 export function clampRegion(r: Region, width: number, height: number): Region | null {
   if (r.x >= width || r.y >= height) return null;
@@ -58,14 +77,14 @@ export interface ViewFramesDeps {
   ) => ReturnType<typeof analyseMedia>;
   readonly draft: ReturnType<typeof createDraftRenderer>;
   readonly load: () => { project: Project };
+  readonly budget: ImageBudget;
 }
 
 export function createViewFramesTool(
   ctx: VideoToolsContext,
-  { analyse, draft, load }: ViewFramesDeps,
+  { analyse, draft, load, budget }: ViewFramesDeps,
 ): AgentTool {
-  const imageLimit = ctx.maxImagesPerRun ?? MAX_IMAGES_PER_RUN;
-  let imagesSent = 0;
+  const imageLimit = budget.limit;
 
   async function grabAll(
     source: string,
@@ -202,14 +221,11 @@ export function createViewFramesTool(
     tier: "auto",
     execute: ({ source, region }, { signal }) =>
       guarded(async () => {
-        const left = imageLimit - imagesSent;
-        if (left <= 0)
+        if (budget.left() <= 0)
           return failed(
             `Image budget used (${imageLimit} per run). Use measure or read_transcript instead.`,
           );
-        // Reserve before awaiting so concurrent calls can't overspend the budget.
-        const take = Math.min(requested(source), left);
-        imagesSent += take;
+        const take = budget.reserve(requested(source));
         let refund = take;
         try {
           let view: View;
@@ -225,16 +241,16 @@ export function createViewFramesTool(
               break;
           }
           const { images, label, clamped } = view;
-          imagesSent -= take - images.length;
+          budget.release(take - images.length);
           refund = 0;
           const dropped = requested(source) > images.length;
-          const budget = `${imageLimit - imagesSent} images left this run`;
+          const left = `${budget.left()} images left this run`;
           return {
-            content: `${label}${region ? ", zoomed" : ""}${clamped ? " (region clamped to the frame)" : ""}. ${budget}${dropped ? "; the rest were over budget" : ""}.`,
+            content: `${label}${region ? ", zoomed" : ""}${clamped ? " (region clamped to the frame)" : ""}. ${left}${dropped ? "; the rest were over budget" : ""}.`,
             images,
           };
         } finally {
-          imagesSent -= refund;
+          budget.release(refund);
         }
       }),
   });

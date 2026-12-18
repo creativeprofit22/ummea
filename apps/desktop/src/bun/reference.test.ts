@@ -2,11 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DEFAULT_BUILD } from "@ummea/core";
+import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, resolveStylePreset } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import {
+  diffStyle,
   kmeansLab,
+  lookDraft,
+  mergeStyle,
   measureReference,
   mergeCuts,
   motionEnergy,
@@ -18,6 +21,7 @@ import {
   samplePixels,
   shotLengths,
   shotStats,
+  type ReferenceMeasure,
   type Lab,
   type Swatch,
 } from "./reference";
@@ -389,4 +393,88 @@ test("a cancelled cuda run is not retried", async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe("lookDraft", () => {
+  const sw = (hex: string, share: number, lab: [number, number, number]) => ({ hex, share, lab });
+  const measure: ReferenceMeasure = {
+    durationS: 10,
+    cutsS: [1.5, 3, 6],
+    shotsS: [1.5, 1.5, 3, 4],
+    shotS: { p10: 1.5, median: 2.25, p90: 3.7 },
+    swatches: [
+      sw("#101820", 0.5, [8, 0, -6]),
+      sw("#f0f0f0", 0.2, [95, 0, 0]),
+      sw("#ff3030", 0.1, [55, 70, 50]),
+      sw("#707070", 0.1, [47, 0, 0]),
+      sw("#203040", 0.05, [19, -2, -12]),
+      sw("#30c0ff", 0.05, [72, -20, -40]),
+    ],
+    grade: { meanL: 30, spreadL: 30, meanChroma: 40, tintA: 0, warmthB: -6 },
+    energy: { level: "high", meanDiff: 14 },
+  };
+
+  test("maps shots, swatches, grade and energy to preset fields", () => {
+    const { style, notes } = lookDraft(measure);
+    expect(style.pacing).toEqual({
+      shotMinS: 1.5,
+      shotDefaultS: 2.25,
+      shotMaxS: 3.7,
+      hookFirstCutS: 1.5,
+    });
+    expect(style.colour?.palette).toEqual({
+      bg: "#101820",
+      ink: "#f0f0f0",
+      accent: "#ff3030",
+      accent2: "#30c0ff",
+      surface: "#203040",
+      sub: "#707070",
+    });
+    expect(style.colour?.grade).toEqual({
+      exposure: -0.4,
+      contrast: 0.2,
+      saturation: 0.5,
+      temperature: -0.2,
+      tint: 0,
+    });
+    expect(style.motion).toEqual({ entrance: "slam" });
+    expect(notes).toEqual([]);
+    // The draft always resolves through the strict preset schema.
+    expect(() => resolveStylePreset(style)).not.toThrow();
+  });
+
+  test("few shots and few colours leave fields unchanged, with a note", () => {
+    const { style, notes } = lookDraft({
+      ...measure,
+      cutsS: [],
+      shotsS: [10],
+      swatches: [sw("#000000", 0.7, [0, 0, 0]), sw("#888888", 0.3, [57, 0, 0])],
+      energy: { level: "calm", meanDiff: 1 },
+    });
+    expect(style.pacing).toBeUndefined();
+    expect(style.colour?.palette).toEqual({ bg: "#000000", ink: "#888888" });
+    expect(style.motion).toEqual({ entrance: "tiltIn" });
+    expect(notes).toEqual([
+      "pacing unchanged: 1 shot(s) is too few to read",
+      "palette keeps current surface, sub, accent, accent2",
+    ]);
+  });
+
+  test("diffStyle keeps only changed fields; mergeStyle layers over a saved style", () => {
+    const draft = {
+      pacing: { shotMinS: 1, shotDefaultS: 2 },
+      motion: { entrance: "pop", exit: "none" },
+      colour: { palette: { bg: DEFAULT_STYLE_PRESET.colour.palette.bg } },
+    };
+    expect(diffStyle(draft, DEFAULT_STYLE_PRESET)).toEqual({ pacing: { shotDefaultS: 2 } });
+    expect(
+      mergeStyle(
+        { pacing: { shotMinS: 0.5 }, mix: { duckUnderVoDb: 9 } },
+        { pacing: { shotDefaultS: 2 } },
+      ),
+    ).toEqual({
+      pacing: { shotMinS: 0.5, shotDefaultS: 2 },
+      mix: { duckUnderVoDb: 9 },
+    });
+  });
 });
