@@ -62,7 +62,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
   const motionPreset = journaledTool(target, {
     name: "motion_preset",
     description:
-      'Key a named entrance and/or exit on a video, image, graphics or caption item, sized to its box, as one undo step. Video and image items keep full opacity (fades apply to graphics and captions only). Unset uses the style preset; "none" skips one (drawOn: graphics items with stroked shapes).',
+      'Key a named entrance and/or exit on a video, image, graphics or caption item, sized to its box, as one undo step. Video and image items keep full opacity (fades apply to graphics and captions only). Unset uses the style preset; "none" skips one (drawOn: graphics items with stroked shapes; circleWipe, chevronWipe: graphics items, set a mask).',
     parameters: z.object({
       sequenceId: uuid,
       itemId: uuid,

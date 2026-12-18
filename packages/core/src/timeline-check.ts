@@ -124,6 +124,14 @@ function checkVisualKeyframes(
           "property",
         ]);
       }
+      if (key.property === "maskScalePermille") {
+        ctx.issue("Only graphics items can key maskScalePermille (shape mask)", [
+          ...itemPath,
+          "keyframes",
+          i,
+          "property",
+        ]);
+      }
     });
   }
   checkKeyframes(item.keyframes, itemLength(item), [...itemPath, "keyframes"], ctx.issue);

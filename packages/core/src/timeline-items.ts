@@ -39,6 +39,8 @@ export const transformSchema = z
     opacityPermille: int.min(0).max(1_000),
     // Share of each shape stroke drawn (draw-on); absent = fully drawn. Only graphics items use it.
     drawPermille: int.min(0).max(1_000).optional(),
+    // Size of the graphics item's mask about its centre; absent = full size, 0 = nothing shown.
+    maskScalePermille: int.min(0).max(100_000).optional(),
   })
   .strict();
 
@@ -50,6 +52,7 @@ export const TRANSFORM_PROPERTIES = [
   "rotationMilliDegrees",
   "opacityPermille",
   "drawPermille",
+  "maskScalePermille",
 ] as const satisfies readonly (keyof Transform)[];
 
 // frame is an offset from the item start in sequence frames; easing eases into the next key.
@@ -167,30 +170,45 @@ const layerRotationSchema = int.min(-360_000).max(360_000);
 // Points are permille of frame width/height; lengths (radius, rx, ry) are permille of frame height.
 const pointSchema = z.tuple([int.min(-500).max(1_500), int.min(-500).max(1_500)]);
 const lengthSchema = z.number().positive().max(2_000);
+const lineGeometry = z
+  .object({ type: z.literal("line"), points: z.array(pointSchema).min(2).max(1_000) })
+  .strict();
+const polygonGeometry = z
+  .object({ type: z.literal("polygon"), points: z.array(pointSchema).min(3).max(1_000) })
+  .strict();
+const regularPolygonGeometry = z
+  .object({
+    type: z.literal("regularPolygon"),
+    centre: pointSchema,
+    radius: lengthSchema,
+    sides: int.min(3).max(64),
+    rotationDeg: z.number().min(-360).max(360).optional(),
+  })
+  .strict();
+const ellipseGeometry = z
+  .object({ type: z.literal("ellipse"), centre: pointSchema, rx: lengthSchema, ry: lengthSchema })
+  .strict();
+const arcGeometry = z
+  .object({
+    type: z.literal("arc"),
+    centre: pointSchema,
+    radius: lengthSchema,
+    startDeg: z.number().min(-720).max(720).describe("0 = 12 o'clock, clockwise"),
+    endDeg: z.number().min(-720).max(720),
+  })
+  .strict();
 const shapeGeometrySchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("line"), points: z.array(pointSchema).min(2).max(1_000) }).strict(),
-  z.object({ type: z.literal("polygon"), points: z.array(pointSchema).min(3).max(1_000) }).strict(),
-  z
-    .object({
-      type: z.literal("regularPolygon"),
-      centre: pointSchema,
-      radius: lengthSchema,
-      sides: int.min(3).max(64),
-      rotationDeg: z.number().min(-360).max(360).optional(),
-    })
-    .strict(),
-  z
-    .object({ type: z.literal("ellipse"), centre: pointSchema, rx: lengthSchema, ry: lengthSchema })
-    .strict(),
-  z
-    .object({
-      type: z.literal("arc"),
-      centre: pointSchema,
-      radius: lengthSchema,
-      startDeg: z.number().min(-720).max(720).describe("0 = 12 o'clock, clockwise"),
-      endDeg: z.number().min(-720).max(720),
-    })
-    .strict(),
+  lineGeometry,
+  polygonGeometry,
+  regularPolygonGeometry,
+  ellipseGeometry,
+  arcGeometry,
+]);
+// Closed shapes only: a mask needs an inside.
+const maskGeometrySchema = z.discriminatedUnion("type", [
+  polygonGeometry,
+  regularPolygonGeometry,
+  ellipseGeometry,
 ]);
 
 // CSS fontStretch keywords.
@@ -266,6 +284,10 @@ const graphicsItemSchema = z
     transform: transformSchema,
     layers: z.array(graphicsLayerSchema),
     keyframes: keyframesField,
+    // Clips every layer to this shape, scaled about its centre by transform.maskScalePermille.
+    mask: maskGeometrySchema.optional(),
+    // Shows only what lies outside the mask.
+    maskInvert: z.boolean().optional(),
   })
   .strict();
 
@@ -315,6 +337,7 @@ export type CaptionItem = z.infer<typeof captionItemSchema>;
 export type CaptionWord = z.infer<typeof captionWordSchema>;
 export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
 export type GraphicsItem = z.infer<typeof graphicsItemSchema>;
+export type MaskGeometry = z.infer<typeof maskGeometrySchema>;
 export type MidiItem = z.infer<typeof midiItemSchema>;
 export type TimelineItem = z.infer<typeof timelineItemSchema>;
 

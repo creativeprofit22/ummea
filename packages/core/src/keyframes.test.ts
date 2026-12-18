@@ -106,3 +106,18 @@ test("drawPermille keys interpolate; an unkeyed base without it stays without it
   const fadeOnly = transformAt({ range, transform: base, keyframes: fade() }, 15);
   expect("drawPermille" in fadeOnly).toBe(false);
 });
+
+test("maskScalePermille keys interpolate and default to full size", () => {
+  const range = { in: t(0) };
+  const keyframes: Keyframe[] = [
+    { property: "maskScalePermille", frame: 0, value: 0, easing: "linear" },
+    { property: "maskScalePermille", frame: 10, value: 1_000 },
+  ];
+  expect(IDENTITY_TRANSFORM.maskScalePermille).toBe(1_000);
+  const base = { ...IDENTITY_TRANSFORM };
+  delete (base as { maskScalePermille?: number }).maskScalePermille;
+  expect(transformAt({ range, transform: base, keyframes }, 5).maskScalePermille).toBe(500);
+  expect(
+    "maskScalePermille" in transformAt({ range, transform: base, keyframes: fade() }, 15),
+  ).toBe(false);
+});

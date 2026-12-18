@@ -8,7 +8,7 @@ import {
 } from "./caption-style";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
-import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
+import type { CaptionItem, GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
 import { typeSize } from "./type-scale";
 
 // The few Canvas 2D members used here; @napi-rs/canvas and the browser both satisfy it.
@@ -54,6 +54,8 @@ export interface Canvas2D {
     end: number,
   ): void;
   stroke(): void;
+  rect(x: number, y: number, width: number, height: number): void;
+  clip(fillRule?: "nonzero" | "evenodd"): void;
   setLineDash(segments: number[]): void;
   measureText(text: string): { width: number };
 }
@@ -242,6 +244,64 @@ function shapePath(ctx: Canvas2D, g: ShapeLayer["geometry"], width: number, heig
       : pixelPoints(g.points, width, height);
   points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   if (g.type !== "line") ctx.closePath();
+}
+
+// The mask outline at `scale` (> 0) about its centre (the polygon's bounding-box centre). Scaled
+// here rather than with ctx.scale, which a 0 scale would break.
+function maskPath(ctx: Canvas2D, g: MaskGeometry, scale: number, width: number, height: number) {
+  if (g.type === "ellipse") {
+    const cx = (g.centre[0] * width) / 1000;
+    const cy = (g.centre[1] * height) / 1000;
+    const rx = (g.rx * height * scale) / 1000;
+    const ry = (g.ry * height * scale) / 1000;
+    ctx.moveTo(cx + rx, cy);
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
+    return;
+  }
+  const points =
+    g.type === "regularPolygon"
+      ? regularPolygonPoints({ ...g, radius: g.radius * scale }, width, height)
+      : pixelPoints(g.points, width, height);
+  let [cx, cy] = [0, 0];
+  if (g.type === "polygon") {
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  }
+  points.forEach(([x, y], i) => {
+    const [px, py] = g.type === "polygon" ? [cx + (x - cx) * scale, cy + (y - cy) * scale] : [x, y];
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+}
+
+// Layers live within -1..5 frames of the item's origin, so this rect stands in for "everything".
+const INVERT_REACH = 8;
+
+// Clips to the item's mask; false when the mask hides everything.
+function clipToMask(
+  ctx: Canvas2D,
+  item: GraphicsItem,
+  t: Transform,
+  width: number,
+  height: number,
+) {
+  if (!item.mask) return true;
+  const scale = Math.max(0, t.maskScalePermille ?? 1000) / 1000;
+  if (scale === 0) return !!item.maskInvert;
+  ctx.beginPath();
+  if (item.maskInvert)
+    ctx.rect(
+      -INVERT_REACH * width,
+      -INVERT_REACH * height,
+      (2 * INVERT_REACH + 1) * width,
+      (2 * INVERT_REACH + 1) * height,
+    );
+  maskPath(ctx, item.mask, scale, width, height);
+  ctx.clip(item.maskInvert ? "evenodd" : "nonzero");
+  return true;
 }
 
 const pathLength = (points: readonly [number, number][], closed: boolean) => {
@@ -727,7 +787,7 @@ export function drawGraphicsFrame(
     applyTransform(ctx, t, width, height);
     if (item.kind === "caption")
       drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
-    else {
+    else if (clipToMask(ctx, item, t, width, height)) {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
       for (const layer of item.layers)
         drawLayer(ctx, layer, width, height, font, type, layout, draw, palette);

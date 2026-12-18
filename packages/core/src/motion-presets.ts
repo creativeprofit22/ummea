@@ -13,19 +13,22 @@ import type { FrameRate } from "./time";
 import {
   TRANSFORM_PROPERTIES,
   type Keyframe,
+  type MaskGeometry,
   type Sequence,
   type TimelineItem,
   type Transform,
   type TransformProperty,
 } from "./timeline";
 
-type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity" | "draw";
+type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity" | "draw" | "mask";
 // [time s, value, easing into the next key]
 type PresetKey = readonly [number, number, string?];
 type MotionPresetData = {
   readonly source: string;
   readonly duration: number;
   readonly tracks: Readonly<Partial<Record<PresetProp, readonly PresetKey[]>>>;
+  // The mask shape the item gets, sized to cover its box at full mask scale.
+  readonly mask?: "circle" | "chevron";
 };
 
 export const MOTION_PRESETS = {
@@ -190,6 +193,29 @@ export const MOTION_PRESETS = {
       ],
     },
   },
+  // Wipes grow a crisp mask from the box centre; graphics items only.
+  circleWipe: {
+    source: "ummea",
+    duration: 0.6,
+    mask: "circle",
+    tracks: {
+      mask: [
+        [0, 0, "easeInOut"],
+        [0.6, 1],
+      ],
+    },
+  },
+  chevronWipe: {
+    source: "ummea",
+    duration: 0.6,
+    mask: "chevron",
+    tracks: {
+      mask: [
+        [0, 0, "easeInOut"],
+        [0.6, 1],
+      ],
+    },
+  },
 } as const satisfies Record<string, MotionPresetData>;
 
 export type MotionPresetName = keyof typeof MOTION_PRESETS;
@@ -207,6 +233,7 @@ const REST: Readonly<Record<PresetProp, number>> = {
   rotation: 0,
   opacity: 1,
   draw: 1,
+  mask: 1,
 };
 
 // diffusion's keyframeTrack: hold outside the keys, left key's easing (linear when unset).
@@ -237,6 +264,7 @@ export function motionPresetPose(name: MotionPresetName, seconds: number): Motio
     rotation: sampleTrack(tracks.rotation, "rotation", seconds),
     opacity: sampleTrack(tracks.opacity, "opacity", seconds),
     draw: sampleTrack(tracks.draw, "draw", seconds),
+    mask: sampleTrack(tracks.mask, "mask", seconds),
   };
 }
 
@@ -286,6 +314,9 @@ function toTransform(pose: MotionPresetPose, o: MotionPresetOptions): Transform 
     rotationMilliDegrees: rotation,
     opacityPermille: opacity,
     drawPermille: Math.round((rest.drawPermille ?? IDENTITY_TRANSFORM.drawPermille) * pose.draw),
+    maskScalePermille: Math.round(
+      (rest.maskScalePermille ?? IDENTITY_TRANSFORM.maskScalePermille) * pose.mask,
+    ),
   };
 }
 
@@ -361,6 +392,62 @@ function pictureBox(
   return { x: l, y: t, width: r - l, height: b - t };
 }
 
+const presetMask = (name: MotionPresetChoice) =>
+  name === "none" ? undefined : (MOTION_PRESETS[name] as MotionPresetData).mask;
+
+// A mask covering the box with a margin of 1% of frame height (at least a pixel at a tenth-size
+// draft, so the clip's soft edge never touches the layers') plus rounding, in mask units (points in
+// permille of width/height, lengths in permille of height). Throws when the shape won't fit them.
+export function wipeMask(
+  name: MotionPresetName,
+  kind: "circle" | "chevron",
+  box: PixelBox,
+  W: number,
+  H: number,
+): MaskGeometry {
+  const pt = (x: number, y: number): [number, number] => [
+    Math.round((x / W) * 1000),
+    Math.round((y / H) * 1000),
+  ];
+  let mask: MaskGeometry;
+  if (kind === "circle") {
+    const centre = pt(box.x + box.width / 2, box.y + box.height / 2);
+    const [cx, cy] = [(centre[0] * W) / 1000, (centre[1] * H) / 1000];
+    const far = Math.max(
+      ...[box.x, box.x + box.width].flatMap((x) =>
+        [box.y, box.y + box.height].map((y) => Math.hypot(x - cx, y - cy)),
+      ),
+    );
+    const r = Math.ceil(((far + H / 100) / H) * 1000);
+    mask = { type: "ellipse", centre, rx: r, ry: r };
+  } else {
+    // A right-pointing chevron notched at the back; the notch tip touches the box's left edge.
+    const [mx, my] = [H / 100 + W / 1000, H / 100 + H / 1000];
+    const l = box.x - mx;
+    const r = box.x + box.width + mx;
+    const t = box.y - my;
+    const b = box.y + box.height + my;
+    const cy = (t + b) / 2;
+    const d = 0.4 * Math.min(r - l, b - t);
+    mask = {
+      type: "polygon",
+      points: [pt(l - d, t), pt(r, t), pt(r + d, cy), pt(r, b), pt(l - d, b), pt(l, cy)],
+    };
+  }
+  const points = mask.type === "polygon" ? mask.points : [mask.centre];
+  const inRange = (v: number) => v >= -500 && v <= 1500;
+  const fits =
+    points.every(([x, y]) => inRange(x) && inRange(y)) &&
+    (mask.type !== "ellipse" || mask.rx <= 2000);
+  if (!fits) {
+    throw new CommandError(
+      "invalid_command",
+      `The ${name} mask for this item reaches past the mask limits (points -500..1500 permille, radius up to 2000). Shrink or move the item's layers into the frame, or pick another preset.`,
+    );
+  }
+  return mask;
+}
+
 // Per property: entrance keys, then existing keys outside the touched windows, then exit keys.
 function mergeKeys(
   existing: readonly Keyframe[],
@@ -404,7 +491,7 @@ function mergeKeys(
   return keys;
 }
 
-// One setProperty command giving the item an entrance and/or exit. Unset choices come from the
+// Commands giving the item an entrance and/or exit (a wipe first sets its mask), one undo step. Unset choices come from the
 // style preset; "none" skips one. Existing keys outside the entrance/exit windows stay, and each
 // preset settles onto the existing animation at its window edge.
 export function motionPresetCommands(
@@ -436,8 +523,20 @@ export function motionPresetCommands(
       "drawOn draws shape strokes; this item has none. Use another preset, or add a stroked shape layer.",
     );
   }
+  // Wipes clip the item's layers, so the same rules hold for graphics items only.
+  if (item.kind !== "graphics") {
+    for (const c of [choice.entrance, choice.exit]) {
+      if (c !== undefined && presetMask(c)) {
+        throw new CommandError(
+          "invalid_command",
+          `${c} masks graphics layers; this is a ${item.kind} item. Use another preset, or put the content in a graphics item.`,
+        );
+      }
+    }
+  }
   const pick = (c: MotionPresetChoice | undefined, d: MotionPresetChoice): MotionPresetChoice =>
-    c ?? (d === "drawOn" && !drawable ? "none" : d);
+    c ??
+    ((d === "drawOn" && !drawable) || (presetMask(d) && item.kind !== "graphics") ? "none" : d);
   const entrance = pick(choice.entrance, style.motion.entrance);
   const exit = pick(choice.exit, style.motion.exit);
   const length = item.range.out.value - item.range.in.value;
@@ -450,6 +549,20 @@ export function motionPresetCommands(
       "invalid_command",
       `The ${entrance} entrance and ${exit} exit need ${inFrames + outFrames + 1} frames; the item has ${length}. Lengthen the item or set entrance or exit to "none".`,
     );
+  }
+  const wipes = [entrance, exit].filter((c): c is MotionPresetName => !!presetMask(c));
+  const maskKinds = new Set(wipes.map(presetMask));
+  if (maskKinds.size > 1) {
+    throw new CommandError(
+      "invalid_command",
+      `The ${entrance} entrance and ${exit} exit need different masks on one item. Use the same wipe for both, or another preset for one.`,
+    );
+  }
+  const commands: Command[] = [];
+  if (wipes.length > 0 && item.kind === "graphics") {
+    const mask = wipeMask(wipes[0]!, presetMask(wipes[0]!)!, box, W, H);
+    if (JSON.stringify(item.mask) !== JSON.stringify(mask))
+      commands.push({ type: "setProperty", target: "item", id: item.id, key: "mask", value: mask });
   }
   const existing = item.keyframes ?? [];
   const restAt = (offset: number): Transform => {
@@ -464,7 +577,7 @@ export function motionPresetCommands(
   // render-plan only renders static opacity on video/image items, so keyed fades would be lost
   // there; only graphics items have strokes to draw on.
   const keep = (k: Keyframe) =>
-    k.property === "drawPermille"
+    k.property === "drawPermille" || k.property === "maskScalePermille"
       ? item.kind === "graphics"
       : item.kind === "graphics" || item.kind === "caption" || k.property !== "opacityPermille";
   const enter =
@@ -482,5 +595,12 @@ export function motionPresetCommands(
           keep,
         );
   const keys = mergeKeys(existing, enter, leave, inFrames, exitStart);
-  return [{ type: "setProperty", target: "item", id: item.id, key: "keyframes", value: keys }];
+  commands.push({
+    type: "setProperty",
+    target: "item",
+    id: item.id,
+    key: "keyframes",
+    value: keys,
+  });
+  return commands;
 }

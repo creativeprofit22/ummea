@@ -45,7 +45,7 @@ import type { Project, Sequence, TimelineItem, Track, Transition } from "./timel
 import { hasTransitions } from "./timeline-items";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 11;
+export const RENDER_RECIPE_VERSION = 12;
 
 export type RenderQuality = "draft" | "export";
 

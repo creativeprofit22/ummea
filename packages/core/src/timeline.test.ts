@@ -536,6 +536,18 @@ describe("keyframes", () => {
     });
     expect(projectSchema.safeParse(onGraphics).success).toBe(true);
   });
+
+  test("rejects maskScalePermille keys on video items, not graphics", () => {
+    const mask = [{ property: "maskScalePermille", frame: 0, value: 0 }];
+    const message = "Only graphics items can key maskScalePermille (shape mask)";
+    const onVideo = mutate((p) => (p.sequences[0].tracks[0].items[0].keyframes = mask));
+    expect(issues(onVideo)).toEqual([{ path: [...media, 0, "keyframes", 0, "property"], message }]);
+    const onGraphics = mutate((p) => {
+      const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+      p.sequences[0].tracks[track].items[0].keyframes = mask;
+    });
+    expect(projectSchema.safeParse(onGraphics).success).toBe(true);
+  });
 });
 
 describe("sequenceEndFrame", () => {

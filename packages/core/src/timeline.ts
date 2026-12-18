@@ -17,6 +17,7 @@ export type {
   CaptionItem,
   CaptionWord,
   GraphicsItem,
+  MaskGeometry,
   GraphicsLayer,
   ImageItem,
   Keyframe,

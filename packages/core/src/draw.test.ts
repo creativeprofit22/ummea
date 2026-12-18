@@ -759,3 +759,123 @@ describe("bleed, layer rotation and shadow", () => {
     expect(log.some((l) => /^(shadow|rotate)/.test(l))).toBe(false);
   });
 });
+
+describe("shape masks", () => {
+  const S = 200;
+  const white: GraphicsItem = {
+    ...item,
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+        color: "#ffffff",
+      },
+    ],
+  };
+  // Radius 500 permille of height = 100 px about the frame centre.
+  const masked = (maskScalePermille: number, extra: Partial<GraphicsItem> = {}): GraphicsItem => ({
+    ...white,
+    mask: { type: "ellipse", centre: [500, 500], rx: 500, ry: 500 },
+    transform: { ...white.transform, maskScalePermille },
+    ...extra,
+  });
+  const alphas = (it: GraphicsItem) => {
+    const canvas = createCanvas(S, S);
+    drawGraphicsFrame(canvas.getContext("2d"), [it], S, S);
+    const data = canvas.data();
+    return (x: number, y: number) => data[(y * S + x) * 4 + 3]!;
+  };
+  const distance = (x: number, y: number) => Math.hypot(x + 0.5 - 100, y + 0.5 - 100);
+
+  test("a half-way circle wipe has a sharp edge and nothing outside it", () => {
+    const a = alphas(masked(500));
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const d = distance(x, y);
+        if (d < 48) expect(a(x, y)).toBe(255);
+        else if (d > 52) expect(a(x, y)).toBe(0);
+      }
+  });
+
+  test("an inverted mask shows only the outside", () => {
+    const a = alphas(masked(500, { maskInvert: true }));
+    for (let y = 0; y < S; y += 3)
+      for (let x = 0; x < S; x += 3) {
+        const d = distance(x, y);
+        if (d < 48) expect(a(x, y)).toBe(0);
+        else if (d > 52) expect(a(x, y)).toBe(255);
+      }
+  });
+
+  test("scale 0 draws nothing; inverted at scale 0 draws everything", () => {
+    const hidden = alphas(masked(0));
+    const shown = alphas(masked(0, { maskInvert: true }));
+    for (let y = 0; y < S; y += 5)
+      for (let x = 0; x < S; x += 5) {
+        expect(hidden(x, y)).toBe(0);
+        expect(shown(x, y)).toBe(255);
+      }
+  });
+
+  test("a chevron mask clips to its outline, scaled about its centre", () => {
+    // Chevron spanning x 40..160, y 50..150; notch at (80, 100), tip at (160, 100).
+    const chevron: GraphicsItem = {
+      ...white,
+      mask: {
+        type: "polygon",
+        points: [
+          [200, 250],
+          [600, 250],
+          [800, 500],
+          [600, 750],
+          [200, 750],
+          [400, 500],
+        ],
+      },
+    };
+    const full = alphas(chevron);
+    for (const [x, y] of [
+      [100, 100],
+      [150, 100],
+      [50, 55],
+    ] as const)
+      expect(full(x, y)).toBe(255);
+    for (const [x, y] of [
+      [70, 100],
+      [170, 100],
+      [100, 40],
+    ] as const)
+      expect(full(x, y)).toBe(0);
+    // Half size about the box centre (100, 100): tip at 130, notch at 90.
+    const half = alphas({
+      ...chevron,
+      transform: { ...chevron.transform, maskScalePermille: 500 },
+    });
+    expect(half(120, 100)).toBe(255);
+    expect(half(135, 100)).toBe(0);
+    expect(half(85, 100)).toBe(0);
+  });
+
+  test("a masked frame draws byte-identically across two runs", () => {
+    const once = () => {
+      const canvas = createCanvas(S, S);
+      drawGraphicsFrame(canvas.getContext("2d"), [masked(437, { maskInvert: true })], S, S);
+      return Buffer.from(canvas.data());
+    };
+    expect(once().equals(once())).toBe(true);
+  });
+
+  test("a mask parses on graphics items; open shapes are rejected", () => {
+    expect(timelineItemSchema.safeParse(masked(500)).success).toBe(true);
+    const line = {
+      type: "line",
+      points: [
+        [0, 0],
+        [1_000, 1_000],
+      ],
+    };
+    expect(timelineItemSchema.safeParse({ ...white, mask: line }).success).toBe(false);
+    const arc = { type: "arc", centre: [500, 500], radius: 100, startDeg: 0, endDeg: 90 };
+    expect(timelineItemSchema.safeParse({ ...white, mask: arc }).success).toBe(false);
+  });
+});

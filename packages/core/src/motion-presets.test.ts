@@ -14,6 +14,8 @@ import { MOTION_PRESET_NAMES } from "./motion-presets";
 import { createFrameRate } from "./time";
 import type { TimelineItem, Transform } from "./timeline";
 import { parseEasing } from "./motion";
+import { createCanvas } from "@napi-rs/canvas";
+import { drawGraphicsFrame } from "./draw";
 import {
   MOTION_PRESETS,
   motionPresetFrames,
@@ -43,8 +45,8 @@ const moved: Transform = {
 
 // diffusion-studio-2 keyframeTrack semantics, written out independently: hold outside the keys,
 // left key's easing into the next, linear when unset.
-type Prop = "x" | "y" | "scale" | "rotation" | "opacity" | "draw";
-const REST = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, draw: 1 };
+type Prop = "x" | "y" | "scale" | "rotation" | "opacity" | "draw" | "mask";
+const REST = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, draw: 1, mask: 1 };
 function diffusion(name: MotionPresetName, t: number): Record<Prop, number> {
   const tracks = MOTION_PRESETS[name].tracks as Partial<
     Record<Prop, readonly (readonly [number, number, string?])[]>
@@ -68,6 +70,7 @@ function diffusion(name: MotionPresetName, t: number): Record<Prop, number> {
     rotation: at("rotation"),
     opacity: at("opacity"),
     draw: at("draw"),
+    mask: at("mask"),
   };
 }
 
@@ -134,10 +137,15 @@ describe("motion presets against the diffusion curves", () => {
                 const op = Math.min(1, (rest.opacityPermille / 1000) * want.opacity);
                 expect(Math.abs(got.opacityPermille / 1000 - op)).toBeLessThan(0.002);
                 expect(Math.abs((got.drawPermille ?? 1000) / 1000 - want.draw)).toBeLessThan(0.002);
+                expect(Math.abs((got.maskScalePermille ?? 1000) / 1000 - want.mask)).toBeLessThan(
+                  0.002,
+                );
               };
               // Start, settle, and each property's peak (largest deviation from rest).
               const frames = Array.from({ length: span + 1 }, (_, i) => first + i);
-              const peaks = (["x", "y", "scale", "rotation", "opacity", "draw"] as const).map((p) =>
+              const peaks = (
+                ["x", "y", "scale", "rotation", "opacity", "draw", "mask"] as const
+              ).map((p) =>
                 frames.reduce((best, f) =>
                   Math.abs(diffusion(name, timeAt(f))[p] - REST[p]) >
                   Math.abs(diffusion(name, timeAt(best))[p] - REST[p])
@@ -149,10 +157,11 @@ describe("motion presets against the diffusion curves", () => {
               const settle = direction === "in" ? span : first;
               for (const f of new Set([start, settle, ...peaks])) check(f);
               // Settles exactly on rest, and holds rest outside the motion.
-              // Keyed draw-on settles fully drawn on top of a rest that leaves it unset.
-              const settled = keys.some((k) => k.property === "drawPermille")
-                ? { ...rest, drawPermille: 1000 }
-                : rest;
+              // Keyed draw-on and masks settle at full size on top of a rest that leaves them unset.
+              const settled = { ...rest };
+              if (keys.some((k) => k.property === "drawPermille")) settled.drawPermille = 1000;
+              if (keys.some((k) => k.property === "maskScalePermille"))
+                settled.maskScalePermille = 1000;
               expect(transformAt(item, settle)).toEqual(settled);
               expect(transformAt(item, direction === "in" ? LENGTH - 1 : 0)).toEqual(settled);
               for (const k of keys) {
@@ -563,5 +572,98 @@ describe("drawOn", () => {
     } as const;
     const commands = motionPresetCommands(p.sequences[0]!, id(30), {}, drawStyle);
     expect(keysOf(applyCommands(p, commands).project)).toEqual([]);
+  });
+});
+
+describe("wipes", () => {
+  const graphicsAt = (p: Project) =>
+    p.sequences[0]!.tracks[0]!.items[0] as Extract<TimelineItem, { kind: "graphics" }>;
+  // Draws at 192 x 108 (a tenth of the sequence); masks and layers are in permille, so it scales.
+  const pixels = (it: Extract<TimelineItem, { kind: "graphics" }>, frame: number) => {
+    const canvas = createCanvas(192, 108);
+    drawGraphicsFrame(canvas.getContext("2d"), [it], 192, 108, "Inter", frame);
+    return Buffer.from(canvas.data());
+  };
+
+  for (const name of ["circleWipe", "chevronWipe"] as const)
+    test(`${name} sets the mask and keys in one list, starts hidden and lands uncut`, () => {
+      const p = project([graphic(60)]);
+      const commands = motionPresetCommands(p.sequences[0]!, id(40), { entrance: name }, style);
+      expect(commands.map((c) => c.type === "setProperty" && c.key)).toEqual(["mask", "keyframes"]);
+      const next = graphicsAt(applyCommands(p, commands).project);
+      expect(next.mask?.type).toBe(name === "circleWipe" ? "ellipse" : "polygon");
+      const keys = keysOf(applyCommands(p, commands).project);
+      expect(new Set(keys.map((k) => k.property))).toEqual(new Set(["maskScalePermille"]));
+      const span = motionPresetFrames(name, createFrameRate(30, 1));
+      expect(keys[0]).toMatchObject({ frame: 0, value: 0 });
+      expect(keys.at(-1)).toMatchObject({ frame: span, value: 1000 });
+      // Hidden at the start; at rest the mask covers the whole box, so nothing is cut.
+      expect(pixels(next, 0).some((b) => b !== 0)).toBe(false);
+      const plain = { ...next, keyframes: [] };
+      delete (plain as { mask?: unknown }).mask;
+      expect(pixels(next, span).equals(pixels(plain, span))).toBe(true);
+      // A second run with the mask already set only re-keys.
+      const again = motionPresetCommands(
+        applyCommands(p, commands).project.sequences[0]!,
+        id(40),
+        { entrance: name },
+        style,
+      );
+      expect(again).toHaveLength(1);
+    });
+
+  test("an exit wipe closes to 0 on the last frame", () => {
+    const p = project([graphic(60)]);
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(40),
+      { entrance: "none", exit: "circleWipe" },
+      style,
+    );
+    const keys = keysOf(applyCommands(p, commands).project);
+    expect(keys.at(-1)).toMatchObject({ property: "maskScalePermille", frame: 59, value: 0 });
+  });
+
+  test("different wipes for entrance and exit fail loudly", () => {
+    const p = project([graphic(60)]);
+    expect(() =>
+      motionPresetCommands(
+        p.sequences[0]!,
+        id(40),
+        { entrance: "circleWipe", exit: "chevronWipe" },
+        style,
+      ),
+    ).toThrow("need different masks on one item");
+  });
+
+  test("explicit wipes on a video item fail; from the style default they are skipped", () => {
+    const p = project([clip(90)], "video");
+    expect(() =>
+      motionPresetCommands(p.sequences[0]!, id(30), { entrance: "circleWipe" }, style),
+    ).toThrow("circleWipe masks graphics layers; this is a video item");
+    const wipeStyle = {
+      ...style,
+      motion: { ...style.motion, entrance: "chevronWipe", exit: "circleWipe" },
+    } as const;
+    const commands = motionPresetCommands(p.sequences[0]!, id(30), {}, wipeStyle);
+    expect(commands).toHaveLength(1);
+    expect(keysOf(applyCommands(p, commands).project)).toEqual([]);
+  });
+
+  test("a box past the mask limits fails with the next step", () => {
+    const far: TimelineItem = {
+      ...graphic(60),
+      layers: [
+        {
+          kind: "rect",
+          box: { xPermille: 1_500, yPermille: 0, widthPermille: 500, heightPermille: 500 },
+          color: "#ff0000",
+        },
+      ],
+    } as TimelineItem;
+    const p = project([far]);
+    expect(() =>
+      motionPresetCommands(p.sequences[0]!, id(40), { entrance: "chevronWipe" }, style),
+    ).toThrow("Shrink or move the item's layers into the frame");
   });
 });
