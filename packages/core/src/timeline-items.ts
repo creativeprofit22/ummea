@@ -144,12 +144,25 @@ const captionItemSchema = z
 
 const boxSchema = z
   .object({
-    xPermille: int.min(0).max(1_000),
-    yPermille: int.min(0).max(1_000),
-    widthPermille: int.positive().max(1_000),
-    heightPermille: int.positive().max(1_000),
+    // Boxes may bleed past the frame edge; the canvas crops them.
+    xPermille: int.min(-1_000).max(2_000),
+    yPermille: int.min(-1_000).max(2_000),
+    widthPermille: int.positive().max(3_000),
+    heightPermille: int.positive().max(3_000),
   })
   .strict();
+
+// Blur and offsets are permille of frame height, so draft and full renders match.
+const layerShadowSchema = z
+  .object({
+    color: colorSchema,
+    blurPermille: z.number().min(0).max(200),
+    offsetXPermille: z.number().min(-500).max(500),
+    offsetYPermille: z.number().min(-500).max(500),
+  })
+  .strict();
+// Tilt about the layer box centre.
+const layerRotationSchema = int.min(-360_000).max(360_000);
 
 // Points are permille of frame width/height; lengths (radius, rx, ry) are permille of frame height.
 const pointSchema = z.tuple([int.min(-500).max(1_500), int.min(-500).max(1_500)]);
@@ -214,12 +227,22 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .object({ color: colorSchema, widthPermille: z.number().positive().max(200) })
         .strict()
         .optional(),
+      rotationMilliDegrees: layerRotationSchema.optional(),
+      shadow: layerShadowSchema.optional(),
     })
     .strict()
     .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
       message: "text layer needs fontSizePermille or step",
     }),
-  z.object({ kind: z.literal("rect"), box: boxSchema, color: colorSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("rect"),
+      box: boxSchema,
+      color: colorSchema,
+      rotationMilliDegrees: layerRotationSchema.optional(),
+      shadow: layerShadowSchema.optional(),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("shape"),

@@ -656,3 +656,106 @@ describe("palette colours on graphics layers", () => {
     for (const bad of ["red", "Accent", "#ff00", "accent3"]) expect(parse(bad)).toBe(false);
   });
 });
+
+describe("bleed, layer rotation and shadow", () => {
+  function recordItems(items: GraphicsItem[], width = 128, height = 72) {
+    const log: string[] = [];
+    const state: Record<string, unknown> = {};
+    const ctx = new Proxy(state, {
+      get(_t, key: string) {
+        if (key in state) return state[key];
+        if (key === "measureText")
+          return (s: string) => ({
+            width: s.length * parseFloat(/([\d.]+)px/.exec(String(state.font))![1]!) * 0.5,
+          });
+        return (...args: unknown[]) => log.push(`${key}(${args.join(",")})`);
+      },
+      set(_t, key: string, value) {
+        state[key] = value;
+        log.push(`${key}=${value}`);
+        return true;
+      },
+    }) as unknown as Parameters<typeof drawGraphicsFrame>[0];
+    drawGraphicsFrame(ctx, items, width, height);
+    return log;
+  }
+  const lastSize = (log: string[]) =>
+    parseFloat(/([\d.]+)px/.exec(log.filter((l) => l.startsWith("font=")).at(-1)!)![1]!);
+  const wall = (box: object) =>
+    textItem({ box, text: "LOLOLOL", fontSizePermille: 500, align: "centre" });
+  const bleed = { xPermille: -300, yPermille: 100, widthPermille: 1_600, heightPermille: 800 };
+  const inFrame = { xPermille: 50, yPermille: 100, widthPermille: 900, heightPermille: 800 };
+
+  test("a bleeding text wall keeps its size and crops at both frame edges", () => {
+    expect(lastSize(recordItems([wall(bleed)]))).toBe(36);
+    expect(lastSize(recordItems([wall(inFrame)]))).toBeLessThan(36);
+    const data = renderAt([wall(bleed)], undefined, 128, 72);
+    const inkInColumn = (x: number) =>
+      Array.from({ length: 72 }, (_, y) => pixel(data, x, y, 128)[3]!).some((a) => a > 0);
+    expect(inkInColumn(0)).toBe(true);
+    expect(inkInColumn(127)).toBe(true);
+  });
+
+  test("an old box running past the right edge now crops instead of shrinking", () => {
+    // Valid before GFX-3 (x 500 + width 800); the text used to shrink into the 64 px left.
+    const box = { xPermille: 500, yPermille: 100, widthPermille: 800, heightPermille: 800 };
+    const log = recordItems([
+      textItem({ box, text: "LOLOL", fontSizePermille: 500, align: "centre" }),
+    ]);
+    expect(lastSize(log)).toBe(36);
+    expect(log.filter((l) => l.startsWith("fillText("))).toEqual(["fillText(LOLOL,115.2,7.2)"]);
+  });
+
+  const card: GraphicsItem = {
+    ...item,
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 300, yPermille: 250, widthPermille: 400, heightPermille: 500 },
+        color: "#ff0000",
+        rotationMilliDegrees: 7_000,
+        shadow: { color: "#000000", blurPermille: 30, offsetXPermille: 40, offsetYPermille: 80 },
+      },
+    ],
+  };
+
+  test("a 7° tilted card pivots on its own centre and casts a shadow", () => {
+    const data = renderAt([card], undefined, 128, 72);
+    const at = (x: number, y: number) => pixel(data, x, y, 128);
+    // Unrotated top-right corner is now outside; just past the unrotated right edge is inside.
+    expect(at(88, 18)).not.toEqual([255, 0, 0, 255]);
+    expect(at(90, 25)).toEqual([255, 0, 0, 255]);
+    const shade = at(70, 59);
+    expect(shade.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(shade[3]).toBeGreaterThan(0);
+    expect(shade[3]).toBeLessThan(255);
+    const log = recordItems([card]);
+    const rotate = log.indexOf(`rotate(${(7 / 180) * Math.PI})`);
+    expect(rotate).toBeGreaterThan(log.lastIndexOf("save()"));
+    expect(log.slice(rotate - 1, rotate + 2)).toEqual([
+      "translate(64,36)",
+      `rotate(${(7 / 180) * Math.PI})`,
+      "translate(-64,-36)",
+    ]);
+    expect(log).toContain(`shadowBlur=${(30 * 72) / 1000}`);
+    expect(log).toContain("shadowColor=#000000");
+    expect(log.indexOf("fillRect(38.4,18,51.2,36)")).toBeLessThan(log.lastIndexOf("restore()"));
+  });
+
+  test("an in-frame layer without the new fields draws as before", () => {
+    const plain: GraphicsItem = {
+      ...item,
+      layers: [...item.layers, ...textItem({ box: inFrame }).layers],
+    };
+    const zeroed: GraphicsItem = {
+      ...plain,
+      layers: plain.layers.map((l) => ({ ...l, rotationMilliDegrees: 0 })),
+    };
+    const a = renderAt([plain], undefined, 128, 72);
+    expect(Buffer.compare(a, renderAt([zeroed], undefined, 128, 72))).toBe(0);
+    expect(a.some((v) => v > 0)).toBe(true);
+    const log = recordItems([plain]);
+    expect(log.filter((l) => l === "save()").length).toBe(1);
+    expect(log.some((l) => /^(shadow|rotate)/.test(l))).toBe(false);
+  });
+});

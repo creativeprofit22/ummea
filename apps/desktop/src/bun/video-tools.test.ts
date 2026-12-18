@@ -1090,8 +1090,9 @@ describe("video tools", () => {
     // import_media and asset commands (26,785 measured; owner's calls), to 28,000 for DELIVER-1's
     // export_video (27,502 measured, next 500 up), to 28,500 for LOOK-8's draft_look (28,174 measured),
     // to 31,000 for SHAPE-1's shape layers (30,587 measured), to 31,500 for GFX-2's text weight, width,
-    // italic and outline (31,459 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(31_500);
+    // italic and outline (31,459 measured), to 32,500 for GFX-3's layer rotation and shadow (32,206
+    // measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(32_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

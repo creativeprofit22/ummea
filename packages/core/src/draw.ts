@@ -24,6 +24,10 @@ export interface Canvas2D {
   lineWidth: number;
   lineJoin: string;
   lineCap: string;
+  shadowColor: string;
+  shadowBlur: number;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
   save(): void;
   restore(): void;
   translate(x: number, y: number): void;
@@ -352,8 +356,17 @@ export function layerBounds(
   return { x: l - half, y: t - half, width: r - l + 2 * half, height: b - t + 2 * half };
 }
 
+// In permille, so float rounding never tips an in-frame box over the edge.
+const crossesFrame = ({ box }: BoxLayer) =>
+  box.xPermille < 0 ||
+  box.yPermille < 0 ||
+  box.xPermille + box.widthPermille > 1000 ||
+  box.yPermille + box.heightPermille > 1000;
+
 // Never wider than the box, the style's max text width or the space left in the frame.
-function fitArea(box: Box, width: number, height: number, layout: LayoutStyle) {
+// A box crossing the frame edge fits to the box alone, so its text keeps its size and crops.
+function fitArea(box: Box, width: number, height: number, layout: LayoutStyle, crosses: boolean) {
+  if (crosses) return { width: Math.max(1, box.w), height: Math.max(1, box.h) };
   return {
     width: Math.max(1, Math.min(box.w, layout.maxTextWidth * width, width - box.x)),
     height: Math.max(1, Math.min(box.h, height - box.y)),
@@ -384,8 +397,15 @@ function textStartSize(layer: TextLayer, type: TypeStyle, width: number, height:
 }
 
 // Centre on the box, nudged so the fitted text width stays inside the frame.
-function textLeft(box: Box, fitWidth: number, width: number, centre: boolean): number {
+function textLeft(
+  box: Box,
+  fitWidth: number,
+  width: number,
+  centre: boolean,
+  crosses: boolean,
+): number {
   if (!centre) return box.x;
+  if (crosses) return box.x + box.w / 2;
   return Math.min(Math.max(box.x + box.w / 2, fitWidth / 2), width - fitWidth / 2);
 }
 
@@ -400,7 +420,8 @@ function drawText(
   layout: LayoutStyle,
   palette: Palette,
 ): void {
-  const fit = fitArea(box, width, height, layout);
+  const crosses = crossesFrame(layer);
+  const fit = fitArea(box, width, height, layout, crosses);
   const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
   const start = textStartSize(layer, type, width, height);
   // Text already below the label step keeps its size.
@@ -421,7 +442,7 @@ function drawText(
   );
   ctx.textAlign = centre ? "center" : "left";
   ctx.textBaseline = "top";
-  const left = textLeft(box, fit.width, width, centre);
+  const left = textLeft(box, fit.width, width, centre, crosses);
   const { size, lines } = fitted;
   // Lines that would start past the frame's bottom are dropped; the first line always draws.
   const shown = lines.slice(
@@ -455,18 +476,45 @@ function drawLayer(
     return;
   }
   const box = layerBox(layer, width, height);
+  const styled = !!layer.rotationMilliDegrees || layer.shadow !== undefined;
+  if (styled) {
+    ctx.save();
+    pivotAndShadow(ctx, layer, box, height, palette);
+  }
   ctx.fillStyle = captionColour(layer.color, palette);
-  if (layer.kind === "rect") {
-    ctx.fillRect(box.x, box.y, box.w, box.h);
-    return;
-  }
-  if (!needsSave(layer)) {
+  if (layer.kind === "rect") ctx.fillRect(box.x, box.y, box.w, box.h);
+  else if (styled || !needsSave(layer))
     drawText(ctx, layer, box, width, height, font, type, layout, palette);
-    return;
+  else {
+    ctx.save();
+    drawText(ctx, layer, box, width, height, font, type, layout, palette);
+    ctx.restore();
   }
-  ctx.save();
-  drawText(ctx, layer, box, width, height, font, type, layout, palette);
-  ctx.restore();
+  if (styled) ctx.restore();
+}
+
+// Canvas shadow offsets ignore the transform: a tilted card's shadow still falls straight down.
+function pivotAndShadow(
+  ctx: Canvas2D,
+  layer: BoxLayer,
+  box: Box,
+  height: number,
+  palette: Palette,
+) {
+  if (layer.rotationMilliDegrees) {
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
+    ctx.translate(-cx, -cy);
+  }
+  const shadow = layer.shadow;
+  if (shadow) {
+    ctx.shadowColor = captionColour(shadow.color, palette);
+    ctx.shadowBlur = (shadow.blurPermille * height) / 1000;
+    ctx.shadowOffsetX = (shadow.offsetXPermille * height) / 1000;
+    ctx.shadowOffsetY = (shadow.offsetYPermille * height) / 1000;
+  }
 }
 
 type Placed = { text: string; lift: boolean; width: number; x: number; y: number };

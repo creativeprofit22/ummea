@@ -630,6 +630,29 @@ describe("graphics text layers", () => {
     const project = mutate((p) => Object.assign(textLayer(p), style));
     expect(projectSchema.safeParse(project).success).toBe(false);
   });
+
+  test("boxes may bleed past the frame within a fixed bound", () => {
+    const box = (b: object) => mutate((p) => Object.assign(textLayer(p).box, b));
+    const ok = (b: object) => projectSchema.safeParse(box(b)).success;
+    expect(ok({ xPermille: -200, widthPermille: 1_400 })).toBe(true);
+    expect(ok({ yPermille: 1_500, heightPermille: 3_000 })).toBe(true);
+    expect(ok({ xPermille: -1_001 })).toBe(false);
+    expect(ok({ widthPermille: 3_001 })).toBe(false);
+  });
+
+  test("layer rotation and shadow are accepted and bounded", () => {
+    const shadow = {
+      color: "#00000080",
+      blurPermille: 30,
+      offsetXPermille: 10,
+      offsetYPermille: 20,
+    };
+    const ok = (extra: object) =>
+      projectSchema.safeParse(mutate((p) => Object.assign(textLayer(p), extra))).success;
+    expect(ok({ rotationMilliDegrees: 7_000, shadow })).toBe(true);
+    expect(ok({ rotationMilliDegrees: 360_001 })).toBe(false);
+    expect(ok({ shadow: { ...shadow, blurPermille: 201 } })).toBe(false);
+  });
 });
 
 describe("transitions", () => {
