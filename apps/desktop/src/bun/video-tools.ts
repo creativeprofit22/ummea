@@ -167,7 +167,10 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           }));
         return JSON.stringify({
           revision,
+          id: project.id,
           name: project.name,
+          ...(project.look ? { look: project.look } : {}),
+          ...(project.style ? { style: project.style } : {}),
           activeSequenceId: project.activeSequenceId,
           assets: project.assets,
           sequences: project.sequences.map(({ tracks, ...s }) => ({
@@ -246,6 +249,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         else images.push(await jpegImage(sheet.path));
         if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
         const content = JSON.stringify({
+          projectId: project.id,
           shots: measure.shotsS.length,
           shotS: measure.shotS,
           energy: measure.energy.level,

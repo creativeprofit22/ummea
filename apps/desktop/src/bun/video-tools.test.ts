@@ -301,6 +301,9 @@ describe("video tools", () => {
     const result = JSON.parse(first.content) as { draft: Record<string, unknown>; fonts: string[] };
     expect(Object.keys(result.draft).length).toBeGreaterThan(0);
     expect(result.fonts).toContain("Inter");
+    // The agent learns the project id from read_project; findTarget rejects any other.
+    const read = JSON.parse((await direct("read_project", {})).content) as { id: string };
+    expect(read.id).toBe(PROJECT);
     const asked: AskRequest[] = [];
     const policy = createPolicy({
       tools,
@@ -318,7 +321,7 @@ describe("video tools", () => {
     const apply = {
       type: "setProperty",
       target: "project",
-      id: PROJECT,
+      id: read.id,
       key: "style",
       value: result.draft,
     };
@@ -348,6 +351,16 @@ describe("video tools", () => {
     expect(journal.history(PROJECT)).toHaveLength(1);
     expect(undone!.text).toStartWith("Undid 1 step.");
     expect(journal.load(PROJECT).project).toEqual(before);
+    // Saved overrides are visible, so a hand edit can extend them instead of replacing them.
+    const read2 = async () => JSON.parse((await direct("read_project", {})).content) as object;
+    expect(await read2()).not.toHaveProperty("style");
+    journal.apply(PROJECT, {
+      baseRevision: journal.load(PROJECT).revision,
+      commands: [apply],
+      actor: "user",
+      label: "Style",
+    } as Parameters<typeof journal.apply>[1]);
+    expect(await read2()).toHaveProperty("style", result.draft);
     journal.close();
   }, 30_000);
 
