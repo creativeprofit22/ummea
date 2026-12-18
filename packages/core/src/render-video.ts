@@ -1,5 +1,5 @@
 // Video and image items as FFmpeg overlay chains, including keyed (animated) transforms.
-import { keyframeExpression, keyframeRuns } from "./keyframes";
+import { IDENTITY_TRANSFORM, keyframeExpression, keyframeRuns } from "./keyframes";
 import { between, filterPath, frameRanges, permille, quote, seconds } from "./render-format";
 import type { RenderQuality } from "./render-plan";
 import type {
@@ -152,12 +152,13 @@ function perspectiveCorners(
   n: string,
 ): string {
   const P = KEYED_PAD;
-  const value = (property: TransformProperty) => keyframeExpression(keys, property, t[property], n);
+  const value = (property: TransformProperty) =>
+    keyframeExpression(keys, property, t[property] ?? IDENTITY_TRANSFORM[property], n);
   const keyed = (property: TransformProperty) => keys.some((k) => k.property === property);
   const term = (property: TransformProperty, factor: number, add = 0): string =>
     keyed(property)
       ? `${add}+(${value(property)})*${factor / 1000}`
-      : String(add + (t[property] * factor) / 1000);
+      : String(add + ((t[property] ?? IDENTITY_TRANSFORM[property]) * factor) / 1000);
   const offX = term("positionXPermille", W, W / 2 + P);
   const offY = term("positionYPermille", H, H / 2 + P);
   const sx = term("scaleXPermille", W / 2 + P);

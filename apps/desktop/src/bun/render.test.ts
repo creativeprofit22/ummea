@@ -636,6 +636,48 @@ test("a word-timed caption redraws as the highlight moves, then reuses its still
   expect(source.draws()).toBeLessThan(60);
 });
 
+test("keyed draw-on redraws each new draw value and keys its held frames apart", async () => {
+  const source = graphicsFrames({
+    items: [
+      {
+        id: id(63),
+        kind: "graphics",
+        range: range(0, 30),
+        transform,
+        layers: [
+          {
+            kind: "shape",
+            geometry: {
+              type: "line",
+              points: [
+                [0, 500],
+                [1000, 500],
+              ],
+            },
+            stroke: "#ffffff",
+            strokeWidthPermille: 250,
+          },
+        ],
+        keyframes: [
+          { property: "drawPermille", frame: 0, value: 0, easing: "linear" },
+          { property: "drawPermille", frame: 10, value: 1_000 },
+        ],
+      },
+    ],
+    endFrame: 30,
+    width: 32,
+    height: 16,
+    blur: NO_MOTION_BLUR,
+    style: DEFAULT_STYLE_PRESET,
+  });
+  const frames: Uint8Array[] = [];
+  for await (const pixels of source.frames) frames.push(pixels.slice());
+  expect(source.draws()).toBe(11);
+  expect(Buffer.compare(frames[3]!, frames[7]!)).not.toBe(0);
+  expect(Buffer.compare(frames[7]!, frames[10]!)).not.toBe(0);
+  expect(Buffer.compare(frames[15]!, frames[25]!)).toBe(0);
+});
+
 describe("motion blur", () => {
   const rect = (y: number) => ({
     kind: "rect" as const,

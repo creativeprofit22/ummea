@@ -92,3 +92,17 @@ test("keyframeExpression formats numbers like easing expressions: rounded, negat
     "if(lt(N,0),0.1,if(lt(N,10),0.1+0.2*((N-0)/10),0.3))",
   );
 });
+
+test("drawPermille keys interpolate; an unkeyed base without it stays without it", () => {
+  const range = { in: t(0) };
+  const keyframes: Keyframe[] = [
+    { property: "drawPermille", frame: 0, value: 0, easing: "linear" },
+    { property: "drawPermille", frame: 10, value: 1_000 },
+  ];
+  const base = { ...IDENTITY_TRANSFORM };
+  delete (base as { drawPermille?: number }).drawPermille;
+  expect(transformAt({ range, transform: base, keyframes }, 5).drawPermille).toBe(500);
+  expect(transformAt({ range, transform: base, keyframes }, 20).drawPermille).toBe(1_000);
+  const fadeOnly = transformAt({ range, transform: base, keyframes: fade() }, 15);
+  expect("drawPermille" in fadeOnly).toBe(false);
+});

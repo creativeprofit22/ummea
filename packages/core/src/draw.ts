@@ -207,7 +207,15 @@ function shapePath(ctx: Canvas2D, g: ShapeLayer["geometry"], width: number, heig
     const cx = (g.centre[0] * width) / 1000;
     const cy = (g.centre[1] * height) / 1000;
     if (g.type === "ellipse")
-      ctx.ellipse(cx, cy, (g.rx * height) / 1000, (g.ry * height) / 1000, 0, 0, 2 * Math.PI);
+      ctx.ellipse(
+        cx,
+        cy,
+        (g.rx * height) / 1000,
+        (g.ry * height) / 1000,
+        0,
+        -Math.PI / 2,
+        (3 * Math.PI) / 2,
+      );
     else
       ctx.arc(
         cx,
@@ -227,8 +235,63 @@ function shapePath(ctx: Canvas2D, g: ShapeLayer["geometry"], width: number, heig
   if (g.type !== "line") ctx.closePath();
 }
 
+const pathLength = (points: readonly [number, number][], closed: boolean) => {
+  let sum = 0;
+  const n = closed ? points.length : points.length - 1;
+  for (let i = 0; i < n; i++) {
+    const [x0, y0] = points[i]!;
+    const [x1, y1] = points[(i + 1) % points.length]!;
+    sum += Math.hypot(x1 - x0, y1 - y0);
+  }
+  return sum;
+};
+
+// Pixel length of a shape's stroke path; ellipses use Ramanujan's fixed formula.
+export function shapeLength(g: ShapeLayer["geometry"], width: number, height: number): number {
+  if (g.type === "arc") {
+    const sweep = Math.abs(g.endDeg - g.startDeg) * (Math.PI / 180);
+    return ((g.radius * height) / 1000) * Math.min(sweep, 2 * Math.PI);
+  }
+  if (g.type === "ellipse") {
+    const a = (g.rx * height) / 1000;
+    const b = (g.ry * height) / 1000;
+    return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+  }
+  const points =
+    g.type === "regularPolygon"
+      ? regularPolygonPoints(g, width, height)
+      : pixelPoints(g.points, width, height);
+  return pathLength(points, g.type !== "line");
+}
+
+// A dash list showing only the first `visible` pixels of a `total`-long path, keeping the
+// shape's own dash pattern inside that span. Always even-length, so canvas never doubles it.
+export function trimDash(visible: number, total: number, own?: readonly number[]): number[] {
+  const pattern = own && own.some((d) => d > 0) ? (own.length % 2 ? [...own, ...own] : own) : [];
+  if (pattern.length === 0) return [visible, total];
+  const out: number[] = [];
+  let pos = 0;
+  for (let i = 0; ; i += 2) {
+    const dash = pattern[i % pattern.length]!;
+    const gap = pattern[(i + 1) % pattern.length]!;
+    if (pos + dash >= visible) return [...out, visible - pos, total];
+    out.push(dash);
+    pos += dash;
+    if (pos + gap >= visible) return [...out, gap + total];
+    out.push(gap);
+    pos += gap;
+  }
+}
+
 // Stroke width and dashes scale with frame height only, so shapes stay crisp at any output size.
-function drawShape(ctx: Canvas2D, layer: ShapeLayer, width: number, height: number): void {
+// draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
+function drawShape(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  draw: number,
+): void {
   const px = (permille: number) => (permille * height) / 1000;
   ctx.save();
   shapePath(ctx, layer.geometry, width, height);
@@ -236,12 +299,18 @@ function drawShape(ctx: Canvas2D, layer: ShapeLayer, width: number, height: numb
     ctx.fillStyle = layer.fill;
     ctx.fill();
   }
-  ctx.strokeStyle = layer.stroke;
-  ctx.lineWidth = px(layer.strokeWidthPermille);
-  ctx.lineCap = layer.cap ?? "butt";
-  ctx.lineJoin = layer.join ?? "miter";
-  if (layer.dashPermille) ctx.setLineDash(layer.dashPermille.map(px));
-  ctx.stroke();
+  // Nothing drawn means no stroke at all: round caps would otherwise leave a dot.
+  if (draw > 0) {
+    ctx.strokeStyle = layer.stroke;
+    ctx.lineWidth = px(layer.strokeWidthPermille);
+    ctx.lineCap = layer.cap ?? "butt";
+    ctx.lineJoin = layer.join ?? "miter";
+    const dash = layer.dashPermille?.map(px);
+    const total = draw < 1000 ? shapeLength(layer.geometry, width, height) : 0;
+    if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
+    else if (dash) ctx.setLineDash(dash);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -355,9 +424,10 @@ function drawLayer(
   font: string,
   type: TypeStyle,
   layout: LayoutStyle,
+  draw: number,
 ): void {
   if (layer.kind === "shape") {
-    drawShape(ctx, layer, width, height);
+    drawShape(ctx, layer, width, height, draw);
     return;
   }
   const box = layerBox(layer, width, height);
@@ -582,10 +652,15 @@ export function drawGraphicsFrame(
   for (const item of items) {
     ctx.save();
     const base = item.kind === "caption" ? IDENTITY_TRANSFORM : item.transform;
-    applyTransform(ctx, frame === undefined ? base : transformAt(item, frame), width, height);
+    const t = frame === undefined ? base : transformAt(item, frame);
+    applyTransform(ctx, t, width, height);
     if (item.kind === "caption")
       drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
-    else for (const layer of item.layers) drawLayer(ctx, layer, width, height, font, type, layout);
+    else {
+      const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
+      for (const layer of item.layers)
+        drawLayer(ctx, layer, width, height, font, type, layout, draw);
+    }
     ctx.restore();
   }
 }

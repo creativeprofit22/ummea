@@ -395,10 +395,10 @@ describe("shape layers", () => {
   });
 
   test("a dashed circle inks its dashes and leaves the gaps empty", () => {
-    // 2 px stroke, 20 px on / 20 px off, starting at 3 o'clock and running clockwise.
+    // 2 px stroke, 20 px on / 20 px off, starting at 12 o'clock and running clockwise.
     const px = render(S, S, [ring({ strokeWidthPermille: 10, dashPermille: [100, 100] })]);
     const at = (s: number) => {
-      const a = s / 80;
+      const a = s / 80 - Math.PI / 2;
       return [Math.floor(100 + 80 * Math.cos(a)), Math.floor(100 + 80 * Math.sin(a))] as const;
     };
     for (let k = 0; k < 6; k++) {
@@ -495,5 +495,72 @@ describe("shape layers", () => {
     const first = once();
     expect(first.some((b) => b !== 0)).toBe(true);
     expect(once().equals(first)).toBe(true);
+  });
+
+  describe("draw-on", () => {
+    const drawn = (shapeItem: GraphicsItem, drawPermille: number): GraphicsItem => ({
+      ...shapeItem,
+      transform: { ...shapeItem.transform, drawPermille },
+    });
+    // 4 px stroke from x 20 to 180 along y 100.
+    const bar = (extra: Partial<Shape> = {}) =>
+      shape({
+        geometry: {
+          type: "line",
+          points: [
+            [100, 500],
+            [900, 500],
+          ],
+        },
+        stroke: "#ffffff",
+        strokeWidthPermille: 20,
+        ...extra,
+      });
+
+    test("a half-drawn line inks its first half only", () => {
+      const px = render(S, S, [drawn(bar(), 500)]);
+      for (const x of [22, 60, 98]) expect(alpha(px, x, 100)).toBe(255);
+      for (const x of [102, 140, 178]) expect(alpha(px, x, 100)).toBe(0);
+    });
+
+    test("a half-drawn circle inks the right half, from 12 o'clock clockwise", () => {
+      const px = render(S, S, [drawn(ring({ strokeWidthPermille: 10 }), 500)]);
+      expect(alpha(px, 180, 100) + alpha(px, 179, 100)).toBeGreaterThan(100);
+      // 45 degrees past 12 o'clock is drawn; the mirror point on the left is not.
+      const d = Math.round(80 * Math.SQRT1_2);
+      expect(alpha(px, 100 + d, 100 - d)).toBeGreaterThan(100);
+      for (const [x, y] of [
+        [20, 100],
+        [19, 100],
+        [100 - d, 100 - d],
+        [100 - d, 100 + d],
+      ] as const)
+        expect(alpha(px, x, y)).toBe(0);
+    });
+
+    test("draw 0 inks nothing, even with round caps", () => {
+      const px = render(S, S, [drawn(bar({ cap: "round" }), 0), drawn(ring(), 0)]);
+      for (let y = 0; y < S; y += 2) for (let x = 0; x < S; x += 2) expect(alpha(px, x, y)).toBe(0);
+    });
+
+    test("a filled shape at draw 0 still fills, without its stroke", () => {
+      const hexagon = shape({
+        geometry: { type: "regularPolygon", centre: [500, 500], radius: 400, sides: 6 },
+        stroke: "#0000ff",
+        strokeWidthPermille: 10,
+        fill: "#00ff00",
+      });
+      const px = render(S, S, [drawn(hexagon, 0)]);
+      expect(px(100, 100)).toEqual([0, 255, 0, 255]);
+      // Outside the fill edge (x 30.7) only the stroke would ink.
+      expect(alpha(px, 29, 100)).toBe(0);
+    });
+
+    test("a half-drawn dashed line keeps its gaps and stops at half", () => {
+      // 20 px on / 20 px off from x 20: dashes at 20..40 and 60..80, then nothing past 100.
+      const px = render(S, S, [drawn(bar({ dashPermille: [100, 100] }), 500)]);
+      for (const x of [30, 70]) expect(alpha(px, x, 100)).toBe(255);
+      for (const x of [50, 90, 110, 150]) expect(alpha(px, x, 100)).toBe(0);
+    });
   });
 });

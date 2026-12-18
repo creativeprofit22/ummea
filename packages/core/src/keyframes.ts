@@ -9,13 +9,14 @@ import {
 } from "./timeline";
 
 const DEFAULT_KEYFRAME_EASING = "easeInOut";
-export const IDENTITY_TRANSFORM: Transform = {
+export const IDENTITY_TRANSFORM: Required<Transform> = {
   positionXPermille: 0,
   positionYPermille: 0,
   scaleXPermille: 1000,
   scaleYPermille: 1000,
   rotationMilliDegrees: 0,
   opacityPermille: 1000,
+  drawPermille: 1000,
 };
 
 // Shared by the sampler, keyframeRuns and keyframeExpression so preview and export move the same.
@@ -119,7 +120,7 @@ export function keyframeRuns(
   const tracks = properties.map((property) => ({
     own: ownKeys(keys, property),
     at: -1,
-    base: base[property],
+    base: base[property] ?? IDENTITY_TRANSFORM[property],
   }));
   const runs: KeyframeRun[] = [];
   for (let n = 0; n < length; n++) {

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { CommandError, type Command } from "./commands";
 import { captionBox, captionLookFor, layerBounds } from "./draw";
 import { easeBetween } from "./motion";
-import { transformAt } from "./keyframes";
+import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { FrameRate } from "./time";
 import {
@@ -19,7 +19,7 @@ import {
   type TransformProperty,
 } from "./timeline";
 
-type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity";
+type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity" | "draw";
 // [time s, value, easing into the next key]
 type PresetKey = readonly [number, number, string?];
 type MotionPresetData = {
@@ -179,6 +179,17 @@ export const MOTION_PRESETS = {
       ],
     },
   },
+  // Shape strokes draw on from their path start; other layers are untouched.
+  drawOn: {
+    source: "ummea",
+    duration: 0.8,
+    tracks: {
+      draw: [
+        [0, 0, "easeInOut"],
+        [0.8, 1],
+      ],
+    },
+  },
 } as const satisfies Record<string, MotionPresetData>;
 
 export type MotionPresetName = keyof typeof MOTION_PRESETS;
@@ -195,6 +206,7 @@ const REST: Readonly<Record<PresetProp, number>> = {
   scale: 1,
   rotation: 0,
   opacity: 1,
+  draw: 1,
 };
 
 // diffusion's keyframeTrack: hold outside the keys, left key's easing (linear when unset).
@@ -224,6 +236,7 @@ export function motionPresetPose(name: MotionPresetName, seconds: number): Motio
     scale: sampleTrack(tracks.scale, "scale", seconds),
     rotation: sampleTrack(tracks.rotation, "rotation", seconds),
     opacity: sampleTrack(tracks.opacity, "opacity", seconds),
+    draw: sampleTrack(tracks.draw, "draw", seconds),
   };
 }
 
@@ -272,6 +285,7 @@ function toTransform(pose: MotionPresetPose, o: MotionPresetOptions): Transform 
     scaleYPermille: scaleY,
     rotationMilliDegrees: rotation,
     opacityPermille: opacity,
+    drawPermille: Math.round((rest.drawPermille ?? IDENTITY_TRANSFORM.drawPermille) * pose.draw),
   };
 }
 
@@ -315,11 +329,12 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
   }
   const keys: Keyframe[] = [];
   for (const property of TRANSFORM_PROPERTIES) {
-    if (samples.every((s) => s.t[property] === o.rest[property])) continue;
+    const rest = o.rest[property] ?? IDENTITY_TRANSFORM[property];
+    if (samples.every((s) => s.t[property] === rest)) continue;
     const own = samples.map((s): Keyframe => ({
       property,
       frame: s.frame,
-      value: s.t[property],
+      value: s.t[property] ?? rest,
       easing: "linear",
     }));
     keys.push(...prune(own));
@@ -429,12 +444,18 @@ export function motionPresetCommands(
   const restAt = (offset: number): Transform => {
     const t = transformAt(item, item.range.in.value + offset);
     const out = { ...t };
-    for (const p of TRANSFORM_PROPERTIES) out[p] = Math.round(t[p]);
+    for (const p of TRANSFORM_PROPERTIES) {
+      const v = t[p];
+      if (v !== undefined) out[p] = Math.round(v);
+    }
     return out;
   };
-  // render-plan only renders static opacity on video/image items, so keyed fades would be lost there.
+  // render-plan only renders static opacity on video/image items, so keyed fades would be lost
+  // there; only graphics items have strokes to draw on.
   const keep = (k: Keyframe) =>
-    item.kind === "graphics" || item.kind === "caption" || k.property !== "opacityPermille";
+    k.property === "drawPermille"
+      ? item.kind === "graphics"
+      : item.kind === "graphics" || item.kind === "caption" || k.property !== "opacityPermille";
   const enter =
     entrance === "none"
       ? []

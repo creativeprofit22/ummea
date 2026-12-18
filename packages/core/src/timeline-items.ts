@@ -33,6 +33,8 @@ export const transformSchema = z
     scaleYPermille: int.positive().max(1_000_000),
     rotationMilliDegrees: int.min(-360_000_000).max(360_000_000),
     opacityPermille: int.min(0).max(1_000),
+    // Share of each shape stroke drawn (draw-on); absent = fully drawn. Only graphics items use it.
+    drawPermille: int.min(0).max(1_000).optional(),
   })
   .strict();
 
@@ -43,6 +45,7 @@ export const TRANSFORM_PROPERTIES = [
   "scaleYPermille",
   "rotationMilliDegrees",
   "opacityPermille",
+  "drawPermille",
 ] as const satisfies readonly (keyof Transform)[];
 
 // frame is an offset from the item start in sequence frames; easing eases into the next key.

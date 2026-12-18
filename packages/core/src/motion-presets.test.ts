@@ -43,8 +43,8 @@ const moved: Transform = {
 
 // diffusion-studio-2 keyframeTrack semantics, written out independently: hold outside the keys,
 // left key's easing into the next, linear when unset.
-type Prop = "x" | "y" | "scale" | "rotation" | "opacity";
-const REST = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
+type Prop = "x" | "y" | "scale" | "rotation" | "opacity" | "draw";
+const REST = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, draw: 1 };
 function diffusion(name: MotionPresetName, t: number): Record<Prop, number> {
   const tracks = MOTION_PRESETS[name].tracks as Partial<
     Record<Prop, readonly (readonly [number, number, string?])[]>
@@ -67,6 +67,7 @@ function diffusion(name: MotionPresetName, t: number): Record<Prop, number> {
     scale: at("scale"),
     rotation: at("rotation"),
     opacity: at("opacity"),
+    draw: at("draw"),
   };
 }
 
@@ -132,10 +133,11 @@ describe("motion presets against the diffusion curves", () => {
                 expect(Math.abs(got.scaleYPermille / 1000 - s0y * want.scale)).toBeLessThan(0.002);
                 const op = Math.min(1, (rest.opacityPermille / 1000) * want.opacity);
                 expect(Math.abs(got.opacityPermille / 1000 - op)).toBeLessThan(0.002);
+                expect(Math.abs((got.drawPermille ?? 1000) / 1000 - want.draw)).toBeLessThan(0.002);
               };
               // Start, settle, and each property's peak (largest deviation from rest).
               const frames = Array.from({ length: span + 1 }, (_, i) => first + i);
-              const peaks = (["x", "y", "scale", "rotation", "opacity"] as const).map((p) =>
+              const peaks = (["x", "y", "scale", "rotation", "opacity", "draw"] as const).map((p) =>
                 frames.reduce((best, f) =>
                   Math.abs(diffusion(name, timeAt(f))[p] - REST[p]) >
                   Math.abs(diffusion(name, timeAt(best))[p] - REST[p])
@@ -147,8 +149,12 @@ describe("motion presets against the diffusion curves", () => {
               const settle = direction === "in" ? span : first;
               for (const f of new Set([start, settle, ...peaks])) check(f);
               // Settles exactly on rest, and holds rest outside the motion.
-              expect(transformAt(item, settle)).toEqual(rest);
-              expect(transformAt(item, direction === "in" ? LENGTH - 1 : 0)).toEqual(rest);
+              // Keyed draw-on settles fully drawn on top of a rest that leaves it unset.
+              const settled = keys.some((k) => k.property === "drawPermille")
+                ? { ...rest, drawPermille: 1000 }
+                : rest;
+              expect(transformAt(item, settle)).toEqual(settled);
+              expect(transformAt(item, direction === "in" ? LENGTH - 1 : 0)).toEqual(settled);
               for (const k of keys) {
                 expect(k.easing).toBe("linear");
                 expect(k.frame).toBeGreaterThanOrEqual(0);
@@ -484,5 +490,65 @@ describe("shape layers", () => {
     const shapeKeys = keysFor(lineItem);
     expect(shapeKeys.length).toBeGreaterThan(0);
     expect(shapeKeys).toEqual(keysFor(boxItem));
+  });
+});
+
+describe("drawOn", () => {
+  const lineItem = (): TimelineItem => ({
+    ...(graphic(60) as Extract<TimelineItem, { kind: "graphics" }>),
+    layers: [
+      {
+        kind: "shape",
+        geometry: {
+          type: "line",
+          points: [
+            [100, 500],
+            [900, 500],
+          ],
+        },
+        stroke: "#ffffff",
+        strokeWidthPermille: 10,
+      },
+    ],
+  });
+
+  test("a graphics item draws on from 0 to 1000 and moves nothing else", () => {
+    const p = project([lineItem()]);
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(40),
+      { entrance: "drawOn", exit: "none" },
+      style,
+    );
+    const keys = keysOf(applyCommands(p, commands).project);
+    expect(new Set(keys.map((k) => k.property))).toEqual(new Set(["drawPermille"]));
+    expect(keys[0]).toMatchObject({ frame: 0, value: 0 });
+    expect(keys.at(-1)).toMatchObject({
+      frame: motionPresetFrames("drawOn", createFrameRate(30, 1)),
+      value: 1000,
+    });
+  });
+
+  test("as an exit it undraws to 0 on the last frame", () => {
+    const p = project([lineItem()]);
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(40),
+      { entrance: "none", exit: "drawOn" },
+      style,
+    );
+    const keys = keysOf(applyCommands(p, commands).project);
+    expect(keys.at(-1)).toMatchObject({ property: "drawPermille", frame: 59, value: 0 });
+  });
+
+  test("a video item gets no draw keys", () => {
+    const p = project([clip(90)], "video");
+    const commands = motionPresetCommands(
+      p.sequences[0]!,
+      id(30),
+      { entrance: "drawOn", exit: "drawOn" },
+      style,
+    );
+    expect(keysOf(applyCommands(p, commands).project)).toEqual([]);
   });
 });
