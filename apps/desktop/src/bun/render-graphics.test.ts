@@ -2,7 +2,7 @@
 // must be byte-equal on seeded fixtures of keyframed items, captions, Lottie, shadows and masks.
 // The 480x270 size lives in render-graphics-large.test.ts.
 import { beforeAll, expect, test } from "bun:test";
-import { DEFAULT_STYLE_PRESET, NO_MOTION_BLUR } from "@ummea/core";
+import { DEFAULT_STYLE_PRESET, NO_MOTION_BLUR, type OverlayItem } from "@ummea/core";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
 import { BLURS, SIZES, fastEqualsReference, fixture, framesOf, t } from "./render-graphics-fuzz";
@@ -33,4 +33,38 @@ test("frames with nothing shown are transparent, and an aborted render stops", a
   let count = 0;
   for await (const _ of source.frames) count++;
   expect(count).toBe(0);
+});
+
+test("a graphics item with motionBlur false draws as if blur were off", async () => {
+  const slide = (motionBlur?: boolean): OverlayItem => ({
+    id: "00000000-0000-4000-8000-000000000001",
+    kind: "graphics",
+    range: { in: t(0), out: t(6) },
+    transform: {
+      positionXPermille: 0,
+      positionYPermille: 0,
+      scaleXPermille: 1000,
+      scaleYPermille: 1000,
+      rotationMilliDegrees: 0,
+      opacityPermille: 1000,
+    },
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 0, yPermille: 0, widthPermille: 500, heightPermille: 1000 },
+        color: "#ff5a36",
+      },
+    ],
+    keyframes: [
+      { property: "positionXPermille", frame: 0, value: -500, easing: "linear" },
+      { property: "positionXPermille", frame: 6, value: 500 },
+    ],
+    ...(motionBlur === undefined ? {} : { motionBlur }),
+  });
+  const blur = BLURS[1]![1];
+  const plain = await framesOf([slide()], 6, 64, 36, NO_MOTION_BLUR, false);
+  const sharp = await framesOf([slide(false)], 6, 64, 36, blur, false);
+  const blurred = await framesOf([slide()], 6, 64, 36, blur, false);
+  for (let f = 0; f < 6; f++) expect(Buffer.compare(sharp.frames[f]!, plain.frames[f]!)).toBe(0);
+  expect(blurred.frames.some((px, f) => Buffer.compare(px, plain.frames[f]!) !== 0)).toBe(true);
 });

@@ -14,7 +14,7 @@ Defaults, not rules. The user's choice wins.
 - **Default** smooth, deliberate easing (`easeInOut`), with motion blur on fast moves and layers moving at different depths.
 - **Default** animate on ones. Holding on twos (half the drawings per second) gives a printed or stop-motion feel.
 - **Override when** a style asks for it: linocut and anime looks often hold on twos and swap blur for drawn speed marks; landings still hit their exact frame.
-- **Hard-edged wipes:** exports blur fast moves by default (8 samples, 180° shutter), so push and circle wipes and flat sliding plates get soft edges. For crisp ones set the project style `motion.blurSamples` to 1 (edit_timeline setProperty, target project, key `style`, merged with any existing overrides). It applies to the whole project; `blurStart: "frame"` only sharpens landing frames, not the move.
+- **Hard-edged wipes:** exports blur fast moves by default (8 samples, 180° shutter), so push and circle wipes and flat sliding plates get soft edges. For a crisp wipe or hard-edged plate set that graphics item's `motionBlur` to false (edit_timeline setProperty, target item, key `motionBlur`): it draws once per frame while other items keep their blur. To turn blur off everywhere set the project style `motion.blurSamples` to 1 (target project, key `style`, merged with any existing overrides); an item's `motionBlur: true` then still blurs that item. `blurStart: "frame"` only sharpens landing frames, not the move.
 
 ## Looks
 

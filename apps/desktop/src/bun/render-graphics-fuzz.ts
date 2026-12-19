@@ -153,7 +153,17 @@ export function fixture(seed: number, frames: number, count: number): OverlayIte
             ...(r() < 0.5 ? { maskInvert: true } : {}),
           }
         : {};
-    items.push({ ...base, kind: "graphics", transform, layers, ...mask, ...keyframes });
+    // Drawn last, so adding it kept every other item's shape.
+    const blurSwitch = r() < 0.35 ? { motionBlur: r() < 0.75 ? false : true } : {};
+    items.push({
+      ...base,
+      kind: "graphics",
+      transform,
+      layers,
+      ...mask,
+      ...keyframes,
+      ...blurSwitch,
+    });
   }
   return items;
 }

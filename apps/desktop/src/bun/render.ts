@@ -5,6 +5,7 @@ import os from "node:os";
 import {
   compileRenderPlan,
   DEFAULT_BUILD,
+  DEFAULT_STYLE_PRESET,
   itemAssetId,
   motionBlurFrom,
   NO_MOTION_BLUR,
@@ -12,6 +13,7 @@ import {
   RenderPlanError,
   type Encoder,
   type MediaInfo,
+  type OverlayItem,
   type Project,
   type RenderPlan,
   type ReadonlyStylePreset,
@@ -120,6 +122,27 @@ export function motionBlurFor(
   );
 }
 
+// An export whose preset turns blur off still blurs items that opt in, at the default sample
+// count, with every other item drawn sharp. An explicit options.motionBlur always wins.
+export function graphicsBlurFor(
+  options: Pick<RenderOptions, "motionBlur" | "quality">,
+  style: ReadonlyStylePreset,
+  items: readonly OverlayItem[],
+) {
+  const blur = motionBlurFor(options, style);
+  const optIn =
+    options.quality === "export" &&
+    options.motionBlur === undefined &&
+    blur.samples <= 1 &&
+    items.some((i) => i.kind === "graphics" && i.motionBlur === true);
+  return optIn
+    ? {
+        blur: { ...blur, samples: DEFAULT_STYLE_PRESET.motion.blurSamples },
+        blurByDefault: false,
+      }
+    : { blur, blurByDefault: true };
+}
+
 async function encodeOnce(
   plan: RenderPlan,
   { measured, keyGainsDb }: Calibration,
@@ -129,16 +152,15 @@ async function encodeOnce(
 ) {
   const threads = Math.max(1, Math.floor(os.availableParallelism() / 2));
   const g = plan.graphics;
-  const blur = motionBlurFor(options, style);
   const source = g
     ? graphicsFrames({
+        ...graphicsBlurFor(options, style, g.items),
         items: g.items,
         startFrame: g.startFrame,
         endFrame: g.endFrame,
         width: plan.width,
         height: plan.height,
         signal: options.signal,
-        blur,
         style,
         lottie: g.lottie,
         fps: g.fps,

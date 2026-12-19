@@ -300,6 +300,9 @@ const graphicsItemSchema = z
     mask: maskGeometrySchema.optional(),
     // Shows only what lies outside the mask.
     maskInvert: z.boolean().optional(),
+    // Export motion blur for this item: false draws it once at the frame time, true blurs it
+    // even when the style preset doesn't; absent follows the preset.
+    motionBlur: z.boolean().optional(),
   })
   .strict();
 

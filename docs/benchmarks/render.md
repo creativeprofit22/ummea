@@ -1432,3 +1432,64 @@ vs reference: Stopped after 10 of 10 runs.
 
 The `ffmpeg-pass` candidate (FFmpeg alone, no `findGradual`) moved by about as much as `reference`
 between the two runs, so the shift is the machine, not the new rule.
+
+## RENDER-6: per-item motion blur switch (2026-12-19)
+
+Recorded with `/bench` (`bun E:/Projects/benchmaxxxing/bin/bench.ts run .gg/bench/render-graphics.json`), the RENDER-3 script (no item sets `motionBlur`, so this checks the default path stays flat). Output pasted as printed.
+
+### Before
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast is 63–66% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 49 s | 🟢 **63–66% lower** (2.7–2.9x faster) |
+| graphics-70-items-60s-1920x1080 | 49 s | 🟢 **65% lower** (2.9x faster) (reference 140 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 141 s | 49 s |
+| CPU time | 241 s | 148 s |
+| Peak memory | 1,912 MB | 1,888 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+### After
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast is 64–65% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 50 s | 🟢 **64–65% lower** (2.8–2.9x faster) |
+| graphics-70-items-60s-1920x1080 | 50 s | 🟢 **65% lower** (2.8x faster) (reference 141 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 141 s | 50 s |
+| CPU time | 242 s | 151 s |
+| Peak memory | 1,997 MB | 1,868 MB |
+
+Stopped after 10 of 10 runs.
+```

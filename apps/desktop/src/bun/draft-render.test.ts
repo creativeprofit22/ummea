@@ -12,6 +12,7 @@ import {
   lookPreset,
   type MotionBlur,
   NO_MOTION_BLUR,
+  type OverlayItem,
   resolveStylePreset,
   type Project,
   type ReadonlyStylePreset,
@@ -217,6 +218,30 @@ test("a motion blur change keeps the draft name, and the draft render uses no mo
   })(undefined, new AbortController().signal);
   expect(blurs).toEqual([NO_MOTION_BLUR]);
   expect(renderModule.motionBlurFor({ quality: "export" }, blurred)).not.toEqual(NO_MOTION_BLUR);
+});
+
+test("an item's motionBlur true opts in to export blur when the preset turns it off", () => {
+  const off = resolveStylePreset({ motion: { blurSamples: 1 } });
+  const item = (motionBlur?: boolean) =>
+    ({ kind: "graphics", ...(motionBlur === undefined ? {} : { motionBlur }) }) as OverlayItem;
+  const exp = { quality: "export" } as const;
+  const optIn = renderModule.graphicsBlurFor(exp, off, [item(), item(true)]);
+  expect(optIn.blurByDefault).toBe(false);
+  expect(optIn.blur.samples).toBe(DEFAULT_STYLE_PRESET.motion.blurSamples);
+  expect(renderModule.graphicsBlurFor(exp, off, [item(), item(false)])).toEqual({
+    blur: renderModule.motionBlurFor(exp, off),
+    blurByDefault: true,
+  });
+  expect(renderModule.graphicsBlurFor({ quality: "draft" }, off, [item(true)])).toEqual({
+    blur: NO_MOTION_BLUR,
+    blurByDefault: true,
+  });
+  const override = { quality: "export", motionBlur: NO_MOTION_BLUR } as const;
+  expect(renderModule.graphicsBlurFor(override, off, [item(true)]).blur).toBe(NO_MOTION_BLUR);
+  expect(renderModule.graphicsBlurFor(exp, DEFAULT_STYLE_PRESET, [item(true)])).toEqual({
+    blur: renderModule.motionBlurFor(exp, DEFAULT_STYLE_PRESET),
+    blurByDefault: true,
+  });
 });
 
 test("every style group is in the draft name unless listed in NOT_IN_DRAFTS", () => {

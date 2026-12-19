@@ -667,6 +667,21 @@ describe("graphics text layers", () => {
   });
 });
 
+describe("graphics motionBlur", () => {
+  const withBlur = (motionBlur: unknown) =>
+    mutate((p) => {
+      for (const track of p.sequences[0].tracks)
+        for (const item of track.items) if (item.kind === "graphics") item.motionBlur = motionBlur;
+    });
+
+  test("a boolean is accepted and a non-boolean rejected", () => {
+    expect(projectSchema.safeParse(withBlur(false)).success).toBe(true);
+    expect(projectSchema.safeParse(withBlur(true)).success).toBe(true);
+    expect(projectSchema.safeParse(withBlur("off")).success).toBe(false);
+    expect(projectSchema.safeParse(withBlur(0)).success).toBe(false);
+  });
+});
+
 describe("transitions", () => {
   const A = id(50);
   const B = id(51);

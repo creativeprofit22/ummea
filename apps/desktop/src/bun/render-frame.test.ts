@@ -535,3 +535,117 @@ describe("plate edges", () => {
     expect(widths.movingBlurOn).toBeGreaterThanOrEqual(10);
   });
 });
+
+// RENDER-6: a fast circle wipe (mask radius 0 -> 270 px over frames 0..5, centred on the left
+// edge of the top half) with motionBlur false, beside the RENDER-4 slide in the bottom half.
+describe("per-item motion blur", () => {
+  const plate = (n: number, y: number, h: number, color: string) => ({
+    id: id(n),
+    kind: "graphics" as const,
+    range: range(0, 12),
+    transform,
+    layers: [
+      {
+        kind: "rect" as const,
+        box: { xPermille: 0, yPermille: y, widthPermille: 1000, heightPermille: h },
+        color,
+      },
+    ],
+  });
+  const wipe = {
+    ...plate(80, 0, 500, "#fb485a"),
+    mask: { type: "ellipse" as const, centre: [0, 250] as [number, number], rx: 1000, ry: 1000 },
+    keyframes: [
+      { property: "maskScalePermille" as const, frame: 0, value: 0, easing: "linear" as const },
+      { property: "maskScalePermille" as const, frame: 5, value: 1500 },
+    ],
+  };
+  const slide = {
+    ...plate(81, 500, 500, "#fb485a"),
+    keyframes: [
+      { property: "positionXPermille" as const, frame: 0, value: -1000, easing: "linear" as const },
+      { property: "positionXPermille" as const, frame: 5, value: -500 },
+    ],
+  };
+  const withItems = (wipeBlur: boolean | undefined, slideBlur: boolean | undefined) =>
+    projectSchema.parse(
+      project(
+        [
+          {
+            id: id(26),
+            kind: "graphics",
+            items: [plate(82, 0, 1000, "#1c1941")],
+          },
+          {
+            id: id(27),
+            kind: "graphics",
+            items: [
+              { ...wipe, ...(wipeBlur === undefined ? {} : { motionBlur: wipeBlur }) },
+              { ...slide, ...(slideBlur === undefined ? {} : { motionBlur: slideBlur }) },
+            ],
+          },
+        ],
+        320,
+        180,
+      ),
+    );
+  // Edge widths at frame 3 on a row through the wipe (y 45) and one through the slide (y 135).
+  async function edgeWidths(path: string): Promise<{ wipe: number; slide: number }> {
+    const rgb = await decodeRaw(
+      ["-v", "error", "-i", path, "-vf", "select=eq(n\\,3),format=rgb24"].concat([
+        "-fps_mode",
+        "passthrough",
+        "-f",
+        "rawvideo",
+        "-",
+      ]),
+    );
+    expect(rgb.length).toBe(320 * 180 * 3);
+    const width = (y: number) => {
+      const red = Array.from({ length: 320 }, (_, x) => rgb[(y * 320 + x) * 3]!);
+      const lo = Math.min(...red);
+      const step = Math.max(...red) - lo;
+      return red.filter((r) => r > lo + step * 0.1 && r < lo + step * 0.9).length;
+    };
+    return { wipe: width(45), slide: width(135) };
+  }
+  const widths: Record<string, { wipe: number; slide: number }> = {};
+
+  beforeAll(async () => {
+    const choose = spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
+      encoder: "libx264",
+      build: DEFAULT_BUILD,
+      tools,
+      results: [],
+    });
+    try {
+      const exportWith = async (name: string, p: Project, blurSamples: number) => {
+        const out = join(dir, `${name}.mp4`);
+        const style = resolveStylePreset({ motion: { blurSamples } });
+        await render(p, SEQ, { quality: "export", outPath: out, toolsDir, log, style });
+        return edgeWidths(out);
+      };
+      [widths.optOut, widths.optIn] = await Promise.all([
+        exportWith(
+          "wipe-sharp",
+          withItems(false, undefined),
+          DEFAULT_STYLE_PRESET.motion.blurSamples,
+        ),
+        exportWith("slide-opt-in", withItems(undefined, true), 1),
+      ]);
+      console.log(`per-item edge widths (px): ${JSON.stringify(widths)}`);
+    } finally {
+      choose.mockRestore();
+    }
+  }, 60_000);
+
+  test("a wipe with motionBlur false keeps a hard edge while the preset blurs the slide", () => {
+    expect(widths.optOut!.wipe).toBeLessThanOrEqual(2);
+    expect(widths.optOut!.slide).toBeGreaterThanOrEqual(10);
+  });
+
+  test("motionBlur true blurs an item when the preset turns blur off, and only that item", () => {
+    expect(widths.optIn!.slide).toBeGreaterThanOrEqual(10);
+    expect(widths.optIn!.wipe).toBeLessThanOrEqual(2);
+  });
+});
