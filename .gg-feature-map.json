@@ -92,7 +92,8 @@
         "sound-effects",
         "music-analysis",
         "final-export",
-        "captions"
+        "captions",
+        "reference-compare"
       ]
     },
     {
@@ -302,9 +303,21 @@
       "id": "reference-look",
       "name": "Reference Look",
       "area": "Media & Render",
-      "say": "Measures a reference video's shot lengths, colours, grade and motion energy so a style can follow it.",
-      "files": ["apps/desktop/src/bun/reference.ts"],
-      "links": ["media-analysis", "style-presets", "colour-grade"]
+      "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements and motion energy so a style can follow it.",
+      "files": [
+        "apps/desktop/src/bun/reference.ts",
+        "apps/desktop/src/bun/reference-camera.ts",
+        "apps/desktop/src/bun/reference-elements.ts"
+      ],
+      "links": ["media-analysis", "style-presets", "colour-grade", "reference-compare"]
+    },
+    {
+      "id": "reference-compare",
+      "name": "Draft vs Reference",
+      "area": "Media & Render",
+      "say": "Compares a draft with a reference video shot by shot and notes where motion timing or energy differs, as advice only.",
+      "files": ["apps/desktop/src/bun/reference-compare.ts", "scripts/compare-reference.ts"],
+      "links": ["reference-look", "draft-renders", "agent-tools"]
     },
     {
       "id": "music-ducking",
@@ -408,6 +421,10 @@
     "scripts/agent-bench.ts",
     "scripts/agent-request-size.ts",
     "scripts/reference-bench.ts",
-    "scripts/render-graphics-bench.ts"
+    "scripts/render-graphics-bench.ts",
+    "apps/desktop/src/bun/render-ducking-fixtures.ts",
+    "apps/desktop/src/bun/render-graphics-fuzz.ts",
+    "scripts/draft-range-bench.ts",
+    "scripts/test-env.ts"
   ]
 }
