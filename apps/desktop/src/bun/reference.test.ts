@@ -9,6 +9,7 @@ import {
   CUDA_FRAMES,
   type CudaFrames,
   accentSwatches,
+  byAccentRank,
   diffStyle,
   findBeats,
   findGradual,
@@ -269,6 +270,28 @@ test("motion energy skips frame pairs across a cut", () => {
   const rgb = new Uint8Array([...frame(0), ...frame(0), ...frame(255), ...frame(255)]);
   expect(motionEnergy(rgb, 4, [0.5])).toEqual({ level: "calm", meanDiff: 0 });
   expect(motionEnergy(rgb, 4, []).level).toBe("high");
+});
+
+test("fast half-second shots before a long still card read as high energy", () => {
+  const rate = 4;
+  // Cuts sit between samples, so a half-sample pad around each cut used to drop every moving pair.
+  const cuts = [0.375, 0.875, 1.375, 1.875, 2.375];
+  const n = 26;
+  const rgb = new Uint8Array(n * 64 * 64 * 3);
+  for (let f = 0; f < n; f++) {
+    const t = f / rate;
+    const shot = cuts.filter((c) => c <= t).length;
+    for (let y = 0; y < 64; y++)
+      for (let x = 0; x < 64; x++) {
+        // Each shot pans fast over its own stripes; the last shot is a still card.
+        const u = shot < cuts.length ? x + t * 40 : x;
+        const v = (Math.floor((u + y / 4) / 8) + shot) % 2 ? 230 : 25;
+        rgb.set([v, v, v], ((f * 64 + y) * 64 + x) * 3);
+      }
+  }
+  const energy = motionEnergy(rgb, rate, cuts);
+  expect(energy.level).toBe("high");
+  expect(motionEnergy(rgb, rate, cuts)).toEqual(energy);
 });
 
 describe("gradual scene changes", () => {
@@ -721,6 +744,34 @@ describe("lookDraft", () => {
     expect(style).toEqual(lookDraft(measure).style);
   });
 
+  test("pink beats violet as accent2 on a near tie, in either order (WEBTOON)", () => {
+    const webtoon = [
+      sw("#1f4e4c", 0.257, [30.1, -15.3, -3.2]),
+      sw("#1d8b5a", 0.211, [51.3, -39.8, 17.8]),
+      sw("#2cc757", 0.211, [71.6, -58, 44.6]),
+      sw("#020303", 0.135, [1.2, -0.2, 0]),
+      sw("#7f528d", 0.097, [42.4, 30.2, -24.6]),
+      sw("#cdc6b3", 0.089, [80.1, 0, 11.1]),
+    ];
+    const pink = sw("#f179b1", 0.012, [66.1, 52.2, -8.4]);
+    const violet = sw("#50318f", 0.012, [29.2, 36.4, -47.4]);
+    for (const accents of [
+      [pink, violet],
+      [violet, pink],
+    ]) {
+      expect(
+        lookDraft({ ...measure, swatches: webtoon, accents }).style.colour?.palette,
+      ).toMatchObject({ accent: "#2cc757", accent2: "#f179b1" });
+      expect([...accents].sort(byAccentRank(webtoon)).map((s) => s.hex)).toEqual([
+        "#f179b1",
+        "#50318f",
+      ]);
+    }
+    // Outside the 0.2-point tie the bigger share still goes first.
+    const bigViolet = { ...violet, share: 0.015 };
+    expect([pink, bigViolet].sort(byAccentRank(webtoon))[0]).toBe(bigViolet);
+  });
+
   test("diffStyle keeps only changed fields; mergeStyle layers over a saved style", () => {
     const draft = {
       pacing: { shotMinS: 1, shotDefaultS: 2 },
@@ -798,5 +849,28 @@ describe("animation beats", () => {
     const other = plate(170);
     const cut = frames(6, (t) => (t < 3 ? bg : other));
     expect(findBeats(cut, RATE, [3])).toEqual([]);
+  });
+
+  test("a shape appearing mid-shot in 0.6 s shots gives one beat per shot", () => {
+    const cuts = [0.6, 1.2, 1.8, 2.4];
+    const plates = [40, 80, 120, 160, 200].map(plate);
+    const short = frames(3, (t) => {
+      const shot = cuts.filter((c) => c <= t).length;
+      const inShot = t - (shot > 0 ? cuts[shot - 1]! : 0);
+      return (x, y) =>
+        inShot >= 0.3 && x >= 20 && x < 40 && y >= 20 && y < 40
+          ? [250, 40, 90]
+          : plates[shot]!(x, y);
+    });
+    near(findBeats(short, RATE, cuts), [0.375, 0.875, 1.375, 2.125, 2.625]);
+  });
+
+  test("a bright card bursting onto a constantly moving picture gives one beat", () => {
+    const busy = frames(
+      4,
+      (t) => (x, y) =>
+        t >= 2 && x >= 16 && x < 48 && y >= 16 && y < 48 ? [250, 250, 240] : wide(x + t * 8, y),
+    );
+    near(findBeats(busy, RATE, []), [1.875]);
   });
 });

@@ -59,19 +59,19 @@ LOOK-12 re-measure (cpu decode): extra accents #f179b1 (pink, 1.3%) and #50318f 
 Lime is not kept: it is spread over a lit gradient, so no 15-ΔE gather reaches the 1% share.
 LoL and the template drafts are unchanged (no vivid leftovers above 1%).
 
-| Element                      | Result  | Note                                                                                                                                                                                                                                        |
-| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shot timing and order        | matched | Same 19 cuts.                                                                                                                                                                                                                               |
-| Green and purple palette     | matched | From draft_look.                                                                                                                                                                                                                            |
-| Pink and lime accents        | partial | cpu reading keeps pink as accent2; the app's cuda reading picks deep violet #523290 instead (see CPU vs GPU), so the LOOK-13 rebuild, which used the app path, shows violet where the reference is pink (12.2 s). Lime still picked by eye. |
-| Comic illustrations          | missing | Assets; flat palette panels stand in.                                                                                                                                                                                                       |
-| Collage frames, tilted cards | partial | LOOK-13: framed cards tilted -6° to 5° with drop shadows; reads as a collage layout, no halftone or spray texture.                                                                                                                          |
-| Glitch hit                   | partial | Static RGB bars.                                                                                                                                                                                                                            |
-| Title cards                  | partial | LOOK-13: Archivo 900 italic with a hard drop shadow; the right weight and slant, not the reference's rounded face or its letter swaps.                                                                                                      |
-| Outlined "NOW" repeats       | partial | LOOK-13: outline-only NOW (thin lime stroke, clear fill) with one filled; same treatment as the reference. A purple blob stands in for the spray behind.                                                                                    |
-| Sparkles, lightning, shatter | missing | Effects.                                                                                                                                                                                                                                    |
-| Logo, store badges           | partial | Tilted rect and heavy text stand-ins.                                                                                                                                                                                                       |
-| Music                        | missing | No audio placed.                                                                                                                                                                                                                            |
+| Element                      | Result  | Note                                                                                                                                                                                                                                                                           |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Shot timing and order        | matched | Same 19 cuts.                                                                                                                                                                                                                                                                  |
+| Green and purple palette     | matched | From draft_look.                                                                                                                                                                                                                                                               |
+| Pink and lime accents        | partial | cpu reading keeps pink as accent2; the app's cuda reading picks deep violet #523290 instead (see CPU vs GPU), so the LOOK-13 rebuild, which used the app path, shows violet where the reference is pink (12.2 s). LOOK-15: both paths now pick pink. Lime still picked by eye. |
+| Comic illustrations          | missing | Assets; flat palette panels stand in.                                                                                                                                                                                                                                          |
+| Collage frames, tilted cards | partial | LOOK-13: framed cards tilted -6° to 5° with drop shadows; reads as a collage layout, no halftone or spray texture.                                                                                                                                                             |
+| Glitch hit                   | partial | Static RGB bars.                                                                                                                                                                                                                                                               |
+| Title cards                  | partial | LOOK-13: Archivo 900 italic with a hard drop shadow; the right weight and slant, not the reference's rounded face or its letter swaps.                                                                                                                                         |
+| Outlined "NOW" repeats       | partial | LOOK-13: outline-only NOW (thin lime stroke, clear fill) with one filled; same treatment as the reference. A purple blob stands in for the spray behind.                                                                                                                       |
+| Sparkles, lightning, shatter | missing | Effects.                                                                                                                                                                                                                                                                       |
+| Logo, store badges           | partial | Tilted rect and heavy text stand-ins.                                                                                                                                                                                                                                          |
+| Music                        | missing | No audio placed.                                                                                                                                                                                                                                                               |
 
 ## 3. Motion-graphics template (`mxs5l5v2-redvid_io_aep_001___murilo.mp4`, 1920x1080, 59.4 s): rebuilt
 
@@ -141,7 +141,20 @@ beats, swatches and energy. Only hard cuts still come from the 320-wide GPU shri
 faster old chain by default (`CUDA_FRAMES = "shrink"`); LOOK-13 checked which reads better (see CPU
 vs GPU reading: no clear winner); set it to `"exact"` to switch.
 
-## CPU vs GPU reading (LOOK-13)
+LOOK-15 re-measure (REFERENCE_VERSION 7, `.gg/runs/look-15/measure.ts`, cpu and cuda `"shrink"`):
+three fixes for fast short-shot references. Energy now drops a frame pair only when a cut falls inside
+it (give or take 0.05 s) and averages per shot, so the LoL sting's 1.4 s slow end card no longer
+outweighs its half-second shots: calm 2.88 → medium 7.7 (entrance `pop`, was `tiltIn`). Beats scale
+the 0.5 s hold and 0.75 s cut gap to a quarter of the shot and start each shot fresh: LoL 0 → 2
+(1.125, 1.875 s). WEBTOON shots never hold still (45-95% of blocks change every sample), so a second
+rule fires in already-busy shots on a burst (mean block change at least 20 grey levels and at least
+twice the step before): WEBTOON 0 → 5 (3.125, 4.375, 5.625, 18.625, 23.125 s; on frames: card swap,
+glitch smear, white flash, the VILLAIN TO KILL title burst). Template beats unchanged: cpu the same
+19, cuda the same 18. Accents within 0.2 share points rank by distance from the nearest main swatch
+(pink about 36 ΔE76 from #7f528d, violet about 27), so WEBTOON accent2 is pink on both paths (cpu
+#f179b1, cuda #f078b0).
+
+## CPU vs GPU reading (LOOK-13, re-measured LOOK-15)
 
 Each reference measured with `measureReference` on decode cpu and cuda (`CUDA_FRAMES = "shrink"`,
 the app's Windows path), plus `lookDraft` (`.gg/runs/look-13/measure.ts`, output `measure.json`).
@@ -149,13 +162,13 @@ the app's Windows path), plus `lookDraft` (`.gg/runs/look-13/measure.ts`, output
 | Reading          | LoL sting (cpu / cuda)        | WEBTOON (cpu / cuda)                                    | Template (cpu / cuda)                         |
 | ---------------- | ----------------------------- | ------------------------------------------------------- | --------------------------------------------- |
 | Cuts             | 8 / 8, same                   | 20 / 20, same                                           | 11 / 11, same                                 |
-| Beats            | 0 / 0                         | 0 / 0                                                   | 19 / 18; 6 only on cpu, 5 only on cuda        |
+| Beats            | 2 / 2, same (LOOK-13: 0 / 0)  | 5 / 5, same (LOOK-13: 0 / 0)                            | 19 / 18; 6 only on cpu, 5 only on cuda        |
 | Swatches         | 6 pairs, ΔE76 0-0.6           | 6 pairs, ΔE76 0.1-0.7                                   | 6 pairs, ΔE76 0-1.1                           |
 | Accents (share)  | none / none                   | #f179b1 1.3%, #50318f 1.1% / #523290 1.2%, #f078b0 1.2% | none / none                                   |
-| Palette          | same roles, hex within ΔE 0.6 | accent2 pink #f179b1 / deep violet #523290              | same roles, surface #414468 / #444669         |
+| Palette          | same roles, hex within ΔE 0.6 | accent2 pink #f179b1 / pink #f078b0 (LOOK-13: violet)   | same roles, surface #414468 / #444669         |
 | Grade, pacing    | same                          | temperature 0.36 / 0.38, pacing same                    | same                                          |
-| Energy           | calm 2.88 / 2.94              | medium 8.22 / 8.21                                      | calm 1.68 / 1.73                              |
-| draft_look notes | none / none                   | none / none                                             | "0.7-2.6 s, 19 beats" / "0.7-2.4 s, 18 beats" |
+| Energy           | medium 7.7 / 7.74 (was calm)  | medium 9.76 / 9.75                                      | calm 1.9 / 1.94                               |
+| draft_look notes | "0.3-1 s, 2 beats", both      | "0.7-1.1 s, 5 beats", both                              | "0.7-2.6 s, 19 beats" / "0.7-2.4 s, 18 beats" |
 
 Template beats that differ, each checked on reference frames at −0.5, −0.25, 0, +0.25 s
 (`.gg/runs/look-13/beats/`):
@@ -180,8 +193,8 @@ note apart from the beat count, and none of it would change a rebuild. Swatches 
 everywhere. The one difference that changes a rebuild is WEBTOON's accent2: cpu ranks pink first
 (1.3% vs 1.1%), cuda has pink and violet tied at 1.2% and picks violet, so the LOOK-13 rebuild
 (made on the app path) shows violet where the reference is pink. cpu reads that reference better,
-but it wins a 0.1-point share tie, not a systematic GPU error; the fix belongs in the accent ranking
-(filed below), not in a slower decode for everyone.
+but it wins a 0.1-point share tie, not a systematic GPU error; the fix belongs in the accent ranking,
+not in a slower decode for everyone. LOOK-15 made that fix: both paths now pick pink.
 
 ## Gaps
 
@@ -203,7 +216,7 @@ but it wins a 0.1-point share tie, not a systematic GPU error; the fix belongs i
 | 3D motion                              | missing feature   | Rotating wireframe cube (LOOK-13: 2D iso wireframe only), tunnel frame                                                                                                | no phase yet                                       |
 | Graphics colours are literal hex       | quality shortfall | Used in LOOK-13: every script names palette roles (bg, ink, accent, accent2, surface, sub)                                                                            | closed by GFX-1                                    |
 | draft_look misses small accents        | quality shortfall | Pink kept on cpu; lime (a spread gradient) still missed                                                                                                               | closed by LOOK-12                                  |
-| Accent ranking flips on near ties      | quality shortfall | WEBTOON: cpu pink 1.3% > violet 1.1%, cuda tied at 1.2% picks violet; accent2 flips with sub-point share noise                                                        | no phase yet                                       |
+| Accent ranking flips on near ties      | quality shortfall | WEBTOON: cpu pink 1.3% > violet 1.1%, cuda tied at 1.2% picks violet; accent2 flips with sub-point share noise                                                        | closed by LOOK-15                                  |
 | draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage                                          | no phase yet                                       |
 | Cut count on wipe-based edits          | quality shortfall | 12 shots (median 4.2 s), was 5; draw-ons and morphs are reported as beats, not cuts                                                                                   | closed by LOOK-11, LOOK-14                         |
 | Soft edges on moved or scaled graphics | quality shortfall | Cause: export motion blur (RENDER-4); LOOK-13 shows fast mask wipes as 8 stepped bands. A per-item blur switch would let crisp wipes and blurred motion share a video | closed by RENDER-4 (per-item switch: no phase yet) |
@@ -220,4 +233,4 @@ Top gaps after LOOK-13, ranked by how much closer they would get the three rebui
 3. Per-item motion blur switch (crisp wipes beside blurred motion; every fast wipe in video 3 bands).
 4. Staggered draw-on inside one item (hexagon network, maze, traces build stroke by stroke).
 5. Template export time (172 s for 59 s).
-6. Accent ranking on near ties (WEBTOON pink vs violet), then shape layer rotation and 3D.
+6. Shape layer rotation and 3D (accent near ties closed by LOOK-15).

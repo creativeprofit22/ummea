@@ -7,7 +7,7 @@ import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 6;
+export const REFERENCE_VERSION = 7;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -26,6 +26,8 @@ const ACCENT_RADIUS = 15;
 const ACCENT_ROUNDS = 3;
 const ACCENT_MIN_SHARE = 0.01;
 const MAX_ACCENTS = 2;
+// Accent shares this close are a tie; the colour furthest from every main swatch goes first.
+const ACCENT_TIE = 0.002;
 // Seeds tried per accent: the fullest 5-bit RGB cells, so the cost stays bounded on busy footage.
 const ACCENT_SEEDS = 64;
 // Wu histogram: 5 bits per channel, plus a zero row so prefix sums need no bounds checks.
@@ -69,6 +71,12 @@ const BEAT_MAX_BUSY = 0.25;
 const BEAT_MAX_AREA = 0.6;
 const BEAT_CUT_PAD_S = 0.75;
 const BEAT_MERGE_S = 0.5;
+// In a shot that is already busy (a moving collage), a beat is a burst: mean block change at least this, and
+const BEAT_SPIKE_MIN = 20;
+// at least this many times the step before it.
+const BEAT_SPIKE_RATIO = 2;
+// A frame pair crosses a cut only when the cut lies inside it, give or take one source frame.
+const CUT_MARGIN_S = 0.05;
 
 export type Lab = [number, number, number];
 export type Swatch = { hex: string; share: number; lab: Lab };
@@ -338,6 +346,18 @@ const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 // Biggest share first; ties by hex so the order never depends on cluster numbering.
 const bySwatchOrder = (a: Swatch, b: Swatch) => b.share - a.share || compareText(a.hex, b.hex);
 
+// Accents on near-equal shares: larger ΔE76 to the nearest main swatch first, so decode noise can't flip them.
+const byAccentTie = (main: Swatch[]) => {
+  const distance = (s: Swatch) =>
+    Math.min(Infinity, ...main.map((m) => Math.hypot(...s.lab.map((v, i) => v - m.lab[i]!))));
+  return (a: Swatch, b: Swatch) =>
+    Math.abs(a.share - b.share) <= ACCENT_TIE + 1e-9 ? distance(b) - distance(a) : 0;
+};
+export const byAccentRank = (main: Swatch[]) => {
+  const tie = byAccentTie(main);
+  return (a: Swatch, b: Swatch) => tie(a, b) || bySwatchOrder(a, b);
+};
+
 // Swatches (docs/research/look.md "Stable swatches"): Wu boxes as seeds, then weighted k-means
 // in Lab over unique colours until nothing moves or 30 rounds. No random numbers.
 export function kmeansLab(pixels: Pixels, k = SWATCHES): Swatch[] {
@@ -446,7 +466,7 @@ export function accentSwatches(pixels: Pixels, main: Swatch[]): Swatch[] {
     const taken = new Set(gathered);
     candidates = candidates.filter((i) => !taken.has(i) && labDistance2(lab, i, accent) >= minDe2);
   }
-  return out.sort(bySwatchOrder);
+  return out.sort(byAccentRank(main));
 }
 
 function gradeHints({ lab, count }: Pixels): GradeHints {
@@ -474,30 +494,38 @@ function gradeHints({ lab, count }: Pixels): GradeHints {
   };
 }
 
-// Mean |ΔL*| between consecutive sampled frames; pairs that straddle a cut measure the edit, not motion.
+// Does a cut fall between sampled times t0 and t1 (give or take one source frame)?
+const crossesCut = (cuts: number[], t0: number, t1: number) =>
+  cuts.some((c) => c > t0 - CUT_MARGIN_S && c <= t1 + CUT_MARGIN_S);
+
+// Mean |ΔL*| per frame pair, averaged per shot then over shots, so one long slow card can't outweigh many fast shots;
+// pairs that cross a cut measure the edit, not motion.
 export function motionEnergy(rgb: Uint8Array, rate: number, cuts: number[]): Energy {
   const frames = Math.floor(rgb.length / FRAME_BYTES);
   const px = FRAME_SIDE * FRAME_SIDE;
   let prev = new Float32Array(px);
   let cur = new Float32Array(px);
-  let total = 0;
-  let pairs = 0;
-  const pad = 0.5 / rate;
+  const shots = new Map<number, { total: number; pairs: number }>();
   for (let f = 0; f < frames; f++) {
     const base = f * FRAME_BYTES;
     for (let p = 0; p < px; p++)
       cur[p] = lightness(rgb[base + p * 3]!, rgb[base + p * 3 + 1]!, rgb[base + p * 3 + 2]!);
     const t0 = (f - 1) / rate;
     const t1 = f / rate;
-    if (f > 0 && !cuts.some((c) => c > t0 - pad && c <= t1 + pad)) {
+    if (f > 0 && !crossesCut(cuts, t0, t1)) {
       let sum = 0;
       for (let p = 0; p < px; p++) sum += Math.abs(cur[p]! - prev[p]!);
-      total += sum / px;
-      pairs++;
+      const shot = cuts.filter((c) => c <= t0).length;
+      const acc = shots.get(shot) ?? { total: 0, pairs: 0 };
+      acc.total += sum / px;
+      acc.pairs++;
+      shots.set(shot, acc);
     }
     [prev, cur] = [cur, prev];
   }
-  const meanDiff = round(pairs ? total / pairs : 0, 2);
+  let total = 0;
+  for (const { total: t, pairs } of shots.values()) total += t / pairs;
+  const meanDiff = round(shots.size ? total / shots.size : 0, 2);
   const level = meanDiff < CALM_MAX ? "calm" : meanDiff > HIGH_MIN ? "high" : "medium";
   return { level, meanDiff };
 }
@@ -584,6 +612,8 @@ export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): num
 
 // Animation beats (seconds): steps where blocks that held still for BEAT_HOLD_S start moving together,
 // in a local area while most of the frame was not already moving (a pan or zoom moves most blocks a little). Onsets in a run merge into the first.
+// Hold and cut gap shrink to a quarter of short shots; each shot after a cut starts fresh from its first frame.
+// Where most of the frame already moves, a sudden burst of change (a flash, a title slamming in) counts instead.
 export function findBeats(rgb: Uint8Array, rate: number, cuts: number[]): number[] {
   const frames = Math.floor(rgb.length / FRAME_BYTES);
   const px = FRAME_SIDE * FRAME_SIDE;
@@ -598,17 +628,31 @@ export function findBeats(rgb: Uint8Array, rate: number, cuts: number[]): number
     }
     for (let c = 0; c < BEAT_CELLS; c++) means[f * BEAT_CELLS + c]! /= side * side;
   }
-  const hold = Math.max(1, Math.ceil(BEAT_HOLD_S * rate));
+  const endS = frames / rate;
   const stillRun = new Int32Array(BEAT_CELLS);
   const out: number[] = [];
   let busyBefore = 1;
   let lastOnset = -Infinity;
+  let changeBefore = Infinity;
   for (let f = 0; f + 1 < frames; f++) {
+    const t = (f + 0.5) / rate;
+    if (crossesCut(cuts, f / rate, (f + 1) / rate)) {
+      stillRun.fill(1);
+      busyBefore = 0;
+      lastOnset = -Infinity;
+      changeBefore = Infinity;
+      continue;
+    }
+    const shotS = (cuts.find((c) => c > t) ?? endS) - (cuts.filter((c) => c <= t).at(-1) ?? 0);
+    const hold = Math.max(1, Math.ceil(Math.min(BEAT_HOLD_S, shotS / 4) * rate));
+    const gap = Math.min(BEAT_CUT_PAD_S, shotS / 4);
     let moving = 0;
     let active = 0;
     let onsets = 0;
+    let change = 0;
     for (let c = 0; c < BEAT_CELLS; c++) {
       const d = Math.abs(means[(f + 1) * BEAT_CELLS + c]! - means[f * BEAT_CELLS + c]!);
+      change += d / BEAT_CELLS;
       if (d > BEAT_MOVE) {
         moving++;
         if (stillRun[c]! >= hold) onsets++;
@@ -616,17 +660,20 @@ export function findBeats(rgb: Uint8Array, rate: number, cuts: number[]): number
       } else if (d <= BEAT_STILL) stillRun[c]!++;
       if (d > BEAT_STILL) active++;
     }
-    const t = (f + 0.5) / rate;
-    if (
+    const fromStill =
       onsets >= BEAT_MIN_BLOCKS &&
       busyBefore < BEAT_MAX_BUSY &&
-      moving / BEAT_CELLS < BEAT_MAX_AREA &&
-      !cuts.some((c) => Math.abs(c - t) < BEAT_CUT_PAD_S)
-    ) {
+      moving / BEAT_CELLS < BEAT_MAX_AREA;
+    const burst =
+      busyBefore >= BEAT_MAX_BUSY &&
+      change >= BEAT_SPIKE_MIN &&
+      change >= BEAT_SPIKE_RATIO * changeBefore;
+    if ((fromStill || burst) && !cuts.some((c) => Math.abs(c - t) < gap)) {
       if (t - lastOnset >= BEAT_MERGE_S) out.push(round(t, 3));
       lastOnset = t;
     }
     busyBefore = active / BEAT_CELLS;
+    changeBefore = change;
   }
   return out;
 }
@@ -799,8 +846,8 @@ function draftPalette(swatches: Swatch[], accents: Swatch[]): Record<string, str
   const out: Record<string, string> = { bg: bg.hex };
   const ink = take((s) => Math.abs(s.lab[0] - bg.lab[0]));
   if (ink) out.ink = ink.hex;
-  // Accent slots: vivid main swatches first, then extra accents by share, then any coloured swatch.
-  const extra = [...accents];
+  // Accent slots: vivid main swatches first, then extra accents in order (near ties: most distinct first), then any coloured swatch.
+  const extra = [...accents].sort(byAccentTie(swatches));
   const pickAccent = () =>
     take(chroma, (s) => chroma(s) >= VIVID_CHROMA) ??
     extra.shift() ??

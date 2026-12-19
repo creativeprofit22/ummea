@@ -1050,3 +1050,66 @@ Stopped after 10 of 10 runs.
 cuda loses its 4.5–17% wall-time lead (MEDIA-5) but keeps the CPU-time win (2.57 s against 22 s).
 
 **Decision (2026-12-18): keep the fast `shrink` path as the default** until real replication runs show whether its beats are worse or better; the exact path stays one switch away (`CUDA_FRAMES` in `apps/desktop/src/bun/reference.ts`, `"shrink"` or `"exact"`; the cuda cache name carries the mode). The bench names them `--decode cuda-shrink` and `--decode cuda-exact`. `--compare` on the bench fixture, as printed: `cuda-shrink: 10 beats` against cpu's 11, `compare cuda-shrink: MISMATCH (beat count 11 vs 10)`, `compare cuda-exact: match`, `compare cuda-full: match`.
+
+## LOOK-15: energy, beats and accents on short shots
+
+`motionEnergy` now averages per shot and only drops frame pairs a cut falls inside; `findBeats` scales its hold and cut gap to short shots and adds a burst rule for already-busy shots; accent near ties break on distance from the main swatches. Same single pass over the 64x64 frames. [`reference.json`](../../.gg/bench/reference.json) on the LOOK-7 fixture, recorded 2026-12-18.
+
+Before (LOOK-14 code):
+
+```text
+bench: comparing reference with ffmpeg-pass, up to 10 runs, seed 1
+**reference is 6.3–7.9% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.7 s | 🔴 **6.3–7.9% higher** |
+| reference-60s-1920x1080 | 2.7 s | 🔴 **6.9% higher** (ffmpeg-pass 2.52 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.64 s | 2.81 s |
+| CPU time | 1.11 s | 1.66 s |
+| Peak memory | 234 MB | 234 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+After:
+
+```text
+bench: comparing reference with ffmpeg-pass, up to 10 runs, seed 1
+**reference is 6.5–8.1% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.67 s | 🔴 **6.5–8.1% higher** |
+| reference-60s-1920x1080 | 2.67 s | 🔴 **7.1% higher** (ffmpeg-pass 2.49 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.61 s | 2.79 s |
+| CPU time | 1.23 s | 1.7 s |
+| Peak memory | 234 MB | 234 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+The tested gap to the FFmpeg pass is 6.3–7.9% before and 6.5–8.1% after; the ranges overlap, so the change costs nothing measurable.
