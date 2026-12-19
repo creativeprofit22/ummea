@@ -160,12 +160,179 @@ function graphicsInput(
   };
 }
 
+type Sequence = Project["sequences"][number];
+type Us = ReturnType<typeof sequenceUs>;
+type AudioSources = ReturnType<typeof collectItems>["audioSources"];
+type AudioOptions = Parameters<typeof compileAudio>[2];
+
+function findSequence(project: Project, sequenceId: string): Sequence {
+  const sequence = project.sequences.find((s) => s.id === sequenceId);
+  if (!sequence) throw new RenderPlanError("unknown_sequence", `sequence ${sequenceId} not found`);
+  return sequence;
+}
+
+function isValidRange(range: FrameRange, durationFrames: number): boolean {
+  return (
+    Number.isInteger(range.inFrame) &&
+    Number.isInteger(range.outFrame) &&
+    range.inFrame >= 0 &&
+    range.inFrame < range.outFrame &&
+    range.outFrame <= durationFrames
+  );
+}
+
+function checkRange(range: FrameRange | null, durationFrames: number): void {
+  if (!range || isValidRange(range, durationFrames)) return;
+  throw new RenderPlanError(
+    "bad_range",
+    `range ${range.inFrame}-${range.outFrame} must be whole frames with 0 <= in < out <= ${durationFrames}`,
+  );
+}
+
+function frameFit(frame: DeliveryFrame | null): { fit?: Fit; focus?: Focus } {
+  if (!frame) return {};
+  return { fit: frame.fit, ...(frame.focus ? { focus: frame.focus } : {}) };
+}
+
+function requirePrepared(audioSources: AudioSources): void {
+  const pending = audioSources.find(({ source }) => source.stretch);
+  if (!pending) return;
+  throw new RenderPlanError(
+    "stretch_not_prepared",
+    `audio item ${pending.source.id} needs its pitch/time stretch prepared before mixing`,
+  );
+}
+
+type PlanParts = {
+  sequence: Sequence;
+  quality: RenderQuality;
+  encoder: Encoder;
+  outPath: string;
+  us: Us;
+  dur: string;
+  range: FrameRange | null;
+  inputs: string[][];
+  videoFilter: string;
+  audioSources: AudioSources;
+  audioOptions: AudioOptions;
+  audio: ReturnType<typeof compileAudio>;
+};
+
+function audioMapArgs(hasRange: boolean): string[] {
+  return ["-map", hasRange ? "[arange]" : "[amix]", "-c:a", "aac", "-b:a", AUDIO_BITRATE];
+}
+
+function renderArgs(p: PlanParts, { measured, threads, keyGainsDb }: ArgsOptions = {}): string[] {
+  requirePrepared(p.audioSources);
+  const remix = measured || keyGainsDb?.some((g) => g !== 0);
+  const a = remix
+    ? compileAudio(p.audioSources, p.sequence, { ...p.audioOptions, measured, keyGainsDb })
+    : p.audio;
+  const { range, us } = p;
+  const atrim = range
+    ? `;[amix]atrim=start=${seconds(us(range.inFrame))}:end=${seconds(us(range.outFrame))},asetpts=PTS-STARTPTS[arange]`
+    : "";
+  const graph = a ? `${p.videoFilter};${a.filter}${atrim}` : p.videoFilter;
+  const threadArgs = threads ? ["-filter_complex_threads", String(threads)] : [];
+  return [
+    ...threadArgs,
+    ...p.inputs.flat(),
+    ...(a?.inputs.flat() ?? []),
+    "-filter_complex",
+    graph,
+    "-map",
+    "[vout]",
+    ...(a ? audioMapArgs(!!range) : []),
+    ...(p.quality === "draft" ? draftCodecArgs() : encoderCodecArgs(p.encoder)),
+    "-threads",
+    String(ENCODER_THREADS),
+    "-t",
+    range ? seconds(us(range.outFrame) - us(range.inFrame)) : p.dur,
+    "-movflags",
+    "+faststart",
+    "-fflags",
+    "+bitexact",
+    "-map_metadata",
+    "-1",
+    "-y",
+    p.outPath,
+  ];
+}
+
+function measureArgs(p: PlanParts, { keyGainsDb, tapPath }: MeasureOptions = {}): string[] | null {
+  requirePrepared(p.audioSources);
+  const tap = !!tapPath && (p.audio?.ducks.length ?? 0) > 0;
+  const a = compileAudio(p.audioSources, p.sequence, {
+    ...p.audioOptions,
+    base: 0,
+    json: true,
+    keyGainsDb,
+    tap,
+  });
+  if (!a) return null;
+  const tapOut = tap ? ["-map", "[tap]", "-t", p.dur, "-f", "f32le", "-y", tapPath] : [];
+  return [
+    ...a.inputs.flat(),
+    "-filter_complex",
+    a.filter,
+    "-map",
+    "[amix]",
+    "-f",
+    "null",
+    "-",
+    ...tapOut,
+  ];
+}
+
+type VideoOptions = {
+  W: number;
+  H: number;
+  rateText: string;
+  fps: number;
+  graphicsLut: string | null;
+  range: FrameRange | null;
+  rangeIn: string;
+  pix: string;
+};
+
+// Adds the graphics layer (when anything is drawn) and the final colour/trim chain, in place.
+function buildVideo(
+  collected: ReturnType<typeof collectItems>,
+  o: VideoOptions,
+): { graphics: GraphicsInput | null; videoFilter: string } {
+  const { inputs, chains, overlays } = collected;
+  let last = collected.last;
+  let graphics: GraphicsInput | null = null;
+  if (overlays.length > 0) {
+    const g = graphicsInput(
+      overlays,
+      collected.lottie,
+      o.fps,
+      inputs.length,
+      o.W,
+      o.H,
+      o.rateText,
+      last,
+      o.graphicsLut,
+      o.range,
+      o.rangeIn,
+    );
+    inputs.push(g.input);
+    graphics = g.graphics;
+    chains.push(...g.chains);
+    last = "g";
+  }
+  const trim = o.range
+    ? `,trim=start_frame=${o.range.inFrame}:end_frame=${o.range.outFrame},setpts=PTS-STARTPTS`
+    : "";
+  chains.push(`[${last}]${colorFilter(o.pix)}${trim}[vout]`);
+  return { graphics, videoFilter: chains.join(";") };
+}
+
 export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const { project, media, quality, encoder, outPath } = options;
   const loudness = options.loudness ?? DEFAULT_STYLE_PRESET.mix;
-  const sequence = project.sequences.find((s) => s.id === options.sequenceId);
-  if (!sequence)
-    throw new RenderPlanError("unknown_sequence", `sequence ${options.sequenceId} not found`);
+  const sequence = findSequence(project, options.sequenceId);
   const rate = sequence.rate;
   const rateText = `${rate.numerator}/${rate.denominator}`;
   const us = sequenceUs(rate);
@@ -174,76 +341,46 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
   const dur = seconds(us(durationFrames));
   const range = options.range ?? null;
-  if (
-    range &&
-    !(
-      Number.isInteger(range.inFrame) &&
-      Number.isInteger(range.outFrame) &&
-      range.inFrame >= 0 &&
-      range.inFrame < range.outFrame &&
-      range.outFrame <= durationFrames
-    )
-  )
-    throw new RenderPlanError(
-      "bad_range",
-      `range ${range.inFrame}-${range.outFrame} must be whole frames with 0 <= in < out <= ${durationFrames}`,
-    );
-  const rangeIn = range ? seconds(us(range.inFrame)) : "";
-  const rangeOut = range ? seconds(us(range.outFrame)) : "";
+  checkRange(range, durationFrames);
   const frame = options.frame ?? null;
   const base = frame ? ASPECT_PRESETS[frame.aspect] : sequence;
   const { width: W, height: H } = renderSize(base.width, base.height, quality);
 
   const lut = options.grade?.lutPath ?? null;
-  const fit = frame ? { fit: frame.fit, ...(frame.focus ? { focus: frame.focus } : {}) } : {};
-  const ctx = { W, H, rateText, quality, us, dur, lut, ...fit };
+  const ctx = { W, H, rateText, quality, us, dur, lut, ...frameFit(frame) };
   const stretched = options.stretched ?? new Map<string, string>();
   const collected = collectItems(sequence, project, media, ctx, stretched, range);
-  const { inputs, chains, overlays, audioSources } = collected;
-  let last = collected.last;
-  let graphics: GraphicsInput | null = null;
-  if (overlays.length > 0) {
-    const graphicsLut = options.grade?.graphics ? lut : null;
-    const fps = rate.numerator / rate.denominator;
-    const g = graphicsInput(
-      overlays,
-      collected.lottie,
-      fps,
-      inputs.length,
-      W,
-      H,
-      rateText,
-      last,
-      graphicsLut,
-      range,
-      rangeIn,
-    );
-    inputs.push(g.input);
-    graphics = g.graphics;
-    chains.push(...g.chains);
-    last = "g";
-  }
-  const pix = encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder);
-  const trim = range
-    ? `,trim=start_frame=${range.inFrame}:end_frame=${range.outFrame},setpts=PTS-STARTPTS`
-    : "";
-  chains.push(`[${last}]${colorFilter(pix)}${trim}[vout]`);
-  const videoFilter = chains.join(";");
+  const { inputs, audioSources } = collected;
+  const { graphics, videoFilter } = buildVideo(collected, {
+    W,
+    H,
+    rateText,
+    fps: rate.numerator / rate.denominator,
+    graphicsLut: options.grade?.graphics ? lut : null,
+    range,
+    rangeIn: range ? seconds(us(range.inFrame)) : "",
+    pix: encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder),
+  });
 
-  const audioBase = inputs.length;
-  const audioOptions = { base: audioBase, json: false, loudness, dur };
+  const audioOptions = { base: inputs.length, json: false, loudness, dur };
   const audio = compileAudio(audioSources, sequence, audioOptions);
   const stretchJobs = collected.stretchJobs.map((job) => ({
     ...job,
     sampleRate: sequence.audioSampleRate,
   }));
-  const requirePrepared = () => {
-    const pending = audioSources.find(({ source }) => source.stretch);
-    if (pending)
-      throw new RenderPlanError(
-        "stretch_not_prepared",
-        `audio item ${pending.source.id} needs its pitch/time stretch prepared before mixing`,
-      );
+  const parts: PlanParts = {
+    sequence,
+    quality,
+    encoder,
+    outPath,
+    us,
+    dur,
+    range,
+    inputs,
+    videoFilter,
+    audioSources,
+    audioOptions,
+    audio,
   };
 
   return {
@@ -255,64 +392,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     audio,
     ducks: audio?.ducks ?? [],
     stretchJobs,
-    args({ measured, threads, keyGainsDb } = {}) {
-      requirePrepared();
-      const a =
-        measured || keyGainsDb?.some((g) => g !== 0)
-          ? compileAudio(audioSources, sequence, { ...audioOptions, measured, keyGainsDb })
-          : audio;
-      const atrim = range
-        ? `;[amix]atrim=start=${rangeIn}:end=${rangeOut},asetpts=PTS-STARTPTS[arange]`
-        : "";
-      const graph = a ? `${videoFilter};${a.filter}${atrim}` : videoFilter;
-      const threadArgs = threads ? ["-filter_complex_threads", String(threads)] : [];
-      return [
-        ...threadArgs,
-        ...inputs.flat(),
-        ...(a?.inputs.flat() ?? []),
-        "-filter_complex",
-        graph,
-        "-map",
-        "[vout]",
-        ...(a ? ["-map", range ? "[arange]" : "[amix]", "-c:a", "aac", "-b:a", AUDIO_BITRATE] : []),
-        ...(quality === "draft" ? draftCodecArgs() : encoderCodecArgs(encoder)),
-        "-threads",
-        String(ENCODER_THREADS),
-        "-t",
-        range ? seconds(us(range.outFrame) - us(range.inFrame)) : dur,
-        "-movflags",
-        "+faststart",
-        "-fflags",
-        "+bitexact",
-        "-map_metadata",
-        "-1",
-        "-y",
-        outPath,
-      ];
-    },
-    measureArgs({ keyGainsDb, tapPath } = {}) {
-      requirePrepared();
-      const tap = !!tapPath && (audio?.ducks.length ?? 0) > 0;
-      const a = compileAudio(audioSources, sequence, {
-        ...audioOptions,
-        base: 0,
-        json: true,
-        keyGainsDb,
-        tap,
-      });
-      if (!a) return null;
-      const tapOut = tap ? ["-map", "[tap]", "-t", dur, "-f", "f32le", "-y", tapPath] : [];
-      return [
-        ...a.inputs.flat(),
-        "-filter_complex",
-        a.filter,
-        "-map",
-        "[amix]",
-        "-f",
-        "null",
-        "-",
-        ...tapOut,
-      ];
-    },
+    args: (o) => renderArgs(parts, o),
+    measureArgs: (o) => measureArgs(parts, o),
   };
 }

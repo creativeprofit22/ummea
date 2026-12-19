@@ -1117,7 +1117,29 @@ describe("frame range", () => {
       { inFrame: 20, outFrame: 10 },
       { inFrame: 0, outFrame: 91 },
       { inFrame: 0.5, outFrame: 10 },
+      { inFrame: 0, outFrame: 10.5 },
     ])
       expect(codeOf(() => ranged(r))).toBe("bad_range");
+  });
+
+  test("a range covering the whole sequence is accepted and trims nothing away", () => {
+    const p = ranged({ inFrame: 0, outFrame: 90 });
+    expect(p.graphics).toMatchObject({ startFrame: 0, endFrame: 80 });
+    expect(p.args().join(" ")).toContain("-t 3.000000");
+  });
+
+  test("an unknown sequence is rejected", () => {
+    expect(
+      codeOf(() =>
+        compileRenderPlan({
+          project: project(tracks()),
+          sequenceId: id(99),
+          media,
+          quality: "draft",
+          encoder: "libx264",
+          outPath: "C:/o/out.mp4",
+        }),
+      ),
+    ).toBe("unknown_sequence");
   });
 });
