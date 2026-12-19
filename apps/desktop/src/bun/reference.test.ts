@@ -32,6 +32,7 @@ import {
   type Swatch,
 } from "./reference";
 import { cameraMoves, fitSimilarity, parseTrf, type Step } from "./reference-camera";
+import { beatShotTiming, isBeatStep } from "./reference-motion";
 import { createElementTracker } from "./reference-elements";
 import { resolveTools, type Tools } from "./toolchain";
 
@@ -897,6 +898,31 @@ describe("animation beats", () => {
         t >= 2 && x >= 16 && x < 48 && y >= 16 && y < 48 ? [250, 250, 240] : wide(x + t * 8, y),
     );
     near(findBeats(busy, RATE, []), [1.875]);
+  });
+
+  test("onsets less than half a second apart merge into the first", () => {
+    const twice = frames(4, (t) => (x, y) => {
+      if (t >= 1.5 && x >= 0 && x < 24 && y >= 0 && y < 24) return [240, 230, 220];
+      if (t >= 1.75 && x >= 40 && x < 64 && y >= 40 && y < 64) return [220, 60, 60];
+      return bg(x, y);
+    });
+    near(findBeats(twice, RATE, []), [1.375]);
+  });
+
+  test("shot timing caps hold and cut gap at a quarter of short shots", () => {
+    expect(beatShotTiming([], 2, 10, RATE)).toEqual({ hold: 2, gap: 0.75 });
+    expect(beatShotTiming([1, 1.8], 1.4, 10, RATE)).toEqual({ hold: 1, gap: 0.2 });
+    expect(beatShotTiming([1], 0.5, 2, RATE).gap).toBe(0.25);
+  });
+
+  test("a beat step is an onset from stillness when quiet, a burst when busy", () => {
+    const step = { moving: 20, active: 20, onsets: 16, change: 25 };
+    expect(isBeatStep(step, 0, Infinity)).toBe(true);
+    expect(isBeatStep({ ...step, onsets: 15 }, 0, Infinity)).toBe(false);
+    expect(isBeatStep({ ...step, moving: 160 }, 0, Infinity)).toBe(false);
+    expect(isBeatStep(step, 0.25, 12.5)).toBe(true);
+    expect(isBeatStep(step, 0.25, 13)).toBe(false);
+    expect(isBeatStep({ ...step, change: 19 }, 0.25, 1)).toBe(false);
   });
 });
 

@@ -216,18 +216,7 @@ export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): num
 // Where most of the frame already moves, a sudden burst of change (a flash, a title slamming in) counts instead.
 export function findBeats(rgb: Uint8Array, rate: number, cuts: number[]): number[] {
   const frames = Math.floor(rgb.length / FRAME_BYTES);
-  const px = FRAME_SIDE * FRAME_SIDE;
-  const side = FRAME_SIDE / BEAT_GRID;
-  const means = new Float32Array(frames * BEAT_CELLS);
-  for (let f = 0; f < frames; f++) {
-    for (let p = 0; p < px; p++) {
-      const i = (f * px + p) * 3;
-      const cell =
-        Math.floor(p / FRAME_SIDE / side) * BEAT_GRID + Math.floor((p % FRAME_SIDE) / side);
-      means[f * BEAT_CELLS + cell]! += 0.299 * rgb[i]! + 0.587 * rgb[i + 1]! + 0.114 * rgb[i + 2]!;
-    }
-    for (let c = 0; c < BEAT_CELLS; c++) means[f * BEAT_CELLS + c]! /= side * side;
-  }
+  const means = beatCellMeans(rgb, frames);
   const endS = frames / rate;
   const stillRun = new Int32Array(BEAT_CELLS);
   const out: number[] = [];
@@ -243,39 +232,70 @@ export function findBeats(rgb: Uint8Array, rate: number, cuts: number[]): number
       changeBefore = Infinity;
       continue;
     }
-    const shotS = (cuts.find((c) => c > t) ?? endS) - (cuts.filter((c) => c <= t).at(-1) ?? 0);
-    const hold = Math.max(1, Math.ceil(Math.min(BEAT_HOLD_S, shotS / 4) * rate));
-    const gap = Math.min(BEAT_CUT_PAD_S, shotS / 4);
-    let moving = 0;
-    let active = 0;
-    let onsets = 0;
-    let change = 0;
-    for (let c = 0; c < BEAT_CELLS; c++) {
-      const d = Math.abs(means[(f + 1) * BEAT_CELLS + c]! - means[f * BEAT_CELLS + c]!);
-      change += d / BEAT_CELLS;
-      if (d > BEAT_MOVE) {
-        moving++;
-        if (stillRun[c]! >= hold) onsets++;
-        stillRun[c] = 0;
-      } else if (d <= BEAT_STILL) stillRun[c]!++;
-      if (d > BEAT_STILL) active++;
-    }
-    const fromStill =
-      onsets >= BEAT_MIN_BLOCKS &&
-      busyBefore < BEAT_MAX_BUSY &&
-      moving / BEAT_CELLS < BEAT_MAX_AREA;
-    const burst =
-      busyBefore >= BEAT_MAX_BUSY &&
-      change >= BEAT_SPIKE_MIN &&
-      change >= BEAT_SPIKE_RATIO * changeBefore;
-    if ((fromStill || burst) && !cuts.some((c) => Math.abs(c - t) < gap)) {
+    const { hold, gap } = beatShotTiming(cuts, t, endS, rate);
+    const step = beatStep(means, f, stillRun, hold);
+    if (isBeatStep(step, busyBefore, changeBefore) && !cuts.some((c) => Math.abs(c - t) < gap)) {
       if (t - lastOnset >= BEAT_MERGE_S) out.push(round(t, 3));
       lastOnset = t;
     }
-    busyBefore = active / BEAT_CELLS;
-    changeBefore = change;
+    busyBefore = step.active / BEAT_CELLS;
+    changeBefore = step.change;
   }
   return out;
+}
+
+// Mean grey level of each BEAT_GRID block, per frame.
+function beatCellMeans(rgb: Uint8Array, frames: number): Float32Array {
+  const px = FRAME_SIDE * FRAME_SIDE;
+  const side = FRAME_SIDE / BEAT_GRID;
+  const means = new Float32Array(frames * BEAT_CELLS);
+  for (let f = 0; f < frames; f++) {
+    for (let p = 0; p < px; p++) {
+      const i = (f * px + p) * 3;
+      const cell =
+        Math.floor(p / FRAME_SIDE / side) * BEAT_GRID + Math.floor((p % FRAME_SIDE) / side);
+      means[f * BEAT_CELLS + cell]! += 0.299 * rgb[i]! + 0.587 * rgb[i + 1]! + 0.114 * rgb[i + 2]!;
+    }
+    for (let c = 0; c < BEAT_CELLS; c++) means[f * BEAT_CELLS + c]! /= side * side;
+  }
+  return means;
+}
+
+// Hold (frames) and cut gap (seconds) for the shot around t: a quarter of short shots.
+export function beatShotTiming(cuts: number[], t: number, endS: number, rate: number) {
+  const shotS = (cuts.find((c) => c > t) ?? endS) - (cuts.filter((c) => c <= t).at(-1) ?? 0);
+  return {
+    hold: Math.max(1, Math.ceil(Math.min(BEAT_HOLD_S, shotS / 4) * rate)),
+    gap: Math.min(BEAT_CUT_PAD_S, shotS / 4),
+  };
+}
+
+export type BeatStep = { moving: number; active: number; onsets: number; change: number };
+
+// Block counts between frame f and f + 1; updates each block's still run in place.
+function beatStep(means: Float32Array, f: number, stillRun: Int32Array, hold: number): BeatStep {
+  const step = { moving: 0, active: 0, onsets: 0, change: 0 };
+  for (let c = 0; c < BEAT_CELLS; c++) {
+    const d = Math.abs(means[(f + 1) * BEAT_CELLS + c]! - means[f * BEAT_CELLS + c]!);
+    step.change += d / BEAT_CELLS;
+    if (d > BEAT_STILL) step.active++;
+    if (d <= BEAT_STILL) {
+      stillRun[c]!++;
+      continue;
+    }
+    if (d <= BEAT_MOVE) continue;
+    step.moving++;
+    if (stillRun[c]! >= hold) step.onsets++;
+    stillRun[c] = 0;
+  }
+  return step;
+}
+
+// A beat: still blocks starting together in a quiet, local area, or a burst on an already busy picture.
+export function isBeatStep(step: BeatStep, busyBefore: number, changeBefore: number): boolean {
+  if (busyBefore >= BEAT_MAX_BUSY)
+    return step.change >= BEAT_SPIKE_MIN && step.change >= BEAT_SPIKE_RATIO * changeBefore;
+  return step.onsets >= BEAT_MIN_BLOCKS && step.moving / BEAT_CELLS < BEAT_MAX_AREA;
 }
 
 // Per beat, seconds since the start of its shot or the beat before it in the same shot.
