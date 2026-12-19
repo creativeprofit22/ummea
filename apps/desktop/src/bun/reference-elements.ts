@@ -51,12 +51,16 @@ const round = (n: number, places: number) => {
   return Math.round(n * f) / f + 0;
 };
 
-// Frame size for the elements decode: long side ELEMENT_SIDE, short side even, aspect kept.
-export function elementsSize(width: number, height: number): { width: number; height: number } {
+// Frame size for the elements decode: long side ELEMENT_SIDE (or `side`), short side even, aspect kept.
+export function elementsSize(
+  width: number,
+  height: number,
+  side = ELEMENT_SIDE,
+): { width: number; height: number } {
   const even = (n: number) => Math.max(2, 2 * Math.round(n / 2));
   return width >= height
-    ? { width: ELEMENT_SIDE, height: even((ELEMENT_SIDE * height) / width) }
-    : { width: even((ELEMENT_SIDE * width) / height), height: ELEMENT_SIDE };
+    ? { width: side, height: even((side * height) / width) }
+    : { width: even((side * width) / height), height: side };
 }
 
 // 5-bit RGB cell to the nearest colour in Lab, so a pixel is labelled with one lookup.
@@ -372,11 +376,19 @@ function easingOf(span: Sample[]): Easing {
     moved >= Math.abs(grew) ? [travel, moved] : [(x: Sample) => size(x) - size(a), grew];
   const dur = z.f - a.f;
   if (total === 0 || dur === 0) return "linear";
+  return fitEasing(
+    span.map((x) => q(x) / total),
+    span.map((x) => (x.f - a.f) / dur),
+  );
+}
+
+// The curve that best fits progress (0 to 1) at times (0 to 1), by least squares.
+export function fitEasing(progress: number[], times: number[]): Easing {
   let best: Easing = "linear";
   let bestErr = Infinity;
   for (const [name, curve] of CURVES) {
     let err = 0;
-    for (const x of span) err += (q(x) / total - curve((x.f - a.f) / dur)) ** 2;
+    progress.forEach((p, i) => (err += (p - curve(times[i]!)) ** 2));
     // Rounded so float noise can't flip a tie; ties keep the earlier name.
     err = round(err, 9);
     if (err < bestErr) [best, bestErr] = [name, err];

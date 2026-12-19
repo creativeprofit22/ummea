@@ -31,6 +31,7 @@ import {
   type Lab,
   type Swatch,
 } from "./reference";
+import { cameraMoves, fitSimilarity, parseTrf, type Step } from "./reference-camera";
 import { createElementTracker } from "./reference-elements";
 import { resolveTools, type Tools } from "./toolchain";
 
@@ -493,6 +494,10 @@ describe("reference measurements with the pinned FFmpeg", () => {
     const m = await measure(transitions, 9);
     expect(m.cutsS).toHaveLength(3);
     [2, 4.5, 7].forEach((want, i) => expect(Math.abs(m.cutsS[i]! - want)).toBeLessThan(0.3));
+  });
+
+  test("the default measure has no camera", async () => {
+    expect(await plainColourful()).not.toHaveProperty("camera");
   });
 
   test("two runs give identical output", async () => {
@@ -987,5 +992,207 @@ describe("flat-colour elements", () => {
 
   test("two runs give identical output", () => {
     expect(JSON.stringify(run(slide()))).toBe(JSON.stringify(run(slide())));
+  });
+});
+
+describe("camera moves", () => {
+  test("parseTrf reads each frame's fields as content motion", () => {
+    const trf = [
+      "VID.STAB 1",
+      "#      accuracy = 15",
+      "Frame 1 (List 0 [])",
+      "Frame 2 (List 2 [(LM 1 -2 100 50 112 0.88 0.52),(LM 0 3 200 60 112 0.88 1.7)])",
+    ].join("\n");
+    expect(parseTrf(trf)).toEqual([
+      [],
+      [
+        { dx: -1, dy: 2, x: 100, y: 50 },
+        { dx: 0, dy: -3, x: 200, y: 60 },
+      ],
+    ]);
+  });
+
+  test("fitSimilarity recovers zoom, rotation and shift past outliers", () => {
+    const [cx, cy, zoom, angle] = [320, 180, 1.01, (0.5 * Math.PI) / 180];
+    const [a, b] = [zoom * Math.cos(angle) - 1, zoom * Math.sin(angle)];
+    const fields = [];
+    for (let j = 0; j < 6; j++)
+      for (let i = 0; i < 8; i++) {
+        const [x, y] = [40 + i * 80, 30 + j * 60];
+        fields.push({
+          x,
+          y,
+          dx: a * (x - cx) - b * (y - cy) + 3,
+          dy: b * (x - cx) + a * (y - cy) - 2,
+        });
+      }
+    fields[5]!.dx += 40;
+    fields[20]!.dy -= 30;
+    const step = fitSimilarity(fields, cx, cy)!;
+    expect(step.a).toBeCloseTo(a, 4);
+    expect(step.b).toBeCloseTo(b, 4);
+    expect(step.tx).toBeCloseTo(3, 2);
+    expect(step.ty).toBeCloseTo(-2, 2);
+    expect(fitSimilarity(fields.slice(0, 5), cx, cy)).toBeNull();
+  });
+
+  const still: Step = { a: 0, b: 0, tx: 0, ty: 0 };
+  const moves = (steps: (Step | null)[], cutsS: number[], flat: boolean[]) =>
+    cameraMoves({ steps, rate: 6, width: 640, height: 360, cutsS, durationS: 3.5, flat });
+
+  test("cameraMoves composes a pan into five keys per shot and skips flat shots", () => {
+    const pan = Array.from({ length: 20 }, () => ({ ...still, tx: 2 }));
+    const shots = moves(pan, [1.5], [false, true]);
+    expect(shots).toHaveLength(1);
+    expect(shots[0]!.shot).toBe(0);
+    expect(shots[0]!.keys.map((k) => [k.t, k.x, k.y, k.scale, k.rotation])).toEqual([
+      [0, 0, 0, 1000, 0],
+      [0.333, 6, 0, 1000, 0],
+      [0.667, 13, 0, 1000, 0],
+      [1, 19, 0, 1000, 0],
+      [1.333, 25, 0, 1000, 0],
+    ]);
+    expect(shots[0]!.easing).toBe("linear");
+  });
+
+  test("cameraMoves drops steps across a cut and leaves still shots out", () => {
+    const jump = Array.from({ length: 20 }, (_, i) => (i === 8 ? { ...still, tx: 500 } : still));
+    expect(moves(jump, [1.5], [false, false])).toEqual([]);
+    expect(
+      moves(
+        Array.from({ length: 20 }, () => null),
+        [],
+        [false],
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("camera moves with the pinned FFmpeg", () => {
+  let tools: Tools;
+  let dir: string;
+  const camera: Record<string, ReferenceMeasure["camera"]> = {};
+
+  beforeAll(async () => {
+    tools = await resolveTools(DEFAULT_BUILD, toolsDir);
+    dir = mkdtempSync(join(tmpdir(), "ummea-camera-"));
+    // Blobs of hashed colour, big enough to survive the 64x64 measure frames, so the shot is not flat.
+    const texture = join(dir, "texture.png");
+    const hash = (k: number) => `128+127*sin(X*${12.9898 * k}+Y*${78.233 / k})`;
+    const blobs = `geq=r='${hash(1)}':g='${hash(2)}':b='${hash(3)}',scale=1280:720:flags=bicubic`;
+    const plate = "color=c=black:s=64x36:d=1,format=rgb24";
+    await runFfmpeg(
+      tools.ffmpeg,
+      ["-f", "lavfi", "-i", plate, "-vf", blobs, "-frames:v", "1", "-y", texture],
+      { label: "fixture" },
+    );
+    const clip = async (name: string, input: string[], filter: string) => {
+      const out = join(dir, `${name}.mp4`);
+      const encode = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-y", out];
+      await runFfmpeg(tools.ffmpeg, [...input, "-vf", filter, ...encode], { label: "fixture" });
+      const { measure } = await measureReference(tools.ffmpeg, out, {
+        durationS: 2,
+        elements: { width: 640, height: 360 },
+        tmpDir: dir,
+        decode: "cpu",
+      });
+      camera[name] = measure.camera;
+    };
+    const still = ["-loop", "1", "-framerate", "25", "-t", "2", "-i", texture];
+    await Promise.all([
+      // Content grows about 14% by the last sampled frame.
+      clip(
+        "zoom",
+        still,
+        "zoompan=z='1+0.003*on':d=1:s=640x360:fps=25:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2'",
+      ),
+      // Content slides left 60 px a second of 640, about 170 permille by the last sampled frame.
+      clip("pan", still, "crop=640:360:x='100+60*t':y=180"),
+      clip("still", still, "crop=640:360:x=100:y=180"),
+      clip(
+        "flat",
+        ["-f", "lavfi", "-i", "color=c=0x203040:s=640x360:r=25:d=2"],
+        "drawbox=x='40+100*t':y=100:w=120:h=120:color=0xe03030:t=fill",
+      ),
+    ]);
+  }, 30_000);
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("a slow zoom-in reads as scale growing to roughly the known amount", () => {
+    const [shot] = camera.zoom!;
+    expect(camera.zoom).toHaveLength(1);
+    const last = shot!.keys.at(-1)!;
+    expect(last.scale).toBeGreaterThan(1080);
+    expect(last.scale).toBeLessThan(1220);
+    expect(Math.abs(last.rotation)).toBeLessThan(1);
+  });
+
+  test("a pan reads as content moving left by roughly the known amount", () => {
+    const [shot] = camera.pan!;
+    expect(camera.pan).toHaveLength(1);
+    const last = shot!.keys.at(-1)!;
+    expect(last.x).toBeLessThan(-110);
+    expect(last.x).toBeGreaterThan(-240);
+    expect(Math.abs(last.y)).toBeLessThan(20);
+    expect(Math.abs(last.scale - 1000)).toBeLessThan(20);
+  });
+
+  test("a still textured shot and a flat plate with a moving box have no camera move", () => {
+    expect(camera.still).toEqual([]);
+    expect(camera.flat).toEqual([]);
+  });
+});
+
+describe("camera pass fallbacks", () => {
+  // Grey frames for every output; the camera branch behaves like an FFmpeg without fileformat or without vidstab.
+  const fake =
+    (mode: "old" | "none", runs: string[]): Runner =>
+    async (_exe, args) => {
+      const joined = args.join(" ");
+      runs.push(
+        joined.includes("vidstabdetect") ? (joined.includes("fileformat") ? "ff" : "vs") : "plain",
+      );
+      if (joined.includes("vidstabdetect")) {
+        if (mode === "none")
+          throw new FfmpegError("failed", "failed", "No such filter: 'vidstabdetect'", "exit");
+        if (joined.includes("fileformat"))
+          throw new FfmpegError("failed", "failed", "Option 'fileformat' not found", "exit");
+        const result = joined.match(/result=(.*?):shakiness/)![1]!.replace(/\\/g, "");
+        writeFileSync(result, "VID.STAB 1\nFrame 1 (List 0 [])\n");
+      }
+      const big = args.includes("rawvideo") && joined.includes("480");
+      writeFileSync(args.at(-1)!, new Uint8Array(big ? 480 * 270 * 3 : 64 * 64 * 3).fill(128));
+    };
+  const measureWith = async (mode: "old" | "none") => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-camera-fallback-"));
+    const runs: string[] = [];
+    const lines: string[] = [];
+    try {
+      const { measure } = await measureReference("ffmpeg", join(dir, "x.mp4"), {
+        durationS: 1,
+        elements: { width: 640, height: 360 },
+        tmpDir: dir,
+        decode: "cpu",
+        run: fake(mode, runs),
+        log: (line) => lines.push(line),
+      });
+      return { measure, runs, lines };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test("an FFmpeg without the fileformat option retries without it", async () => {
+    const { measure, runs } = await measureWith("old");
+    expect(runs.filter((r) => r !== "plain")).toEqual(["ff", "vs"]);
+    expect(measure.camera).toEqual([]);
+  });
+
+  test("an FFmpeg without vidstabdetect still returns elements and leaves camera out", async () => {
+    const { measure, lines } = await measureWith("none");
+    expect(measure.elements).toEqual([]);
+    expect(measure).not.toHaveProperty("camera");
+    expect(lines).toContain("reference camera skipped: no vidstabdetect in this FFmpeg");
   });
 });

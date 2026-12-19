@@ -383,13 +383,18 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
-  test("draft_look adds elements only when asked, leaving the default response as it was", async () => {
+  test("draft_look adds elements and camera only when asked, leaving the default response as it was", async () => {
     const { call, journal } = setup({ referenceDecode: "cpu" });
     const plain = await call("draft_look", { path: clip });
     expect(JSON.parse(plain.content)).not.toHaveProperty("elements");
+    expect(JSON.parse(plain.content)).not.toHaveProperty("camera");
     const asked = await call("draft_look", { path: clip, elements: true });
-    const { elements, ...rest } = JSON.parse(asked.content) as { elements: unknown };
+    const { elements, camera, ...rest } = JSON.parse(asked.content) as {
+      elements: unknown;
+      camera: unknown;
+    };
     expect(Array.isArray(elements)).toBe(true);
+    expect(Array.isArray(camera)).toBe(true);
     expect(JSON.stringify(rest)).toBe(plain.content);
     journal.close();
   }, 30_000);

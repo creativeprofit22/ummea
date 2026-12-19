@@ -54,6 +54,7 @@ export { captionStateKey } from "./caption-style";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
 export type { Fit } from "./render-video";
 export { FITS } from "./render-video";
+export { filterPath } from "./render-format";
 export {
   ASPECT_PRESETS,
   RENDER_RECIPE_VERSION,

@@ -452,6 +452,14 @@ test("readReference with elements measures them once, caches them apart and leav
   const reference: Runner = async (_exe, args, options) => {
     runs.push(options.label);
     const elements = options.label === "reference elements";
+    if (elements) {
+      // The vidstab result path sits escaped inside the filter; forward slashes need no escapes once removed.
+      const result = args
+        .join(" ")
+        .match(/result=(.*?):fileformat/)![1]!
+        .replace(/\\/g, "");
+      writeFileSync(result, "VID.STAB 1\nFrame 1 (List 0 [])\nFrame 2 (List 0 [])\n");
+    }
     writeFileSync(
       args.at(-1)!,
       new Uint8Array(elements ? 3 * 480 * 270 * 3 : 64 * 64 * 3).fill(128),
@@ -467,14 +475,21 @@ test("readReference with elements measures them once, caches them apart and leav
   const withElements = await readReference(source, { ...opts, elements: true });
   expect(runs.sort()).toEqual(["reference", "reference elements"]);
   expect(withElements.elements).toEqual([]);
+  expect(withElements.camera).toEqual([]);
   const cache = join(dir, "cache-elements", await sourceDigest(source));
   expect(CACHE_FILES.referenceElements).toContain(`-v${REFERENCE_VERSION}-`);
   expect(existsSync(join(cache, CACHE_FILES.referenceElements))).toBe(true);
   expect(readFileSync(join(cache, CACHE_FILES.reference), "utf8")).not.toContain("elements");
+  expect(readFileSync(join(cache, CACHE_FILES.reference), "utf8")).not.toContain("camera");
+  expect(JSON.parse(readFileSync(join(cache, CACHE_FILES.referenceElements), "utf8"))).toEqual({
+    elements: [],
+    camera: [],
+  });
 
   runs.length = 0;
   expect(await readReference(source, { ...opts, elements: true })).toEqual(withElements);
   const plain = await readReference(source, opts);
   expect(plain).not.toHaveProperty("elements");
+  expect(plain).not.toHaveProperty("camera");
   expect(runs).toEqual([]);
 });

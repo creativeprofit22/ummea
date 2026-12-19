@@ -6,7 +6,7 @@
 // reference.ts picks the app's); cuda-full decodes with NVDEC and downloads every full frame; --compare
 // runs them all once and checks each agrees with cpu
 // (cuts, swatches, beats, energy).
-// --elements also measures each shot's flat-colour elements (LOOK-17, a second CPU decode in parallel).
+// --elements also measures each shot's flat-colour elements (LOOK-17) and camera moves (LOOK-18), from a second CPU decode in parallel.
 // --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
 // --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
@@ -214,7 +214,8 @@ try {
     const referenceMs = Math.round(performance.now() - started);
     log(
       `${decode}: ${m.shotsS.length} shots, median ${m.shotS.median} s, ${m.swatches.length} swatches, energy ${m.energy.level}` +
-        (m.elements ? `, ${m.elements.reduce((n, s) => n + s.elements.length, 0)} elements` : ""),
+        (m.elements ? `, ${m.elements.reduce((n, s) => n + s.elements.length, 0)} elements` : "") +
+        (m.camera ? `, ${m.camera.length} camera moves` : ""),
     );
     console.log(`BENCH referenceMs=${referenceMs}`);
   }

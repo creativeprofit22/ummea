@@ -1,4 +1,4 @@
-# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17)
+# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18)
 
 Three user-supplied references, rebuilt in ummea with `draft_look` plus the agent's tools
 (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a scratch
@@ -309,6 +309,60 @@ it spreads past the frame edges (about 28.6 s), where it splits into arcs and th
 the centre dot. Known limits: elements are per colour, so the icon's pale fourth tile is not part of
 the cyan element (the cyan tiles already span the whole icon); a long busy shot keeps only its 8
 largest elements.
+
+## Camera moves, measured (LOOK-18)
+
+`draft_look` with `elements: true` also lists `camera`: per shot with footage or busy texture, up
+to 5 keys (`t`, `scale` with 1000 = none, content shift `x`/`y` in permille of width/height,
+`rotation` in degrees) and an easing guess (`apps/desktop/src/bun/reference-camera.ts`). The
+elements decode feeds a second branch, `vidstabdetect` at 640 wide and at most 6 fps (360 frames);
+each frame step's motion fields are fitted to shift + zoom + rotation by trimmed least squares
+(LOOK-R3), steps whose kept fields still miss the fit by over 3 px are dropped (a missed cut or
+busy foreground), and steps are composed per shot. Shots where 85% of the 64x64 sampled pixels sit
+within ΔE76 10 of a swatch or accent are flat graphics and get none; so do moves under 5‰ and 0.3°.
+On an FFmpeg without `fileformat` (vid.stab 1.1.0) it retries without it; without `vidstabdetect`
+it logs `reference camera skipped` and returns elements alone.
+
+Synthetic checks (lavfi texture, scratch `.gg/runs/look-18/`): a zoompan at 0.3% a frame reads
+scale 1134 at 1.83 s (truth about 1137); a 60 px/s crop pan reads x -169‰ (truth about -172‰);
+a still texture and a flat plate with a moving box read none. Slow drift: an 8 px/s pan reads -34‰
+at 2.83 s (truth -35‰); a 1% a second zoom reads 1018 (truth 1028) at 6 fps but 1013 at 15 fps,
+because vidstab vectors are whole pixels, so the rate stays at 6.
+
+On the LoL sting (cpu, `.gg/runs/look-18/lol.ts`):
+
+- 1.7-2.4 s LOL wall: no camera. Its 64x64 frames are 85%+ swatch colours, so it is flat graphics.
+  With the flat test off it reads a 1-4% shrink with y and rotation flipping sign between 6, 15
+  and 30 fps: no steady zoom or scroll. As LOOK-R3 found, the rows move against each other, so
+  the wall's motion is element motion (LOOK-17), not a camera move.
+- 2.9-4.2 s footage: no camera. A 15 fps contact strip shows a burst of 0.07-0.2 s shots under a
+  liquid overlay; the cut finder merges cuts under 0.2 s, so 6 fps steps mostly cross a scene
+  change (fit misses of 5-20 px, dropped). Full-res stills 0.17 s apart are different shots. The
+  3.77-4.2 s part is a layered tunnel transition: at 15 fps it reads 975 (content shrinking),
+  and stills at 3.9 and 4.13 s agree on direction, but the outer brackets grow and rotate while
+  the inner layers shrink, so it is not one camera move.
+- 4.2-5.6 s end card: 994 (a slight pull-out over 1.4 s, at the still floor).
+
+These LoL readings are correct "no camera" results (doneWhen revised): the wall's motion is
+element motion and the burst has no single drift.
+
+WEBTOON (`mxs5l5uq-m2-res_360p.mp4`, 638x360 is the full resolution; cpu, 30 s, 21 shots) gives 17
+shots with camera. Hand check on two stills per shot (FFmpeg `-ss`, side by side with `magick
++append`; y is image-down):
+
+| Shot (s)       | Reading                       | Stills      | Hand check                                         | Direction |
+| -------------- | ----------------------------- | ----------- | -------------------------------------------------- | --------- |
+| 5 (7.2-8.6)    | y +21‰, scale ~1000           | 7.2 / 8.2   | sign and man's head move down about 40 px          | matches   |
+| 11 (14.1-15.1) | scale 1088, x -29‰            | 14.2 / 14.9 | face grows about 10%, moves left about 18 px       | matches   |
+| 16 (20.3-21.9) | x -34‰ by 21.5 s              | 20.7 / 21.5 | eye panel moves left about 55 px                   | matches   |
+| 19 (26.3-27.9) | x -21‰, y +19‰, rotation 2.6° | 26.4 / 27.5 | right-hand face moves left about 28 px, down 10 px | matches   |
+| 15 (17.6-20.3) | y -15‰, then scale 1123       | 17.7 / 19.0 | different layouts: a cut the finder missed         | n/a       |
+| 17 (21.9-24.6) | scale 932 (zoom out)          | 22.0 / 23.8 | different scenes: a cut the finder missed          | n/a       |
+
+Four shots match on direction. Amounts run low (shot 5 reads about 8 px for about 40, shot 16 about
+22 px for about 55): the trimmed fit keeps the majority of fields, and in these layered composites
+that is often a slower layer. Shots 15 and 17 hold layered transitions the cut finder does not split,
+so their keys mix two scenes. The template (59 s) gives none (flat graphics throughout).
 
 ## Gaps
 

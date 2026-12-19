@@ -2,13 +2,19 @@
 // shot lengths, six colour swatches, grade hints and motion energy, from one FFmpeg decode plus TS maths.
 import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { inputPath, type ReadonlyStylePreset, type StylePresetOverrides } from "@ummea/core";
+import {
+  filterPath,
+  inputPath,
+  type ReadonlyStylePreset,
+  type StylePresetOverrides,
+} from "@ummea/core";
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
+import { cameraMoves, fitSimilarity, parseTrf, type ShotCamera } from "./reference-camera";
 import { createElementTracker, elementsSize, type ShotElements } from "./reference-elements";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 8;
+export const REFERENCE_VERSION = 9;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -105,6 +111,8 @@ export type ReferenceMeasure = {
   energy: Energy;
   // Only when asked for (MeasureOptions.elements); shots with no elements are left out.
   elements?: ShotElements[];
+  // With elements: whole-frame moves of footage and textured shots; flat and still shots are left out.
+  camera?: ShotCamera[];
 };
 
 const round = (n: number, places: number) => {
@@ -759,19 +767,74 @@ export const elementsRate = (durationS: number) =>
   Math.min(ELEMENT_RATE, ELEMENT_FRAMES / Math.max(durationS, 0.001));
 
 // The elements pass decodes on the CPU on every path, so cpu and cuda runs give the same elements.
+// With `camera`, the same decode also feeds the camera pass (one decode is faster than two, render.md LOOK-18).
 export function elementsArgs(
   source: string,
   durationS: number,
   frames: string,
   size: { width: number; height: number },
+  camera?: CameraPass,
 ): string[] {
   const filter = `fps=${elementsRate(durationS).toFixed(6)},scale=${size.width}:${size.height}:flags=area,format=rgb24`;
-  return ["-i", inputPath(source), "-vf", filter, "-f", "rawvideo", "-y", frames];
+  const out = ["-f", "rawvideo", "-y", frames];
+  if (!camera) return ["-i", inputPath(source), "-vf", filter, ...out];
+  const graph = `[0:V:0]split=2[a][b];[a]${filter}[e];[b]${cameraFilter(durationS, camera)}[c]`;
+  const tail = ["-map", "[c]", "-f", "null", "-", "-map", "[e]", ...out];
+  return ["-i", inputPath(source), "-an", "-filter_complex", graph, ...tail];
+}
+
+// The camera pass (LOOK-18) reads at most this many frames per second, about this many in all, this wide.
+// vidstab vectors are whole pixels, so a lower rate lets slow drift add up past 1 px a step.
+const CAMERA_RATE = 6;
+const CAMERA_FRAMES = 360;
+const CAMERA_SIDE = 640;
+export const cameraRate = (durationS: number) =>
+  Math.min(CAMERA_RATE, CAMERA_FRAMES / Math.max(durationS, 0.001));
+export const cameraSize = (width: number, height: number) =>
+  elementsSize(width, height, CAMERA_SIDE);
+
+export type CameraPass = {
+  result: string;
+  size: { width: number; height: number };
+  // Older vid.stab (1.1.0) has no fileformat option and writes text anyway.
+  fileformat: boolean;
+};
+
+// vidstabdetect's motion fields, written as text to `result`.
+export function cameraFilter(durationS: number, { result, size, fileformat }: CameraPass): string {
+  const detect = `vidstabdetect=result=${filterPath(result)}${fileformat ? ":fileformat=1" : ""}:shakiness=10:accuracy=15`;
+  return `fps=${cameraRate(durationS).toFixed(6)},scale=${size.width}:${size.height}:flags=area,${detect}`;
+}
+
+// A shot is flat graphics when this share of its sampled pixels sits within this ΔE76 of a swatch or accent.
+const FLAT_SHARE = 0.85;
+const FLAT_DE = 10;
+// Every this-many pixels of each small frame is tested.
+const FLAT_STRIDE = 4;
+
+export function flatShots(rgb: Uint8Array, rate: number, cutsS: number[], colours: Swatch[]) {
+  const frames = Math.floor(rgb.length / FRAME_BYTES);
+  const near = new Float64Array(cutsS.length + 1);
+  const seen = new Float64Array(cutsS.length + 1);
+  const de2 = FLAT_DE ** 2;
+  for (let f = 0; f < frames; f++) {
+    const shot = cutsS.filter((c) => c <= f / rate + 0.0005).length;
+    for (let p = 0; p < FRAME_SIDE * FRAME_SIDE; p += FLAT_STRIDE) {
+      const i = f * FRAME_BYTES + p * 3;
+      const [L, a, b] = rgbToLab(rgb[i]!, rgb[i + 1]!, rgb[i + 2]!);
+      seen[shot]!++;
+      if (
+        colours.some((c) => (L - c.lab[0]) ** 2 + (a - c.lab[1]) ** 2 + (b - c.lab[2]) ** 2 <= de2)
+      )
+        near[shot]!++;
+    }
+  }
+  return [...seen].map((n, k) => n > 0 && near[k]! / n >= FLAT_SHARE);
 }
 
 type MeasureOptions = {
   durationS: number;
-  // Upright source size; when set, the measure also lists each shot's flat-colour elements.
+  // Upright source size; when set, the measure also lists each shot's flat-colour elements and camera moves.
   elements?: { width: number; height: number };
   tmpDir: string;
   run?: Runner;
@@ -810,7 +873,9 @@ async function measureOnce(
   try {
     const frames = join(work, "frames.rgb");
     const elementFrames = join(work, "elements.rgb");
+    const trf = join(work, "camera.trf");
     const size = options.elements && elementsSize(options.elements.width, options.elements.height);
+    const camSize = options.elements && cameraSize(options.elements.width, options.elements.height);
     let stderr = "";
     const gpu = decode === "cuda";
     // Both decodes finish before anything throws, so the work folder is never removed under a running FFmpeg.
@@ -825,11 +890,8 @@ async function measureOnce(
         log,
       }),
       size &&
-        run(ffmpeg, elementsArgs(source, durationS, elementFrames, size), {
-          label: "reference elements",
-          signal,
-          log,
-        }),
+        camSize &&
+        runElements(ffmpeg, source, durationS, elementFrames, size, trf, camSize, run, signal, log),
     ]);
     if (main.status === "rejected") throw main.reason;
     if (side.status === "rejected") {
@@ -839,6 +901,7 @@ async function measureOnce(
         ? new Error(error.message)
         : error;
     }
+    const cam = side.value;
     const rgb = new Uint8Array(readFileSync(frames));
     const rate = sampleRate(durationS);
     const hard = mergeCuts(parseMetadataCuts(stderr), durationS);
@@ -862,10 +925,64 @@ async function measureOnce(
       ...(size && {
         elements: trackElements(elementFrames, size, durationS, cutsS, swatches, accents),
       }),
+      ...(camSize &&
+        typeof cam === "string" && {
+          camera: cameraMoves({
+            steps: parseTrf(cam)
+              .slice(1)
+              .map((fields) => fitSimilarity(fields, camSize.width / 2, camSize.height / 2)),
+            rate: cameraRate(durationS),
+            ...camSize,
+            cutsS,
+            durationS: round(durationS, 3),
+            flat: flatShots(rgb, rate, cutsS, [...swatches, ...accents]),
+          }),
+        }),
     };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+// The elements decode with the camera pass on it. Returns the vidstab result text, or null (logged) when this
+// FFmpeg can't give it; then elements are decoded alone, so they still return.
+async function runElements(
+  ffmpeg: string,
+  source: string,
+  durationS: number,
+  frames: string,
+  size: { width: number; height: number },
+  result: string,
+  camSize: { width: number; height: number },
+  run: Runner,
+  signal: AbortSignal | undefined,
+  log: Log | undefined,
+): Promise<string | null> {
+  const attempt = (camera?: CameraPass) =>
+    run(ffmpeg, elementsArgs(source, durationS, frames, size, camera), {
+      label: "reference elements",
+      signal,
+      log,
+    });
+  const skip = (reason: string) => {
+    log?.(`reference camera skipped: ${reason}`);
+    return null;
+  };
+  const stderrOf = (error: unknown) =>
+    error instanceof FfmpegError && error.code === "failed" ? error.stderr : "";
+  const camera = { result, size: camSize, fileformat: true };
+  try {
+    await attempt(camera).catch((error: unknown) => {
+      if (!/fileformat/i.test(stderrOf(error))) throw error;
+      return attempt({ ...camera, fileformat: false });
+    });
+  } catch (error) {
+    if (!/no such filter/i.test(stderrOf(error))) throw error;
+    await attempt();
+    return skip("no vidstabdetect in this FFmpeg");
+  }
+  const text = readFileSync(result, "latin1");
+  return text.startsWith("VID.STAB") ? text : skip("vidstab result is not text");
 }
 
 // Streams the elements frames from disk one at a time, so a long clip never sits in memory whole.

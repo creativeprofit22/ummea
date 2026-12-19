@@ -45,6 +45,7 @@ import {
   type Decode,
   type ReferenceMeasure,
 } from "./reference";
+import type { ShotCamera } from "./reference-camera";
 import type { ShotElements } from "./reference-elements";
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
@@ -522,7 +523,7 @@ export type ReferenceOptions = {
   log?: Log;
   // Decode path to try first; defaults to referenceDecode().
   decode?: Decode;
-  // Also list each shot's flat-colour elements (LOOK-17).
+  // Also list each shot's flat-colour elements (LOOK-17) and camera moves (LOOK-18).
   elements?: boolean;
 };
 
@@ -552,7 +553,9 @@ export async function readReference(
   if (durationS === null) throw new Error("duration_unknown");
   const first = options.decode ?? referenceDecode();
   const elementsFile = join(dir, CACHE_FILES.referenceElements);
-  const elementsHit = options.elements ? await readJson<ShotElements[]>(elementsFile) : null;
+  const elementsHit = options.elements
+    ? await readJson<{ elements: ShotElements[]; camera?: ShotCamera[] }>(elementsFile)
+    : null;
   // Asked for elements and none cached: measure again with them, whatever the main file holds.
   const wantMain = !options.elements || elementsHit !== null;
   // A cuda run that fell back is saved under the cpu name: the file always names the path that ran.
@@ -581,9 +584,9 @@ export async function readReference(
               decode: first,
               ...(options.elements && size && { elements: size }),
             });
-            const { elements, ...main } = result.measure;
+            const { elements, camera, ...main } = result.measure;
             writeJson(join(dir, referenceFile(result.decode)), main);
-            if (elements) writeJson(elementsFile, elements);
+            if (elements) writeJson(elementsFile, { elements, ...(camera && { camera }) });
             return result;
           },
           caller,
@@ -592,5 +595,5 @@ export async function readReference(
     `reference ${digest.slice(0, 12)} done in ${elapsed(started)} ms ` +
       `(${measure.shotsS.length} shots, energy ${measure.energy.level}, ${decode})`,
   );
-  return elementsHit && !measure.elements ? { ...measure, elements: elementsHit } : measure;
+  return elementsHit && !measure.elements ? { ...measure, ...elementsHit } : measure;
 }

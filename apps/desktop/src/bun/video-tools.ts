@@ -221,7 +221,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Read a reference video (absolute path) into a style draft: changed preset fields only, plus its contact sheet for type and caption choices. elements: true adds each shot's main shapes (box, timing, easing in permille). Advice; apply with edit_timeline setProperty project key style.",
+      "Read a reference video (absolute path) into a style draft: changed preset fields only, plus its contact sheet for type and caption choices. elements: true adds each shot's main shapes and camera moves (box or scale/x/y, timing, easing in permille). Advice; apply with edit_timeline setProperty project key style.",
     parameters: z.object({ path: z.string().min(1), elements: z.boolean().optional() }),
     effect: "read",
     tier: "auto",
@@ -262,7 +262,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           draft: mergeStyle(project.style ?? {}, changed),
           fonts: BUNDLED_FONT_FAMILIES,
           notes,
-          ...(elements && { elements: measure.elements ?? [] }),
+          ...(elements && { elements: measure.elements ?? [], camera: measure.camera ?? [] }),
         });
         return images.length ? { content, images } : content;
       }),

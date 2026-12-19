@@ -1263,3 +1263,104 @@ vs reference: Stopped after 10 of 10 runs.
 
 Within budget: reference-elements is 43–92% higher than reference, under the 2x line. Only asked-for
 reads pay it; the default `draft_look` read is unchanged.
+
+## LOOK-18: camera moves in `draft_look` (2026-12-18)
+
+`bench run .gg/bench/reference.json` on the 60 s 1920x1080 reference-bench fixture. The
+`reference-elements` candidate (`reference-bench.ts --elements`) now also reads camera moves:
+`vidstabdetect` at 640 wide and 6 fps, fed by the elements decode. Budget: within 2x the plain
+reference. Output as printed.
+
+Before (committed LOOK-17 code, run from a clean worktree):
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 61–78% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 51–64% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 4.31 s | 🔴 **61–78% higher** | 🔴 **51–64% higher** |
+| reference-60s-1920x1080 | 4.31 s | 🔴 **71% higher** (ffmpeg-pass 2.52 s) | 🔴 **59% higher** (reference 2.72 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.66 s | 2.86 s | 4.48 s |
+| CPU time | 1.43 s | 1.77 s | 22 s |
+| Peak memory | 237 MB | 238 MB | 371 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+5 runs re-done because the machine was busy.
+```
+
+First try, the camera pass as a third parallel FFmpeg decode, was over budget, so it was dropped.
+A one-off timing of the elements and camera decodes run in parallel (3835 ms and 4754 ms) against
+one decode with a split feeding both (3343 ms) chose the shared decode.
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 119–158% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 106–136% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 6.43 s | 🔴 **119–158% higher** | 🔴 **106–136% higher** |
+| reference-60s-1920x1080 | 6.43 s | 🔴 **144% higher** (ffmpeg-pass 2.63 s) | 🔴 **125% higher** (reference 2.86 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.82 s | 3.01 s | 6.58 s |
+| CPU time | 2 s | 2.13 s | 39 s |
+| Peak memory | 235 MB | 235 MB | 499 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+28 runs re-done because the machine was busy.
+```
+
+After (shared decode):
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 39–57% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 28–47% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 3.64 s | 🔴 **39–57% higher** | 🔴 **28–47% higher** |
+| reference-60s-1920x1080 | 3.64 s | 🔴 **45% higher** (ffmpeg-pass 2.52 s) | 🔴 **35% higher** (reference 2.7 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.64 s | 2.84 s | 3.78 s |
+| CPU time | 1.38 s | 1.58 s | 24 s |
+| Peak memory | 234 MB | 234 MB | 372 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+LoL (7 s) reads in about 0.9 s with elements and camera (`.gg/runs/look-18/lol.ts`).
