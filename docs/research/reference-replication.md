@@ -361,8 +361,8 @@ shots with camera. Hand check on two stills per shot (FFmpeg `-ss`, side by side
 
 Four shots match on direction. Amounts run low (shot 5 reads about 8 px for about 40, shot 16 about
 22 px for about 55): the trimmed fit keeps the majority of fields, and in these layered composites
-that is often a slower layer. Shots 15 and 17 hold layered transitions the cut finder does not split,
-so their keys mix two scenes. The template (59 s) gives none (flat graphics throughout).
+that is often a slower layer. Shots 15 and 17 hold layered transitions the cut finder did not split
+before LOOK-21, so their keys mix two scenes. The template (59 s) gives none (flat graphics throughout).
 
 ### Scene changes behind layered transitions (LOOK-21)
 
@@ -377,7 +377,8 @@ keeps its peak at 1.65, so the ratio sits at 1.5, not higher.
 Cuts (cpu, `.gg/runs/look-21/`): WEBTOON gains 5.625, 18.625 and 23.125 s (21 → 24 shots, 17 → 20
 with camera); the third, 5.625, is also real on frames (winged character → "Jungle Juice" girl at
 about 5.87 s). LoL and the template are unchanged. The two cuts in busy pictures land one 4 fps sample
-before the change on the strips, as the finder puts a cut at the window's midpoint.
+before the change on the strips, as the finder puts a cut half a sample before the first frame that is
+closer to the window's end picture than to its start.
 
 | Shot (s)    | Reading                     | Stills       | Hand check                                        | Direction |
 | ----------- | --------------------------- | ------------ | ------------------------------------------------- | --------- |
