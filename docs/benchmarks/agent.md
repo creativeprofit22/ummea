@@ -160,3 +160,25 @@ The tool server now sends repeated parts once under `$defs` (zod's `reused: "ref
 regex where a `format` is given; every call is still checked by zod on arrival. Not yet checked
 against a real Claude Code run: that it accepts `$ref` in tool schemas and passes image results
 to the model.
+
+## RENDER-5: `render_draft` range (2026-12-18)
+
+`render_draft` gained an optional `range` (`inFrame`, `outFrame`) and one short description sentence.
+The tool list went from 33,060 to 33,336 characters, under the 33,500 ceiling, so it was not raised.
+`bench run .gg/bench/agent-request.json` with `UMMEA_BASE_DIR` set to a copy of the previous commit,
+output as printed:
+
+```text
+**yours is about 0.7% higher on agentRequestChars than base (sure).**
+
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 37,814 | 🔴 **0.7% higher** |
+| video-agent-request | 37,814 | ⚪ about even (base 37,538) |
+
+| Reading | base | yours |
+|---|---|---|
+| tools | 17 | 17 |
+| promptChars | 4,478 | 4,478 |
+| toolListChars | 33,060 | 33,336 |
+```

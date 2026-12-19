@@ -453,6 +453,8 @@ describe("video tools", () => {
       content: `Sequence ${SEQ} is empty. Add items with edit_timeline.`,
       isError: true,
     });
+    const ranged = await call("render_draft", { range: { inFrame: 0, outFrame: 5 } });
+    expect(ranged).toEqual(empty);
     const missing = await call("view_frames", { source: { kind: "sheet", assetId: id(77) } });
     expect(missing.content).toBe(`No asset ${id(77)}. Check the ids in read_project.`);
     const bad = await call("edit_timeline", {
@@ -543,6 +545,18 @@ describe("video tools", () => {
       call("view_frames", { source }),
     ]);
     expect(results.reduce((n, r) => n + (r.images?.length ?? 0), 0)).toBe(2);
+  });
+
+  test("a render_draft range past the end or backwards says how to fix it", async () => {
+    const { call } = setup();
+    await call("edit_timeline", { commands: placeClip() });
+    const past = await call("render_draft", { range: { inFrame: 0, outFrame: 100_000 } });
+    expect(past.isError).toBe(true);
+    expect(past.content).toMatch(
+      /^Range out 100000 is past the end \(\d+ frames\)\. Use \d+ or less\.$/,
+    );
+    const backwards = await call("render_draft", { range: { inFrame: 9, outFrame: 3 } });
+    expect(backwards).toEqual({ content: "Range in 9 must be below out 3.", isError: true });
   });
 
   test("concurrent render_draft calls share one render and the same file", async () => {

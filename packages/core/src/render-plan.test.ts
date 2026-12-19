@@ -1062,3 +1062,62 @@ describe("lottie layers", () => {
     expect(codeOf(() => withFx(fx(CLIP)))).toBe("missing_media");
   });
 });
+
+describe("frame range", () => {
+  const tracks = (): Track[] => [
+    { id: id(20), kind: "video", items: [clip(30, 0, 30), clip(31, 30, 90)] },
+    {
+      id: id(23),
+      kind: "graphics",
+      items: [graphic, { ...graphic, id: id(42), range: range(40, 80) } as TimelineItem],
+    },
+    music(),
+  ];
+  const ranged = (r: { inFrame: number; outFrame: number } | null) =>
+    compileRenderPlan({
+      project: project(tracks()),
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+      range: r,
+    });
+
+  test("no range gives the same args as before", () => {
+    expect(ranged(null).args()).toEqual(plan(tracks()).args());
+    expect(ranged(null).args().join(" ")).not.toMatch(/start_frame|arange|itsoffset/);
+    expect(ranged(null).graphics).toMatchObject({ startFrame: 0, endFrame: 80 });
+  });
+
+  test("trims video and audio to the range and drops items outside it", () => {
+    const p = ranged({ inFrame: 45, outFrame: 75 });
+    expect(p.inputs.filter((i) => i.includes("C:/m/clip.mp4"))).toEqual([
+      ["-ss", "0.500000", "-t", "2.000000", "-i", "C:/m/clip.mp4"],
+    ]);
+    expect(p.graphics).toMatchObject({ startFrame: 45, endFrame: 75 });
+    expect(p.graphics!.items.map((i) => i.id)).toEqual([id(42)]);
+    expect(p.inputs.at(-1)!.slice(0, 2)).toEqual(["-itsoffset", "1.500000"]);
+    expect(p.videoFilter).toEndWith(",trim=start_frame=45:end_frame=75,setpts=PTS-STARTPTS[vout]");
+    const args = p.args().join(" ");
+    expect(args).toContain(";[amix]atrim=start=1.500000:end=2.500000,asetpts=PTS-STARTPTS[arange]");
+    expect(args).toContain("-map [arange]");
+    expect(args).toContain("-t 1.000000");
+    expect(p.measureArgs()).toEqual(ranged(null).measureArgs());
+  });
+
+  test("a range with no graphics in it has no graphics input", () => {
+    expect(ranged({ inFrame: 30, outFrame: 40 }).graphics).toBeNull();
+  });
+
+  test("bad ranges are rejected", () => {
+    for (const r of [
+      { inFrame: -1, outFrame: 10 },
+      { inFrame: 10, outFrame: 10 },
+      { inFrame: 20, outFrame: 10 },
+      { inFrame: 0, outFrame: 91 },
+      { inFrame: 0.5, outFrame: 10 },
+    ])
+      expect(codeOf(() => ranged(r))).toBe("bad_range");
+  });
+});

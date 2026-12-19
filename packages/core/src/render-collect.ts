@@ -16,11 +16,13 @@ import {
   audibility,
   isHidden,
   lottieLookup,
+  overlaps,
   requireAssetId,
   sourceStartUs,
   tailFor,
   trackLinks,
   type CollectedItems,
+  type FrameRange,
   type Collect,
   type ItemContext,
   type ItemOf,
@@ -28,7 +30,7 @@ import {
 } from "./render-walk";
 
 function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
-  if (isHidden(track)) return;
+  if (isHidden(track) || !overlaps(walk, item.range.in.value, item.range.out.value)) return;
   walk.out.overlays.push(item);
   if (item.kind !== "graphics") return;
   for (const layer of item.layers)
@@ -42,6 +44,7 @@ function drawVisual(
   path: string,
   sourceInUs: number,
 ): void {
+  if (!overlaps(walk, item.range.in.value, item.range.out.value)) return;
   const { us } = walk.ctx;
   const startUs = us(item.range.in.value);
   const lenUs = us(item.range.out.value) - startUs;
@@ -80,6 +83,9 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
     walk.drawn.add(m.id);
     m = outOf ? links.items.get(outOf.toItemId) : undefined;
   }
+  // Members are still checked above, so a range render fails exactly where the full one would.
+  const last = members.at(-1)!.item;
+  if (!overlaps(walk, first.range.in.value, last.range.out.value)) return;
   emit(walk.out, transitionChains(members, walk.out.inputs.length, videoCtx(walk, [])));
 }
 
@@ -117,6 +123,7 @@ export function collectItems(
   media: ReadonlyMap<string, MediaInfo>,
   ctx: ItemContext,
   stretched: ReadonlyMap<string, string>,
+  range: FrameRange | null = null,
 ): CollectedItems {
   const { W, H, rateText, dur } = ctx;
   const out: CollectedItems = {
@@ -139,6 +146,7 @@ export function collectItems(
     links: trackLinks({ id: "", kind: "caption", items: [] }),
     stretched,
     drawn: new Set(),
+    range,
   };
   for (const track of sequence.tracks) {
     walk.links = trackLinks(track);

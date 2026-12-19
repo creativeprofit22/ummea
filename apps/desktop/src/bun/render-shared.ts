@@ -1,5 +1,11 @@
 // Options and helpers shared by the render modules.
-import type { DeliveryFrame, MotionBlur, ReadonlyStylePreset, RenderQuality } from "@ummea/core";
+import type {
+  DeliveryFrame,
+  FrameRange,
+  MotionBlur,
+  ReadonlyStylePreset,
+  RenderQuality,
+} from "@ummea/core";
 import type { Log } from "./ffmpeg";
 
 export const STALL_MS = 60_000;
@@ -20,6 +26,8 @@ export type RenderOptions = {
   cacheDir?: string;
   // Export at a delivery aspect instead of the sequence size.
   frame?: DeliveryFrame;
+  // Render only these sequence frames (out exclusive).
+  range?: FrameRange;
   // Bench and tests only: draw graphics on the plain reference path.
   graphicsReference?: boolean;
 };

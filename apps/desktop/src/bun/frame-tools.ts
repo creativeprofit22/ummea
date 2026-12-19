@@ -158,7 +158,7 @@ export function createViewFramesTool(
     signal: AbortSignal,
   ): Promise<View> {
     const wanted = source.frames.slice(0, take);
-    const d = await draft(source.sequenceId, signal);
+    const d = await draft(source.sequenceId, signal, { frames: wanted });
     const end = sequenceEndFrame(d.sequence);
     const past = wanted.find((f) => f >= end);
     if (past !== undefined)
@@ -181,10 +181,12 @@ export function createViewFramesTool(
       );
     const rate = fps(d.sequence);
     // Floor to the millisecond so the seek never lands past the frame's start.
-    const times = wanted.map((f) => Math.floor((f / rate) * 1000) / 1000);
+    const start = d.range?.inFrame ?? 0;
+    const times = wanted.map((f) => Math.floor(((f - start) / rate) * 1000) / 1000);
+    const from = d.range ? ` (range draft ${d.range.inFrame}-${d.range.outFrame})` : "";
     return {
       images: await grabAll(d.path, times, scaled ?? undefined, signal),
-      label: `draft r${d.revision} frames ${wanted.join(", ")}`,
+      label: `draft r${d.revision} frames ${wanted.join(", ")}${from}`,
       clamped: !!fitted?.clamped,
     };
   }

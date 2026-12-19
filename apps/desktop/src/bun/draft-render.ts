@@ -20,6 +20,7 @@ import {
   renderSize,
   resolveSequence,
   sequenceEndFrame,
+  type FrameRange,
   type ReadonlyStylePreset,
 } from "@ummea/core";
 import { FfmpegError, type Log } from "./ffmpeg";
@@ -61,11 +62,13 @@ export function draftName(
   sequenceId: string,
   style: ReadonlyStylePreset,
   recipe: readonly unknown[] = DRAFT_RECIPE,
+  range: FrameRange | null = null,
 ) {
   const read = Object.entries(style).filter(([group]) => !NOT_IN_DRAFTS.includes(group));
   const key = JSON.stringify([...recipe, Object.fromEntries(read)], canonical);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
-  return `r${revision}-${sequenceId}-${hash}`;
+  const span = range ? `-f${range.inFrame}-${range.outFrame}` : "";
+  return `r${revision}-${sequenceId}-${hash}${span}`;
 }
 
 // Old enough that no live instance is still writing it; younger parts may belong to another instance.
@@ -80,6 +83,23 @@ function sweepStaleParts(dir: string, now = Date.now()) {
       if (now - statSync(full).mtimeMs > STALE_PART_MS) rmSync(full, { force: true });
     } catch {}
   }
+}
+
+const emptyError = (sequenceId: string) =>
+  new Error(`Sequence ${sequenceId} is empty. Add items with edit_timeline.`);
+
+// An on-disk range draft named `<base>-f<in>-<out>.mp4` holding every frame, or null.
+function coveringRange(dir: string, base: string, frames: readonly number[]): FrameRange | null {
+  const lo = Math.min(...frames);
+  const hi = Math.max(...frames);
+  if (!existsSync(dir)) return null;
+  for (const file of readdirSync(dir)) {
+    if (!file.startsWith(`${base}-f`)) continue;
+    const m = file.slice(base.length).match(/^-f(\d+)-(\d+)\.mp4$/);
+    if (m && Number(m[1]) <= lo && hi < Number(m[2]))
+      return { inFrame: Number(m[1]), outFrame: Number(m[2]) };
+  }
+  return null;
 }
 
 type Rendered = { ms: number; notes: string[] };
@@ -146,19 +166,39 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     });
   }
 
-  // Renders once per revision, sequence and render inputs; later calls reuse the file.
-  async function draft(sequenceId: string | undefined, signal: AbortSignal) {
+  // Renders once per revision, sequence, range and render inputs; later calls reuse the file.
+  // With frames and no range, a full draft or a range draft holding every frame is reused.
+  async function draft(
+    sequenceId: string | undefined,
+    signal: AbortSignal,
+    asked: { range?: FrameRange | undefined; frames?: readonly number[] } = {},
+  ) {
     const { project, revision } = deps.load();
     const sequence = resolveSequence(project, sequenceId);
     const dir = join(deps.appDataDir, "drafts", deps.projectId);
     const style = deps.style ?? projectStyle(project);
-    const name = draftName(revision, sequence.id, style);
+    let range = asked.range ?? null;
+    if (range) {
+      const { inFrame, outFrame } = range;
+      const end = sequenceEndFrame(sequence);
+      if (end === 0) throw emptyError(sequence.id);
+      if (outFrame > end)
+        throw new Error(
+          `Range out ${outFrame} is past the end (${end} frames). Use ${end} or less.`,
+        );
+      if (inFrame >= outFrame)
+        throw new Error(`Range in ${inFrame} must be below out ${outFrame}.`);
+      if (inFrame === 0 && outFrame === end) range = null;
+    }
+    const base = draftName(revision, sequence.id, style);
+    if (!range && asked.frames?.length && !existsSync(join(dir, `${base}.mp4`)))
+      range = coveringRange(dir, base, asked.frames);
+    const name = draftName(revision, sequence.id, style, DRAFT_RECIPE, range);
     const path = join(dir, `${name}.mp4`);
     const size = renderSize(sequence.width, sequence.height, "draft");
-    if (existsSync(path))
-      return { path, revision, sequence, size, ms: null, notes: readNotes(path) };
-    if (sequenceEndFrame(sequence) === 0)
-      throw new Error(`Sequence ${sequence.id} is empty. Add items with edit_timeline.`);
+    const found = { path, revision, sequence, size, range };
+    if (existsSync(path)) return { ...found, ms: null, notes: readNotes(path) };
+    if (sequenceEndFrame(sequence) === 0) throw emptyError(sequence.id);
     const { entry, joined } = share(path, async (shared) => {
       mkdirSync(dir, { recursive: true });
       if (!swept) {
@@ -175,6 +215,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         log: deps.log,
         style,
         signal: shared,
+        ...(range ? { range } : {}),
       });
       try {
         if (result.notes.length > 0) writeFileSync(notesPath(path), JSON.stringify(result.notes));
@@ -186,7 +227,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
       return { ms: result.ms, notes: result.notes };
     });
     const done = await wait(path, entry, signal);
-    return { path, revision, sequence, size, ms: joined ? null : done.ms, notes: done.notes };
+    return { ...found, ms: joined ? null : done.ms, notes: done.notes };
   }
 
   return draft;

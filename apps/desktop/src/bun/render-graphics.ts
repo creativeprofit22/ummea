@@ -133,6 +133,7 @@ function drawnBox(data: Uint8Array, width: number, height: number): Rect | null 
 // above a moving one are redrawn, as compositing them from a raster would round differently.
 export function graphicsFrames({
   items,
+  startFrame = 0,
   endFrame,
   width,
   height,
@@ -145,6 +146,7 @@ export function graphicsFrames({
   alwaysSnapshot = false,
 }: {
   items: readonly OverlayItem[];
+  startFrame?: number;
   endFrame: number;
   width: number;
   height: number;
@@ -474,7 +476,7 @@ export function graphicsFrames({
       return pixels;
     };
 
-    for (let frame = 0; frame < endFrame; frame++) {
+    for (let frame = startFrame; frame < endFrame; frame++) {
       if (signal?.aborted) return;
       const shown = items.filter((i) => i.range.in.value <= frame && frame < i.range.out.value);
       yield shown.length === 0 ? empty : pixelsAt(shown, frame);

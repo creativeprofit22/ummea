@@ -27,9 +27,10 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
 afterEach(() => mock.restore());
 
 // A fake render that writes its output, so no FFmpeg run is needed.
-function fakeRender(projectId: string, seen: { cacheDir?: string } = {}) {
+function fakeRender(projectId: string, seen: { cacheDir?: string; ranges?: unknown[] } = {}) {
   spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
     seen.cacheDir = options.cacheDir;
+    seen.ranges?.push(options.range ?? null);
     writeFileSync(options.outPath, "video");
     return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0, notes: [] };
   });
@@ -292,4 +293,41 @@ test("the same style built in a different key order shares a draft", () => {
   expect(draftName(1, "seq", reversed as unknown as ReadonlyStylePreset)).toBe(
     draftName(1, "seq", DEFAULT_STYLE_PRESET),
   );
+});
+
+test("a range names its own draft; a whole-sequence range shares the full draft", async () => {
+  const seen = { ranges: [] as unknown[] };
+  const draft = fakeRender("ranges", seen);
+  const signal = new AbortController().signal;
+  const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);
+  const part = await draft(undefined, signal, { range: { inFrame: 10, outFrame: 20 } });
+  expect(basename(part.path)).toBe(`${base}-f10-20.mp4`);
+  expect(part.range).toEqual({ inFrame: 10, outFrame: 20 });
+  const whole = await draft(undefined, signal, { range: { inFrame: 0, outFrame: 30 } });
+  expect(basename(whole.path)).toBe(`${base}.mp4`);
+  expect(whole.range).toBeNull();
+  expect(seen.ranges).toEqual([{ inFrame: 10, outFrame: 20 }, null]);
+  await expect(draft(undefined, signal, { range: { inFrame: 0, outFrame: 31 } })).rejects.toThrow(
+    "Range out 31 is past the end (30 frames). Use 30 or less.",
+  );
+  await expect(draft(undefined, signal, { range: { inFrame: 9, outFrame: 9 } })).rejects.toThrow(
+    "Range in 9 must be below out 9.",
+  );
+});
+
+test("asked frames reuse a range draft holding them all, else render the full draft", async () => {
+  const seen = { ranges: [] as unknown[] };
+  const draft = fakeRender("covering", seen);
+  const signal = new AbortController().signal;
+  const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);
+  await draft(undefined, signal, { range: { inFrame: 10, outFrame: 20 } });
+  const inside = await draft(undefined, signal, { frames: [12, 19] });
+  expect(basename(inside.path)).toBe(`${base}-f10-20.mp4`);
+  expect(inside.ms).toBeNull();
+  const outside = await draft(undefined, signal, { frames: [12, 20] });
+  expect(basename(outside.path)).toBe(`${base}.mp4`);
+  expect(outside.range).toBeNull();
+  expect(seen.ranges).toEqual([{ inFrame: 10, outFrame: 20 }, null]);
+  // Once the full draft exists it wins.
+  expect(basename((await draft(undefined, signal, { frames: [12] })).path)).toBe(`${base}.mp4`);
 });

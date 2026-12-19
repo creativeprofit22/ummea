@@ -22,7 +22,8 @@ type RenderPlanErrorCode =
   | "empty_sequence"
   | "unknown_sequence"
   | "not_enough_handle"
-  | "stretch_not_prepared";
+  | "stretch_not_prepared"
+  | "bad_range";
 
 export class RenderPlanError extends Error {
   constructor(
@@ -46,6 +47,9 @@ export type StretchJob = {
 };
 
 export type ItemContext = Omit<VideoContext, "input" | "last"> & { dur: string };
+
+// Sequence frames to render, out exclusive; null renders the whole sequence.
+export type FrameRange = { inFrame: number; outFrame: number };
 
 export type CollectedItems = {
   inputs: string[][];
@@ -83,7 +87,12 @@ export type Walk = {
   stretched: ReadonlyMap<string, string>;
   // Items already drawn as part of a transition chain.
   drawn: Set<string>;
+  range: FrameRange | null;
 };
+
+// Whether frames [a, b) show inside the rendered range.
+export const overlaps = (walk: Walk, a: number, b: number) =>
+  !walk.range || (a < walk.range.outFrame && b > walk.range.inFrame);
 
 export type Collect<K extends TimelineItem["kind"]> = (
   walk: Walk,

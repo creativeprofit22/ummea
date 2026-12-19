@@ -25,10 +25,10 @@ import { sequenceUs } from "./time";
 import { sequenceEndFrame } from "./timeline";
 import type { Project } from "./timeline";
 import { collectItems } from "./render-collect";
-import { RenderPlanError, type StretchJob } from "./render-walk";
+import { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 export { audioStretchJob } from "./render-sound";
-export { RenderPlanError, type StretchJob } from "./render-walk";
+export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
 export const RENDER_RECIPE_VERSION = 13;
@@ -52,6 +52,8 @@ const AUDIO_BITRATE = "192k";
 const ENCODER_THREADS = 6;
 
 type GraphicsInput = {
+  // Frames startFrame..endFrame-1 are drawn; the stream is offset to start at startFrame.
+  startFrame: number;
   endFrame: number;
   items: OverlayItem[];
   // Lottie file path by asset id, for every lottie layer drawn.
@@ -95,6 +97,8 @@ type CompileOptions = {
   // Prepared stretch output by item id: a WAV of the job's played length, read from 0.
   stretched?: ReadonlyMap<string, string>;
   frame?: DeliveryFrame | null;
+  // Render only these sequence frames; audio is still mixed whole so loudness matches the full draft.
+  range?: FrameRange | null;
 };
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
@@ -122,9 +126,13 @@ function graphicsInput(
   rateText: string,
   last: string,
   lut: string | null,
+  range: FrameRange | null,
+  offset: string,
 ): { input: string[]; graphics: GraphicsInput; chains: string[] } {
+  const endFrame = Math.max(...overlays.map((o) => o.range.out.value));
   return {
     input: [
+      ...(range ? ["-itsoffset", offset] : []),
       "-f",
       "rawvideo",
       "-pix_fmt",
@@ -137,7 +145,8 @@ function graphicsInput(
       "pipe:0",
     ],
     graphics: {
-      endFrame: Math.max(...overlays.map((o) => o.range.out.value)),
+      startFrame: range?.inFrame ?? 0,
+      endFrame: range ? Math.min(range.outFrame, endFrame) : endFrame,
       items: overlays,
       lottie,
       fps,
@@ -164,6 +173,23 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   if (durationFrames === 0)
     throw new RenderPlanError("empty_sequence", `sequence "${sequence.name}" has no items`);
   const dur = seconds(us(durationFrames));
+  const range = options.range ?? null;
+  if (
+    range &&
+    !(
+      Number.isInteger(range.inFrame) &&
+      Number.isInteger(range.outFrame) &&
+      range.inFrame >= 0 &&
+      range.inFrame < range.outFrame &&
+      range.outFrame <= durationFrames
+    )
+  )
+    throw new RenderPlanError(
+      "bad_range",
+      `range ${range.inFrame}-${range.outFrame} must be whole frames with 0 <= in < out <= ${durationFrames}`,
+    );
+  const rangeIn = range ? seconds(us(range.inFrame)) : "";
+  const rangeOut = range ? seconds(us(range.outFrame)) : "";
   const frame = options.frame ?? null;
   const base = frame ? ASPECT_PRESETS[frame.aspect] : sequence;
   const { width: W, height: H } = renderSize(base.width, base.height, quality);
@@ -171,7 +197,8 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const lut = options.grade?.lutPath ?? null;
   const fit = frame ? { fit: frame.fit, ...(frame.focus ? { focus: frame.focus } : {}) } : {};
   const ctx = { W, H, rateText, quality, us, dur, lut, ...fit };
-  const collected = collectItems(sequence, project, media, ctx, options.stretched ?? new Map());
+  const stretched = options.stretched ?? new Map<string, string>();
+  const collected = collectItems(sequence, project, media, ctx, stretched, range);
   const { inputs, chains, overlays, audioSources } = collected;
   let last = collected.last;
   let graphics: GraphicsInput | null = null;
@@ -188,6 +215,8 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
       rateText,
       last,
       graphicsLut,
+      range,
+      rangeIn,
     );
     inputs.push(g.input);
     graphics = g.graphics;
@@ -195,7 +224,10 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     last = "g";
   }
   const pix = encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder);
-  chains.push(`[${last}]${colorFilter(pix)}[vout]`);
+  const trim = range
+    ? `,trim=start_frame=${range.inFrame}:end_frame=${range.outFrame},setpts=PTS-STARTPTS`
+    : "";
+  chains.push(`[${last}]${colorFilter(pix)}${trim}[vout]`);
   const videoFilter = chains.join(";");
 
   const audioBase = inputs.length;
@@ -229,7 +261,10 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
         measured || keyGainsDb?.some((g) => g !== 0)
           ? compileAudio(audioSources, sequence, { ...audioOptions, measured, keyGainsDb })
           : audio;
-      const graph = a ? `${videoFilter};${a.filter}` : videoFilter;
+      const atrim = range
+        ? `;[amix]atrim=start=${rangeIn}:end=${rangeOut},asetpts=PTS-STARTPTS[arange]`
+        : "";
+      const graph = a ? `${videoFilter};${a.filter}${atrim}` : videoFilter;
       const threadArgs = threads ? ["-filter_complex_threads", String(threads)] : [];
       return [
         ...threadArgs,
@@ -239,12 +274,12 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
         graph,
         "-map",
         "[vout]",
-        ...(a ? ["-map", "[amix]", "-c:a", "aac", "-b:a", AUDIO_BITRATE] : []),
+        ...(a ? ["-map", range ? "[arange]" : "[amix]", "-c:a", "aac", "-b:a", AUDIO_BITRATE] : []),
         ...(quality === "draft" ? draftCodecArgs() : encoderCodecArgs(encoder)),
         "-threads",
         String(ENCODER_THREADS),
         "-t",
-        dur,
+        range ? seconds(us(range.outFrame) - us(range.inFrame)) : dur,
         "-movflags",
         "+faststart",
         "-fflags",

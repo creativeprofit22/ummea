@@ -1015,3 +1015,48 @@ describe("lottie layers", () => {
     expect(span(frames[25]!, 1)).toBeNull();
   });
 });
+
+test("a 1 s range renders 30 frames whose first matches the full draft's frame 30", async () => {
+  const moving: Track = {
+    id: id(23),
+    kind: "graphics",
+    items: [
+      {
+        ...rect(40, 10, 70),
+        keyframes: [
+          { property: "positionXPermille", frame: 0, value: 0, easing: "linear" },
+          { property: "positionXPermille", frame: 60, value: 400 },
+        ],
+      } as Track["items"][number],
+    ],
+  };
+  const p = project([clipTrack(90), moving, toneTrack]);
+  const full = join(dir, "range-full.mp4");
+  const part = join(dir, "range-30-60.mp4");
+  const opts = { quality: "draft" as const, toolsDir, log };
+  await render(p, SEQ, { ...opts, outPath: full });
+  await render(p, SEQ, { ...opts, outPath: part, range: { inFrame: 30, outFrame: 60 } });
+  const info = await probeMedia(tools.ffprobe, part);
+  expect(info.durationUs).toBeWithin(990_000, 1_050_000);
+  expect(info.audio).toHaveLength(1);
+  const rgb = (path: string) =>
+    decodeRaw(
+      ["-v", "error", "-i", path, "-vf", "format=rgb24", "-fps_mode", "passthrough"].concat([
+        "-f",
+        "rawvideo",
+        "-",
+      ]),
+    );
+  const size = 160 * 90 * 3;
+  const [all, ranged] = await Promise.all([rgb(full), rgb(part)]);
+  expect(ranged.length).toBe(size * 30);
+  // Mean absolute byte difference from the range's first frame; x264 loss alone is a few levels.
+  const diff = (n: number) =>
+    ranged.subarray(0, size).reduce((a, v, i) => a + Math.abs(v - all[n * size + i]!), 0) / size;
+  const near = [27, 28, 29, 30, 31, 32, 33].map(diff);
+  expect(Math.min(...near)).toBe(diff(30));
+  expect(diff(30)).toBeLessThan(10);
+  expect(diff(30)).toBeLessThan(diff(25) / 2);
+  rmSync(full);
+  rmSync(part);
+}, 30_000);

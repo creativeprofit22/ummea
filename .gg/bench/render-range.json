@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    { "name": "full", "command": "bash", "args": ["-c", "bun scripts/draft-range-bench.ts"] },
+    { "name": "range", "command": "bash", "args": ["-c", "bun scripts/draft-range-bench.ts --range 900,960"] }
+  ],
+  "items": ["template-59s"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "timeoutFactor": 20,
+  "seed": 1,
+  "busyCheck": "before"
+}

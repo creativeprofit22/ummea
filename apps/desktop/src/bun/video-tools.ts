@@ -314,17 +314,23 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const renderDraft = defineTool({
     name: "render_draft",
     description:
-      "Render a draft MP4 of the active (or given) sequence at the current revision, loudness-normalised. Reused until the next edit.",
-    parameters: z.object({ sequenceId: uuid.optional() }),
+      "Render a draft MP4 of the active (or given) sequence at the current revision, loudness-normalised. Reused until the next edit. range (out exclusive) renders just those frames, fast.",
+    parameters: z.object({
+      sequenceId: uuid.optional(),
+      range: z.object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() }).optional(),
+    }),
     effect: "read",
     tier: "auto",
-    execute: ({ sequenceId }, { signal }) =>
+    execute: ({ sequenceId, range }, { signal }) =>
       guarded(async () => {
-        const d = await draft(sequenceId, signal);
-        const frames = sequenceEndFrame(d.sequence);
+        const d = await draft(sequenceId, signal, { range });
+        const end = sequenceEndFrame(d.sequence);
+        const r = d.range ?? { inFrame: 0, outFrame: end };
+        const frames = r.outFrame - r.inFrame;
+        const span = d.range ? `frames ${r.inFrame}-${r.outFrame} of ${end}` : `${frames} frames`;
         const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
         const notes = d.notes.length ? ` Notes: ${d.notes.join(" ")}` : "";
-        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${frames} frames (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.${notes}`;
+        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${span} (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.${notes}`;
       }),
   });
 

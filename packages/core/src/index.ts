@@ -62,6 +62,7 @@ export {
   compileRenderPlan,
   renderSize,
 } from "./render-plan";
+export type { FrameRange } from "./render-plan";
 export type { LoudnessMeasured } from "./render-audio";
 export { captionSrt } from "./srt";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";

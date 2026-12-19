@@ -133,6 +133,7 @@ async function encodeOnce(
   const source = g
     ? graphicsFrames({
         items: g.items,
+        startFrame: g.startFrame,
         endFrame: g.endFrame,
         width: plan.width,
         height: plan.height,
@@ -199,6 +200,7 @@ export async function render(
         grade,
         ...(stretched ? { stretched } : {}),
         ...(options.frame ? { frame: options.frame } : {}),
+        ...(options.range ? { range: options.range } : {}),
       });
     // Measured outside the fallback: a failed audio pass says nothing about the video encoder.
     const draft = planWith(encoder);

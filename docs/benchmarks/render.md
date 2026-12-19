@@ -1113,3 +1113,45 @@ Stopped after 10 of 10 runs.
 ```
 
 The tested gap to the FFmpeg pass is 6.3–7.9% before and 6.5–8.1% after; the ranges overlap, so the change costs nothing measurable.
+
+## RENDER-5: draft of one frame range
+
+`render_draft` takes `range: { inFrame, outFrame }`. The plan keeps every item whole (keys, draw-on
+and transitions match the full draft), skips video, images and graphics that don't touch the range,
+draws graphics only from `inFrame`, and trims the output; audio is still mixed and measured whole,
+so loudness matches the full draft. A video item crossing `inFrame` still decodes from its own start.
+
+`bench run .gg/bench/render-range.json` (`scripts/draft-range-bench.ts`): the 59 s template rebuild
+(LOOK-13, 74 graphics items, 1080p sequence, 960x540 draft) drafted whole (`full`) and as the 2 s range
+900-960 (`range`). The project JSON is saved by a scratch copy of LOOK-13's build that writes the
+project instead of exporting, to git-ignored `.gg/tmp/template-59s.json`. Output as printed:
+
+```text
+bench: comparing range with full, up to 10 runs, seed 1
+**range is 83–89% lower on renderMs than full (sure).**
+
+🟢 = range better · ⚪ = about even · 🔴 = range worse · ❔ = not sure. "67% less" means range needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | range | vs full |
+|---|---|---|
+| All items (tested) | 740 ms | 🟢 **83–89% lower** (5.9–9.5x faster) |
+| template-59s | 740 ms | 🟢 **86% lower** (7.1x faster) (full 5.24 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | full | range |
+|---|---|---|
+| Wall time | 5.49 s | 983 ms |
+| CPU time | 19 s | 2.37 s |
+| Peak memory | 951 MB | 268 MB |
+
+Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```
+
+The 172 s in `docs/research/reference-replication.md` was the full export; a full draft of the same
+project is the 5.24 s above.
