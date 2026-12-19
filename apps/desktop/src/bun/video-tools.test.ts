@@ -27,7 +27,7 @@ import {
 import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
 import type { Runner } from "./analyse";
 import * as ffmpeg from "./ffmpeg";
-import { runFfmpeg } from "./ffmpeg";
+import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { CACHE_FILES, sourceDigest } from "./media-cache";
 import { resolveTools } from "./toolchain";
@@ -396,6 +396,19 @@ describe("video tools", () => {
     expect(Array.isArray(elements)).toBe(true);
     expect(Array.isArray(camera)).toBe(true);
     expect(JSON.stringify(rest)).toBe(plain.content);
+    journal.close();
+  }, 30_000);
+
+  test("draft_look says camera was not measured when this FFmpeg has no vidstabdetect", async () => {
+    const run: Runner = async (exe, args, options) => {
+      if (args.join(" ").includes("vidstabdetect"))
+        throw new FfmpegError("failed", "failed", "No such filter: 'vidstabdetect'", "exit");
+      return runFfmpeg(exe, args, options);
+    };
+    const { call, journal } = setup({ referenceDecode: "cpu", run });
+    const asked = JSON.parse((await call("draft_look", { path: clip, elements: true })).content);
+    expect(Array.isArray(asked.elements)).toBe(true);
+    expect(asked.camera).toBeNull();
     journal.close();
   }, 30_000);
 
