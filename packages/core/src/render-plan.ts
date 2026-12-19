@@ -165,7 +165,7 @@ type Us = ReturnType<typeof sequenceUs>;
 type AudioSources = ReturnType<typeof collectItems>["audioSources"];
 type AudioOptions = Parameters<typeof compileAudio>[2];
 
-function findSequence(project: Project, sequenceId: string): Sequence {
+function findRenderSequence(project: Project, sequenceId: string): Sequence {
   const sequence = project.sequences.find((s) => s.id === sequenceId);
   if (!sequence) throw new RenderPlanError("unknown_sequence", `sequence ${sequenceId} not found`);
   return sequence;
@@ -332,7 +332,7 @@ function buildVideo(
 export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const { project, media, quality, encoder, outPath } = options;
   const loudness = options.loudness ?? DEFAULT_STYLE_PRESET.mix;
-  const sequence = findSequence(project, options.sequenceId);
+  const sequence = findRenderSequence(project, options.sequenceId);
   const rate = sequence.rate;
   const rateText = `${rate.numerator}/${rate.denominator}`;
   const us = sequenceUs(rate);
