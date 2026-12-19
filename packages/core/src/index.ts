@@ -4,8 +4,8 @@ export type { TimelineItem } from "./timeline-items";
 export { shapeGeometrySchema } from "./timeline-items";
 export type { ShapeLayer } from "./draw-shape";
 export { drawShape } from "./draw-shape";
-export type { MaskScore, Point, TraceLoop } from "./trace";
-export { maskScore, rasterPolygon, toPermillePoints, traceField, traceMask } from "./trace";
+export type { Point } from "./trace";
+export { maskScore, toPermillePoints, traceField } from "./trace";
 export {
   AUDIO_TIME_RATIO_MAX,
   AUDIO_TIME_RATIO_MIN,
