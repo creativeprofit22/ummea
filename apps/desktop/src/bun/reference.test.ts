@@ -993,6 +993,44 @@ describe("flat-colour elements", () => {
   test("two runs give identical output", () => {
     expect(JSON.stringify(run(slide()))).toBe(JSON.stringify(run(slide())));
   });
+
+  const still = (frame: Uint8Array) => Array.from({ length: 5 }, () => frame);
+  const boxes = (frames: Uint8Array[]) => run(frames)[0]?.elements.map((e) => e.box) ?? [];
+
+  test("a U whose arms only meet at the bottom is one element", () => {
+    // Arms 100 px apart, far past the grouping gap, so only the labelling can join them.
+    const u = paint([100, 60, 260, 200], (x, y) => x < 130 || x > 230 || y > 170);
+    expect(boxes(still(u))).toEqual([[208, 222, 542, 741]]);
+  });
+
+  test("two blocks first joined by a run below merge under the left one", () => {
+    // The right block starts higher, so it is labelled first; the bar below joins both sets.
+    const shape = paint([100, 40, 300, 160], (x, y) => (x < 150 && y > 60) || x > 250 || y > 140);
+    expect(boxes(still(shape))).toEqual([[208, 148, 625, 593]]);
+  });
+
+  test("plates, edge bars and specks are not elements", () => {
+    expect(boxes(still(paint([0, 0, 400, 200])))).toEqual([]);
+    expect(boxes(still(paint([0, 0, W, 20])))).toEqual([]);
+    expect(boxes(still(paint([200, 100, 202, 102])))).toEqual([]);
+    // Two edges is still an element.
+    expect(boxes(still(paint([0, 0, 60, 60])))).toEqual([[0, 0, 125, 222]]);
+  });
+
+  test("the most common colour is the background, whatever its index", () => {
+    const flipped = colours.slice().reverse();
+    const tracker = createElementTracker({
+      width: W,
+      height: H,
+      rate: RATE,
+      durationS: 5 / RATE,
+      cutsS: [],
+      colours: flipped,
+    });
+    for (const f of still(square(100))) tracker.push(f);
+    const [el] = tracker.finish()[0]!.elements;
+    expect(el!.colour).toBe("#e03030");
+  });
 });
 
 describe("camera moves", () => {

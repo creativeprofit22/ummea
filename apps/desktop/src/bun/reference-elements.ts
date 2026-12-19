@@ -130,11 +130,10 @@ export function createElementTracker(options: {
   let shot = 0;
 
   // Run-length labelling: each row is cut into same-colour runs, and runs touching a same-colour run
-  // in the row above are joined. Regions come out in raster order of their first pixel.
-  function regions(rgb: Uint8Array): Region[] {
+  // in the row above are joined. Returns the run count.
+  function labelRuns(rgb: Uint8Array): number {
     let n = 0;
     let above = 0;
-    coverage.fill(0);
     for (let y = 0; y < h; y++) {
       const row = n;
       let x = 0;
@@ -149,8 +148,9 @@ export function createElementTracker(options: {
         runEnd[n] = x;
         runColour[n] = c;
         runParent[n] = n;
+        runRow[n] = y;
         coverage[c]! += x - s;
-        // Runs above that overlap this one (4-connected) and share its colour.
+        // Runs above that overlap this one (4-connected) and share its colour join its set.
         while (above < row && runEnd[above]! <= s) above++;
         for (let a = above; a < row && runStart[a]! < x; a++) {
           if (runColour[a] !== c) continue;
@@ -163,18 +163,21 @@ export function createElementTracker(options: {
       }
       // The last run above may also touch the next row's first runs, so step back to this row's start.
       above = row;
-      runRow[row] = y;
-      for (let k = row + 1; k < n; k++) runRow[k] = y;
     }
+    return n;
+  }
+
+  // One region per root, in first-run order (raster order of each region's first pixel).
+  function collectRegions(n: number): Region[] {
     const byRoot = new Map<number, Region>();
     for (let k = 0; k < n; k++) {
-      const r = root(runParent, k);
       const s = runStart[k]!;
       const e = runEnd[k]!;
       const y = runRow[k]!;
       const len = e - s;
+      const r = root(runParent, k);
       const g = byRoot.get(r);
-      if (!g)
+      if (!g) {
         byRoot.set(r, {
           colour: runColour[k]!,
           area: len,
@@ -185,33 +188,43 @@ export function createElementTracker(options: {
           x1: e,
           y1: y + 1,
         });
-      else {
-        g.area += len;
-        g.sx += ((s + e - 1) * len) / 2;
-        g.sy += y * len;
-        if (s < g.x0) g.x0 = s;
-        if (e > g.x1) g.x1 = e;
-        g.y1 = y + 1;
+        continue;
       }
+      g.area += len;
+      g.sx += ((s + e - 1) * len) / 2;
+      g.sy += y * len;
+      if (s < g.x0) g.x0 = s;
+      if (e > g.x1) g.x1 = e;
+      g.y1 = y + 1;
     }
-    // The frame's most common colour is its background, never an element (lowest index on a tie).
+    return [...byRoot.values()];
+  }
+
+  // The frame's most common colour is its background, never an element (lowest index on a tie).
+  function groundColour(): number {
     let ground = 0;
     for (let c = 1; c < colours.length; c++) if (coverage[c]! > coverage[ground]!) ground = c;
-    const out: Region[] = [];
-    // Map order is first-run order, which is raster order of each region's first pixel.
-    for (const g of byRoot.values()) {
-      const edges = +(g.x0 === 0) + +(g.y0 === 0) + +(g.x1 === w) + +(g.y1 === h);
-      if (
-        g.colour === ground ||
-        g.area < minRegion ||
-        g.area > PLATE_SHARE * px ||
-        edges >= PLATE_EDGES
-      )
-        continue;
-      out.push(g);
-    }
-    // Largest first; raster order (the push order) breaks ties.
-    return out
+    return ground;
+  }
+
+  // Background, fringe and plate regions are not elements.
+  function isElementRegion(g: Region, ground: number): boolean {
+    const edges = +(g.x0 === 0) + +(g.y0 === 0) + +(g.x1 === w) + +(g.y1 === h);
+    return (
+      g.colour !== ground &&
+      g.area >= minRegion &&
+      g.area <= PLATE_SHARE * px &&
+      edges < PLATE_EDGES
+    );
+  }
+
+  // Element regions of one frame, largest first; raster order breaks ties.
+  function regions(rgb: Uint8Array): Region[] {
+    coverage.fill(0);
+    const n = labelRuns(rgb);
+    const ground = groundColour();
+    return collectRegions(n)
+      .filter((g) => isElementRegion(g, ground))
       .map((r, i) => ({ r, i }))
       .sort((a, b) => b.r.area - a.r.area || a.i - b.i)
       .slice(0, MAX_REGIONS)
