@@ -1364,3 +1364,71 @@ vs reference: Stopped after 10 of 10 runs.
 ```
 
 LoL (7 s) reads in about 0.9 s with elements and camera (`.gg/runs/look-18/lol.ts`).
+
+## LOOK-21: busy-picture scene changes in `findGradual` (2026-12-19)
+
+`bench run .gg/bench/reference.json` on the 60 s 1920x1080 reference-bench fixture. The gradual-cut
+finder gains a peak rule for busy pictures (extra small-frame diffs on 64x64 frames only). Output as
+printed.
+
+Before (unchanged code):
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 11–101% higher on referenceMs than ffmpeg-pass (sure). No clear answer: reference-elements is between 101% higher and 18% lower on referenceMs than reference (not sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 4.08 s | 🔴 **11–101% higher** | ❔ not sure (−101 to 18%) |
+| reference-60s-1920x1080 | 4.08 s | 🔴 **58% higher** (ffmpeg-pass 2.58 s) | 🔴 **47% higher** (reference 2.77 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.72 s | 2.9 s | 4.21 s |
+| CPU time | 1.51 s | 1.98 s | 24 s |
+| Peak memory | 234 MB | 234 MB | 372 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+10 runs re-done because the machine was busy.
+```
+
+After:
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 31–40% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 23–32% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 3.66 s | 🔴 **31–40% higher** | 🔴 **23–32% higher** |
+| reference-60s-1920x1080 | 3.66 s | 🔴 **33% higher** (ffmpeg-pass 2.74 s) | 🔴 **25% higher** (reference 2.93 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.86 s | 3.05 s | 3.78 s |
+| CPU time | 1.38 s | 1.72 s | 24 s |
+| Peak memory | 233 MB | 234 MB | 371 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+```
+
+The `ffmpeg-pass` candidate (FFmpeg alone, no `findGradual`) moved by about as much as `reference`
+between the two runs, so the shift is the machine, not the new rule.

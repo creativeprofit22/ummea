@@ -17,6 +17,10 @@ const PLATEAU = 0.3;
 const MIN_CHANGED = 0.5;
 const MIN_END_DIFF = 10;
 const MIN_BLOCK_DIFF = 10;
+// Busy pictures (collages, lightning) are never steady outside a window: there a change counts when it is this
+// many times the same-length change just before and after it (a slow zoom changes about as much), over this block share (LOOK-21).
+const PEAK_RATIO = 1.5;
+const MIN_CHANGED_BUSY = 0.75;
 const GRID = 8;
 const CELLS = GRID * GRID;
 // Best of small shifts, so ordinary motion between the window ends doesn't read as a change.
@@ -162,7 +166,7 @@ function blockDiff(grey: Uint8Array, a: number, b: number): number {
 }
 
 // Gradual boundaries (seconds) in sampled 64x64 frames: a window whose ends differ over most blocks,
-// with the picture steady just outside it. Windows near a `taken` cut or an earlier find are skipped.
+// with the picture steady just outside it, or in a busy picture a clear peak of change. Windows near a `taken` cut or an earlier find are skipped.
 export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): number[] {
   const frames = Math.floor(rgb.length / FRAME_BYTES);
   const px = FRAME_SIDE * FRAME_SIDE;
@@ -195,10 +199,16 @@ export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): num
       const e = s + len;
       const ends = smallDiff(s, e);
       if (ends < MIN_END_DIFF) continue;
-      if (smallDiff(s - pad, s) > PLATEAU * ends || smallDiff(e, e + pad) > PLATEAU * ends)
-        continue;
+      const steady =
+        smallDiff(s - pad, s) <= PLATEAU * ends && smallDiff(e, e + pad) <= PLATEAU * ends;
+      const peak =
+        !steady &&
+        s >= len &&
+        e + len < frames &&
+        ends >= PEAK_RATIO * Math.max(smallDiff(s - len, s), smallDiff(e, e + len));
+      if (!steady && !peak) continue;
       if (near((s - pad) / rate, (e + pad) / rate)) continue;
-      if (blockDiff(grey, s, e) < MIN_CHANGED) continue;
+      if (blockDiff(grey, s, e) < (steady ? MIN_CHANGED : MIN_CHANGED_BUSY)) continue;
       let f = s + 1;
       for (; f < e; f++) {
         const da = smallDiff(f, s);

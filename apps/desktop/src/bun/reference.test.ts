@@ -356,6 +356,38 @@ describe("gradual scene changes", () => {
       ),
     ).toEqual([]);
   });
+
+  // A white bar sweeping 12 px a sample keeps the picture busy, so it is never steady outside a window.
+  const withBar =
+    (t: number, pic: Pic): Pic =>
+    (x, y) => {
+      const left = (t * 48) % 64;
+      return x >= left && x < left + 8 ? [255, 255, 255] : pic(x, y);
+    };
+
+  test("a dissolve under a busy moving overlay gives one boundary", () => {
+    const busy = frames(10, (t) => {
+      const mix = Math.min(1, Math.max(0, t - 4.5));
+      return withBar(t, (x, y) =>
+        a!(x, y).map((v, i) => Math.round(v * (1 - mix) + b!(x, y)[i]! * mix)),
+      );
+    });
+    const gradual = findGradual(busy, RATE, []);
+    expect(gradual).toHaveLength(1);
+    expect(Math.abs(gradual[0]! - 5)).toBeLessThan(0.5);
+  });
+
+  test("a slow zoom of one texture under the same overlay gives none", () => {
+    const wide = (x: number, y: number) => {
+      const v = 128 + 90 * Math.sin(x / 9) * Math.cos(y / 11);
+      return [v, v * 0.8, 255 - v].map(Math.round);
+    };
+    const zoom = frames(10, (t) => {
+      const z = 1 + 0.03 * t;
+      return withBar(t, (x, y) => wide(32 + (x - 32) / z, 32 + (y - 32) / z));
+    });
+    expect(findGradual(zoom, RATE, [])).toEqual([]);
+  });
 });
 
 describe("reference measurements with the pinned FFmpeg", () => {
@@ -397,6 +429,8 @@ describe("reference measurements with the pinned FFmpeg", () => {
   let colourfulPlain: ReturnType<typeof measure> | undefined;
   const plainColourful = () => (colourfulPlain ??= measure(colourful, 3));
   let transitions: string;
+  let busyDissolve: string;
+  let busyZoom: string;
 
   beforeAll(async () => {
     tools = await resolveTools(DEFAULT_BUILD, toolsDir);
@@ -425,6 +459,48 @@ describe("reference measurements with the pinned FFmpeg", () => {
       ],
       { label: "fixture" },
     );
+    // A white bar sweeping 97 px a second over everything, so no window has a steady picture outside it.
+    const frozen = (src: string, loop: number) =>
+      `${src}=${size},trim=end_frame=1,loop=loop=${loop}:size=1,setpts=N/25/TB`;
+    const bar = ["-f", "lavfi", "-i", "color=c=white:s=24x90:r=25"];
+    const sweep = "overlay=x='mod(t*97\\,160)':y=0:shortest=1,format=yuv420p[v]";
+    const busy = (name: string, inputs: string[], graph: string) => {
+      const out = join(dir, name);
+      return runFfmpeg(
+        tools.ffmpeg,
+        [...inputs, ...bar, "-filter_complex", graph + sweep, "-map", "[v]"].concat([
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          out,
+        ]),
+        { label: "fixture" },
+      ).then(() => out);
+    };
+    const busyDone = Promise.all([
+      // Dissolve 3-4 s between two still textures.
+      busy(
+        "busy-dissolve.mp4",
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          frozen("mandelbrot", 99),
+          "-f",
+          "lavfi",
+          "-i",
+          frozen("testsrc2", 99),
+        ],
+        "[0][1]xfade=transition=fade:duration=1:offset=3[x];[x][2]",
+      ),
+      // One still texture zooming in slowly for 6 s.
+      busy(
+        "busy-zoom.mp4",
+        ["-f", "lavfi", "-i", frozen("testsrc2", 0)],
+        "[0]zoompan=z='1+0.002*on':d=150:s=160x90:fps=25:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2'[x];[x][1]",
+      ),
+    ]);
     [cuts, twoColour, moving, colourful, boxAppears] = await Promise.all([
       clip("cuts.mp4", [
         `color=c=black:${size}:d=1`,
@@ -447,6 +523,7 @@ describe("reference measurements with the pinned FFmpeg", () => {
       ]),
     ]);
     await transitionsDone;
+    [busyDissolve, busyZoom] = await busyDone;
   }, 300_000);
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -495,6 +572,13 @@ describe("reference measurements with the pinned FFmpeg", () => {
     const m = await measure(transitions, 9);
     expect(m.cutsS).toHaveLength(3);
     [2, 4.5, 7].forEach((want, i) => expect(Math.abs(m.cutsS[i]! - want)).toBeLessThan(0.3));
+  });
+
+  test("a dissolve under a busy moving bar is one cut and a slow zoom under it is none", async () => {
+    const m = await measure(busyDissolve, 7);
+    expect(m.cutsS).toHaveLength(1);
+    expect(Math.abs(m.cutsS[0]! - 3.5)).toBeLessThan(0.5);
+    expect((await measure(busyZoom, 6)).cutsS).toEqual([]);
   });
 
   test("the default measure has no camera", async () => {

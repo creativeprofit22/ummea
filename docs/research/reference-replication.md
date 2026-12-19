@@ -1,4 +1,4 @@
-# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18)
+# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18, LOOK-21)
 
 Three user-supplied references, rebuilt in ummea with `draft_look` plus the agent's tools
 (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a scratch
@@ -356,13 +356,39 @@ shots with camera. Hand check on two stills per shot (FFmpeg `-ss`, side by side
 | 11 (14.1-15.1) | scale 1088, x -29‰            | 14.2 / 14.9 | face grows about 10%, moves left about 18 px       | matches   |
 | 16 (20.3-21.9) | x -34‰ by 21.5 s              | 20.7 / 21.5 | eye panel moves left about 55 px                   | matches   |
 | 19 (26.3-27.9) | x -21‰, y +19‰, rotation 2.6° | 26.4 / 27.5 | right-hand face moves left about 28 px, down 10 px | matches   |
-| 15 (17.6-20.3) | y -15‰, then scale 1123       | 17.7 / 19.0 | different layouts: a cut the finder missed         | n/a       |
-| 17 (21.9-24.6) | scale 932 (zoom out)          | 22.0 / 23.8 | different scenes: a cut the finder missed          | n/a       |
+| 15 (17.6-20.3) | y -15‰, then scale 1123       | 17.7 / 19.0 | different layouts: split by LOOK-21 (below)        | n/a       |
+| 17 (21.9-24.6) | scale 932 (zoom out)          | 22.0 / 23.8 | different scenes: split by LOOK-21 (below)         | n/a       |
 
 Four shots match on direction. Amounts run low (shot 5 reads about 8 px for about 40, shot 16 about
 22 px for about 55): the trimmed fit keeps the majority of fields, and in these layered composites
 that is often a slower layer. Shots 15 and 17 hold layered transitions the cut finder does not split,
 so their keys mix two scenes. The template (59 s) gives none (flat graphics throughout).
+
+### Scene changes behind layered transitions (LOOK-21)
+
+The gradual-cut finder (`findGradual`) wants a steady picture just outside a window. In WEBTOON's
+collages and lightning the picture is never steady (outside changes 2-10 times the allowed 0.3 of
+the change), so it skipped both scene changes (15 fps strips: white flash at about 18.87 s, villain
+card to big face at about 23.15 s). Busy pictures now get a second rule: the change across the
+window is at least 1.5 times the same-length change just before and just after it, over 75% of the
+grid blocks (a slow zoom or pan changes about as much in neighbouring windows). Shot 15's flash
+keeps its peak at 1.65, so the ratio sits at 1.5, not higher.
+
+Cuts (cpu, `.gg/runs/look-21/`): WEBTOON gains 5.625, 18.625 and 23.125 s (21 → 24 shots, 17 → 20
+with camera); the third, 5.625, is also real on frames (winged character → "Jungle Juice" girl at
+about 5.87 s). LoL and the template are unchanged. The two cuts in busy pictures land one 4 fps sample
+before the change on the strips, as the finder puts a cut at the window's midpoint.
+
+| Shot (s)    | Reading                     | Stills       | Hand check                                        | Direction |
+| ----------- | --------------------------- | ------------ | ------------------------------------------------- | --------- |
+| 4.77-5.63   | scale 995, x -3‰ (at floor) | 4.85 / 5.5   | winged character, framing about the same          | matches   |
+| 5.63-7.17   | x -20‰ by 7.0 s             | 5.9 / 7.0    | girl's face moves left                            | matches   |
+| 17.6-18.63  | y -15‰, scale 1020          | 17.7 / 18.5  | character collage settling up after its flash     | plausible |
+| 18.63-20.27 | scale 1102, x -12‰          | 19.0 / 20.15 | woman grows about 10%                             | matches   |
+| 21.93-23.13 | scale 953                   | 22.0 / 23.0  | lightning wipe into villain card, slight pull-out | plausible |
+| 23.13-24.63 | scale 978, x -9‰, y -10‰    | 23.25 / 24.5 | big face drifts slightly under ONLY ON WEBTOON    | matches   |
+
+Each new shot now holds one scene. `REFERENCE_VERSION` is 10, so cached measures are redone.
 
 ## Gaps
 
