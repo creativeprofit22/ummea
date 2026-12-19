@@ -176,6 +176,7 @@ export async function framesOf(
   blur: MotionBlur,
   reference: boolean,
   alwaysSnapshot = false,
+  blurByDefault?: boolean,
 ) {
   const source = graphicsFrames({
     items,
@@ -188,6 +189,7 @@ export async function framesOf(
     fps: 30,
     reference,
     alwaysSnapshot,
+    ...(blurByDefault === undefined ? {} : { blurByDefault }),
   });
   const out: Uint8Array[] = [];
   for await (const px of source.frames) out.push(px.slice());
@@ -210,13 +212,14 @@ export type FuzzSize = (typeof SIZES)[number];
 export async function fastEqualsReference(
   { width, height, frames, count, seeds }: FuzzSize,
   blur: MotionBlur,
+  blurByDefault?: boolean,
 ) {
   for (const seed of seeds) {
     const items = fixture(seed, frames, count);
-    const ref = await framesOf(items, frames, width, height, blur, true);
+    const ref = await framesOf(items, frames, width, height, blur, true, false, blurByDefault);
     // Even seeds reuse the snapshot whenever valid; odd ones only when it measured cheaper.
     const always = seed % 2 === 0;
-    const fast = await framesOf(items, frames, width, height, blur, false, always);
+    const fast = await framesOf(items, frames, width, height, blur, false, always, blurByDefault);
     for (let f = 0; f < frames; f++) {
       const differ = Buffer.compare(fast.frames[f]!, ref.frames[f]!) !== 0;
       if (differ) throw new Error(`seed ${seed} frame ${f} (snapshot always: ${always}): differs`);

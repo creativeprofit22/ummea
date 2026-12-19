@@ -160,7 +160,7 @@ export function graphicsFrames({
   reference?: boolean;
   // Tests only: reuse the still-items snapshot even when redrawing measured cheaper.
   alwaysSnapshot?: boolean;
-  // Whether graphics items without their own motionBlur are blurred; captions always are.
+  // Whether captions, and graphics items without their own motionBlur, are blurred.
   blurByDefault?: boolean;
 }): FrameSource {
   const { type, layout, captionLook } = style;
@@ -170,7 +170,7 @@ export function graphicsFrames({
   const offsets = blur.samples > 1 ? blurOffsets(blur) : [];
   // Sharp items draw and key at the output frame in every sample, so they never smear.
   const sharp = (i: OverlayItem) =>
-    i.kind === "graphics" && (i.motionBlur ?? blurByDefault) === false;
+    (i.kind === "graphics" ? (i.motionBlur ?? blurByDefault) : blurByDefault) === false;
   const timeOf = (i: OverlayItem, at: number, frame: number) => (sharp(i) ? frame : at);
   async function* frames() {
     const canvas = createCanvas(width, height);
