@@ -153,12 +153,12 @@ export function resetReferenceDecode() {
 // The elements pass (LOOK-17) reads at most this many frames per second, and this many in all.
 const ELEMENT_RATE = 15;
 const ELEMENT_FRAMES = 900;
-export const elementsRate = (durationS: number) =>
+const elementsRate = (durationS: number) =>
   Math.min(ELEMENT_RATE, ELEMENT_FRAMES / Math.max(durationS, 0.001));
 
 // The elements pass decodes on the CPU on every path, so cpu and cuda runs give the same elements.
 // With `camera`, the same decode also feeds the camera pass (one decode is faster than two, render.md LOOK-18).
-export function elementsArgs(
+function elementsArgs(
   source: string,
   durationS: number,
   frames: string,

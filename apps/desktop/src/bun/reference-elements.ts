@@ -4,7 +4,7 @@
 import { rgbToLab, type Lab } from "./reference-colour";
 
 // Long side of the frames the elements pass reads.
-export const ELEMENT_SIDE = 480;
+const ELEMENT_SIDE = 480;
 // A region over this share of the frame, or touching 3+ edges, is a background plate.
 const PLATE_SHARE = 0.4;
 const PLATE_EDGES = 3;
