@@ -22,7 +22,7 @@ const WORK_ORDER = [
   "- Captions: make_captions builds caption cues from the transcript under given items, timed by the style preset; call it again after cuts move. edit_timeline fine-tunes cue text and look.",
   "- Motion: motion_preset keys a named entrance or exit (slam, pop, tiltIn, cursorDrag, rockSlide, drawOn: shape strokes draw on; circleWipe, chevronWipe: a mask reveals a graphics item) on an item; the style preset picks one when unset.",
   "- Look: view_frames shows the draft at given frames or an asset at given seconds, or an asset contact sheet to scan footage; pass a region to zoom in. Images are limited per run, so pick the frames that matter.",
-  "- Reference: draft_look reads a reference video (path) into a style draft and contact sheet; apply its draft with edit_timeline setProperty on the project, key style (one undo step), or ignore it.",
+  "- Reference: draft_look reads a reference video (path) into a style draft and contact sheet; apply its draft with edit_timeline setProperty on the project, key style (one undo step), or ignore it. compare_reference then shows, shot by shot, where the draft moves, times or frames differently.",
   "- Check: render_draft, then measure the draft (loudness, silences, cuts) and view_frames where it counts. Fix what is broken; weigh the notes.",
 ].join("\n");
 

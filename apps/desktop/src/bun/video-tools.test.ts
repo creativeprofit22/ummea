@@ -364,6 +364,25 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("compare_reference compares the draft with a reference asset or path, as advice", async () => {
+    const { call, journal } = setup({ referenceDecode: "cpu" });
+    await call("edit_timeline", { commands: placeClip() });
+    const byAsset = await call("compare_reference", { reference: CLIP });
+    expect(byAsset.isError).toBeUndefined();
+    expect(byAsset.content).toStartWith("Draft r1 vs clip.mp4:\nshot");
+    expect(byAsset.content).toContain("Notes (advice only):");
+    const byPath = await call("compare_reference", { reference: clip });
+    expect(byPath.content).toBe(byAsset.content);
+    const ranged = await call("compare_reference", {
+      reference: CLIP,
+      range: { inFrame: 10, outFrame: 20 },
+    });
+    expect(ranged.content).toStartWith("Draft r1 frames 10-20 vs clip.mp4:");
+    const audio = await call("compare_reference", { reference: id(77) });
+    expect(audio.isError).toBe(true);
+    journal.close();
+  }, 30_000);
+
   test("draft_look on a file with no video says what to pass instead", async () => {
     const { call, journal } = setup();
     const { ffmpeg } = await resolveTools(DEFAULT_BUILD, toolsDir);
@@ -412,6 +431,7 @@ describe("video tools", () => {
       measure: "auto",
       view_frames: "auto",
       draft_look: "auto",
+      compare_reference: "auto",
       import_media: "auto",
       edit_timeline: "auto",
       punch_in: "auto",
@@ -1096,7 +1116,7 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(17);
+    expect(listed.map((tool) => tool.name)).toHaveLength(18);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
@@ -1106,8 +1126,8 @@ describe("video tools", () => {
     // to 31,000 for SHAPE-1's shape layers (30,587 measured), to 31,500 for GFX-2's text weight, width,
     // italic and outline (31,459 measured), to 32,500 for GFX-3's layer rotation and shadow (32,206
     // measured), to 33,000 for GFX-4's shape masks and wipes (32,672 measured), to 33,500 for FX-1's
-    // lottie layers (33,060 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(33_500);
+    // lottie layers (33,060 measured), to 34,500 for LOOK-16's compare_reference (34,010 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(34_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

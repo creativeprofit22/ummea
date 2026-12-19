@@ -182,3 +182,23 @@ output as printed:
 | promptChars | 4,478 | 4,478 |
 | toolListChars | 33,060 | 33,336 |
 ```
+
+## LOOK-16: `compare_reference` (2026-12-18)
+
+One new read tool (`compare_reference`) and one prompt sentence. The tool list went
+from 33,336 to 34,010 characters, so the ceiling in `video-tools.test.ts` rose from 33,500 to
+34,500. `bench run .gg/bench/agent-request.json` with `UMMEA_BASE_DIR` set to a copy of the previous
+commit, output as printed:
+
+```text
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 38,584 | 🔴 **2% higher** |
+| video-agent-request | 38,584 | 🔴 **2% higher** (base 37,814) |
+
+| Reading | base | yours |
+|---|---|---|
+| tools | 17 | 18 |
+| promptChars | 4,478 | 4,574 |
+| toolListChars | 33,336 | 34,010 |
+```

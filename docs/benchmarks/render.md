@@ -1155,3 +1155,41 @@ Stopped after 10 of 10 runs.
 
 The 172 s in `docs/research/reference-replication.md` was the full export; a full draft of the same
 project is the 5.24 s above.
+
+## LOOK-16: `compare_reference` (2026-12-18)
+
+`bench run .gg/bench/reference-compare.json`: `scripts/compare-reference.ts` (the compare alone: two
+96x54 grey decodes at 30 fps in parallel, then the per-shot maths) on the 60 s 1920x1080
+reference-bench fixture against a held-then-popped copy of it, next to the existing reference read
+(`reference-bench.ts --decode cpu`) of the same file. Compare decodes two full HD videos where the
+read decodes one; in the app the draft side is a small draft render. Output as printed:
+
+```text
+bench: comparing compare with reference-read, up to 10 runs, seed 1
+**compare is 31–80% higher on referenceMs than reference-read (sure).**
+
+🟢 = compare better · ⚪ = about even · 🔴 = compare worse · ❔ = not sure. "67% less" means compare needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | compare | vs reference-read |
+|---|---|---|
+| All items (tested) | 4.22 s | 🔴 **31–80% higher** |
+| reference-60s-1920x1080 | 4.22 s | 🔴 **58% higher** (reference-read 2.67 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference-read | compare |
+|---|---|---|
+| Wall time | 2.79 s | 6.89 s |
+| CPU time | 22 s | 58 s |
+| Peak memory | 191 MB | 327 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```
+
+On the LOOK-13 exports the compare printed `BENCH referenceMs=611` (LoL, 7 s), 411 (WEBTOON, 30 s
+at 360p) and 4634 (template, 59 s).

@@ -4,6 +4,8 @@
 //
 // Descriptions, results and errors follow uimaxxxing methodology/11-microcopy.md "Agent-facing
 // text" (A1-A6): exact terms, limits once, errors name the fix, advice as notes.
+import { mkdirSync } from "node:fs";
+import { basename } from "node:path";
 import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
   BUNDLED_FONT_FAMILIES,
@@ -34,6 +36,7 @@ import { createSoundTools } from "./sound-tools";
 import { toolsFor } from "./ffmpeg";
 import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
 import { diffStyle, lookDraft, mergeStyle } from "./reference";
+import { compareReference, formatCompare } from "./reference-compare";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
 import {
@@ -262,6 +265,61 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         return images.length ? { content, images } : content;
       }),
   });
+  const compareRef = defineTool({
+    name: "compare_reference",
+    description:
+      "Compare the draft (or a frame range of it) with a reference video (asset id or absolute path), per reference shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), middle-frame pixel difference. Advice notes only.",
+    parameters: z.object({
+      reference: z.string().min(1),
+      sequenceId: uuid.optional(),
+      range: z.object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() }).optional(),
+    }),
+    effect: "read",
+    tier: "auto",
+    paths: ({ reference }) => (uuid.safeParse(reference).success ? [] : [reference]),
+    execute: ({ reference, sequenceId, range }, { signal }) =>
+      guarded(async () => {
+        const path = uuid.safeParse(reference).success
+          ? pickAsset(load().project, reference).path
+          : reference;
+        const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
+        const [measure, d] = await Promise.all([
+          readReference(path, {
+            tools,
+            cacheDir: ctx.cacheDir,
+            signal,
+            log: ctx.log,
+            ...(ctx.run ? { run: ctx.run } : {}),
+            ...(ctx.referenceDecode ? { decode: ctx.referenceDecode } : {}),
+          }).catch((error: Error) => {
+            const fix = REFERENCE_ERRORS[error.message];
+            throw fix ? new Error(`${path} ${fix}`) : error;
+          }),
+          draft(sequenceId, signal, { range }),
+        ]);
+        const rate = fps(d.sequence);
+        const startS = d.range ? d.range.inFrame / rate : 0;
+        if (startS >= measure.durationS)
+          throw new Error(
+            `Range starts at ${round2(startS)} s, after the reference ends (${measure.durationS} s). Pass an earlier inFrame.`,
+          );
+        const window = d.range
+          ? { startS, endS: Math.min(d.range.outFrame / rate, measure.durationS) }
+          : undefined;
+        mkdirSync(ctx.cacheDir, { recursive: true });
+        const result = await compareReference(tools.ffmpeg, path, d.path, {
+          cutsS: measure.cutsS,
+          durationS: measure.durationS,
+          ...(window ? { window } : {}),
+          tmpDir: ctx.cacheDir,
+          signal,
+          log: ctx.log,
+          ...(ctx.run ? { run: ctx.run } : {}),
+        });
+        const span = d.range ? ` frames ${d.range.inFrame}-${d.range.outFrame}` : "";
+        return `Draft r${d.revision}${span} vs ${basename(path)}:\n${formatCompare(result)}`;
+      }),
+  });
   const soundTools = createSoundTools(ctx, { analyse, load });
 
   const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
@@ -342,6 +400,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     measure,
     viewFrames,
     draftLook,
+    compareRef,
     edits.importMediaTool,
     edits.editTimeline,
     edits.punchIn,

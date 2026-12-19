@@ -1,4 +1,4 @@
-# Reference replication (LOOK-8, LOOK-10, LOOK-13)
+# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16)
 
 Three user-supplied references, rebuilt in ummea with `draft_look` plus the agent's tools
 (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a scratch
@@ -195,6 +195,88 @@ everywhere. The one difference that changes a rebuild is WEBTOON's accent2: cpu 
 (made on the app path) shows violet where the reference is pink. cpu reads that reference better,
 but it wins a 0.1-point share tie, not a systematic GPU error; the fix belongs in the accent ranking,
 not in a slower decode for everyone. LOOK-15 made that fix: both paths now pick pink.
+
+## Draft vs reference, measured (LOOK-16)
+
+`compare_reference` (`apps/desktop/src/bun/reference-compare.ts`) puts numbers on what the LOOK-13
+exports showed by eye. `bun scripts/compare-reference.ts <reference> <export>` on each export, with
+the app's FFmpeg 8.1.2; "r/d" is reference/draft, "spread" is how many frames the biggest change of
+the shot is spread over (1 = hold then pop). Notes are advice only.
+
+LoL sting (`v1080.mp4`):
+
+```
+shot  span s     moving r/d  onset s r/d  peak s r/d  spread r/d  pixels
+1     0.00-1.63  27%/2%      0.17/1.3     1.3/1.3     2/1         1%
+2     1.63-2.43  78%/39%     0.03/0.07    0.03/0.1    2/4         56%
+3     2.43-2.93  79%/57%     0.03/0.03    0.03/0.03   2/3         80%
+4     2.93-3.13  80%/100%    0.03/0.03    0.03/0.03   2/5         87%
+5     3.13-3.43  75%/88%     0.03/0.03    0.17/0.23   2/1         74%
+6     3.43-3.77  80%/80%     0.03/0.03    0.17/0.27   1/1         66%
+7     3.77-4.20  82%/100%    0.03/0.03    0.03/0.37   2/1         68%
+8     4.20-5.63  36%/2%      0.07/0.8     0.07/0.8    2/1         34%
+9     5.63-7.02  28%/3%      0.03/0.37    0.17/0.37   4/1         8%
+moving frames 95 reference, 51 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 1: draft still 98% of frames, reference 73%; draft change spread over 1 frame, reference over 2; motion starts at 1.3 s in the draft, 0.17 s in the reference
+- shot 2: draft still 61% of frames, reference 22%; middle frame differs on 56% of pixels
+- shot 3: draft still 43% of frames, reference 21%; middle frame differs on 80% of pixels
+- shot 4: middle frame differs on 87% of pixels
+- shot 5: draft change spread over 1 frame, reference over 2; middle frame differs on 74% of pixels
+- shot 6: middle frame differs on 66% of pixels
+- shot 7: draft change spread over 1 frame, reference over 2; peak at 0.37 s in the draft, 0.03 s in the reference; middle frame differs on 68% of pixels
+- shot 8: draft still 98% of frames, reference 64%; draft change spread over 1 frame, reference over 2; motion starts at 0.8 s in the draft, 0.07 s in the reference; peak at 0.8 s in the draft, 0.07 s in the reference; middle frame differs on 34% of pixels
+- shot 9: draft still 98% of frames, reference 73%; draft change spread over 1 frame, reference over 4; motion starts at 0.37 s in the draft, 0.03 s in the reference
+```
+
+Template (`template.mp4`):
+
+```
+shot  span s       moving r/d  onset s r/d  peak s r/d  spread r/d  pixels
+1     0.00-2.88    30%/6%      1.83/2.6     2.87/2.87   4/2         5%
+2     2.88-13.13   40%/5%      0.03/0.03    0.07/0.17   4/11        10%
+3     13.13-15.77  20%/4%      0.03/0.17    0.2/0.17    2/1         1%
+4     15.77-18.13  17%/9%      0.03/2.13    0.03/2.3    1/4         1%
+5     18.13-24.63  60%/6%      0.03/0.03    0.37/0.03   3/3         13%
+6     24.63-28.27  77%/11%     0.03/0.03    3.57/3.47   3/1         8%
+7     28.27-36.63  68%/3%      0.03/5.2     8.3/8.3     1/3         9%
+8     36.63-42.43  21%/5%      0.03/0.03    5.73/5.17   1/1         27%
+9     42.43-46.38  30%/2%      0.03/2       0.03/3.87   1/1         5%
+10    46.38-54.13  24%/7%      0.03/0.1     0.03/0.3    2/7         2%
+11    54.13-58.60  47%/15%     0.03/0.03    4.4/0.03    2/5         6%
+12    58.60-59.37  23%/73%     0.03/0.2     0.73/0.5    1/10        74%
+moving frames 741 reference, 123 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 1: draft still 94% of frames, reference 70%; draft change spread over 2 frames, reference over 4; motion starts at 2.6 s in the draft, 1.83 s in the reference
+- shot 2: draft still 95% of frames, reference 60%
+- shot 3: draft change spread over 1 frame, reference over 2
+- shot 4: motion starts at 2.13 s in the draft, 0.03 s in the reference; peak at 2.3 s in the draft, 0.03 s in the reference
+- shot 5: draft still 94% of frames, reference 40%; peak at 0.03 s in the draft, 0.37 s in the reference
+- shot 6: draft still 89% of frames, reference 23%; draft change spread over 1 frame, reference over 3
+- shot 7: draft still 97% of frames, reference 32%; motion starts at 5.2 s in the draft, 0.03 s in the reference
+- shot 8: peak at 5.17 s in the draft, 5.73 s in the reference; middle frame differs on 27% of pixels
+- shot 9: draft still 98% of frames, reference 70%; motion starts at 2 s in the draft, 0.03 s in the reference; peak at 3.87 s in the draft, 0.03 s in the reference
+- shot 10: peak at 0.3 s in the draft, 0.03 s in the reference
+- shot 11: draft still 85% of frames, reference 53%; peak at 0.03 s in the draft, 4.4 s in the reference
+- shot 12: draft still 27% of frames, reference 77%; middle frame differs on 74% of pixels
+```
+
+WEBTOON (`v360.mp4`, 21 shots; summary line and the first three of 21 notes):
+
+```
+moving frames 482 reference, 47 draft (30 fps, cuts skipped)
+- shot 1: peak at 2.17 s in the draft, 0.17 s in the reference
+- shot 2: draft still 100% of frames, reference 41%; peak at 0.1 s in the draft, 1.3 s in the reference; middle frame differs on 79% of pixels
+- shot 3: draft still 100% of frames, reference 33%; draft change spread over 1 frame, reference over 2; middle frame differs on 77% of pixels
+```
+
+Agreement with the LOOK-13 scratch `motion.py`: the same decode over the whole video gives exactly
+its counts on the same FFmpeg: LoL 103 vs 57 on both builds; template 720 vs 126 on the old 7.1
+build (which reproduces the LOOK-13 numbers) and 750 vs 128 on the app's 8.1.2 (the two builds scale a
+few frames differently around the 1-level line). The per-shot totals above are a little lower
+(LoL 95 vs 51, template 741 vs 123) only because a frame pair that crosses a cut is not counted as
+motion. Same finding: the drafts hold still most of the time (template 7% moving against 42%) and
+change in 1 frame where the reference spreads the change over 2-4.
 
 ## Gaps
 
