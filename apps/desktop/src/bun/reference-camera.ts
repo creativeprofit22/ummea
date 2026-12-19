@@ -15,7 +15,7 @@ const STILL_PERMILLE = 5;
 const STILL_DEGREES = 0.3;
 const KEY_AT = [0, 0.25, 0.5, 0.75, 1];
 
-export type Field = { x: number; y: number; dx: number; dy: number };
+type Field = { x: number; y: number; dx: number; dy: number };
 // Content moves as z -> (1 + a + ib)(z - centre) + centre + (tx + i ty), z = x + iy.
 export type Step = { a: number; b: number; tx: number; ty: number };
 // Scale (1000 = none) and content shift x/y in permille of width/height; rotation in degrees, at time t.

@@ -788,12 +788,11 @@ export function elementsArgs(
 const CAMERA_RATE = 6;
 const CAMERA_FRAMES = 360;
 const CAMERA_SIDE = 640;
-export const cameraRate = (durationS: number) =>
+const cameraRate = (durationS: number) =>
   Math.min(CAMERA_RATE, CAMERA_FRAMES / Math.max(durationS, 0.001));
-export const cameraSize = (width: number, height: number) =>
-  elementsSize(width, height, CAMERA_SIDE);
+const cameraSize = (width: number, height: number) => elementsSize(width, height, CAMERA_SIDE);
 
-export type CameraPass = {
+type CameraPass = {
   result: string;
   size: { width: number; height: number };
   // Older vid.stab (1.1.0) has no fileformat option and writes text anyway.
@@ -801,7 +800,7 @@ export type CameraPass = {
 };
 
 // vidstabdetect's motion fields, written as text to `result`.
-export function cameraFilter(durationS: number, { result, size, fileformat }: CameraPass): string {
+function cameraFilter(durationS: number, { result, size, fileformat }: CameraPass): string {
   const detect = `vidstabdetect=result=${filterPath(result)}${fileformat ? ":fileformat=1" : ""}:shakiness=10:accuracy=15`;
   return `fps=${cameraRate(durationS).toFixed(6)},scale=${size.width}:${size.height}:flags=area,${detect}`;
 }
@@ -812,7 +811,7 @@ const FLAT_DE = 10;
 // Every this-many pixels of each small frame is tested.
 const FLAT_STRIDE = 4;
 
-export function flatShots(rgb: Uint8Array, rate: number, cutsS: number[], colours: Swatch[]) {
+function flatShots(rgb: Uint8Array, rate: number, cutsS: number[], colours: Swatch[]) {
   const frames = Math.floor(rgb.length / FRAME_BYTES);
   const near = new Float64Array(cutsS.length + 1);
   const seen = new Float64Array(cutsS.length + 1);
