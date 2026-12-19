@@ -306,6 +306,9 @@
       "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements and motion energy so a style can follow it.",
       "files": [
         "apps/desktop/src/bun/reference.ts",
+        "apps/desktop/src/bun/reference-colour.ts",
+        "apps/desktop/src/bun/reference-motion.ts",
+        "apps/desktop/src/bun/reference-look.ts",
         "apps/desktop/src/bun/reference-camera.ts",
         "apps/desktop/src/bun/reference-elements.ts"
       ],

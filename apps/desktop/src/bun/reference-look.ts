@@ -1,0 +1,117 @@
+// Reference measure → style preset draft, plus the diff and merge used to layer it over a project's style.
+import type { ReadonlyStylePreset, StylePresetOverrides } from "@ummea/core";
+import type { ReferenceMeasure } from "./reference";
+import { byAccentTie, round, VIVID_CHROMA, type Swatch } from "./reference-colour";
+
+// Reference → preset draft. Neutral points and scales are ummea taste defaults, not standards.
+const NEUTRAL = { chroma: 20, spreadL: 22, meanL: 50 };
+// Below this Lab chroma a swatch reads as grey, so it never becomes an accent.
+const ACCENT_MIN_CHROMA = 10;
+const clampRound = (n: number, lo: number, hi: number) => {
+  const v = round(Math.min(hi, Math.max(lo, n)), 2);
+  return Math.abs(v) < 0.05 ? 0 : v;
+};
+const chroma = (s: Swatch) => Math.hypot(s.lab[1], s.lab[2]);
+
+export function draftPalette(swatches: Swatch[], accents: Swatch[]): Record<string, string> {
+  const [bg, ...rest] = swatches;
+  if (!bg) return {};
+  const take = (pick: (s: Swatch) => number, keep: (s: Swatch) => boolean = () => true) => {
+    let best = -1;
+    rest.forEach((s, i) => {
+      if (keep(s) && (best < 0 || pick(s) > pick(rest[best]!))) best = i;
+    });
+    return best < 0 ? undefined : rest.splice(best, 1)[0];
+  };
+  const out: Record<string, string> = { bg: bg.hex };
+  const ink = take((s) => Math.abs(s.lab[0] - bg.lab[0]));
+  if (ink) out.ink = ink.hex;
+  // Accent slots: vivid main swatches first, then extra accents in order (near ties: most distinct first), then any coloured swatch.
+  const extra = [...accents].sort(byAccentTie(swatches));
+  const pickAccent = () =>
+    take(chroma, (s) => chroma(s) >= VIVID_CHROMA) ??
+    extra.shift() ??
+    take(chroma, (s) => chroma(s) >= ACCENT_MIN_CHROMA);
+  const accent = pickAccent();
+  if (accent) out.accent = accent.hex;
+  const accent2 = pickAccent();
+  if (accent2) out.accent2 = accent2.hex;
+  const surface = take((s) => -Math.abs(s.lab[0] - bg.lab[0]));
+  if (surface) out.surface = surface.hex;
+  if (ink) {
+    const [lo, hi] = [Math.min(bg.lab[0], ink.lab[0]), Math.max(bg.lab[0], ink.lab[0])];
+    const mid = (lo + hi) / 2;
+    const sub = take(
+      (s) => -Math.abs(s.lab[0] - mid),
+      (s) => s.lab[0] > lo && s.lab[0] < hi,
+    );
+    if (sub) out.sub = sub.hex;
+  }
+  return out;
+}
+
+// Preset fields a reference suggests, before diffing against the current preset.
+export function lookDraft(measure: ReferenceMeasure): {
+  style: StylePresetOverrides;
+  notes: string[];
+} {
+  const notes: string[] = [];
+  const style: StylePresetOverrides = {};
+  if (measure.shotsS.length >= 3) {
+    const { p10, median, p90 } = measure.shotS;
+    style.pacing = {
+      shotMinS: round(p10, 2),
+      shotDefaultS: round(Math.max(median, p10), 2),
+      shotMaxS: round(Math.max(p90, median, p10), 2),
+      hookFirstCutS: round(measure.cutsS[0]!, 2),
+    };
+  } else notes.push(`pacing unchanged: ${measure.shotsS.length} shot(s) is too few to read`);
+  const g = measure.grade;
+  const palette = draftPalette(measure.swatches, measure.accents);
+  style.colour = {
+    palette,
+    grade: {
+      exposure: clampRound((g.meanL - NEUTRAL.meanL) / 50, -1, 1),
+      contrast: clampRound((g.spreadL - NEUTRAL.spreadL) / 40, -0.5, 0.5),
+      saturation: clampRound((g.meanChroma - NEUTRAL.chroma) / 40, -0.6, 0.6),
+      temperature: clampRound(g.warmthB / 30, -0.5, 0.5),
+      tint: clampRound(g.tintA / 30, -0.5, 0.5),
+    },
+  };
+  const missing = ["surface", "ink", "sub", "accent", "accent2"].filter((k) => !(k in palette));
+  if (missing.length > 0) notes.push(`palette keeps current ${missing.join(", ")}`);
+  const entrance = { high: "slam", medium: "pop", calm: "tiltIn" } as const;
+  style.motion = { entrance: entrance[measure.energy.level] };
+  if (measure.beatsS.length > 0) {
+    const { p10, median, p90 } = measure.beatS;
+    const n = measure.beatsS.length;
+    notes.push(
+      `new element about every ${round(median, 1)} s inside shots (${round(p10, 1)}-${round(p90, 1)} s, ${n} beat${n === 1 ? "" : "s"})`,
+    );
+  }
+  return { style, notes };
+}
+
+type Tree = { [key: string]: unknown };
+const isTree = (v: unknown): v is Tree => typeof v === "object" && v !== null && !Array.isArray(v);
+
+// Only the leaves that differ from the current resolved preset; empty groups drop out.
+export function diffStyle(draft: Tree, current: Tree | ReadonlyStylePreset): Tree {
+  const out: Tree = {};
+  for (const [key, value] of Object.entries(draft)) {
+    const now = (current as Tree)[key];
+    if (isTree(value)) {
+      const inner = diffStyle(value, isTree(now) ? now : {});
+      if (Object.keys(inner).length > 0) out[key] = inner;
+    } else if (value !== now) out[key] = value;
+  }
+  return out;
+}
+
+// Deep merge for layering a draft over a project's saved style; b wins.
+export function mergeStyle(a: Tree, b: Tree): Tree {
+  const out: Tree = { ...a };
+  for (const [key, value] of Object.entries(b))
+    out[key] = isTree(value) && isTree(out[key]) ? mergeStyle(out[key] as Tree, value) : value;
+  return out;
+}

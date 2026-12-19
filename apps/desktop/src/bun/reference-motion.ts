@@ -1,0 +1,287 @@
+// Reference timing maths on the small sampled frames: cuts and shot lengths, motion energy,
+// gradual scene changes and animation beats.
+import { lightness, round } from "./reference-colour";
+
+// Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
+const MIN_CUT_GAP_S = 0.2;
+export const FRAME_SIDE = 64;
+export const FRAME_BYTES = FRAME_SIDE * FRAME_SIDE * 3;
+// ummea defaults for mean |ΔL*| between sampled frames: taste, not standards; overridable later.
+const CALM_MAX = 3;
+const HIGH_MIN = 12;
+// Gradual scene changes (wipes, slides, dissolves), ideas from rea-video find_gradual (LOOK-11):
+// window lengths tried, how still the picture must be outside a window (share of the change across it),
+// share of grid blocks that must change, and grey-level floors for "changed".
+const GRADUAL_S = [0.35, 0.6, 1.0, 1.5];
+const PLATEAU = 0.3;
+const MIN_CHANGED = 0.5;
+const MIN_END_DIFF = 10;
+const MIN_BLOCK_DIFF = 10;
+const GRID = 8;
+const CELLS = GRID * GRID;
+// Best of small shifts, so ordinary motion between the window ends doesn't read as a change.
+const SHIFT = 2;
+const SHIFTS = [
+  [0, 0],
+  [SHIFT, 0],
+  [-SHIFT, 0],
+  [0, SHIFT],
+  [0, -SHIFT],
+] as const;
+const INNER = FRAME_SIDE - 2 * SHIFT;
+// Animation beats inside shots (LOOK-14): a finer grey block grid so thin strokes register, grey-level
+// steps that count as still or moving, how long a block must hold still, how many blocks must start at
+// once, the not-still share before (already busy) and at the onset (whole-frame zoom or pan) that rule a
+// beat out, and the gaps around cuts and between beats.
+const BEAT_GRID = 16;
+const BEAT_CELLS = BEAT_GRID * BEAT_GRID;
+const BEAT_STILL = 1;
+const BEAT_MOVE = 3;
+const BEAT_HOLD_S = 0.5;
+const BEAT_MIN_BLOCKS = 16;
+const BEAT_MAX_BUSY = 0.25;
+const BEAT_MAX_AREA = 0.6;
+const BEAT_CUT_PAD_S = 0.75;
+const BEAT_MERGE_S = 0.5;
+// In a shot that is already busy (a moving collage), a beat is a burst: mean block change at least this, and
+const BEAT_SPIKE_MIN = 20;
+// at least this many times the step before it.
+const BEAT_SPIKE_RATIO = 2;
+// A frame pair crosses a cut only when the cut lies inside it, give or take one source frame.
+const CUT_MARGIN_S = 0.05;
+
+export type Energy = { level: "calm" | "medium" | "high"; meanDiff: number };
+export type ShotStats = { p10: number; median: number; p90: number };
+
+// pts_time of each frame metadata=print reports (pattern after capcut-cli src/scenes.ts, MIT).
+export function parseMetadataCuts(stderr: string): number[] {
+  const out: number[] = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    const m = line.match(/\[Parsed_metadata[^\]]*\].*?pts_time:\s*(-?[\d.]+)/);
+    if (m) out.push(Number(m[1]));
+  }
+  return out;
+}
+
+export function mergeCuts(cuts: number[], durationS: number): number[] {
+  const out: number[] = [];
+  for (const t of [...cuts].sort((a, b) => a - b)) {
+    const last = out.at(-1) ?? 0;
+    if (t - last >= MIN_CUT_GAP_S && durationS - t >= MIN_CUT_GAP_S) out.push(round(t, 3));
+  }
+  return out;
+}
+
+export function shotLengths(cuts: number[], durationS: number): number[] {
+  const edges = [0, ...cuts, durationS];
+  return edges.slice(1).map((t, i) => round(t - edges[i]!, 3));
+}
+
+const percentile = (sorted: number[], p: number) => {
+  const pos = p * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.min(lo + 1, sorted.length - 1);
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (pos - lo);
+};
+
+export function shotStats(shots: number[]): ShotStats {
+  if (shots.length === 0) return { p10: 0, median: 0, p90: 0 };
+  const sorted = [...shots].sort((a, b) => a - b);
+  return {
+    p10: round(percentile(sorted, 0.1), 3),
+    median: round(percentile(sorted, 0.5), 3),
+    p90: round(percentile(sorted, 0.9), 3),
+  };
+}
+
+// Does a cut fall between sampled times t0 and t1 (give or take one source frame)?
+const crossesCut = (cuts: number[], t0: number, t1: number) =>
+  cuts.some((c) => c > t0 - CUT_MARGIN_S && c <= t1 + CUT_MARGIN_S);
+
+// Mean |ΔL*| per frame pair, averaged per shot then over shots, so one long slow card can't outweigh many fast shots;
+// pairs that cross a cut measure the edit, not motion.
+export function motionEnergy(rgb: Uint8Array, rate: number, cuts: number[]): Energy {
+  const frames = Math.floor(rgb.length / FRAME_BYTES);
+  const px = FRAME_SIDE * FRAME_SIDE;
+  let prev = new Float32Array(px);
+  let cur = new Float32Array(px);
+  const shots = new Map<number, { total: number; pairs: number }>();
+  for (let f = 0; f < frames; f++) {
+    const base = f * FRAME_BYTES;
+    for (let p = 0; p < px; p++)
+      cur[p] = lightness(rgb[base + p * 3]!, rgb[base + p * 3 + 1]!, rgb[base + p * 3 + 2]!);
+    const t0 = (f - 1) / rate;
+    const t1 = f / rate;
+    if (f > 0 && !crossesCut(cuts, t0, t1)) {
+      let sum = 0;
+      for (let p = 0; p < px; p++) sum += Math.abs(cur[p]! - prev[p]!);
+      const shot = cuts.filter((c) => c <= t0).length;
+      const acc = shots.get(shot) ?? { total: 0, pairs: 0 };
+      acc.total += sum / px;
+      acc.pairs++;
+      shots.set(shot, acc);
+    }
+    [prev, cur] = [cur, prev];
+  }
+  let total = 0;
+  for (const { total: t, pairs } of shots.values()) total += t / pairs;
+  const meanDiff = round(shots.size ? total / shots.size : 0, 2);
+  const level = meanDiff < CALM_MAX ? "calm" : meanDiff > HIGH_MIN ? "high" : "medium";
+  return { level, meanDiff };
+}
+
+const INNER_CELL = Int32Array.from({ length: FRAME_SIDE }, (_, x) =>
+  Math.min(GRID - 1, Math.max(0, Math.floor(((x - SHIFT) * GRID) / INNER))),
+);
+const INNER_COUNT = (() => {
+  const n = new Float64Array(CELLS);
+  for (let y = SHIFT; y < FRAME_SIDE - SHIFT; y++)
+    for (let x = SHIFT; x < FRAME_SIDE - SHIFT; x++) n[INNER_CELL[y]! * GRID + INNER_CELL[x]!]!++;
+  return n;
+})();
+
+// Share of grid blocks whose mean |Δgrey| between frames a and b stays high at every small shift.
+function blockDiff(grey: Uint8Array, a: number, b: number): number {
+  const px = FRAME_SIDE * FRAME_SIDE;
+  const best = new Float64Array(CELLS).fill(Infinity);
+  const sums = new Float64Array(CELLS);
+  for (const [dx, dy] of SHIFTS) {
+    sums.fill(0);
+    for (let y = SHIFT; y < FRAME_SIDE - SHIFT; y++) {
+      const rowA = a * px + y * FRAME_SIDE;
+      const rowB = b * px + (y + dy) * FRAME_SIDE + dx;
+      const cellRow = INNER_CELL[y]! * GRID;
+      for (let x = SHIFT; x < FRAME_SIDE - SHIFT; x++)
+        sums[cellRow + INNER_CELL[x]!]! += Math.abs(grey[rowA + x]! - grey[rowB + x]!);
+    }
+    for (let c = 0; c < CELLS; c++) best[c] = Math.min(best[c]!, sums[c]! / INNER_COUNT[c]!);
+  }
+  let changed = 0;
+  for (let c = 0; c < CELLS; c++) if (best[c]! > MIN_BLOCK_DIFF) changed++;
+  return changed / CELLS;
+}
+
+// Gradual boundaries (seconds) in sampled 64x64 frames: a window whose ends differ over most blocks,
+// with the picture steady just outside it. Windows near a `taken` cut or an earlier find are skipped.
+export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): number[] {
+  const frames = Math.floor(rgb.length / FRAME_BYTES);
+  const px = FRAME_SIDE * FRAME_SIDE;
+  const cellSide = FRAME_SIDE / GRID;
+  const grey = new Uint8Array(frames * px);
+  const small = new Float32Array(frames * CELLS);
+  for (let f = 0; f < frames; f++) {
+    for (let p = 0; p < px; p++) {
+      const i = (f * px + p) * 3;
+      const g = Math.round(0.299 * rgb[i]! + 0.587 * rgb[i + 1]! + 0.114 * rgb[i + 2]!);
+      grey[f * px + p] = g;
+      const cell =
+        Math.floor(p / FRAME_SIDE / cellSide) * GRID + Math.floor((p % FRAME_SIDE) / cellSide);
+      small[f * CELLS + cell]! += g;
+    }
+    for (let c = 0; c < CELLS; c++) small[f * CELLS + c]! /= cellSide * cellSide;
+  }
+  const smallDiff = (a: number, b: number) => {
+    let sum = 0;
+    for (let c = 0; c < CELLS; c++) sum += Math.abs(small[a * CELLS + c]! - small[b * CELLS + c]!);
+    return sum / CELLS;
+  };
+  const found: number[] = [];
+  const near = (lo: number, hi: number) =>
+    taken.some((t) => t >= lo && t <= hi) || found.some((t) => t >= lo && t <= hi);
+  const lengths = [...new Set(GRADUAL_S.map((sec) => Math.max(1, Math.round(sec * rate))))];
+  for (const len of lengths) {
+    const pad = Math.max(1, Math.ceil(len / 2));
+    for (let s = pad; s + len + pad < frames; s++) {
+      const e = s + len;
+      const ends = smallDiff(s, e);
+      if (ends < MIN_END_DIFF) continue;
+      if (smallDiff(s - pad, s) > PLATEAU * ends || smallDiff(e, e + pad) > PLATEAU * ends)
+        continue;
+      if (near((s - pad) / rate, (e + pad) / rate)) continue;
+      if (blockDiff(grey, s, e) < MIN_CHANGED) continue;
+      let f = s + 1;
+      for (; f < e; f++) {
+        const da = smallDiff(f, s);
+        if (da / (da + smallDiff(f, e)) >= 0.5) break;
+      }
+      found.push(round((f - 0.5) / rate, 3));
+    }
+  }
+  return found.sort((a, b) => a - b);
+}
+
+// Animation beats (seconds): steps where blocks that held still for BEAT_HOLD_S start moving together,
+// in a local area while most of the frame was not already moving (a pan or zoom moves most blocks a little). Onsets in a run merge into the first.
+// Hold and cut gap shrink to a quarter of short shots; each shot after a cut starts fresh from its first frame.
+// Where most of the frame already moves, a sudden burst of change (a flash, a title slamming in) counts instead.
+export function findBeats(rgb: Uint8Array, rate: number, cuts: number[]): number[] {
+  const frames = Math.floor(rgb.length / FRAME_BYTES);
+  const px = FRAME_SIDE * FRAME_SIDE;
+  const side = FRAME_SIDE / BEAT_GRID;
+  const means = new Float32Array(frames * BEAT_CELLS);
+  for (let f = 0; f < frames; f++) {
+    for (let p = 0; p < px; p++) {
+      const i = (f * px + p) * 3;
+      const cell =
+        Math.floor(p / FRAME_SIDE / side) * BEAT_GRID + Math.floor((p % FRAME_SIDE) / side);
+      means[f * BEAT_CELLS + cell]! += 0.299 * rgb[i]! + 0.587 * rgb[i + 1]! + 0.114 * rgb[i + 2]!;
+    }
+    for (let c = 0; c < BEAT_CELLS; c++) means[f * BEAT_CELLS + c]! /= side * side;
+  }
+  const endS = frames / rate;
+  const stillRun = new Int32Array(BEAT_CELLS);
+  const out: number[] = [];
+  let busyBefore = 1;
+  let lastOnset = -Infinity;
+  let changeBefore = Infinity;
+  for (let f = 0; f + 1 < frames; f++) {
+    const t = (f + 0.5) / rate;
+    if (crossesCut(cuts, f / rate, (f + 1) / rate)) {
+      stillRun.fill(1);
+      busyBefore = 0;
+      lastOnset = -Infinity;
+      changeBefore = Infinity;
+      continue;
+    }
+    const shotS = (cuts.find((c) => c > t) ?? endS) - (cuts.filter((c) => c <= t).at(-1) ?? 0);
+    const hold = Math.max(1, Math.ceil(Math.min(BEAT_HOLD_S, shotS / 4) * rate));
+    const gap = Math.min(BEAT_CUT_PAD_S, shotS / 4);
+    let moving = 0;
+    let active = 0;
+    let onsets = 0;
+    let change = 0;
+    for (let c = 0; c < BEAT_CELLS; c++) {
+      const d = Math.abs(means[(f + 1) * BEAT_CELLS + c]! - means[f * BEAT_CELLS + c]!);
+      change += d / BEAT_CELLS;
+      if (d > BEAT_MOVE) {
+        moving++;
+        if (stillRun[c]! >= hold) onsets++;
+        stillRun[c] = 0;
+      } else if (d <= BEAT_STILL) stillRun[c]!++;
+      if (d > BEAT_STILL) active++;
+    }
+    const fromStill =
+      onsets >= BEAT_MIN_BLOCKS &&
+      busyBefore < BEAT_MAX_BUSY &&
+      moving / BEAT_CELLS < BEAT_MAX_AREA;
+    const burst =
+      busyBefore >= BEAT_MAX_BUSY &&
+      change >= BEAT_SPIKE_MIN &&
+      change >= BEAT_SPIKE_RATIO * changeBefore;
+    if ((fromStill || burst) && !cuts.some((c) => Math.abs(c - t) < gap)) {
+      if (t - lastOnset >= BEAT_MERGE_S) out.push(round(t, 3));
+      lastOnset = t;
+    }
+    busyBefore = active / BEAT_CELLS;
+    changeBefore = change;
+  }
+  return out;
+}
+
+// Per beat, seconds since the start of its shot or the beat before it in the same shot.
+export function beatSpacing(beats: number[], cuts: number[]): number[] {
+  return beats.map((t, i) => {
+    const shotStart = cuts.filter((c) => c <= t).at(-1) ?? 0;
+    return round(t - Math.max(shotStart, i > 0 ? beats[i - 1]! : 0), 3);
+  });
+}

@@ -377,7 +377,7 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
 
 // Regression: four analyse.ts fixes were stale cached analysis because a hand-bumped version missed a
 // filter, parser or gradual-cut change. Cache names now hash the source, so any edit re-keys them.
-test("analysis cache names follow the analyse.ts and reference.ts source", () => {
+test("analysis cache names follow the analyse.ts and reference maths source", () => {
   const hash = (...files: string[]) => {
     const h = createHash("sha256");
     for (const f of files)
@@ -385,7 +385,9 @@ test("analysis cache names follow the analyse.ts and reference.ts source", () =>
     return h.digest("hex").slice(0, 10);
   };
   expect(CACHE_INPUTS.analyse).toBe(hash("analyse.ts"));
-  expect(CACHE_INPUTS.gradual).toBe(hash("reference.ts"));
+  expect(CACHE_INPUTS.gradual).toBe(
+    hash("reference.ts", "reference-motion.ts", "reference-colour.ts"),
+  );
   for (const part of ["audio", "video", "contactSheet", "stills"] as const)
     expect(CACHE_FILES[part]).toContain(CACHE_INPUTS.analyse);
   expect(CACHE_FILES.video).toContain(CACHE_INPUTS.gradual);

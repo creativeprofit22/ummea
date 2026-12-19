@@ -1,7 +1,7 @@
 // Flat-colour elements per reference shot (LOOK-17, decision (a) in docs/research/reference-motion.md):
 // each small frame is labelled with the measure's colours, cut into 4-connected regions, nearby
 // same-colour regions grouped, and groups linked frame to frame by nearest centroid inside a shot.
-import { rgbToLab, type Lab } from "./reference";
+import { rgbToLab, type Lab } from "./reference-colour";
 
 // Long side of the frames the elements pass reads.
 export const ELEMENT_SIDE = 480;
