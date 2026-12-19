@@ -31,6 +31,7 @@ import {
   type Lab,
   type Swatch,
 } from "./reference";
+import { createElementTracker } from "./reference-elements";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -498,6 +499,25 @@ describe("reference measurements with the pinned FFmpeg", () => {
     expect(await measure(cuts, 4.5)).toEqual(cutsFirst);
   });
 
+  test("elements are opt-in and find a box that appears", async () => {
+    const plain = await measure(boxAppears, 3);
+    expect(plain.elements).toBeUndefined();
+    const { measure: m } = await measureReference(tools.ffmpeg, boxAppears, {
+      durationS: 3,
+      tmpDir: dir,
+      decode: "cpu",
+      elements: { width: 480, height: 270 },
+    });
+    const box = m.elements?.[0]?.elements[0];
+    expect(box?.colour).toBe(m.swatches.find((s) => s.lab[0] > 90)?.hex);
+    // drawbox x=60 y=40 w=120 h=90 on 480x270, in permille.
+    [125, 148, 375, 481].forEach((want, i) =>
+      expect(Math.abs(box!.box[i]! - want)).toBeLessThan(4),
+    );
+    expect(Math.abs(box!.fromS - 1.5)).toBeLessThan(0.1);
+    expect(box!.easing).toBeUndefined();
+  });
+
   // Runs only where NVDEC works (skipped in CI and without NVIDIA).
   const onGpu = (source: string, cudaFrames: CudaFrames) =>
     measureReference(tools.ffmpeg, source, {
@@ -872,5 +892,100 @@ describe("animation beats", () => {
         t >= 2 && x >= 16 && x < 48 && y >= 16 && y < 48 ? [250, 250, 240] : wide(x + t * 8, y),
     );
     near(findBeats(busy, RATE, []), [1.875]);
+  });
+});
+
+describe("flat-colour elements", () => {
+  const W = 480;
+  const H = 270;
+  const RATE = 15;
+  const colour = (hex: string, r: number, g: number, b: number) => ({
+    hex,
+    lab: rgbToLab(r, g, b),
+  });
+  const colours = [colour("#102040", 16, 32, 64), colour("#e03030", 224, 48, 48)];
+  const background = new Uint8Array(W * H * 3);
+  for (let p = 0; p < W * H; p++) background.set([16, 32, 64], p * 3);
+  // Red wherever `inside` holds, tested only within [x0, x1) x [y0, y1) to keep the tests fast.
+  const paint = (
+    [x0, y0, x1, y1]: number[],
+    inside: (x: number, y: number) => boolean = () => true,
+  ) => {
+    const rgb = background.slice();
+    for (let y = Math.max(0, y0!); y < Math.min(H, y1!); y++)
+      for (let x = Math.max(0, x0!); x < Math.min(W, x1!); x++)
+        if (inside(x + 0.5, y + 0.5)) rgb.set([224, 48, 48], (y * W + x) * 3);
+    return rgb;
+  };
+  const square = (x: number, y = 100, side = 60) => paint([x, y, x + side, y + side]);
+  const run = (frames: Uint8Array[], cutsS: number[] = []) => {
+    const tracker = createElementTracker({
+      width: W,
+      height: H,
+      rate: RATE,
+      durationS: frames.length / RATE,
+      cutsS,
+      colours,
+    });
+    for (const f of frames) tracker.push(f);
+    return tracker.finish();
+  };
+  // 5 still frames at x=40, 15 frames easing out to x=340, then 10 still.
+  const slide = () =>
+    Array.from({ length: 30 }, (_, f) => {
+      const u = Math.min(1, Math.max(0, (f - 5) / 15));
+      return square(Math.round(40 + 300 * (1 - (1 - u) ** 2)));
+    });
+
+  test("a square sliding with ease-out is one element with its start and end boxes", () => {
+    const shots = run(slide());
+    expect(shots).toHaveLength(1);
+    const [el] = shots[0]!.elements;
+    expect(shots[0]!.elements).toHaveLength(1);
+    expect(el!.colour).toBe("#e03030");
+    expect(el!.keys[0]!.box).toEqual([83, 370, 208, 593]);
+    expect(el!.keys.at(-1)!.box).toEqual([708, 370, 833, 593]);
+    expect(el!.keys.length).toBeLessThanOrEqual(5);
+    expect(el!.easing).toBe("ease-out");
+    expect([el!.fromS, el!.toS]).toEqual([0, 1.933]);
+  });
+
+  test("a ring of dots scaling up is one element with a growing box", () => {
+    const frames = Array.from({ length: 20 }, (_, f) => {
+      const r = 30 + 2.5 * f;
+      const dot = r / 5;
+      const centres = Array.from({ length: 12 }, (_, i) => [
+        240 + r * Math.cos((i * Math.PI) / 6),
+        135 + r * Math.sin((i * Math.PI) / 6),
+      ]);
+      const reach = Math.ceil(r + dot) + 1;
+      return paint([240 - reach, 135 - reach, 240 + reach, 135 + reach], (x, y) =>
+        centres.some(([cx, cy]) => (x - cx!) ** 2 + (y - cy!) ** 2 <= dot ** 2),
+      );
+    });
+    const shots = run(frames);
+    expect(shots[0]!.elements).toHaveLength(1);
+    const el = shots[0]!.elements[0]!;
+    const width = (b: number[]) => b[2]! - b[0]!;
+    expect(width(el.keys[0]!.box)).toBeLessThan(width(el.keys.at(-1)!.box));
+    // Last frame: r = 77.5, dots 15.5 wide, so x from 147 to 333 px.
+    expect(Math.abs(el.keys.at(-1)!.box[0] - 306)).toBeLessThanOrEqual(4);
+    expect(Math.abs(el.keys.at(-1)!.box[2] - 694)).toBeLessThanOrEqual(4);
+    expect(el.centroid).toEqual([500, 500]);
+  });
+
+  test("a hard cut starts new elements", () => {
+    const frames = Array.from({ length: 30 }, () => square(100));
+    const shots = run(frames, [1]);
+    expect(shots.map((s) => [s.shot, s.startS, s.endS])).toEqual([
+      [0, 0, 1],
+      [1, 1, 2],
+    ]);
+    expect(shots[1]!.elements[0]!.fromS).toBe(1);
+    expect(shots[0]!.elements[0]!.toS).toBeLessThan(1);
+  });
+
+  test("two runs give identical output", () => {
+    expect(JSON.stringify(run(slide()))).toBe(JSON.stringify(run(slide())));
   });
 });

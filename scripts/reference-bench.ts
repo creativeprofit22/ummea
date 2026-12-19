@@ -6,6 +6,7 @@
 // reference.ts picks the app's); cuda-full decodes with NVDEC and downloads every full frame; --compare
 // runs them all once and checks each agrees with cpu
 // (cuts, swatches, beats, energy).
+// --elements also measures each shot's flat-colour elements (LOOK-17, a second CPU decode in parallel).
 // --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
 // --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
@@ -114,21 +115,28 @@ const passArgs = (d: Decode, frames: string) =>
       : referenceArgs(source, DURATION_S, frames, d === "auto" ? referenceDecode() : d);
 
 async function measure(d: Decode, dir: string): Promise<ReferenceMeasure> {
-  const base = { durationS: DURATION_S, tmpDir: dir, log };
+  const base = {
+    durationS: DURATION_S,
+    tmpDir: dir,
+    log,
+    ...(process.argv.includes("--elements") && { elements: { width: 1920, height: 1080 } }),
+  };
   if (d === "auto") return (await measureReference(tools.ffmpeg, source, base)).measure;
   if (d === "cuda-full")
     return (
       await measureReference(tools.ffmpeg, source, {
         ...base,
         decode: "cpu",
-        run: (ffmpeg, args, opts) => runFfmpeg(ffmpeg, toCudaFull(args), opts),
+        run: (ffmpeg, args, opts) =>
+          runFfmpeg(ffmpeg, opts.label === "reference" ? toCudaFull(args) : args, opts),
       })
     ).measure;
   const want = d === "cpu" ? "cpu" : "cuda";
   const result = await measureReference(tools.ffmpeg, source, {
     ...base,
     decode: want,
-    run: (ffmpeg, args, opts) => runFfmpeg(ffmpeg, passArgs(d, args.at(-1)!), opts),
+    run: (ffmpeg, args, opts) =>
+      runFfmpeg(ffmpeg, opts.label === "reference" ? passArgs(d, args.at(-1)!) : args, opts),
   });
   if (result.decode !== want) throw new Error(`asked for ${d} decode, ran on ${result.decode}`);
   return result.measure;
@@ -205,7 +213,8 @@ try {
     const m = await measure(decode, dir);
     const referenceMs = Math.round(performance.now() - started);
     log(
-      `${decode}: ${m.shotsS.length} shots, median ${m.shotS.median} s, ${m.swatches.length} swatches, energy ${m.energy.level}`,
+      `${decode}: ${m.shotsS.length} shots, median ${m.shotS.median} s, ${m.swatches.length} swatches, energy ${m.energy.level}` +
+        (m.elements ? `, ${m.elements.reduce((n, s) => n + s.elements.length, 0)} elements` : ""),
     );
     console.log(`BENCH referenceMs=${referenceMs}`);
   }

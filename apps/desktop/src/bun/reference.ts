@@ -1,13 +1,14 @@
 // Measures a reference video (docs/research/look.md "Reading a reference video into a preset draft"):
 // shot lengths, six colour swatches, grade hints and motion energy, from one FFmpeg decode plus TS maths.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { inputPath, type ReadonlyStylePreset, type StylePresetOverrides } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
+import { createElementTracker, elementsSize, type ShotElements } from "./reference-elements";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths below changes.
-export const REFERENCE_VERSION = 7;
+export const REFERENCE_VERSION = 8;
 const SCENE_THRESHOLD = 0.3;
 // Cuts closer than this are one flash or fade, not two shots (docs/research/look.md).
 const MIN_CUT_GAP_S = 0.2;
@@ -102,6 +103,8 @@ export type ReferenceMeasure = {
   accents: Swatch[];
   grade: GradeHints;
   energy: Energy;
+  // Only when asked for (MeasureOptions.elements); shots with no elements are left out.
+  elements?: ShotElements[];
 };
 
 const round = (n: number, places: number) => {
@@ -749,8 +752,27 @@ export function resetReferenceDecode() {
   cudaFailed = false;
 }
 
+// The elements pass (LOOK-17) reads at most this many frames per second, and this many in all.
+const ELEMENT_RATE = 15;
+const ELEMENT_FRAMES = 900;
+export const elementsRate = (durationS: number) =>
+  Math.min(ELEMENT_RATE, ELEMENT_FRAMES / Math.max(durationS, 0.001));
+
+// The elements pass decodes on the CPU on every path, so cpu and cuda runs give the same elements.
+export function elementsArgs(
+  source: string,
+  durationS: number,
+  frames: string,
+  size: { width: number; height: number },
+): string[] {
+  const filter = `fps=${elementsRate(durationS).toFixed(6)},scale=${size.width}:${size.height}:flags=area,format=rgb24`;
+  return ["-i", inputPath(source), "-vf", filter, "-f", "rawvideo", "-y", frames];
+}
+
 type MeasureOptions = {
   durationS: number;
+  // Upright source size; when set, the measure also lists each shot's flat-colour elements.
+  elements?: { width: number; height: number };
   tmpDir: string;
   run?: Runner;
   signal?: AbortSignal;
@@ -787,17 +809,36 @@ async function measureOnce(
   const work = mkdtempSync(join(tmpDir, "reference-"));
   try {
     const frames = join(work, "frames.rgb");
+    const elementFrames = join(work, "elements.rgb");
+    const size = options.elements && elementsSize(options.elements.width, options.elements.height);
     let stderr = "";
     const gpu = decode === "cuda";
-    await run(ffmpeg, referenceArgs(source, durationS, frames, decode), {
-      label: "reference",
-      logLevel: "info",
-      onStderr: (text) => (stderr += text),
-      // Progress events re-arm the stall timer, so this catches a hung GPU, not a long clip.
-      ...(gpu && { stallMs: CUDA_STALL_MS, onProgress: () => {} }),
-      signal,
-      log,
-    });
+    // Both decodes finish before anything throws, so the work folder is never removed under a running FFmpeg.
+    const [main, side] = await Promise.allSettled([
+      run(ffmpeg, referenceArgs(source, durationS, frames, decode), {
+        label: "reference",
+        logLevel: "info",
+        onStderr: (text) => (stderr += text),
+        // Progress events re-arm the stall timer, so this catches a hung GPU, not a long clip.
+        ...(gpu && { stallMs: CUDA_STALL_MS, onProgress: () => {} }),
+        signal,
+        log,
+      }),
+      size &&
+        run(ffmpeg, elementsArgs(source, durationS, elementFrames, size), {
+          label: "reference elements",
+          signal,
+          log,
+        }),
+    ]);
+    if (main.status === "rejected") throw main.reason;
+    if (side.status === "rejected") {
+      const error = side.reason as Error;
+      // Not a decode-path failure: a plain error so it never sends later references to the CPU.
+      throw error instanceof FfmpegError && error.code === "failed"
+        ? new Error(error.message)
+        : error;
+    }
     const rgb = new Uint8Array(readFileSync(frames));
     const rate = sampleRate(durationS);
     const hard = mergeCuts(parseMetadataCuts(stderr), durationS);
@@ -806,6 +847,7 @@ async function measureOnce(
     const beatsS = findBeats(rgb, rate, cutsS);
     const pixels = samplePixels(rgb);
     const swatches = kmeansLab(pixels);
+    const accents = accentSwatches(pixels, swatches);
     return {
       durationS: round(durationS, 3),
       cutsS,
@@ -814,13 +856,50 @@ async function measureOnce(
       beatsS,
       beatS: shotStats(beatSpacing(beatsS, cutsS)),
       swatches,
-      accents: accentSwatches(pixels, swatches),
+      accents,
       grade: gradeHints(pixels),
       energy: motionEnergy(rgb, rate, cutsS),
+      ...(size && {
+        elements: trackElements(elementFrames, size, durationS, cutsS, swatches, accents),
+      }),
     };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+// Streams the elements frames from disk one at a time, so a long clip never sits in memory whole.
+function trackElements(
+  path: string,
+  size: { width: number; height: number },
+  durationS: number,
+  cutsS: number[],
+  swatches: Swatch[],
+  accents: Swatch[],
+): ShotElements[] {
+  const roles = new Map<string, string>();
+  for (const [role, hex] of Object.entries(draftPalette(swatches, accents)))
+    if (!roles.has(hex)) roles.set(hex, role);
+  const tracker = createElementTracker({
+    ...size,
+    rate: elementsRate(durationS),
+    durationS: round(durationS, 3),
+    cutsS,
+    colours: [...swatches, ...accents].map((s) => ({
+      hex: s.hex,
+      lab: s.lab,
+      ...(roles.has(s.hex) && { role: roles.get(s.hex) }),
+    })),
+  });
+  const frame = new Uint8Array(tracker.frameBytes);
+  const fd = openSync(path, "r");
+  try {
+    for (let at = 0; readSync(fd, frame, 0, frame.length, at) === frame.length; at += frame.length)
+      tracker.push(frame);
+  } finally {
+    closeSync(fd);
+  }
+  return tracker.finish();
 }
 
 // Reference → preset draft. Neutral points and scales are ummea taste defaults, not standards.
@@ -833,7 +912,7 @@ const clampRound = (n: number, lo: number, hi: number) => {
 };
 const chroma = (s: Swatch) => Math.hypot(s.lab[1], s.lab[2]);
 
-function draftPalette(swatches: Swatch[], accents: Swatch[]): Record<string, string> {
+export function draftPalette(swatches: Swatch[], accents: Swatch[]): Record<string, string> {
   const [bg, ...rest] = swatches;
   if (!bg) return {};
   const take = (pick: (s: Swatch) => number, keep: (s: Swatch) => boolean = () => true) => {

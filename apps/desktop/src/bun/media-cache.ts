@@ -45,6 +45,7 @@ import {
   type Decode,
   type ReferenceMeasure,
 } from "./reference";
+import type { ShotElements } from "./reference-elements";
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
   TRANSCRIPT_VERSION,
@@ -246,6 +247,8 @@ export function cacheFiles(v: typeof CACHE_INPUTS) {
     reference: `reference-v${v.reference}-${ff}.json`,
     // GPU-decoded results are kept apart so cpu and cuda measurements are never mixed.
     referenceCuda: `reference-v${v.reference}-cuda-${v.cudaFrames}-${ff}.json`,
+    // Elements decode on the CPU on every path, so one file serves both.
+    referenceElements: `reference-elements-v${v.reference}-${ff}.json`,
   } as const;
 }
 
@@ -519,6 +522,8 @@ export type ReferenceOptions = {
   log?: Log;
   // Decode path to try first; defaults to referenceDecode().
   decode?: Decode;
+  // Also list each shot's flat-colour elements (LOOK-17).
+  elements?: boolean;
 };
 
 const referenceFile = (decode: Decode) =>
@@ -542,25 +547,30 @@ export async function readReference(
       options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
     caller,
   );
-  const { durationS, hasVideo } = probeSummary(info);
+  const { durationS, hasVideo, size } = probeSummary(info);
   if (!hasVideo) throw new Error("no_video");
   if (durationS === null) throw new Error("duration_unknown");
   const first = options.decode ?? referenceDecode();
+  const elementsFile = join(dir, CACHE_FILES.referenceElements);
+  const elementsHit = options.elements ? await readJson<ShotElements[]>(elementsFile) : null;
+  // Asked for elements and none cached: measure again with them, whatever the main file holds.
+  const wantMain = !options.elements || elementsHit !== null;
   // A cuda run that fell back is saved under the cpu name: the file always names the path that ran.
   // cudaFailed is in memory only, so a later launch tries cuda first and must reuse that cpu file.
   const cudaHit =
-    first === "cuda"
+    wantMain && first === "cuda"
       ? await readJson<ReferenceMeasure>(join(dir, CACHE_FILES.referenceCuda))
       : null;
-  const cpuHit = cudaHit
-    ? null
-    : await readJson<ReferenceMeasure>(join(dir, CACHE_FILES.reference));
+  const cpuHit =
+    cudaHit || !wantMain
+      ? null
+      : await readJson<ReferenceMeasure>(join(dir, CACHE_FILES.reference));
   const { measure, decode } = cudaHit
     ? { measure: cudaHit, decode: "cuda" as Decode }
     : cpuHit
       ? { measure: cpuHit, decode: "cpu" as Decode }
       : await once(
-          `${digest}|reference`,
+          `${digest}|reference${options.elements ? "|elements" : ""}`,
           async (signal, log) => {
             const result = await measureReference(tools.ffmpeg, path, {
               durationS,
@@ -569,8 +579,11 @@ export async function readReference(
               signal,
               log,
               decode: first,
+              ...(options.elements && size && { elements: size }),
             });
-            writeJson(join(dir, referenceFile(result.decode)), result.measure);
+            const { elements, ...main } = result.measure;
+            writeJson(join(dir, referenceFile(result.decode)), main);
+            if (elements) writeJson(elementsFile, elements);
             return result;
           },
           caller,
@@ -579,5 +592,5 @@ export async function readReference(
     `reference ${digest.slice(0, 12)} done in ${elapsed(started)} ms ` +
       `(${measure.shotsS.length} shots, energy ${measure.energy.level}, ${decode})`,
   );
-  return measure;
+  return elementsHit && !measure.elements ? { ...measure, elements: elementsHit } : measure;
 }

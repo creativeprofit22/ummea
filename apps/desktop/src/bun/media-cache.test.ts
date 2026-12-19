@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_BUILD, type MediaInfo } from "@ummea/core";
@@ -357,7 +357,7 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
     stills: ["stills"],
     music: ["music"],
     beats: ["beats"],
-    reference: ["reference", "referenceCuda"],
+    reference: ["reference", "referenceCuda", "referenceElements"],
     cudaFrames: ["referenceCuda"],
   };
   expect(Object.keys(feeds).sort()).toEqual(Object.keys(CACHE_INPUTS).sort());
@@ -445,4 +445,36 @@ test("a cuda reference run that falls back is cached and logged as cpu", async (
   expect(runs).toEqual([]);
   expect(again).toEqual(first);
   expect(lines.at(-1)).toMatch(/, cpu\)$/);
+});
+
+test("readReference with elements measures them once, caches them apart and leaves the default without", async () => {
+  // Grey frames: the 64x64 measure frame, or three 480x270 element frames for a 320x180 source.
+  const reference: Runner = async (_exe, args, options) => {
+    runs.push(options.label);
+    const elements = options.label === "reference elements";
+    writeFileSync(
+      args.at(-1)!,
+      new Uint8Array(elements ? 3 * 480 * 270 * 3 : 64 * 64 * 3).fill(128),
+    );
+  };
+  const opts = {
+    tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
+    cacheDir: join(dir, "cache-elements"),
+    run: reference,
+    probe: async () => info,
+    decode: "cpu" as const,
+  };
+  const withElements = await readReference(source, { ...opts, elements: true });
+  expect(runs.sort()).toEqual(["reference", "reference elements"]);
+  expect(withElements.elements).toEqual([]);
+  const cache = join(dir, "cache-elements", await sourceDigest(source));
+  expect(CACHE_FILES.referenceElements).toContain(`-v${REFERENCE_VERSION}-`);
+  expect(existsSync(join(cache, CACHE_FILES.referenceElements))).toBe(true);
+  expect(readFileSync(join(cache, CACHE_FILES.reference), "utf8")).not.toContain("elements");
+
+  runs.length = 0;
+  expect(await readReference(source, { ...opts, elements: true })).toEqual(withElements);
+  const plain = await readReference(source, opts);
+  expect(plain).not.toHaveProperty("elements");
+  expect(runs).toEqual([]);
 });

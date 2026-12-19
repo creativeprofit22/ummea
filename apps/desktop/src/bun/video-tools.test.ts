@@ -383,6 +383,17 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("draft_look adds elements only when asked, leaving the default response as it was", async () => {
+    const { call, journal } = setup({ referenceDecode: "cpu" });
+    const plain = await call("draft_look", { path: clip });
+    expect(JSON.parse(plain.content)).not.toHaveProperty("elements");
+    const asked = await call("draft_look", { path: clip, elements: true });
+    const { elements, ...rest } = JSON.parse(asked.content) as { elements: unknown };
+    expect(Array.isArray(elements)).toBe(true);
+    expect(JSON.stringify(rest)).toBe(plain.content);
+    journal.close();
+  }, 30_000);
+
   test("draft_look on a file with no video says what to pass instead", async () => {
     const { call, journal } = setup();
     const { ffmpeg } = await resolveTools(DEFAULT_BUILD, toolsDir);

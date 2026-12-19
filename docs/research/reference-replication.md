@@ -1,4 +1,4 @@
-# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16)
+# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17)
 
 Three user-supplied references, rebuilt in ummea with `draft_look` plus the agent's tools
 (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a scratch
@@ -277,6 +277,38 @@ few frames differently around the 1-level line). The per-shot totals above are a
 (LoL 95 vs 51, template 741 vs 123) only because a frame pair that crosses a cut is not counted as
 motion. Same finding: the drafts hold still most of the time (template 7% moving against 42%) and
 change in 1 frame where the reference spreads the change over 2-4.
+
+## Element sizes, measured (LOOK-17)
+
+LOOK-13 guessed element sizes by eye (the template's red dot ring came out about half size).
+`draft_look` with `elements: true` now lists each shot's main flat-colour elements
+(`apps/desktop/src/bun/reference-elements.ts`): box, centroid and area in permille at the
+element's largest frame (`atS`), first and last time, up to 5 keyframes and an easing guess. It
+reads a second CPU decode at 480 wide, at most 15 fps and 900 frames.
+
+Checked on the template against full-resolution 1920x1080 frames taken with the same 15 fps
+sampling (scratch `.gg/runs/look-17/template.ts`): truth is the bounding box of the pixels whose
+nearest swatch in plain RGB is the element's colour (the ring without its separate centre dot).
+Size error is width and height against the truth; position error is the centre offset as a share of
+the true size. A magick crop with the box drawn hugs both shapes.
+
+| Element   | t s    | measured ‰         | truth ‰                    | size error | position error |
+| --------- | ------ | ------------------ | -------------------------- | ---------- | -------------- |
+| Tile icon | 0      | 442, 400, 558, 600 | 443.8, 400, 556.3, 600     | 3.1%, 0%   | 0%, 0%         |
+| Tile icon | 0.4    | 442, 400, 556, 600 | 442.2, 400, 555.2, 600     | 0.9%, 0%   | 0.3%, 0%       |
+| Tile icon | 1.6    | 413, 400, 527, 600 | 413, 400, 526, 600         | 0.9%, 0%   | 0.4%, 0%       |
+| Dot ring  | 28.267 | 342, 233, 650, 767 | 341.7, 233.3, 650, 766.7   | 0.1%, 0.1% | 0.1%, 0%       |
+| Dot ring  | 28.4   | 283, 126, 713, 874 | 282.3, 125.9, 710.4, 874.1 | 0.4%, 0%   | 0.4%, 0%       |
+
+Tuning on the template: the ring's dots are about 15 px at 480 wide with 9-23 px gaps, so regions
+under 0.04‰ are dropped as anti-aliasing fringes and the speck floor (0.5‰) applies to grouped
+elements, not single dots; same-colour regions within 3.5% of the width group (4% merged the tile
+icon with nearby lines). Each frame's most common colour is its background and never an element, so
+navy showing through inside rings is not listed. The ring tracks as one element from 28.267 s until
+it spreads past the frame edges (about 28.6 s), where it splits into arcs and the track passes to
+the centre dot. Known limits: elements are per colour, so the icon's pale fourth tile is not part of
+the cyan element (the cyan tiles already span the whole icon); a long busy shot keeps only its 8
+largest elements.
 
 ## Gaps
 

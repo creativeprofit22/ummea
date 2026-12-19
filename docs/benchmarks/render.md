@@ -1193,3 +1193,73 @@ Stopped after 10 of 10 runs.
 
 On the LOOK-13 exports the compare printed `BENCH referenceMs=611` (LoL, 7 s), 411 (WEBTOON, 30 s
 at 360p) and 4634 (template, 59 s).
+
+## LOOK-17: flat-colour elements in `draft_look` (2026-12-18)
+
+`bench run .gg/bench/reference.json` on the 60 s 1920x1080 reference-bench fixture. Before: the
+reference read as it was. After: the new `reference-elements` candidate (`reference-bench.ts
+--elements`: the same read plus the elements pass, a second CPU decode at 480x270 and 15 fps run in
+parallel, then region tracking). LOOK-R3's budget: reference plus the pass within 2x the plain
+reference reading. Output as printed.
+
+Before:
+
+```text
+bench: comparing reference with ffmpeg-pass, up to 10 runs, seed 1
+**reference is 3.2–13% higher on referenceMs than ffmpeg-pass (sure).**
+
+🟢 = reference better · ⚪ = about even · 🔴 = reference worse · ❔ = not sure. "67% less" means reference needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference | vs ffmpeg-pass |
+|---|---|---|
+| All items (tested) | 2.77 s | 🔴 **3.2–13% higher** |
+| reference-60s-1920x1080 | 2.77 s | 🔴 **8% higher** (ffmpeg-pass 2.57 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference |
+|---|---|---|
+| Wall time | 2.69 s | 2.92 s |
+| CPU time | 1.66 s | 1.98 s |
+| Peak memory | 234 MB | 235 MB |
+
+Stopped after 10 of 10 runs.
+8 runs re-done because the machine was busy.
+```
+
+After:
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 54–105% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 43–92% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 4.56 s | 🔴 **54–105% higher** | 🔴 **43–92% higher** |
+| reference-60s-1920x1080 | 4.56 s | 🔴 **78% higher** (ffmpeg-pass 2.56 s) | 🔴 **66% higher** (reference 2.74 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.68 s | 2.87 s | 4.69 s |
+| CPU time | 1.45 s | 1.85 s | 22 s |
+| Peak memory | 235 MB | 235 MB | 367 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```
+
+Within budget: reference-elements is 43–92% higher than reference, under the 2x line. Only asked-for
+reads pay it; the default `draft_look` read is unchanged.
