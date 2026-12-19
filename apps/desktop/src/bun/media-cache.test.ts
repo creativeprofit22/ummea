@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -351,10 +352,8 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
     ffmpeg: all.filter((part) => part !== "transcript"),
     probe: ["probe"],
     transcript: ["transcript"],
-    audio: ["audio"],
-    video: ["video"],
-    contactSheet: ["contactSheet"],
-    stills: ["stills"],
+    analyse: ["audio", "video", "contactSheet", "stills"],
+    gradual: ["video"],
     music: ["music"],
     beats: ["beats"],
     reference: ["reference", "referenceCuda", "referenceElements"],
@@ -374,8 +373,24 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
   expect(new Set(Object.values(CACHE_FILES)).size).toBe(all.length);
   expect(CACHE_FILES.music).toContain(MUSIC_PIPELINE_VERSION);
   expect(CACHE_FILES.music).toContain(DEFAULT_BUILD);
-  // Scene cuts include gradual cuts from reference.ts, so its version must rename the video cache.
-  expect(CACHE_FILES.video).toContain(`-${REFERENCE_VERSION}-`);
+});
+
+// Regression: four analyse.ts fixes were stale cached analysis because a hand-bumped version missed a
+// filter, parser or gradual-cut change. Cache names now hash the source, so any edit re-keys them.
+test("analysis cache names follow the analyse.ts and reference.ts source", () => {
+  const hash = (...files: string[]) => {
+    const h = createHash("sha256");
+    for (const f of files)
+      h.update(readFileSync(join(import.meta.dir, f), "utf8").replaceAll("\r\n", "\n"));
+    return h.digest("hex").slice(0, 10);
+  };
+  expect(CACHE_INPUTS.analyse).toBe(hash("analyse.ts"));
+  expect(CACHE_INPUTS.gradual).toBe(hash("reference.ts"));
+  for (const part of ["audio", "video", "contactSheet", "stills"] as const)
+    expect(CACHE_FILES[part]).toContain(CACHE_INPUTS.analyse);
+  expect(CACHE_FILES.video).toContain(CACHE_INPUTS.gradual);
+  // A hand-kept version beside the hash would be the old drift again.
+  expect(readFileSync(join(import.meta.dir, "analyse.ts"), "utf8")).not.toMatch(/_VERSION\b/);
 });
 
 test("readReference measures once per source; the second call reads the cache", async () => {

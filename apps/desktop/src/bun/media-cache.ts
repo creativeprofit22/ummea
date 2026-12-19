@@ -20,10 +20,6 @@ import {
   type MediaInfo,
 } from "@ummea/core";
 import {
-  AUDIO_PASS_VERSION,
-  CONTACT_SHEET_VERSION,
-  STILLS_VERSION,
-  VIDEO_PASS_VERSION,
   analyseAudio,
   analyseVideo,
   contactSheet,
@@ -47,6 +43,7 @@ import {
 } from "./reference";
 import type { ShotCamera } from "./reference-camera";
 import type { ShotElements } from "./reference-elements";
+import { sourceHash } from "./source-hash" with { type: "macro" };
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
   TRANSCRIPT_VERSION,
@@ -221,11 +218,10 @@ export const CACHE_INPUTS = {
   ffmpeg: DEFAULT_BUILD,
   probe: PROBE_VERSION,
   transcript: TRANSCRIPT_VERSION,
-  audio: AUDIO_PASS_VERSION,
-  // Gradual cuts come from reference.ts maths, so its version also names the scene-cut cache.
-  video: `${VIDEO_PASS_VERSION}-${REFERENCE_VERSION}`,
-  contactSheet: CONTACT_SHEET_VERSION,
-  stills: STILLS_VERSION,
+  // Hashes of the code itself: hand-bumped versions here kept missing filter, parser and maths changes.
+  analyse: sourceHash("analyse.ts"),
+  // Gradual cuts come from reference.ts maths, so it also names the scene-cut cache.
+  gradual: sourceHash("reference.ts"),
   music: `${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}`,
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
   beats: `${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}`,
@@ -239,10 +235,10 @@ export function cacheFiles(v: typeof CACHE_INPUTS) {
     probe: `probe-v${v.probe}-${ff}.json`,
     // The FLAC sent is lossless, so the FFmpeg build can't change a transcript; keeping it out avoids a paid re-run.
     transcript: `transcript-v${v.transcript}.json`,
-    audio: `audio-v${v.audio}-${ff}.json`,
-    video: `video-v${v.video}-${ff}.json`,
-    contactSheet: `contact-sheet-v${v.contactSheet}-${ff}.jpg`,
-    stills: `stills-v${v.stills}-${ff}.json`,
+    audio: `audio-${v.analyse}-${ff}.json`,
+    video: `video-${v.analyse}-${v.gradual}-${ff}.json`,
+    contactSheet: `contact-sheet-${v.analyse}-${ff}.jpg`,
+    stills: `stills-${v.analyse}-${ff}.json`,
     music: `music-${v.music}-${ff}.json`,
     beats: `beats-${v.beats}-${ff}.json`,
     reference: `reference-v${v.reference}-${ff}.json`,
