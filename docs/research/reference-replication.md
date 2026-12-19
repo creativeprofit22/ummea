@@ -1,4 +1,4 @@
-# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18, LOOK-21)
+# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18, LOOK-19, LOOK-21)
 
 Three user-supplied references, rebuilt in ummea with `draft_look` plus the agent's tools
 (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a scratch
@@ -390,6 +390,24 @@ closer to the window's end picture than to its start.
 | 23.13-24.63 | scale 978, x -9‰, y -10‰    | 23.25 / 24.5 | big face drifts slightly under ONLY ON WEBTOON    | matches   |
 
 Each new shot now holds one scene. `REFERENCE_VERSION` is 10, so cached measures are redone.
+
+## Traced shapes (LOOK-19)
+
+`trace_shape` (subpixel marching squares + closed RDP at 1 px on the Lab field, LOOK-R3 (c)), run
+through `traceShape` from a scratch script (`.gg/runs/look-19/trace.ts`, git-ignored). Points are
+permille of the asset frame; the score compares the redrawn polygons (`drawShape`) with the colour mask.
+
+| Reference          | Frame | Region (px)     | Colour    | Shapes, points  | IoU   | Recall | Precision | Time   |
+| ------------------ | ----- | --------------- | --------- | --------------- | ----- | ------ | --------- | ------ |
+| LoL bracket mark   | 0.5 s | 800,390 320x300 | `#020202` | 4: 12, 10, 9, 9 | 0.965 | 0.97   | 0.995     | 249 ms |
+| WEBTOON logo badge | 1 s   | 250,110 130x120 | `#05da65` | 4: 12, 6, 7, 6  | 0.677 | 0.98   | 0.686     | 73 ms  |
+
+- LoL: the two arrows (each with its dash) and the two corner brackets; the corners are under 40 px
+  and lose a little to permille rounding. Against the hand-built LOOK-13 mark, this is the outline itself.
+- WEBTOON: the badge outline is right (recall 0.98), but its black letters are holes, which one
+  polygon can't hold; the filled badge covers them, so precision and IoU drop. The tool notes the 4
+  holes; stack shapes in the background colour on top (or trace the letters' colour separately).
+  The other 3 shapes are the green counters inside the O and B letters.
 
 ## Gaps
 

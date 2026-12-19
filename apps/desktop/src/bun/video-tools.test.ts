@@ -24,7 +24,14 @@ import {
   type FakeTurn,
   type JsonRpcTransport,
 } from "@ummea/agent/testing";
-import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
+import { createCanvas } from "@napi-rs/canvas";
+import {
+  DEFAULT_BUILD,
+  DEFAULT_STYLE_PRESET,
+  shapeGeometrySchema,
+  type Command,
+  type Project,
+} from "@ummea/core";
 import type { Runner } from "./analyse";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, runFfmpeg } from "./ffmpeg";
@@ -461,6 +468,7 @@ describe("video tools", () => {
       view_frames: "auto",
       draft_look: "auto",
       compare_reference: "auto",
+      trace_shape: "auto",
       import_media: "auto",
       edit_timeline: "auto",
       punch_in: "auto",
@@ -552,6 +560,53 @@ describe("video tools", () => {
       content: "region starts outside the frame (160x90). Pick x < 160 and y < 90.",
       isError: true,
     });
+  }, 30_000);
+
+  test("trace_shape traces a hexagon from an image asset back into polygon points", async () => {
+    const png = join(dir, "hexagon.png");
+    const canvas = createCanvas(320, 180);
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#101418";
+    g.fillRect(0, 0, 320, 180);
+    g.fillStyle = "#e0302a";
+    g.beginPath();
+    for (let i = 0; i < 6; i++)
+      g.lineTo(160 + 60 * Math.cos((i * Math.PI) / 3), 90 + 60 * Math.sin((i * Math.PI) / 3));
+    g.closePath();
+    g.fill();
+    writeFileSync(png, canvas.toBuffer("image/png"));
+    const style = {
+      ...DEFAULT_STYLE_PRESET,
+      colour: {
+        ...DEFAULT_STYLE_PRESET.colour,
+        palette: { ...DEFAULT_STYLE_PRESET.colour.palette, accent: "#e0302a" },
+      },
+    };
+    const { call, journal } = setup({ style });
+    const logo = id(6);
+    await call("edit_timeline", {
+      commands: [
+        { type: "addAsset", asset: { id: logo, name: "logo", path: png, media: "image" } },
+      ],
+    });
+    const region = { x: 80, y: 10, width: 160, height: 160 };
+    const args = { assetId: logo, seconds: 0, region };
+    type Traced = { shapes: { geometry: { points: [number, number][] } }[]; iou: number };
+    for (const colour of ["#e0302a", "accent"]) {
+      const result = await call("trace_shape", { ...args, colour });
+      expect(result.isError).toBeUndefined();
+      const traced = JSON.parse(result.content) as Traced;
+      expect(traced.shapes).toHaveLength(1);
+      expect(traced.iou).toBeGreaterThanOrEqual(0.9);
+      const { geometry } = traced.shapes[0]!;
+      expect(shapeGeometrySchema.safeParse({ type: "polygon", ...geometry }).success).toBe(true);
+      // Permille of the whole frame: the hexagon spans x 100-220 of 320.
+      expect(Math.min(...geometry.points.map((p) => p[0]))).toBeCloseTo(312, -1);
+    }
+    const none = await call("trace_shape", { ...args, colour: "#00ff00" });
+    expect(none.isError).toBe(true);
+    expect(none.content).toContain("No #00ff00 shape in the region. Try the exact colour");
+    journal.close();
   }, 30_000);
 
   test("view_frames keeps to the image budget", async () => {
@@ -1145,7 +1200,7 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(18);
+    expect(listed.map((tool) => tool.name)).toHaveLength(19);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
@@ -1155,8 +1210,9 @@ describe("video tools", () => {
     // to 31,000 for SHAPE-1's shape layers (30,587 measured), to 31,500 for GFX-2's text weight, width,
     // italic and outline (31,459 measured), to 32,500 for GFX-3's layer rotation and shadow (32,206
     // measured), to 33,000 for GFX-4's shape masks and wipes (32,672 measured), to 33,500 for FX-1's
-    // lottie layers (33,060 measured), to 34,500 for LOOK-16's compare_reference (34,010 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(34_500);
+    // lottie layers (33,060 measured), to 34,500 for LOOK-16's compare_reference (34,010 measured),
+    // to 35,500 for LOOK-19's trace_shape (35,060 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(35_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

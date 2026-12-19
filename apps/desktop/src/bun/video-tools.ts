@@ -33,6 +33,7 @@ import { createEditTools } from "./edit-tools";
 import { createExportTool } from "./export-tools";
 import { createImageBudget, createViewFramesTool } from "./frame-tools";
 import { createSoundTools } from "./sound-tools";
+import { createTraceShapeTool } from "./trace-tools";
 import { toolsFor } from "./ffmpeg";
 import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
 import { diffStyle, lookDraft, mergeStyle } from "./reference";
@@ -404,6 +405,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     viewFrames,
     draftLook,
     compareRef,
+    createTraceShapeTool(ctx, { analyse, load, styleOf }),
     edits.importMediaTool,
     edits.editTimeline,
     edits.punchIn,

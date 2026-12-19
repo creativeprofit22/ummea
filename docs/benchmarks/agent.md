@@ -202,3 +202,23 @@ commit, output as printed:
 | promptChars | 4,478 | 4,574 |
 | toolListChars | 33,336 | 34,010 |
 ```
+
+## LOOK-19: `trace_shape` (2026-12-19)
+
+One new read tool (`trace_shape`) and one prompt sentence. The tool list went from 34,198 to
+35,060 characters, so the ceiling in `video-tools.test.ts` rose from 34,500 to 35,500.
+`bench run .gg/bench/agent-request.json` with `UMMEA_BASE_DIR` set to a copy of a0e3e48, output as
+printed:
+
+```text
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 39,828 | 🔴 **2.7% higher** |
+| video-agent-request | 39,828 | 🔴 **2.7% higher** (base 38,772) |
+
+| Reading | base | yours |
+|---|---|---|
+| tools | 18 | 19 |
+| promptChars | 4,574 | 4,768 |
+| toolListChars | 34,198 | 35,060 |
+```

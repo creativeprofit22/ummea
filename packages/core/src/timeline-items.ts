@@ -197,7 +197,7 @@ const arcGeometry = z
     endDeg: z.number().min(-720).max(720),
   })
   .strict();
-const shapeGeometrySchema = z.discriminatedUnion("type", [
+export const shapeGeometrySchema = z.discriminatedUnion("type", [
   lineGeometry,
   polygonGeometry,
   regularPolygonGeometry,

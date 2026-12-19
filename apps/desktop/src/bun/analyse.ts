@@ -142,7 +142,7 @@ export async function analyseAudio(
   return { silences: parseSilences(text), loudness: parseLoudness(text) };
 }
 
-const videoInput = (source: string, filter: string) => [
+export const videoInput = (source: string, filter: string) => [
   "-i",
   inputPath(source),
   "-map",

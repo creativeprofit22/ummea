@@ -23,6 +23,7 @@ const WORK_ORDER = [
   "- Motion: motion_preset keys a named entrance or exit (slam, pop, tiltIn, cursorDrag, rockSlide, drawOn: shape strokes draw on; circleWipe, chevronWipe: a mask reveals a graphics item) on an item; the style preset picks one when unset.",
   "- Look: view_frames shows the draft at given frames or an asset at given seconds, or an asset contact sheet to scan footage; pass a region to zoom in. Images are limited per run, so pick the frames that matter.",
   "- Reference: draft_look reads a reference video (path) into a style draft and contact sheet; apply its draft with edit_timeline setProperty on the project, key style (one undo step), or ignore it. compare_reference then shows, shot by shot, where the draft moves, times or frames differently.",
+  "- Trace: trace_shape turns a colour in a region of an asset frame into polygon points for a shape layer, with an overlap score; use it to copy a mark or logo outline instead of guessing points.",
   "- Check: render_draft, then measure the draft (loudness, silences, cuts) and view_frames where it counts. Fix what is broken; weigh the notes.",
 ].join("\n");
 

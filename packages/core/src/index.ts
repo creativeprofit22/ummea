@@ -1,6 +1,11 @@
 export { framesToMicroseconds, framesToSeconds } from "./time";
 export type { Keyframe, Project, Sequence, Track } from "./timeline";
 export type { TimelineItem } from "./timeline-items";
+export { shapeGeometrySchema } from "./timeline-items";
+export type { ShapeLayer } from "./draw-shape";
+export { drawShape } from "./draw-shape";
+export type { MaskScore, Point, TraceLoop } from "./trace";
+export { maskScore, rasterPolygon, toPermillePoints, traceField, traceMask } from "./trace";
 export {
   AUDIO_TIME_RATIO_MAX,
   AUDIO_TIME_RATIO_MIN,
@@ -50,7 +55,7 @@ export {
 export type { LottieDrawer, LottieLayer, OverlayItem } from "./draw";
 export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";
 export type { CaptionLook } from "./caption-style";
-export { captionStateKey } from "./caption-style";
+export { captionColour, captionStateKey } from "./caption-style";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
 export type { Fit } from "./render-video";
 export { FITS } from "./render-video";
