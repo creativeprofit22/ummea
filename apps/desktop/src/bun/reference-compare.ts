@@ -44,7 +44,7 @@ export function compareArgs(source: string, rate: number, out: string): string[]
 
 type DecodeOptions = { run?: Runner; signal?: AbortSignal; log?: Log };
 
-export async function decodeGrey(
+async function decodeGrey(
   ffmpeg: string,
   source: string,
   rate: number,
@@ -106,7 +106,7 @@ export function curveMotion(curve: readonly number[], rate: number): ShotMotion 
   return { pairs: curve.length, moving, onsetS: at(onset), peakS: at(peak), spread };
 }
 
-export function shotMotion(grey: Uint8Array, rate: number, from: number, to: number): ShotMotion {
+function shotMotion(grey: Uint8Array, rate: number, from: number, to: number): ShotMotion {
   const end = Math.min(to, frameCount(grey));
   const curve: number[] = [];
   for (let i = from + 1; i < end; i++) curve.push(frameDiff(grey, i - 1, grey, i));
@@ -114,7 +114,7 @@ export function shotMotion(grey: Uint8Array, rate: number, from: number, to: num
 }
 
 // Share of pixels that differ by more than PIXEL_LEVEL between two frames.
-export function pixelShare(ref: Uint8Array, a: number, draft: Uint8Array, b: number): number {
+function pixelShare(ref: Uint8Array, a: number, draft: Uint8Array, b: number): number {
   const oa = a * PIXELS;
   const ob = b * PIXELS;
   let n = 0;
@@ -143,7 +143,7 @@ export type Compare = {
 type Window = { startS: number; endS: number };
 
 // Shots from the reference cuts, clipped to the window; the draft's frame 0 is the window start.
-export function compareShots(
+function compareShots(
   ref: Uint8Array,
   draft: Uint8Array,
   rate: number,
