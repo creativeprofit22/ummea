@@ -14,7 +14,13 @@ const tmpRoot = join(ROOT, ".gg/tmp/reference-bench");
 const log = (line: string) => console.error(line);
 const tools = await toolsFor(DEFAULT_BUILD, join(ROOT, ".gg/tools"));
 
-let [refPath, draftPath] = process.argv.slice(2).map((p) => resolve(p));
+const argv = process.argv.slice(2);
+if (argv.length !== 0 && argv.length !== 2) {
+  throw new Error(
+    "Usage: bun scripts/compare-reference.ts <reference> <draft> (or no args for the bench fixture)",
+  );
+}
+let [refPath, draftPath] = argv.map((p) => resolve(p));
 if (!refPath || !draftPath) {
   refPath = join(tmpRoot, "reference-60s-1920x1080.mp4");
   draftPath = join(tmpRoot, "reference-60s-popped.mp4");
