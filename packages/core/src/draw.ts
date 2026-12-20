@@ -17,6 +17,7 @@ import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { rotation3d, type View } from "./project-3d";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
+import { hasDepth } from "./timeline-items";
 
 export { captionBox, captionLookFor } from "./draw-caption";
 export { layerBounds, shapeLength, trimDash } from "./draw-shape";
@@ -251,10 +252,6 @@ function pivotAndShadow(
 
 const DEFAULT_PERSPECTIVE_PERMILLE = 2_000;
 
-const hasDepth = (layer: ShapeLayer) =>
-  (layer.geometry.type === "line" || layer.geometry.type === "polygon") &&
-  layer.geometry.points.some((p) => p.length === 3);
-
 // The item's 3D view, or undefined when it is flat (no turn, no depth): flat items draw exactly as
 // before. All shape layers share one pivot, the centre of their 3D bounds, so a cube turns as one.
 function itemView(
@@ -268,7 +265,10 @@ function itemView(
   const y = t.rotationYMilliDegrees ?? 0;
   const z = t.rotationZMilliDegrees ?? 0;
   const shapes = item.layers.filter((l): l is ShapeLayer => l.kind === "shape");
-  if (shapes.length === 0 || (x === 0 && y === 0 && z === 0 && !shapes.some(hasDepth)))
+  if (
+    shapes.length === 0 ||
+    (x === 0 && y === 0 && z === 0 && !shapes.some((l) => hasDepth(l.geometry)))
+  )
     return undefined;
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];

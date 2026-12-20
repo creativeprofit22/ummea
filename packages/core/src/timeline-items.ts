@@ -258,7 +258,7 @@ const maskGeometrySchema = z.discriminatedUnion("type", [
   ellipseGeometry,
 ]);
 
-const hasDepth = (g: z.infer<typeof shapeGeometrySchema>) =>
+export const hasDepth = (g: z.infer<typeof shapeGeometrySchema>) =>
   (g.type === "line" || g.type === "polygon") && g.points.some((p) => p.length === 3);
 
 // CSS fontStretch keywords.
