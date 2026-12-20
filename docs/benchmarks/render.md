@@ -1586,3 +1586,34 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 15 runs re-done because the machine was busy.
 ```
+
+## GFX-8: 3D rotation
+
+Shape layers gained z points and keyed `rotationX/Y/ZMilliDegrees`; odd bench scenes now add a wireframe cube turning 90 degrees about Y and a ring tilting about Y (90 items, up from 70). `bench run .gg/bench/render-graphics.json`:
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**No clear answer: fast is between 47% lower and 62% lower on renderMs than reference (not sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 116 s | ❔ not sure (47 to 62%) |
+| graphics-90-items-60s-1920x1080 | 116 s | 🟢 **56% lower** (2.3x faster) (reference 266 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 267 s | 117 s |
+| CPU time | 383 s | 232 s |
+| Peak memory | 1,818 MB | 1,689 MB |
+
+Stopped after 9 of 10 runs.
+9 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
+```

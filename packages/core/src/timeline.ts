@@ -4,6 +4,7 @@ import {
   assetSchema,
   hasTransitions,
   int,
+  isGraphicsOnly,
   itemAssetId,
   name,
   sourceFrames,
@@ -26,7 +27,7 @@ export type {
   TransformProperty,
   VideoItem,
 } from "./timeline-items";
-export { itemAssetId, sourceFrames, TRANSFORM_PROPERTIES, timelineItemSchema };
+export { isGraphicsOnly, itemAssetId, sourceFrames, TRANSFORM_PROPERTIES, timelineItemSchema };
 export type { Transition } from "./timeline-transitions";
 export {
   shortfall,

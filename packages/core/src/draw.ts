@@ -1,9 +1,19 @@
 // Draws graphics and caption items onto any Canvas 2D context, at whatever size the canvas is.
 import { captionColour, type CaptionLook } from "./caption-style";
 import { drawCaption } from "./draw-caption";
-import { clipToMask, drawShape, layerBox, strokeDraw, type Box, type BoxLayer } from "./draw-shape";
+import {
+  clipToMask,
+  drawShape,
+  layerBox,
+  shapePoints3d,
+  strokeDraw,
+  type Box,
+  type BoxLayer,
+  type ShapeLayer,
+} from "./draw-shape";
 import { drawText, needsSave } from "./draw-text";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
+import { rotation3d, type View } from "./project-3d";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
 
@@ -117,9 +127,10 @@ function drawLayer(
   relFrame: number,
   lottie: LottieDrawer | undefined,
   morph: number,
+  view: View | undefined,
 ): void {
   if (layer.kind === "shape") {
-    drawShape(ctx, layer, width, height, draw, palette, morph);
+    drawShape(ctx, layer, width, height, draw, palette, morph, view);
     return;
   }
   const box = layerBox(layer, width, height);
@@ -166,6 +177,42 @@ function pivotAndShadow(
     ctx.shadowOffsetX = (shadow.offsetXPermille * height) / 1000;
     ctx.shadowOffsetY = (shadow.offsetYPermille * height) / 1000;
   }
+}
+
+const DEFAULT_PERSPECTIVE_PERMILLE = 2_000;
+
+const hasDepth = (layer: ShapeLayer) =>
+  (layer.geometry.type === "line" || layer.geometry.type === "polygon") &&
+  layer.geometry.points.some((p) => p.length === 3);
+
+// The item's 3D view, or undefined when it is flat (no turn, no depth): flat items draw exactly as
+// before. All shape layers share one pivot, the centre of their 3D bounds, so a cube turns as one.
+function itemView(
+  item: GraphicsItem,
+  t: Transform,
+  width: number,
+  height: number,
+  morph: number,
+): View | undefined {
+  const x = t.rotationXMilliDegrees ?? 0;
+  const y = t.rotationYMilliDegrees ?? 0;
+  const z = t.rotationZMilliDegrees ?? 0;
+  const shapes = item.layers.filter((l): l is ShapeLayer => l.kind === "shape");
+  if (shapes.length === 0 || (x === 0 && y === 0 && z === 0 && !shapes.some(hasDepth)))
+    return undefined;
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const layer of shapes)
+    for (const p of shapePoints3d(layer, width, height, morph).points)
+      for (let i = 0; i < 3; i++) {
+        lo[i] = Math.min(lo[i]!, p[i]!);
+        hi[i] = Math.max(hi[i]!, p[i]!);
+      }
+  return {
+    matrix: rotation3d(x, y, z),
+    pivot: [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2],
+    distance: ((item.perspectivePermille ?? DEFAULT_PERSPECTIVE_PERMILLE) * height) / 1000,
+  };
 }
 
 // Clears the canvas, then draws items in order (bottom first). Sizes are permille of the canvas.
@@ -217,6 +264,7 @@ export function drawGraphicsItems(
       const morph = Math.min(1000, Math.max(0, t.morphPermille ?? 0));
       const relFrame = frame === undefined ? 0 : frame - item.range.in.value;
       const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
+      const view = itemView(item, t, width, height, morph);
       let shapeIndex = 0;
       for (const layer of item.layers) {
         const own =
@@ -236,6 +284,7 @@ export function drawGraphicsItems(
           relFrame,
           lottie,
           morph,
+          view,
         );
       }
     }

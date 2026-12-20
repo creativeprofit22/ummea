@@ -1,6 +1,6 @@
-// Graphics-heavy export bench (RENDER-3): a 60 s 1920x1080 export of 70 graphics items in 20
+// Graphics-heavy export bench (RENDER-3): a 60 s 1920x1080 export of 90 graphics items in 20
 // three-second scenes over a backdrop video, most keyframed (sliding titles, draw-on lines,
-// orbiting dots), with the style's motion blur on. --reference draws graphics on the plain path
+// orbiting dots, 3D-turning cubes and rings), with the style's motion blur on. --reference draws graphics on the plain path
 // (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
@@ -71,6 +71,55 @@ const box = (x: number, y: number, w: number, h: number) => ({
 });
 type GraphicsItem = Extract<OverlayItem, { kind: "graphics" }>;
 const COLOURS = ["#ff5a36", "#ffd400", "#36c5ff", "#9d7bff", "#3ddc84"];
+
+// A wireframe cube (four faces cover all 12 edges) about (200, 250): x half 56 permille of width,
+// y and z half 100 permille of height, so it is a true cube at 16:9.
+const [cl, cr, ct, cb, cn, cf] = [144, 256, 150, 350, -100, 100];
+const cubeFace = (points: [number, number, number][], stroke: string) => ({
+  kind: "shape" as const,
+  geometry: { type: "polygon" as const, points },
+  stroke,
+  strokeWidthPermille: 4,
+  join: "round" as const,
+});
+const cubeLayers = (stroke: string) => [
+  cubeFace(
+    [
+      [cl, ct, cn],
+      [cr, ct, cn],
+      [cr, cb, cn],
+      [cl, cb, cn],
+    ],
+    stroke,
+  ),
+  cubeFace(
+    [
+      [cl, ct, cf],
+      [cr, ct, cf],
+      [cr, cb, cf],
+      [cl, cb, cf],
+    ],
+    stroke,
+  ),
+  cubeFace(
+    [
+      [cl, ct, cn],
+      [cl, ct, cf],
+      [cl, cb, cf],
+      [cl, cb, cn],
+    ],
+    stroke,
+  ),
+  cubeFace(
+    [
+      [cr, ct, cn],
+      [cr, ct, cf],
+      [cr, cb, cf],
+      [cr, cb, cn],
+    ],
+    stroke,
+  ),
+];
 
 // Per scene: a still plate, a title that slides and fades in then holds, a line that draws on,
 // and on every other scene a dot orbiting the frame centre for the whole scene.
@@ -193,6 +242,40 @@ function scene(s: number): GraphicsItem[] {
         { property: "morphPermille", frame: SCENE - 1, value: 1_000 },
       ],
     });
+  // Odd scenes (no orbiting dot) turn a wireframe cube about Y and tilt a ring about Y (GFX-8).
+  if (s % 2 === 1)
+    items.push(
+      {
+        id: id(n + 4),
+        kind: "graphics",
+        range: range(at, at + SCENE),
+        transform,
+        layers: cubeLayers("#ffffff"),
+        keyframes: [
+          { property: "rotationXMilliDegrees", frame: 0, value: -20_000 },
+          { property: "rotationYMilliDegrees", frame: 0, value: 0, easing: "easeInOut" },
+          { property: "rotationYMilliDegrees", frame: SCENE - 1, value: 90_000 },
+        ],
+      },
+      {
+        id: id(n + 5),
+        kind: "graphics",
+        range: range(at, at + SCENE),
+        transform,
+        layers: [
+          {
+            kind: "shape",
+            geometry: { type: "ellipse", centre: [800, 250], rx: 120, ry: 120 },
+            stroke: colour,
+            strokeWidthPermille: 6,
+          },
+        ],
+        keyframes: [
+          { property: "rotationYMilliDegrees", frame: 0, value: 0, easing: "easeInOut" },
+          { property: "rotationYMilliDegrees", frame: SCENE - 1, value: 70_000 },
+        ],
+      },
+    );
   return items;
 }
 

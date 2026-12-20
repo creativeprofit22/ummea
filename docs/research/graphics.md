@@ -100,6 +100,9 @@ Both MIT, so porting is allowed with the notice kept.
 - GFX-7: core resamples both shapes by arc length to one count, aligns, lerps; 0 and 1000 draw the
   true shapes.
 - GFX-8: points with z, rotation X/Y/Z milli-degrees, perspective distance; no back-edge dimming.
+  Built: turn order Z, then X, then Y (Y about the screen vertical); all shape layers of an item
+  share one pivot (centre of their 3D bounds) so a cube turns as one; eye 2000 permille of frame
+  height unless `perspectivePermille` says otherwise.
 - FX-2: stateless, integer hash, draws batched by opacity step.
 - FX-3: seeded tiles made once per render, `createPattern` fills (text included). No Skottie noise.
 

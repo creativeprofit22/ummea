@@ -43,6 +43,11 @@ export const transformSchema = z
     maskScalePermille: int.min(0).max(100_000).optional(),
     // How far each shape layer has turned into its morphTo; absent = 0, the start shape.
     morphPermille: int.min(0).max(1_000).optional(),
+    // 3D turn of a graphics item's shape layers about their shared centre: Z, then X, then Y.
+    // +Y turns the right edge away, +X the top edge away, +Z clockwise. Absent = 0, flat.
+    rotationXMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
+    rotationYMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
+    rotationZMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
   })
   .strict();
 
@@ -56,7 +61,25 @@ export const TRANSFORM_PROPERTIES = [
   "drawPermille",
   "maskScalePermille",
   "morphPermille",
+  "rotationXMilliDegrees",
+  "rotationYMilliDegrees",
+  "rotationZMilliDegrees",
 ] as const satisfies readonly (keyof Transform)[];
+
+// Keyed properties only graphics items have (their shape layers), with what each drives.
+export const GRAPHICS_ONLY_PROPERTIES = {
+  drawPermille: "shape draw-on",
+  maskScalePermille: "shape mask",
+  morphPermille: "shape morph",
+  rotationXMilliDegrees: "3D turn",
+  rotationYMilliDegrees: "3D turn",
+  rotationZMilliDegrees: "3D turn",
+} as const satisfies Partial<Record<(typeof TRANSFORM_PROPERTIES)[number], string>>;
+
+export const isGraphicsOnly = (
+  property: string,
+): property is keyof typeof GRAPHICS_ONLY_PROPERTIES =>
+  Object.hasOwn(GRAPHICS_ONLY_PROPERTIES, property);
 
 // frame is an offset from the item start in sequence frames; easing eases into the next key.
 const keyframeSchema = z
@@ -179,6 +202,19 @@ const lineGeometry = z
 const polygonGeometry = z
   .object({ type: z.literal("polygon"), points: z.array(pointSchema).min(3).max(1_000) })
   .strict();
+// Shape layers may give points a depth z (permille of frame height, + = away) for 3D turns.
+const point3Schema = z.tuple([
+  int.min(-500).max(1_500),
+  int.min(-500).max(1_500),
+  int.min(-1_500).max(1_500),
+]);
+const shapePointSchema = z.union([pointSchema, point3Schema]);
+const line3Geometry = z
+  .object({ type: z.literal("line"), points: z.array(shapePointSchema).min(2).max(1_000) })
+  .strict();
+const polygon3Geometry = z
+  .object({ type: z.literal("polygon"), points: z.array(shapePointSchema).min(3).max(1_000) })
+  .strict();
 const regularPolygonGeometry = z
   .object({
     type: z.literal("regularPolygon"),
@@ -201,8 +237,8 @@ const arcGeometry = z
   })
   .strict();
 export const shapeGeometrySchema = z.discriminatedUnion("type", [
-  lineGeometry,
-  polygonGeometry,
+  line3Geometry,
+  polygon3Geometry,
   regularPolygonGeometry,
   ellipseGeometry,
   arcGeometry,
@@ -220,6 +256,9 @@ const maskGeometrySchema = z.discriminatedUnion("type", [
   regularPolygonGeometry,
   ellipseGeometry,
 ]);
+
+const hasDepth = (g: z.infer<typeof shapeGeometrySchema>) =>
+  (g.type === "line" || g.type === "polygon") && g.points.some((p) => p.length === 3);
 
 // CSS fontStretch keywords.
 const FONT_WIDTHS = [
@@ -290,6 +329,9 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
     .strict()
     .refine((l) => l.morphTo === undefined || l.geometry.type !== "arc", {
       message: "an arc shape can't morph; use a line, polygon or ellipse",
+    })
+    .refine((l) => l.morphTo === undefined || !hasDepth(l.geometry), {
+      message: "a shape with z points can't morph; drop z or morphTo",
     }),
   z
     .object({
@@ -321,6 +363,8 @@ const graphicsItemSchema = z
     motionBlur: z.boolean().optional(),
     // Shape layers draw in turn: each starts once the previous has drawn this share; absent = all at once.
     drawStaggerPermille: int.min(0).max(1_000).optional(),
+    // Eye distance for 3D-turned shapes, permille of frame height; absent = 2000.
+    perspectivePermille: int.min(200).max(100_000).optional(),
   })
   .strict();
 

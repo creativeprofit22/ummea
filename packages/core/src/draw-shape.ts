@@ -1,8 +1,11 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
 import type { Canvas2D } from "./draw";
+import { project, type Pt3, type View } from "./project-3d";
 import {
+  arcPoints,
   morphPoints,
+  outline,
   pixelPoints,
   regularPolygonPoints,
   toCanvasAngle,
@@ -213,8 +216,54 @@ export function strokeDraw(
   return progress <= 0 ? 0 : progress >= 1000 ? 1000 : progress;
 }
 
+// A layer's pixel outline in 3D (closed shapes don't repeat their first point), with its own
+// in-plane rotation already applied about its bounds centre, ready to project.
+export function shapePoints3d(
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  morph: number,
+): { points: Pt3[]; closed: boolean } {
+  const between = morphOutline(layer, morph, width, height);
+  const g = shownGeometry(layer, morph);
+  let points: Pt3[];
+  let closed: boolean;
+  if (between) {
+    closed = between.closed;
+    const flat = closed ? between.points.slice(0, -1) : between.points;
+    points = flat.map(([x, y]) => [x, y, 0]);
+  } else if (g.type === "line" || g.type === "polygon") {
+    closed = g.type === "polygon";
+    points = g.points.map((p) => [
+      (p[0] * width) / 1000,
+      (p[1] * height) / 1000,
+      ((p[2] ?? 0) * height) / 1000,
+    ]);
+  } else {
+    const flat =
+      g.type === "arc"
+        ? { points: arcPoints(g, width, height), closed: false }
+        : outline(g, width, height);
+    closed = flat.closed;
+    points = flat.points.map(([x, y]) => [x, y, 0]);
+  }
+  if (layer.rotationMilliDegrees) {
+    const b = layerBounds(layer, width, height, morph);
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    const a = (layer.rotationMilliDegrees / 1000 / 180) * Math.PI;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    points = points.map(([x, y, z]) => [
+      cx + (x - cx) * c - (y - cy) * s,
+      cy + (x - cx) * s + (y - cy) * c,
+      z,
+    ]);
+  }
+  return { points, closed };
+}
+
 // draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
-// morph (0..1000) is how far the layer has turned into its morphTo.
+// morph (0..1000) is how far the layer has turned into its morphTo; view turns it in 3D.
 export function drawShape(
   ctx: Canvas2D,
   layer: ShapeLayer,
@@ -223,12 +272,24 @@ export function drawShape(
   draw: number,
   palette: Palette,
   morph = 0,
+  view?: View,
 ): void {
   const px = (permille: number) => (permille * height) / 1000;
-  const between = morphOutline(layer, morph, width, height);
+  let projected: { points: [number, number][]; closed: boolean } | undefined;
+  if (view) {
+    const { points, closed } = shapePoints3d(layer, width, height, morph);
+    const screen = project(points, view);
+    if (!screen) return;
+    projected = { points: screen, closed };
+  }
+  const between = projected ? undefined : morphOutline(layer, morph, width, height);
   const geometry = shownGeometry(layer, morph);
   ctx.save();
-  if (layer.rotationMilliDegrees) {
+  if (projected) {
+    ctx.beginPath();
+    projected.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    if (projected.closed) ctx.closePath();
+  } else if (layer.rotationMilliDegrees) {
     const b = layerBounds(layer, width, height, morph);
     const cx = b.x + b.width / 2;
     const cy = b.y + b.height / 2;
@@ -236,7 +297,7 @@ export function drawShape(
     ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
     ctx.translate(-cx, -cy);
   }
-  shapePath(ctx, between ?? geometry, width, height);
+  if (!projected) shapePath(ctx, between ?? geometry, width, height);
   if (layer.fill) {
     ctx.fillStyle = captionColour(layer.fill, palette);
     ctx.fill();
@@ -251,9 +312,11 @@ export function drawShape(
     const total =
       draw >= 1000
         ? 0
-        : between
-          ? pathLength(between.points, false)
-          : shapeLength(geometry, width, height);
+        : projected
+          ? pathLength(projected.points, projected.closed)
+          : between
+            ? pathLength(between.points, false)
+            : shapeLength(geometry, width, height);
     if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
     else if (dash) ctx.setLineDash(dash);
     ctx.stroke();

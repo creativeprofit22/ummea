@@ -19,6 +19,9 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   drawPermille: 1000,
   maskScalePermille: 1000,
   morphPermille: 0,
+  rotationXMilliDegrees: 0,
+  rotationYMilliDegrees: 0,
+  rotationZMilliDegrees: 0,
 };
 
 // Shared by the sampler, keyframeRuns and keyframeExpression so preview and export move the same.

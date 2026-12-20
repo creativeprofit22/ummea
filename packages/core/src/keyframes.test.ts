@@ -137,3 +137,22 @@ test("maskScalePermille keys interpolate and default to full size", () => {
     "maskScalePermille" in transformAt({ range, transform: base, keyframes: fade() }, 15),
   ).toBe(false);
 });
+
+test("3D rotation keys interpolate and default to flat", () => {
+  const range = { in: t(0) };
+  const keyframes: Keyframe[] = [
+    { property: "rotationYMilliDegrees", frame: 0, value: 0, easing: "linear" },
+    { property: "rotationYMilliDegrees", frame: 10, value: 90_000 },
+    { property: "rotationXMilliDegrees", frame: 0, value: -30_000 },
+  ];
+  expect(IDENTITY_TRANSFORM.rotationXMilliDegrees).toBe(0);
+  expect(IDENTITY_TRANSFORM.rotationYMilliDegrees).toBe(0);
+  expect(IDENTITY_TRANSFORM.rotationZMilliDegrees).toBe(0);
+  const base = { ...IDENTITY_TRANSFORM };
+  delete (base as { rotationYMilliDegrees?: number }).rotationYMilliDegrees;
+  const mid = transformAt({ range, transform: base, keyframes }, 5);
+  expect(mid.rotationYMilliDegrees).toBe(45_000);
+  expect(mid.rotationXMilliDegrees).toBe(-30_000);
+  expect(mid.rotationZMilliDegrees).toBe(0);
+  expect(transformAt({ range, transform: base, keyframes }, 20).rotationYMilliDegrees).toBe(90_000);
+});

@@ -560,6 +560,47 @@ describe("keyframes", () => {
     });
     expect(projectSchema.safeParse(onGraphics).success).toBe(true);
   });
+
+  test("rejects 3D rotation keys on video items, not graphics", () => {
+    const turn = [{ property: "rotationYMilliDegrees", frame: 0, value: 30_000 }];
+    const message = "Only graphics items can key rotationYMilliDegrees (3D turn)";
+    const onVideo = mutate((p) => (p.sequences[0].tracks[0].items[0].keyframes = turn));
+    expect(issues(onVideo)).toEqual([{ path: [...media, 0, "keyframes", 0, "property"], message }]);
+    const onGraphics = mutate((p) => {
+      const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+      p.sequences[0].tracks[track].items[0].keyframes = turn;
+    });
+    expect(projectSchema.safeParse(onGraphics).success).toBe(true);
+  });
+
+  test("shape layers take z points and an eye distance; z points can't morph", () => {
+    const square = {
+      type: "polygon",
+      points: [
+        [400, 400, -100],
+        [600, 400, -100],
+        [600, 600, 100],
+      ],
+    };
+    const withShape = (extra: Loose) =>
+      mutate((p) => {
+        const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+        const item = p.sequences[0].tracks[track].items[0];
+        item.perspectivePermille = 1_500;
+        item.layers.push({
+          kind: "shape",
+          geometry: square,
+          stroke: "#FFFFFF",
+          strokeWidthPermille: 4,
+          ...extra,
+        });
+      });
+    expect(projectSchema.safeParse(withShape({})).success).toBe(true);
+    const morph = { morphTo: { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 } };
+    expect(issues(withShape(morph)).map((i) => i.message)).toEqual([
+      "a shape with z points can't morph; drop z or morphTo",
+    ]);
+  });
 });
 
 describe("sequenceEndFrame", () => {

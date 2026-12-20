@@ -6,6 +6,8 @@ import {
   type CaptionItem,
   type GraphicsItem,
   type ImageItem,
+  GRAPHICS_ONLY_PROPERTIES,
+  isGraphicsOnly,
   itemLength,
   type Keyframe,
   type MidiItem,
@@ -117,29 +119,11 @@ function checkVisualKeyframes(
   }
   if (item.kind !== "graphics") {
     item.keyframes.forEach((key, i) => {
-      if (key.property === "drawPermille") {
-        ctx.issue("Only graphics items can key drawPermille (shape draw-on)", [
-          ...itemPath,
-          "keyframes",
-          i,
-          "property",
-        ]);
-      }
-      if (key.property === "morphPermille") {
-        ctx.issue("Only graphics items can key morphPermille (shape morph)", [
-          ...itemPath,
-          "keyframes",
-          i,
-          "property",
-        ]);
-      }
-      if (key.property === "maskScalePermille") {
-        ctx.issue("Only graphics items can key maskScalePermille (shape mask)", [
-          ...itemPath,
-          "keyframes",
-          i,
-          "property",
-        ]);
+      if (isGraphicsOnly(key.property)) {
+        ctx.issue(
+          `Only graphics items can key ${key.property} (${GRAPHICS_ONLY_PROPERTIES[key.property]})`,
+          [...itemPath, "keyframes", i, "property"],
+        );
       }
     });
   }

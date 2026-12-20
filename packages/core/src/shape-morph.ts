@@ -28,8 +28,12 @@ export function regularPolygonPoints(
   });
 }
 
-export const pixelPoints = (points: readonly (readonly [number, number])[], w: number, h: number) =>
-  points.map(([x, y]) => [(x * w) / 1000, (y * h) / 1000] as Pt);
+// Any z (3D depth) is dropped: flat drawing ignores it.
+export const pixelPoints = (
+  points: readonly (readonly [number, number, ...number[]])[],
+  w: number,
+  h: number,
+) => points.map(([x, y]) => [(x * w) / 1000, (y * h) / 1000] as Pt);
 
 // Pixel outline; an ellipse becomes a fixed polygon starting at 12 o'clock, clockwise, as drawn.
 export function outline(g: MorphGeometry, width: number, height: number): Outline {
@@ -46,6 +50,25 @@ export function outline(g: MorphGeometry, width: number, height: number): Outlin
     return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
   });
   return { points, closed: true };
+}
+
+const ARC_POINTS_PER_TURN = 128;
+
+// An arc as an open polyline along its sweep (capped at one full turn), as canvas arc draws it.
+export function arcPoints(
+  g: Extract<Geometry, { type: "arc" }>,
+  width: number,
+  height: number,
+): Pt[] {
+  const cx = (g.centre[0] * width) / 1000;
+  const cy = (g.centre[1] * height) / 1000;
+  const r = (g.radius * height) / 1000;
+  const sweep = Math.max(-360, Math.min(360, g.endDeg - g.startDeg));
+  const n = Math.max(1, Math.ceil((Math.abs(sweep) / 360) * ARC_POINTS_PER_TURN));
+  return Array.from({ length: n + 1 }, (_, i): Pt => {
+    const a = toCanvasAngle(g.startDeg + (sweep * i) / n);
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
 }
 
 // Points a resample keeps as vertices: closed shapes repeat their first point at the end.

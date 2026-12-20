@@ -21,6 +21,7 @@ import {
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { FrameRate } from "./time";
 import {
+  isGraphicsOnly,
   TRANSFORM_PROPERTIES,
   type Keyframe,
   type Sequence,
@@ -245,12 +246,7 @@ function restAt(item: PictureItem, offset: number): Transform {
 // there; only graphics items have strokes to draw on.
 function keyRenders(item: PictureItem, k: Keyframe): boolean {
   if (item.kind === "graphics") return true;
-  if (
-    k.property === "drawPermille" ||
-    k.property === "maskScalePermille" ||
-    k.property === "morphPermille"
-  )
-    return false;
+  if (isGraphicsOnly(k.property)) return false;
   return item.kind === "caption" || k.property !== "opacityPermille";
 }
 
