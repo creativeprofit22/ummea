@@ -169,6 +169,35 @@ function blockDiff(grey: Uint8Array, a: number, b: number): number {
 // with the picture steady just outside it, or in a busy picture a clear peak of change. Windows near a `taken` cut or an earlier find are skipped.
 export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): number[] {
   const frames = Math.floor(rgb.length / FRAME_BYTES);
+  const { grey, small } = greyFrames(rgb, frames);
+  const diff = (a: number, b: number) => smallDiff(small, a, b);
+  const found: number[] = [];
+  const lengths = [...new Set(GRADUAL_S.map((sec) => Math.max(1, Math.round(sec * rate))))];
+  for (const len of lengths) {
+    const pad = Math.max(1, Math.ceil(len / 2));
+    for (let s = pad; s + len + pad < frames; s++) {
+      const e = s + len;
+      const kind = gradualWindow(diff, s, len, pad, frames);
+      if (!kind) continue;
+      const lo = (s - pad) / rate;
+      const hi = (e + pad) / rate;
+      if (anyWithin(taken, lo, hi) || anyWithin(found, lo, hi)) continue;
+      if (blockDiff(grey, s, e) < GRADUAL_MIN_CHANGED[kind]) continue;
+      found.push(round((gradualMidpoint(diff, s, e) - 0.5) / rate, 3));
+    }
+  }
+  return found.sort((a, b) => a - b);
+}
+
+type FrameDiff = (a: number, b: number) => number;
+type GradualKind = "steady" | "peak";
+const GRADUAL_MIN_CHANGED: Record<GradualKind, number> = {
+  steady: MIN_CHANGED,
+  peak: MIN_CHANGED_BUSY,
+};
+
+// Full-size grey frames plus each frame's mean grey per GRID block.
+function greyFrames(rgb: Uint8Array, frames: number): { grey: Uint8Array; small: Float32Array } {
   const px = FRAME_SIDE * FRAME_SIDE;
   const cellSide = FRAME_SIDE / GRID;
   const grey = new Uint8Array(frames * px);
@@ -184,40 +213,43 @@ export function findGradual(rgb: Uint8Array, rate: number, taken: number[]): num
     }
     for (let c = 0; c < CELLS; c++) small[f * CELLS + c]! /= cellSide * cellSide;
   }
-  const smallDiff = (a: number, b: number) => {
-    let sum = 0;
-    for (let c = 0; c < CELLS; c++) sum += Math.abs(small[a * CELLS + c]! - small[b * CELLS + c]!);
-    return sum / CELLS;
-  };
-  const found: number[] = [];
-  const near = (lo: number, hi: number) =>
-    taken.some((t) => t >= lo && t <= hi) || found.some((t) => t >= lo && t <= hi);
-  const lengths = [...new Set(GRADUAL_S.map((sec) => Math.max(1, Math.round(sec * rate))))];
-  for (const len of lengths) {
-    const pad = Math.max(1, Math.ceil(len / 2));
-    for (let s = pad; s + len + pad < frames; s++) {
-      const e = s + len;
-      const ends = smallDiff(s, e);
-      if (ends < MIN_END_DIFF) continue;
-      const steady =
-        smallDiff(s - pad, s) <= PLATEAU * ends && smallDiff(e, e + pad) <= PLATEAU * ends;
-      const peak =
-        !steady &&
-        s >= len &&
-        e + len < frames &&
-        ends >= PEAK_RATIO * Math.max(smallDiff(s - len, s), smallDiff(e, e + len));
-      if (!steady && !peak) continue;
-      if (near((s - pad) / rate, (e + pad) / rate)) continue;
-      if (blockDiff(grey, s, e) < (steady ? MIN_CHANGED : MIN_CHANGED_BUSY)) continue;
-      let f = s + 1;
-      for (; f < e; f++) {
-        const da = smallDiff(f, s);
-        if (da / (da + smallDiff(f, e)) >= 0.5) break;
-      }
-      found.push(round((f - 0.5) / rate, 3));
-    }
+  return { grey, small };
+}
+
+// Mean |Δ| of the block means of frames a and b.
+function smallDiff(small: Float32Array, a: number, b: number): number {
+  let sum = 0;
+  for (let c = 0; c < CELLS; c++) sum += Math.abs(small[a * CELLS + c]! - small[b * CELLS + c]!);
+  return sum / CELLS;
+}
+
+const anyWithin = (times: number[], lo: number, hi: number) =>
+  times.some((t) => t >= lo && t <= hi);
+
+// Is the window s..s+len a gradual change: "steady" when still just outside it, "peak" when its change
+// clearly beats the same-length change before and after, else null.
+export function gradualWindow(
+  diff: FrameDiff,
+  s: number,
+  len: number,
+  pad: number,
+  frames: number,
+): GradualKind | null {
+  const e = s + len;
+  const ends = diff(s, e);
+  if (ends < MIN_END_DIFF) return null;
+  if (diff(s - pad, s) <= PLATEAU * ends && diff(e, e + pad) <= PLATEAU * ends) return "steady";
+  if (s < len || e + len >= frames) return null;
+  return ends >= PEAK_RATIO * Math.max(diff(s - len, s), diff(e, e + len)) ? "peak" : null;
+}
+
+// First frame inside s..e that is at least as close to e as to s (e when none is).
+export function gradualMidpoint(diff: FrameDiff, s: number, e: number): number {
+  for (let f = s + 1; f < e; f++) {
+    const da = diff(f, s);
+    if (da / (da + diff(f, e)) >= 0.5) return f;
   }
-  return found.sort((a, b) => a - b);
+  return e;
 }
 
 // Animation beats (seconds): steps where blocks that held still for BEAT_HOLD_S start moving together,

@@ -32,7 +32,7 @@ import {
   type Swatch,
 } from "./reference";
 import { cameraMoves, fitSimilarity, parseTrf, type Step } from "./reference-camera";
-import { beatShotTiming, isBeatStep } from "./reference-motion";
+import { beatShotTiming, gradualMidpoint, gradualWindow, isBeatStep } from "./reference-motion";
 import { createElementTracker } from "./reference-elements";
 import { resolveTools, type Tools } from "./toolchain";
 
@@ -387,6 +387,38 @@ describe("gradual scene changes", () => {
       return withBar(t, (x, y) => wide(32 + (x - 32) / z, 32 + (y - 32) / z));
     });
     expect(findGradual(zoom, RATE, [])).toEqual([]);
+  });
+
+  test("a taken cut near a wipe hides it, leaving the dissolve", () => {
+    const gradual = findGradual(edit, RATE, [2, 4.5]);
+    expect(gradual).toHaveLength(1);
+    expect(Math.abs(gradual[0]! - 7.5)).toBeLessThan(0.3);
+  });
+
+  // Frame "values" on a line: the diff between two frames is how far apart their values are.
+  const lineDiff =
+    (values: number[]) =>
+    (x: number, y: number): number =>
+      Math.abs(values[x]! - values[y]!);
+
+  test("gradualWindow tells steady, peak and no change apart", () => {
+    const step = lineDiff([0, 0, 0, 0, 20, 40, 40, 40, 40]);
+    expect(gradualWindow(step, 3, 2, 1, 9)).toBe("steady");
+    expect(gradualWindow(lineDiff([0, 0, 0, 0, 5, 5, 5, 5, 5]), 3, 2, 1, 9)).toBeNull();
+    // Busy before and after, but the window's change is well over 1.5x theirs.
+    const busy = lineDiff([0, 19, 38, 57, 87, 117, 136, 155, 174]);
+    expect(gradualWindow(busy, 3, 2, 1, 9)).toBe("peak");
+    // Same busy change with no room for the comparison windows.
+    expect(gradualWindow(busy, 1, 2, 1, 9)).toBeNull();
+    expect(gradualWindow(busy, 3, 2, 1, 5)).toBeNull();
+    // Busy everywhere at a steady rate: no peak.
+    expect(gradualWindow(lineDiff([0, 10, 20, 30, 40, 50, 60, 70, 80]), 3, 2, 1, 9)).toBeNull();
+  });
+
+  test("gradualMidpoint finds the first frame nearer the end", () => {
+    expect(gradualMidpoint(lineDiff([0, 10, 30, 40, 40]), 0, 4)).toBe(2);
+    expect(gradualMidpoint(lineDiff([0, 20, 40]), 0, 2)).toBe(1);
+    expect(gradualMidpoint(lineDiff([0, 0, 0, 40]), 0, 3)).toBe(3);
   });
 });
 
