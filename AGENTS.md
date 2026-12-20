@@ -81,6 +81,7 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 - New dependencies need a timing that justifies them.
 - Every speed number comes from `/bench` (`bench run .gg/bench/<name>.json`; else `bun E:/Projects/benchmaxxxing/bin/bench.ts`). Quote its output as printed; never compute or round numbers yourself.
 - /bench measures time, CPU, peak memory, failure counts (`onFailure "count"`), `BENCH <name>=<n>` numbers and agent runs; use the measure that fits the criterion. Peak memory covers the whole process tree on Windows only; Linux reads the direct child, so a `bash -c` wrapper hides the real process.
+- Bench self-adjusts busy checks and time limits from `~/.gg/bench/learned.json`, and resumes a stopped run on the same config and code.
 - Configs live in `.gg/bench/`; dev-loop baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
 - Roadmap phases that touch a hot path (render, export, analysis, agent requests, dev loop) put a `/bench` run in doneWhen; results go in `docs/benchmarks/`.
 

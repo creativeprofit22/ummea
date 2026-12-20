@@ -9,7 +9,6 @@
   "minEffect": 0,
   "alpha": 0.001,
   "maxRuns": 30,
-  "timeoutFactor": 20,
   "seed": 1,
   "aaRepeats": 0,
   "onFailure": "count"

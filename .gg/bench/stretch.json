@@ -7,7 +7,5 @@
   "metric": "stretchMs",
   "direction": "lower",
   "maxRuns": 10,
-  "timeoutFactor": 20,
-  "seed": 1,
-  "busyCheck": "before"
+  "seed": 1
 }

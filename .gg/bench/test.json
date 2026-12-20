@@ -8,6 +8,5 @@
   "direction": "lower",
   "minEffect": 0.05,
   "maxRuns": 30,
-  "timeoutFactor": 20,
   "seed": 1
 }

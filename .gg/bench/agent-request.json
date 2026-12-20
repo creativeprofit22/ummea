@@ -7,6 +7,5 @@
   "metric": "agentRequestChars",
   "direction": "lower",
   "maxRuns": 10,
-  "timeoutFactor": 20,
   "seed": 1
 }

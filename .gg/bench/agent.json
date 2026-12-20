@@ -19,7 +19,5 @@
   "maxRuns": 10,
   "aaRepeats": 0,
   "onFailure": "count",
-  "busyCheck": "before",
-  "timeoutFactor": 20,
   "seed": 1
 }

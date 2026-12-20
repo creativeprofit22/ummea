@@ -8,7 +8,6 @@
   "direction": "lower",
   "minEffect": 0.05,
   "maxRuns": 15,
-  "timeoutFactor": 20,
   "seed": 1,
   "busyCheck": "before"
 }
