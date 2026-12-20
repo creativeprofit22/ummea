@@ -1,0 +1,183 @@
+// Shape morphing: both outlines resampled by arc length to one point count, aligned, then lerped.
+// Least-residual alignment idea from morphicons plan.ts alignPair (MIT, 8c3e3c7c); no code copied.
+import type { GraphicsLayer } from "./timeline";
+
+export type Pt = [number, number];
+type Geometry = Extract<GraphicsLayer, { kind: "shape" }>["geometry"];
+export type MorphGeometry = Exclude<Geometry, { type: "arc" }>;
+export type Outline = { points: Pt[]; closed: boolean };
+
+const ELLIPSE_POINTS = 128;
+const MIN_POINTS = 128;
+const MAX_POINTS = 2048;
+
+// Shape angles: 0 = 12 o'clock, clockwise; canvas angles start at 3 o'clock.
+export const toCanvasAngle = (deg: number) => ((deg - 90) * Math.PI) / 180;
+
+export function regularPolygonPoints(
+  g: Extract<Geometry, { type: "regularPolygon" }>,
+  width: number,
+  height: number,
+): Pt[] {
+  const cx = (g.centre[0] * width) / 1000;
+  const cy = (g.centre[1] * height) / 1000;
+  const r = (g.radius * height) / 1000;
+  return Array.from({ length: g.sides }, (_, i) => {
+    const a = toCanvasAngle((g.rotationDeg ?? 0) + (i * 360) / g.sides);
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+}
+
+export const pixelPoints = (points: readonly (readonly [number, number])[], w: number, h: number) =>
+  points.map(([x, y]) => [(x * w) / 1000, (y * h) / 1000] as Pt);
+
+// Pixel outline; an ellipse becomes a fixed polygon starting at 12 o'clock, clockwise, as drawn.
+export function outline(g: MorphGeometry, width: number, height: number): Outline {
+  if (g.type === "line") return { points: pixelPoints(g.points, width, height), closed: false };
+  if (g.type === "polygon") return { points: pixelPoints(g.points, width, height), closed: true };
+  if (g.type === "regularPolygon")
+    return { points: regularPolygonPoints(g, width, height), closed: true };
+  const cx = (g.centre[0] * width) / 1000;
+  const cy = (g.centre[1] * height) / 1000;
+  const rx = (g.rx * height) / 1000;
+  const ry = (g.ry * height) / 1000;
+  const points = Array.from({ length: ELLIPSE_POINTS }, (_, i): Pt => {
+    const a = toCanvasAngle((i * 360) / ELLIPSE_POINTS);
+    return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
+  });
+  return { points, closed: true };
+}
+
+// Points a resample keeps as vertices: closed shapes repeat their first point at the end.
+const vertexCount = (o: Outline) => o.points.length + (o.closed ? 1 : 0);
+
+// n points along the outline by arc length (n >= vertexCount). Every vertex is kept; each edge gets
+// extra points in proportion to its length (largest remainder, ties to the earlier edge).
+export function resample(points: readonly Pt[], closed: boolean, n: number): Pt[] {
+  const path = closed ? [...points, points[0]!] : [...points];
+  const edges = path.length - 1;
+  const extra = n - path.length;
+  if (extra < 0) throw new Error(`resample needs at least ${path.length} points, got ${n}`);
+  const lengths = Array.from({ length: edges }, (_, i) =>
+    Math.hypot(path[i + 1]![0] - path[i]![0], path[i + 1]![1] - path[i]![1]),
+  );
+  const total = lengths.reduce((s, l) => s + l, 0);
+  const share = lengths.map((l) => (total > 0 ? (l / total) * extra : extra / edges));
+  const counts = share.map(Math.floor);
+  let left = extra - counts.reduce((s, c) => s + c, 0);
+  const order = share
+    .map((s, i) => ({ r: s - Math.floor(s), i }))
+    .sort((a, b) => b.r - a.r || a.i - b.i);
+  for (let k = 0; left > 0; k++, left--) counts[order[k]!.i]!++;
+  const out: Pt[] = [];
+  for (let i = 0; i < edges; i++) {
+    const [x0, y0] = path[i]!;
+    const [x1, y1] = path[i + 1]!;
+    out.push([x0, y0]);
+    const c = counts[i]!;
+    for (let j = 1; j <= c; j++) {
+      const f = j / (c + 1);
+      out.push([x0 + (x1 - x0) * f, y0 + (y1 - y0) * f]);
+    }
+  }
+  out.push([...path[edges]!] as Pt);
+  return out;
+}
+
+// Sum of squared distances between matching points.
+export function residual(a: readonly Pt[], b: readonly Pt[]): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) {
+    const dx = a[i]![0] - b[i]![0];
+    const dy = a[i]![1] - b[i]![1];
+    sum += dx * dx + dy * dy;
+  }
+  return sum;
+}
+
+// Index of point i once `points` (n long; closed: last equals first) starts at `shift` and walks
+// forward or backward.
+function walkIndex(n: number, closed: boolean, shift: number, reverse: boolean, i: number) {
+  if (!closed) return reverse ? n - 1 - i : i;
+  const m = n - 1;
+  return (((shift + (reverse ? -i : i)) % m) + m) % m;
+}
+
+function walk(points: readonly Pt[], closed: boolean, shift: number, reverse: boolean): Pt[] {
+  return points.map((_, i) => {
+    const p = points[walkIndex(points.length, closed, shift, reverse, i)]!;
+    return [p[0], p[1]] as Pt;
+  });
+}
+
+export type Alignment = { a: Pt[]; b: Pt[]; shift: number; reverse: boolean };
+
+// Matches two equal-length resampled outlines with the least residual. Shifts and flips the closed
+// side (b when both are closed); two open lines only try both directions. Ties: lowest shift, forward.
+export function alignPair(
+  a: readonly Pt[],
+  aClosed: boolean,
+  b: readonly Pt[],
+  bClosed: boolean,
+): Alignment {
+  const moveA = aClosed && !bClosed;
+  const [source, target, closed] = moveA ? [a, b, aClosed] : [b, a, bClosed];
+  const shifts = closed ? source.length - 1 : 1;
+  let best = { shift: 0, reverse: false, cost: Infinity };
+  for (let shift = 0; shift < shifts; shift++)
+    for (const reverse of [false, true]) {
+      let cost = 0;
+      for (let i = 0; i < target.length && cost < best.cost; i++) {
+        const p = source[walkIndex(source.length, closed, shift, reverse, i)]!;
+        const dx = target[i]![0] - p[0];
+        const dy = target[i]![1] - p[1];
+        cost += dx * dx + dy * dy;
+      }
+      if (cost < best.cost) best = { shift, reverse, cost };
+    }
+  const walked = walk(source, closed, best.shift, best.reverse);
+  const { shift, reverse } = best;
+  return moveA
+    ? { a: walked, b: [...b], shift, reverse }
+    : { a: [...a], b: walked, shift, reverse };
+}
+
+const cache = new Map<string, { a: Pt[]; b: Pt[]; closed: boolean }>();
+const CACHE_LIMIT = 64;
+
+function alignedPair(from: MorphGeometry, to: MorphGeometry, width: number, height: number) {
+  const key = JSON.stringify([from, to, width, height]);
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const a = outline(from, width, height);
+  const b = outline(to, width, height);
+  const n = Math.min(MAX_POINTS, Math.max(vertexCount(a), vertexCount(b), MIN_POINTS));
+  const aligned = alignPair(
+    resample(a.points, a.closed, n),
+    a.closed,
+    resample(b.points, b.closed, n),
+    b.closed,
+  );
+  const pair = { a: aligned.a, b: aligned.b, closed: a.closed && b.closed };
+  if (cache.size >= CACHE_LIMIT) cache.clear();
+  cache.set(key, pair);
+  return pair;
+}
+
+// The outline `t` (0..1000) of the way from `from` to `to`. Closed only when both shapes are;
+// closed results repeat their first point at the end.
+export function morphPoints(
+  from: MorphGeometry,
+  to: MorphGeometry,
+  t: number,
+  width: number,
+  height: number,
+): Outline {
+  const { a, b, closed } = alignedPair(from, to, width, height);
+  const f = Math.min(1000, Math.max(0, t)) / 1000;
+  const points = a.map(([x0, y0], i): Pt => {
+    const [x1, y1] = b[i]!;
+    return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
+  });
+  return { points, closed };
+}

@@ -116,9 +116,10 @@ function drawLayer(
   palette: Palette,
   relFrame: number,
   lottie: LottieDrawer | undefined,
+  morph: number,
 ): void {
   if (layer.kind === "shape") {
-    drawShape(ctx, layer, width, height, draw, palette);
+    drawShape(ctx, layer, width, height, draw, palette, morph);
     return;
   }
   const box = layerBox(layer, width, height);
@@ -213,6 +214,7 @@ export function drawGraphicsItems(
       drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
     else if (clipToMask(ctx, item, t, width, height)) {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
+      const morph = Math.min(1000, Math.max(0, t.morphPermille ?? 0));
       const relFrame = frame === undefined ? 0 : frame - item.range.in.value;
       const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
       let shapeIndex = 0;
@@ -221,7 +223,20 @@ export function drawGraphicsItems(
           layer.kind === "shape"
             ? strokeDraw(draw, shapeIndex++, shapeCount, item.drawStaggerPermille)
             : draw;
-        drawLayer(ctx, layer, width, height, font, type, layout, own, palette, relFrame, lottie);
+        drawLayer(
+          ctx,
+          layer,
+          width,
+          height,
+          font,
+          type,
+          layout,
+          own,
+          palette,
+          relFrame,
+          lottie,
+          morph,
+        );
       }
     }
     ctx.restore();

@@ -1257,8 +1257,9 @@ describe("video tools", () => {
     // italic and outline (31,459 measured), to 32,500 for GFX-3's layer rotation and shadow (32,206
     // measured), to 33,000 for GFX-4's shape masks and wipes (32,672 measured), to 33,500 for FX-1's
     // lottie layers (33,060 measured), to 34,500 for LOOK-16's compare_reference (34,010 measured),
-    // to 35,500 for LOOK-19's trace_shape (35,060 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(35_500);
+    // to 35,500 for LOOK-19's trace_shape (35,060 measured), to 36,500 for GFX-7's shape morphTo
+    // (36,051 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(36_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

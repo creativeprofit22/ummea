@@ -125,6 +125,14 @@ function checkVisualKeyframes(
           "property",
         ]);
       }
+      if (key.property === "morphPermille") {
+        ctx.issue("Only graphics items can key morphPermille (shape morph)", [
+          ...itemPath,
+          "keyframes",
+          i,
+          "property",
+        ]);
+      }
       if (key.property === "maskScalePermille") {
         ctx.issue("Only graphics items can key maskScalePermille (shape mask)", [
           ...itemPath,

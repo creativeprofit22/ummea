@@ -548,6 +548,18 @@ describe("keyframes", () => {
     });
     expect(projectSchema.safeParse(onGraphics).success).toBe(true);
   });
+
+  test("rejects morphPermille keys on video items, not graphics", () => {
+    const morph = [{ property: "morphPermille", frame: 0, value: 500 }];
+    const message = "Only graphics items can key morphPermille (shape morph)";
+    const onVideo = mutate((p) => (p.sequences[0].tracks[0].items[0].keyframes = morph));
+    expect(issues(onVideo)).toEqual([{ path: [...media, 0, "keyframes", 0, "property"], message }]);
+    const onGraphics = mutate((p) => {
+      const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+      p.sequences[0].tracks[track].items[0].keyframes = morph;
+    });
+    expect(projectSchema.safeParse(onGraphics).success).toBe(true);
+  });
 });
 
 describe("sequenceEndFrame", () => {
@@ -950,6 +962,26 @@ describe("graphics shape layers", () => {
       ],
     };
     expect(projectSchema.safeParse(withShape(far)).success).toBe(false);
+  });
+
+  test("a shape can morph to any geometry but an arc, and an arc can't morph", () => {
+    const hexagon = { type: "regularPolygon", centre: [500, 500], radius: 200, sides: 6 };
+    const arc = { type: "arc", centre: [500, 500], radius: 100, startDeg: 0, endDeg: 90 };
+    const morphing = (geometry: Loose, morphTo: Loose) =>
+      mutate((p) => {
+        const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+        p.sequences[0].tracks[track].items[0].layers.push({
+          kind: "shape",
+          geometry,
+          morphTo,
+          stroke: "#ffffff",
+          strokeWidthPermille: 2,
+        });
+      });
+    const ellipse = { type: "ellipse", centre: [500, 500], rx: 100, ry: 50 };
+    expect(projectSchema.safeParse(morphing(ellipse, hexagon)).success).toBe(true);
+    expect(projectSchema.safeParse(morphing(arc, hexagon)).success).toBe(false);
+    expect(projectSchema.safeParse(morphing(hexagon, arc)).success).toBe(false);
   });
 });
 

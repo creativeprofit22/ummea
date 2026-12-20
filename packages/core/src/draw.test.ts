@@ -727,6 +727,66 @@ describe("shape layers", () => {
   });
 });
 
+describe("shape morph", () => {
+  const S = 200;
+  // Square 40..160 px; circle radius 60 px about the centre, inside it.
+  const morph: GraphicsItem = {
+    ...item,
+    layers: [
+      {
+        kind: "shape",
+        geometry: {
+          type: "polygon",
+          points: [
+            [200, 200],
+            [800, 200],
+            [800, 800],
+            [200, 800],
+          ],
+        },
+        morphTo: { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 },
+        stroke: "#ffffff",
+        strokeWidthPermille: 1,
+        fill: "#ffffff",
+      },
+    ],
+    keyframes: [
+      { property: "morphPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "morphPermille", frame: 10, value: 1_000 },
+    ],
+  };
+  const alphaAt = (frame: number, x: number, y: number) =>
+    pixel(renderAt([morph], frame, S, S), x, y, S)[3]!;
+
+  test("square to circle: the corner fills at 0, empties by 1000, and 500 lies between", () => {
+    // (45, 45) sits in the square's corner; (52, 52) is outside the circle but inside the halfway shape.
+    expect(alphaAt(0, 45, 45)).toBe(255);
+    expect(alphaAt(0, 52, 52)).toBe(255);
+    expect(alphaAt(5, 45, 45)).toBe(0);
+    expect(alphaAt(5, 52, 52)).toBe(255);
+    expect(alphaAt(10, 45, 45)).toBe(0);
+    expect(alphaAt(10, 52, 52)).toBe(0);
+    expect(alphaAt(10, 100, 100)).toBe(255);
+  });
+
+  test("the ends draw the true shapes and two runs are byte-identical", () => {
+    const plain = (layer: Record<string, unknown>) =>
+      renderAt(
+        [{ ...morph, keyframes: undefined, layers: [layer as GraphicsItem["layers"][0]] }],
+        0,
+        S,
+        S,
+      );
+    const { morphTo, ...start } = morph.layers[0] as Extract<
+      GraphicsItem["layers"][0],
+      { kind: "shape" }
+    >;
+    expect(renderAt([morph], 0, S, S)).toEqual(plain(start));
+    expect(renderAt([morph], 10, S, S)).toEqual(plain({ ...start, geometry: morphTo }));
+    expect(renderAt([morph], 5, S, S)).toEqual(renderAt([morph], 5, S, S));
+  });
+});
+
 describe("palette colours on graphics layers", () => {
   const named: GraphicsItem = {
     ...item,

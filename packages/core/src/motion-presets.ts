@@ -245,7 +245,12 @@ function restAt(item: PictureItem, offset: number): Transform {
 // there; only graphics items have strokes to draw on.
 function keyRenders(item: PictureItem, k: Keyframe): boolean {
   if (item.kind === "graphics") return true;
-  if (k.property === "drawPermille" || k.property === "maskScalePermille") return false;
+  if (
+    k.property === "drawPermille" ||
+    k.property === "maskScalePermille" ||
+    k.property === "morphPermille"
+  )
+    return false;
   return item.kind === "caption" || k.property !== "opacityPermille";
 }
 

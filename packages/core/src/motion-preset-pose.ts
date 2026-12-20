@@ -147,7 +147,8 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
   const keys: Keyframe[] = [];
   for (const property of TRANSFORM_PROPERTIES) {
     const rest = o.rest[property] ?? IDENTITY_TRANSFORM[property];
-    if (samples.every((s) => s.t[property] === rest)) continue;
+    // Poses leave some properties (morphPermille) unset: those stay at rest, unkeyed.
+    if (samples.every((s) => (s.t[property] ?? rest) === rest)) continue;
     const own = samples.map((s): Keyframe => ({
       property,
       frame: s.frame,

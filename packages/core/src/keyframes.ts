@@ -18,6 +18,7 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   opacityPermille: 1000,
   drawPermille: 1000,
   maskScalePermille: 1000,
+  morphPermille: 0,
 };
 
 // Shared by the sampler, keyframeRuns and keyframeExpression so preview and export move the same.

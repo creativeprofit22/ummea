@@ -41,6 +41,8 @@ export const transformSchema = z
     drawPermille: int.min(0).max(1_000).optional(),
     // Size of the graphics item's mask about its centre; absent = full size, 0 = nothing shown.
     maskScalePermille: int.min(0).max(100_000).optional(),
+    // How far each shape layer has turned into its morphTo; absent = 0, the start shape.
+    morphPermille: int.min(0).max(1_000).optional(),
   })
   .strict();
 
@@ -53,6 +55,7 @@ export const TRANSFORM_PROPERTIES = [
   "opacityPermille",
   "drawPermille",
   "maskScalePermille",
+  "morphPermille",
 ] as const satisfies readonly (keyof Transform)[];
 
 // frame is an offset from the item start in sequence frames; easing eases into the next key.
@@ -204,6 +207,13 @@ export const shapeGeometrySchema = z.discriminatedUnion("type", [
   ellipseGeometry,
   arcGeometry,
 ]);
+// Shapes a shape layer can morph into: any geometry but an arc.
+const morphGeometrySchema = z.discriminatedUnion("type", [
+  lineGeometry,
+  polygonGeometry,
+  regularPolygonGeometry,
+  ellipseGeometry,
+]);
 // Closed shapes only: a mask needs an inside.
 const maskGeometrySchema = z.discriminatedUnion("type", [
   polygonGeometry,
@@ -274,8 +284,13 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       join: z.enum(["miter", "round", "bevel"]).optional(),
       fill: colorSchema.optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
+      // The shape this layer turns into as the item's morphPermille goes 0 to 1000.
+      morphTo: morphGeometrySchema.optional(),
     })
-    .strict(),
+    .strict()
+    .refine((l) => l.morphTo === undefined || l.geometry.type !== "arc", {
+      message: "an arc shape can't morph; use a line, polygon or ellipse",
+    }),
   z
     .object({
       kind: z.literal("lottie"),

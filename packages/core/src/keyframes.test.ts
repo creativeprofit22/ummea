@@ -107,6 +107,22 @@ test("drawPermille keys interpolate; an unkeyed base without it stays without it
   expect("drawPermille" in fadeOnly).toBe(false);
 });
 
+test("morphPermille keys interpolate and default to the start shape", () => {
+  const range = { in: t(0) };
+  const keyframes: Keyframe[] = [
+    { property: "morphPermille", frame: 0, value: 0, easing: "linear" },
+    { property: "morphPermille", frame: 10, value: 1_000 },
+  ];
+  expect(IDENTITY_TRANSFORM.morphPermille).toBe(0);
+  const base = { ...IDENTITY_TRANSFORM };
+  delete (base as { morphPermille?: number }).morphPermille;
+  expect(transformAt({ range, transform: base, keyframes }, 5).morphPermille).toBe(500);
+  expect(transformAt({ range, transform: base, keyframes }, 20).morphPermille).toBe(1_000);
+  expect("morphPermille" in transformAt({ range, transform: base, keyframes: fade() }, 15)).toBe(
+    false,
+  );
+});
+
 test("maskScalePermille keys interpolate and default to full size", () => {
   const range = { in: t(0) };
   const keyframes: Keyframe[] = [

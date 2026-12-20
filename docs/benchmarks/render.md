@@ -1555,3 +1555,34 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 9 runs re-done because the machine was busy.
 ```
+
+## GFX-7: shape morph
+
+Shape layers gained `morphTo` and items `morphPermille` (even bench scenes' ellipse now morphs into a square over the scene). `bench run .gg/bench/render-graphics.json`:
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast is 52–66% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 75 s | 🟢 **52–66% lower** (2.1–2.9x faster) |
+| graphics-70-items-60s-1920x1080 | 75 s | 🟢 **60% lower** (2.5x faster) (reference 189 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 190 s | 76 s |
+| CPU time | 301 s | 188 s |
+| Peak memory | 1,942 MB | 1,767 MB |
+
+Stopped after 10 of 10 runs.
+15 runs re-done because the machine was busy.
+```

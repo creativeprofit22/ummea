@@ -1,6 +1,13 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
 import type { Canvas2D } from "./draw";
+import {
+  morphPoints,
+  pixelPoints,
+  regularPolygonPoints,
+  toCanvasAngle,
+  type Outline,
+} from "./shape-morph";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
 
@@ -18,28 +25,40 @@ export function layerBox(layer: BoxLayer, width: number, height: number): Box {
   };
 }
 
-// Shape angles: 0 = 12 o'clock, clockwise; canvas angles start at 3 o'clock.
-const toCanvasAngle = (deg: number) => ((deg - 90) * Math.PI) / 180;
-
-function regularPolygonPoints(
-  g: Extract<ShapeLayer["geometry"], { type: "regularPolygon" }>,
+// The in-between outline while the item's morph (0..1000) is strictly between the two shapes;
+// at either end the true geometry draws, so both ends match exactly.
+function morphOutline(
+  layer: ShapeLayer,
+  morph: number,
   width: number,
   height: number,
-): [number, number][] {
-  const cx = (g.centre[0] * width) / 1000;
-  const cy = (g.centre[1] * height) / 1000;
-  const r = (g.radius * height) / 1000;
-  return Array.from({ length: g.sides }, (_, i) => {
-    const a = toCanvasAngle((g.rotationDeg ?? 0) + (i * 360) / g.sides);
-    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-  });
+): Outline | undefined {
+  const g = layer.geometry;
+  if (!layer.morphTo || g.type === "arc" || morph <= 0 || morph >= 1000) return undefined;
+  return morphPoints(g, layer.morphTo, morph, width, height);
 }
 
-const pixelPoints = (points: readonly (readonly [number, number])[], w: number, h: number) =>
-  points.map(([x, y]) => [(x * w) / 1000, (y * h) / 1000] as [number, number]);
+const shownGeometry = (layer: ShapeLayer, morph: number): ShapeLayer["geometry"] =>
+  layer.morphTo && morph >= 1000 ? layer.morphTo : layer.geometry;
 
-function shapePath(ctx: Canvas2D, g: ShapeLayer["geometry"], width: number, height: number) {
+function shapePath(
+  ctx: Canvas2D,
+  g: ShapeLayer["geometry"] | Outline,
+  width: number,
+  height: number,
+) {
   ctx.beginPath();
+  if (!("type" in g)) {
+    // Closed outlines repeat their first point; closePath draws that last edge with a proper join.
+    const end = g.closed ? g.points.length - 1 : g.points.length;
+    for (let i = 0; i < end; i++) {
+      const [x, y] = g.points[i]!;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    if (g.closed) ctx.closePath();
+    return;
+  }
   if (g.type === "ellipse" || g.type === "arc") {
     const cx = (g.centre[0] * width) / 1000;
     const cy = (g.centre[1] * height) / 1000;
@@ -195,6 +214,7 @@ export function strokeDraw(
 }
 
 // draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
+// morph (0..1000) is how far the layer has turned into its morphTo.
 export function drawShape(
   ctx: Canvas2D,
   layer: ShapeLayer,
@@ -202,18 +222,21 @@ export function drawShape(
   height: number,
   draw: number,
   palette: Palette,
+  morph = 0,
 ): void {
   const px = (permille: number) => (permille * height) / 1000;
+  const between = morphOutline(layer, morph, width, height);
+  const geometry = shownGeometry(layer, morph);
   ctx.save();
   if (layer.rotationMilliDegrees) {
-    const b = layerBounds(layer, width, height);
+    const b = layerBounds(layer, width, height, morph);
     const cx = b.x + b.width / 2;
     const cy = b.y + b.height / 2;
     ctx.translate(cx, cy);
     ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
     ctx.translate(-cx, -cy);
   }
-  shapePath(ctx, layer.geometry, width, height);
+  shapePath(ctx, between ?? geometry, width, height);
   if (layer.fill) {
     ctx.fillStyle = captionColour(layer.fill, palette);
     ctx.fill();
@@ -225,7 +248,12 @@ export function drawShape(
     ctx.lineCap = layer.cap ?? "butt";
     ctx.lineJoin = layer.join ?? "miter";
     const dash = layer.dashPermille?.map(px);
-    const total = draw < 1000 ? shapeLength(layer.geometry, width, height) : 0;
+    const total =
+      draw >= 1000
+        ? 0
+        : between
+          ? pathLength(between.points, false)
+          : shapeLength(geometry, width, height);
     if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
     else if (dash) ctx.setLineDash(dash);
     ctx.stroke();
@@ -238,15 +266,21 @@ export function layerBounds(
   layer: GraphicsLayer,
   width: number,
   height: number,
+  morph = 0,
 ): { x: number; y: number; width: number; height: number } {
   if (layer.kind !== "shape") {
     const b = layerBox(layer, width, height);
     return { x: b.x, y: b.y, width: b.w, height: b.h };
   }
-  const g = layer.geometry;
+  const g = shownGeometry(layer, morph);
+  const between = morphOutline(layer, morph, width, height);
   const half = (layer.strokeWidthPermille * height) / 2000;
   let l: number, t: number, r: number, b: number;
-  if (g.type === "ellipse" || g.type === "arc") {
+  if (between) {
+    const xs = between.points.map((p) => p[0]);
+    const ys = between.points.map((p) => p[1]);
+    [l, t, r, b] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  } else if (g.type === "ellipse" || g.type === "arc") {
     const cx = (g.centre[0] * width) / 1000;
     const cy = (g.centre[1] * height) / 1000;
     const rx = ((g.type === "ellipse" ? g.rx : g.radius) * height) / 1000;

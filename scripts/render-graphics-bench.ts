@@ -171,6 +171,16 @@ function scene(s: number): GraphicsItem[] {
         {
           kind: "shape",
           geometry: { type: "ellipse", centre: [800, 250], rx: 40, ry: 40 },
+          // The same size square, so the bench covers the morph path.
+          morphTo: {
+            type: "polygon",
+            points: [
+              [778, 210],
+              [822, 210],
+              [822, 290],
+              [778, 290],
+            ],
+          },
           stroke: "#ffffff",
           strokeWidthPermille: 4,
           fill: colour,
@@ -179,6 +189,8 @@ function scene(s: number): GraphicsItem[] {
       keyframes: [
         { property: "rotationMilliDegrees", frame: 0, value: 0, easing: "linear" },
         { property: "rotationMilliDegrees", frame: SCENE - 1, value: 360_000 },
+        { property: "morphPermille", frame: 0, value: 0, easing: "easeInOut" },
+        { property: "morphPermille", frame: SCENE - 1, value: 1_000 },
       ],
     });
   return items;
