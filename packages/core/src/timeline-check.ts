@@ -1,3 +1,4 @@
+import { IDENTITY_TRANSFORM } from "./keyframes";
 import { EASING_HELP, easingSpec } from "./motion";
 import type { Sequence, Track } from "./timeline";
 import {
@@ -101,6 +102,21 @@ function checkMediaSource(item: VideoItem | AudioItem, itemPath: Path, ctx: Item
   }
 }
 
+// Renderers for video and image ignore these, so a fixed non-identity value would vanish silently.
+function checkFixedTransform(item: VideoItem | ImageItem, itemPath: Path, issue: Report): void {
+  for (const key of Object.keys(GRAPHICS_ONLY_PROPERTIES)) {
+    if (!isGraphicsOnly(key)) continue;
+    const value = item.transform[key];
+    if (value !== undefined && value !== IDENTITY_TRANSFORM[key]) {
+      issue(`Only graphics items can use ${key} (${GRAPHICS_ONLY_PROPERTIES[key]})`, [
+        ...itemPath,
+        "transform",
+        key,
+      ]);
+    }
+  }
+}
+
 function checkVisualKeyframes(
   item: VideoItem | ImageItem | CaptionItem | GraphicsItem,
   itemPath: Path,
@@ -151,6 +167,7 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
   switch (item.kind) {
     case "video":
       checkMediaSource(item, itemPath, ctx);
+      checkFixedTransform(item, itemPath, ctx.issue);
       checkVisualKeyframes(item, itemPath, ctx);
       break;
     case "audio":
@@ -160,6 +177,7 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
       }
       break;
     case "image":
+      checkFixedTransform(item, itemPath, ctx.issue);
       checkVisualKeyframes(item, itemPath, ctx);
       checkAsset("image", item.assetId, [...itemPath, "assetId"], ctx);
       break;

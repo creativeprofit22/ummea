@@ -573,6 +573,29 @@ describe("keyframes", () => {
     expect(projectSchema.safeParse(onGraphics).success).toBe(true);
   });
 
+  test("rejects a fixed 3D turn on video items; identity values pass", () => {
+    const turned = mutate((p) => {
+      const item = p.sequences[0].tracks[0].items[0];
+      item.transform = { ...item.transform, rotationYMilliDegrees: 30_000 };
+    });
+    expect(issues(turned)).toEqual([
+      {
+        path: [...media, 0, "transform", "rotationYMilliDegrees"],
+        message: "Only graphics items can use rotationYMilliDegrees (3D turn)",
+      },
+    ]);
+    const flat = mutate((p) => {
+      const item = p.sequences[0].tracks[0].items[0];
+      item.transform = {
+        ...item.transform,
+        rotationYMilliDegrees: 0,
+        drawPermille: 1_000,
+        morphPermille: 0,
+      };
+    });
+    expect(projectSchema.safeParse(flat).success).toBe(true);
+  });
+
   test("shape layers take z points and an eye distance; z points can't morph", () => {
     const square = {
       type: "polygon",
