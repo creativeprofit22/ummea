@@ -19,78 +19,118 @@ export function traceField(
 ): TraceLoop[] {
   const W = w + 2;
   const H = h + 2;
-  const v = new Float32Array(W * H).fill(1);
+  const g: Contours = {
+    W,
+    v: padField(field, w, h),
+    next: new Int32Array(W * H * 2).fill(-1),
+    px: new Float64Array(W * H * 2),
+    py: new Float64Array(W * H * 2),
+  };
+  for (let cy = 0; cy < H - 1; cy++) for (let cx = 0; cx < W - 1; cx++) linkCell(g, cy * W + cx);
+  return collectLoops(g, tolerancePx);
+}
+
+// Padded field v (width W), and per edge its crossing point and the edge the outline goes to next.
+// Edge ids: 2*sample for the edge to its right, 2*sample+1 for the edge below it.
+type Contours = {
+  W: number;
+  v: Float32Array;
+  next: Int32Array;
+  px: Float64Array;
+  py: Float64Array;
+};
+
+// Saddle pairs, indexed by whether corner 1's side differs from the cell-centre mean's.
+const SADDLE_PAIRS: readonly (readonly [number, number])[][] = [
+  [
+    [3, 0],
+    [1, 2],
+  ],
+  [
+    [0, 1],
+    [2, 3],
+  ],
+];
+
+function padField(field: Float32Array, w: number, h: number): Float32Array {
+  const W = w + 2;
+  const v = new Float32Array(W * (h + 2)).fill(1);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) v[(y + 1) * W + x + 1] = field[y * w + x]!;
-  const next = new Int32Array(W * H * 2).fill(-1);
-  const px = new Float64Array(W * H * 2);
-  const py = new Float64Array(W * H * 2);
-  const inside = (i: number) => v[i]! < 0;
-  // Edge ids: 2*sample for the edge to its right, 2*sample+1 for the edge below it.
-  const cross = (a: number, b: number, id: number) => {
-    const t = Math.min(1 - T_EDGE, Math.max(T_EDGE, v[a]! / (v[a]! - v[b]!)));
-    const ax = (a % W) - 0.5;
-    const ay = Math.floor(a / W) - 0.5;
-    px[id] = ax + t * ((b % W) - 0.5 - ax);
-    py[id] = ay + t * (Math.floor(b / W) - 0.5 - ay);
-  };
-  for (let cy = 0; cy < H - 1; cy++) {
-    for (let cx = 0; cx < W - 1; cx++) {
-      const c = [cy * W + cx, cy * W + cx + 1, (cy + 1) * W + cx + 1, (cy + 1) * W + cx];
-      const ins = c.map(inside);
-      if (ins.every((b) => b === ins[0])) continue;
-      // Edge k joins corner k and corner k+1: top, right, bottom, left.
-      const edges = [2 * c[0]!, 2 * c[1]! + 1, 2 * c[3]!, 2 * c[0]! + 1];
-      const crossing: number[] = [];
-      for (let k = 0; k < 4; k++) {
-        if (ins[k] === ins[(k + 1) % 4]) continue;
-        cross(c[k]!, c[(k + 1) % 4]!, edges[k]!);
-        crossing.push(k);
-      }
-      let pairs: [number, number][];
-      if (crossing.length === 2) pairs = [[crossing[0]!, crossing[1]!]];
-      else {
-        // Saddle: the cell-centre mean decides whether the inside corners connect.
-        const centreIn = (v[c[0]!]! + v[c[1]!]! + v[c[2]!]! + v[c[3]!]!) / 4 < 0;
-        pairs =
-          ins[1] !== centreIn
-            ? [
-                [0, 1],
-                [2, 3],
-              ]
-            : [
-                [3, 0],
-                [1, 2],
-              ];
-      }
-      for (const [ka, kb] of pairs) {
-        const a = edges[ka]!;
-        const b = edges[kb]!;
-        // Orient so the inside lies to the right of a -> b (y down).
-        const corner = ins[ka] ? c[ka]! : c[(ka + 1) % 4]!;
-        const qx = (corner % W) - 0.5 - px[a]!;
-        const qy = Math.floor(corner / W) - 0.5 - py[a]!;
-        const turn = (px[b]! - px[a]!) * qy - (py[b]! - py[a]!) * qx;
-        if (turn > 0) next[a] = b;
-        else next[b] = a;
-      }
-    }
+  return v;
+}
+
+function setCrossing({ W, v, px, py }: Contours, a: number, b: number, id: number): void {
+  const t = Math.min(1 - T_EDGE, Math.max(T_EDGE, v[a]! / (v[a]! - v[b]!)));
+  const ax = (a % W) - 0.5;
+  const ay = Math.floor(a / W) - 0.5;
+  px[id] = ax + t * ((b % W) - 0.5 - ax);
+  py[id] = ay + t * (Math.floor(b / W) - 0.5 - ay);
+}
+
+// One marching-squares cell with top-left sample i: links its outline segments into g.next.
+function linkCell(g: Contours, i: number): void {
+  const { W, v } = g;
+  const c = [i, i + 1, i + W + 1, i + W];
+  const ins = c.map((k) => v[k]! < 0);
+  if (ins.every((b) => b === ins[0])) return;
+  // Edge k joins corner k and corner k+1: top, right, bottom, left.
+  const edges = [2 * c[0]!, 2 * c[1]! + 1, 2 * c[3]!, 2 * c[0]! + 1];
+  const crossing: number[] = [];
+  for (let k = 0; k < 4; k++) {
+    if (ins[k] === ins[(k + 1) % 4]) continue;
+    setCrossing(g, c[k]!, c[(k + 1) % 4]!, edges[k]!);
+    crossing.push(k);
   }
+  for (const [ka, kb] of cellPairs(v, c, ins, crossing)) {
+    const corner = ins[ka] ? c[ka]! : c[(ka + 1) % 4]!;
+    linkSegment(g, edges[ka]!, edges[kb]!, corner);
+  }
+}
+
+function cellPairs(
+  v: Float32Array,
+  c: readonly number[],
+  ins: readonly boolean[],
+  crossing: readonly number[],
+): readonly (readonly [number, number])[] {
+  if (crossing.length === 2) return [[crossing[0]!, crossing[1]!]];
+  // Saddle: the cell-centre mean decides whether the inside corners connect.
+  const centreIn = (v[c[0]!]! + v[c[1]!]! + v[c[2]!]! + v[c[3]!]!) / 4 < 0;
+  return SADDLE_PAIRS[Number(ins[1] !== centreIn)]!;
+}
+
+// Orient segment a-b so the inside corner lies to the right of a -> b (y down).
+function linkSegment({ W, next, px, py }: Contours, a: number, b: number, corner: number): void {
+  const qx = (corner % W) - 0.5 - px[a]!;
+  const qy = Math.floor(corner / W) - 0.5 - py[a]!;
+  const turn = (px[b]! - px[a]!) * qy - (py[b]! - py[a]!) * qx;
+  if (turn > 0) next[a] = b;
+  else next[b] = a;
+}
+
+function collectLoops(g: Contours, tolerancePx: number): TraceLoop[] {
   const loops: TraceLoop[] = [];
-  for (let start = 0; start < next.length; start++) {
-    if (next[start] === -1) continue;
-    const raw: Point[] = [];
-    for (let e = start; next[e] !== -1;) {
-      raw.push([px[e]!, py[e]!]);
-      const n = next[e]!;
-      next[e] = -1;
-      e = n;
-    }
+  for (let start = 0; start < g.next.length; start++) {
+    if (g.next[start] === -1) continue;
+    const raw = followLoop(g, start);
     const area = signedArea(raw);
     const points = simplifyClosed(raw, tolerancePx);
     if (points.length >= 3) loops.push({ points, area, hole: area < 0 });
   }
   return loops.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
+}
+
+// Walks one loop from start, clearing its links so it is collected once.
+function followLoop({ next, px, py }: Contours, start: number): Point[] {
+  const raw: Point[] = [];
+  for (let e = start; next[e] !== -1;) {
+    raw.push([px[e]!, py[e]!]);
+    const n = next[e]!;
+    next[e] = -1;
+    e = n;
+  }
+  return raw;
 }
 
 export function traceMask(

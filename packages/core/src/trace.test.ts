@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { shapeGeometrySchema } from "./timeline-items";
-import { maskScore, rasterPolygon, toPermillePoints, traceMask, type Point } from "./trace";
+import {
+  maskScore,
+  rasterPolygon,
+  toPermillePoints,
+  traceField,
+  traceMask,
+  type Point,
+} from "./trace";
 
 const SIDE = 200;
 const frame = { width: SIDE, height: SIDE };
@@ -77,5 +84,25 @@ test("maskScore counts overlap", () => {
     iou: 1 / 3,
     recall: 0.5,
     precision: 0.5,
+  });
+});
+
+describe("traceField", () => {
+  test("a raw field crosses at the subpixel zero", () => {
+    // Inside where sample x < 1.25; samples sit at pixel centres, so the right side is x = 1.75.
+    const field = Float32Array.from({ length: 4 * 4 }, (_, i) => (i % 4) - 1.25);
+    const [loop] = traceField(field, 4, 4);
+    expect(Math.max(...loop!.points.map(([x]) => x))).toBeCloseTo(1.75, 5);
+    expect(loop!.hole).toBe(false);
+  });
+
+  test.each([
+    ["a negative centre joins the inside corners", [-1, 0.5, 0.5, -1], 1],
+    ["a positive centre keeps the inside corners apart", [-0.5, 1, 1, -0.5], 2],
+  ] as const)("saddle: %s", (_, values, loopCount) => {
+    // Diagonal 2x2 saddle; tolerance 0 keeps every point.
+    const loops = traceField(Float32Array.from(values), 2, 2, { tolerancePx: 0 });
+    expect(loops).toHaveLength(loopCount);
+    expect(loops.every((l) => !l.hole && l.area > 0)).toBe(true);
   });
 });
