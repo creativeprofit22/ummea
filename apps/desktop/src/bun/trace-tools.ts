@@ -69,7 +69,7 @@ function colourField(rgb: Uint8Array, target: Lab, tolerance: number): Float32Ar
   return field;
 }
 
-export async function traceShape(options: {
+type TraceOptions = {
   ffmpeg: string;
   path: string;
   size: { width: number; height: number };
@@ -82,19 +82,29 @@ export async function traceShape(options: {
   run?: Runner;
   log?: Log;
   signal?: AbortSignal;
-}): Promise<TraceResult> {
-  const { ffmpeg, path, size, seconds, colour, palette, tmpDir, signal, log } = options;
-  const tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
-  const run = options.run ?? runFfmpeg;
+};
+type Size = TraceOptions["size"];
+type Loop = ReturnType<typeof traceField>[number];
+
+function resolveColour(colour: string, palette: Palette) {
   const hex = captionColour(colour, palette);
-  const rgbTarget = hex && hexRgb(hex);
-  if (!rgbTarget)
+  const rgb = hex && hexRgb(hex);
+  if (!rgb)
     throw new Error(`Unknown colour ${colour}. Pass #rrggbb or a palette name from the style.`);
-  const region = clampRegion(options.region, size.width, size.height);
-  if (!region)
-    throw new Error(
-      `region starts outside the frame (${size.width}x${size.height}). Pick x < ${size.width} and y < ${size.height}.`,
-    );
+  return { hex: hex!, rgb };
+}
+
+function resolveRegion(region: Region, size: Size): Region {
+  const clamped = clampRegion(region, size.width, size.height);
+  if (clamped) return clamped;
+  throw new Error(
+    `region starts outside the frame (${size.width}x${size.height}). Pick x < ${size.width} and y < ${size.height}.`,
+  );
+}
+
+async function grabFrame(options: TraceOptions, region: Region): Promise<Uint8Array> {
+  const { ffmpeg, path, seconds, tmpDir, signal, log } = options;
+  const run = options.run ?? runFfmpeg;
   const { x, y, width: w, height: h } = region;
   mkdirSync(tmpDir, { recursive: true });
   const dir = mkdtempSync(join(tmpDir, "trace-"));
@@ -125,17 +135,29 @@ export async function traceShape(options: {
   }
   if (rgb.length !== w * h * 3)
     throw new Error(`No frame at ${round2(seconds)} s. Pick a time inside the media.`);
+  return rgb;
+}
 
-  const field = colourField(rgb, rgbToLab(...rgbTarget), tolerance);
-  const loops = traceField(field, w, h);
-  const outer = loops.filter((l) => !l.hole && l.area >= MIN_AREA_PX).slice(0, MAX_SHAPES);
+function pickLoops(loops: Loop[], colour: string, tolerance: number) {
+  const big = loops.filter((l) => !l.hole && l.area >= MIN_AREA_PX);
+  const outer = big.slice(0, MAX_SHAPES);
   if (outer.length === 0)
     throw new Error(
       `No ${colour} shape in the region. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).`,
     );
   const holes = loops.filter((l) => l.hole && -l.area >= MIN_AREA_PX).length;
-  const extra = loops.filter((l) => !l.hole && l.area >= MIN_AREA_PX).length - outer.length;
+  return { outer, holes, extra: big.length - outer.length };
+}
 
+function isSmall(points: readonly Point[]): boolean {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < SMALL_PX;
+}
+
+// Redraws the traced polygons onto a region-sized canvas; returns its pixels for scoring.
+function redraw(outer: Loop[], hex: string, size: Size, region: Region, palette: Palette) {
+  const { x, y, width: w, height: h } = region;
   const shapes: TraceResult["shapes"] = [];
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext("2d");
@@ -144,10 +166,7 @@ export async function traceShape(options: {
   for (const loop of outer) {
     const points = toPermillePoints(loop.points, size, [x, y]);
     if (points.length < 3) continue;
-    const xs = loop.points.map((p) => p[0]);
-    const ys = loop.points.map((p) => p[1]);
-    if (Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < SMALL_PX)
-      small++;
+    if (isSmall(loop.points)) small++;
     const geometry = { type: "polygon" as const, points };
     const layer: ShapeLayer = {
       kind: "shape",
@@ -159,14 +178,22 @@ export async function traceShape(options: {
     drawShape(ctx, layer, size.width, size.height, 0, palette);
     shapes.push({ geometry, points: points.length });
   }
-  const alpha = ctx.getImageData(0, 0, w, h).data;
-  const test = new Uint8Array(w * h);
-  const truth = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) {
+  return { shapes, small, alpha: ctx.getImageData(0, 0, w, h).data };
+}
+
+function score(alpha: Uint8ClampedArray, field: Float32Array, n: number) {
+  const test = new Uint8Array(n);
+  const truth = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
     test[i] = alpha[i * 4 + 3]! >= 128 ? 1 : 0;
     truth[i] = field[i]! < 0 ? 1 : 0;
   }
-  const score = maskScore(truth, test);
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const s = maskScore(truth, test);
+  return { iou: r3(s.iou), recall: r3(s.recall), precision: r3(s.precision) };
+}
+
+export function traceNotes(holes: number, extra: number, small: number): string[] {
   const notes: string[] = [];
   if (holes)
     notes.push(
@@ -175,14 +202,20 @@ export async function traceShape(options: {
   if (extra > 0) notes.push(`${extra} smaller shapes left out (largest ${MAX_SHAPES} kept).`);
   if (small)
     notes.push(`${small} shape(s) under ${SMALL_PX} px: permille rounding costs some IoU there.`);
-  const r3 = (n: number) => Math.round(n * 1000) / 1000;
-  return {
-    shapes,
-    iou: r3(score.iou),
-    recall: r3(score.recall),
-    precision: r3(score.precision),
-    notes,
-  };
+  return notes;
+}
+
+export async function traceShape(options: TraceOptions): Promise<TraceResult> {
+  const { size, colour, palette } = options;
+  const tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
+  const target = resolveColour(colour, palette);
+  const region = resolveRegion(options.region, size);
+  const rgb = await grabFrame(options, region);
+  const field = colourField(rgb, rgbToLab(...target.rgb), tolerance);
+  const { width: w, height: h } = region;
+  const { outer, holes, extra } = pickLoops(traceField(field, w, h), colour, tolerance);
+  const { shapes, small, alpha } = redraw(outer, target.hex, size, region, palette);
+  return { shapes, ...score(alpha, field, w * h), notes: traceNotes(holes, extra, small) };
 }
 
 export interface TraceShapeDeps {
