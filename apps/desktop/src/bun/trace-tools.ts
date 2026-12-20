@@ -102,7 +102,7 @@ function resolveRegion(region: Region, size: Size): Region {
   );
 }
 
-async function grabFrame(options: TraceOptions, region: Region): Promise<Uint8Array> {
+async function readCropPixels(options: TraceOptions, region: Region): Promise<Uint8Array> {
   const { ffmpeg, path, seconds, tmpDir, signal, log } = options;
   const run = options.run ?? runFfmpeg;
   const { x, y, width: w, height: h } = region;
@@ -210,7 +210,7 @@ export async function traceShape(options: TraceOptions): Promise<TraceResult> {
   const tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
   const target = resolveColour(colour, palette);
   const region = resolveRegion(options.region, size);
-  const rgb = await grabFrame(options, region);
+  const rgb = await readCropPixels(options, region);
   const field = colourField(rgb, rgbToLab(...target.rgb), tolerance);
   const { width: w, height: h } = region;
   const { outer, holes, extra } = pickLoops(traceField(field, w, h), colour, tolerance);
