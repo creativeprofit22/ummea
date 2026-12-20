@@ -772,6 +772,52 @@ describe("video tools", () => {
     expect(missing.content).toContain("Check the ids in read_project");
     expect((await call("undo", { steps: 1 })).content).toStartWith("Undid 1 step.");
     expect((item() as { keyframes?: unknown[] }).keyframes ?? []).toEqual([]);
+    const noDraw = await call("motion_preset", { sequenceId: SEQ, itemId: id(30), stagger: 500 });
+    expect(noDraw.content).toContain("set entrance or exit to drawOn");
+    const line = {
+      type: "line",
+      points: [
+        [100, 500],
+        [900, 500],
+      ],
+    };
+    await call("edit_timeline", {
+      commands: [
+        {
+          type: "addTrack",
+          sequenceId: SEQ,
+          index: 0,
+          track: { id: id(23), kind: "graphics", items: [] },
+        },
+        {
+          type: "addItem",
+          sequenceId: SEQ,
+          trackId: id(23),
+          index: 0,
+          item: {
+            id: id(33),
+            kind: "graphics",
+            range: { in: t(0), out: t(30) },
+            transform,
+            layers: [{ kind: "shape", geometry: line, stroke: "#ffffff", strokeWidthPermille: 10 }],
+          },
+        },
+      ],
+    });
+    const graphic = () =>
+      journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items[0] as Record<string, unknown>;
+    const staggered = await call("motion_preset", {
+      sequenceId: SEQ,
+      itemId: id(33),
+      entrance: "drawOn",
+      exit: "none",
+      stagger: 600,
+    });
+    expect(staggered.content).toStartWith("Done.");
+    expect(graphic().drawStaggerPermille).toBe(600);
+    expect((await call("undo", { steps: 1 })).content).toStartWith("Undid 1 step.");
+    expect(graphic().drawStaggerPermille).toBeUndefined();
+    expect(graphic().keyframes ?? []).toEqual([]);
     journal.close();
   });
 

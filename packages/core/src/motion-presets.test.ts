@@ -583,6 +583,38 @@ describe("drawOn", () => {
     ).toThrow("drawOn draws shape strokes; this item has none");
   });
 
+  test("stagger sets drawStaggerPermille in the same undo step", () => {
+    const p = project([lineItem()]);
+    const options = { entrance: "drawOn", exit: "none", stagger: 600 } as const;
+    const { project: next, inverse } = applyCommands(
+      p,
+      motionPresetCommands(p.sequences[0]!, id(40), options, style),
+    );
+    const at = (q: Project) => q.sequences[0]!.tracks[0]!.items[0] as Record<string, unknown>;
+    expect(at(next).drawStaggerPermille).toBe(600);
+    expect(keysOf(next).some((k) => k.property === "drawPermille")).toBe(true);
+    const undone = applyCommands(next, inverse).project;
+    expect(undone).toEqual(p);
+    expect("drawStaggerPermille" in at(undone)).toBe(false);
+    // The same value again adds no command for it.
+    const again = motionPresetCommands(next.sequences[0]!, id(40), options, style);
+    expect(again.some((c) => c.type === "setProperty" && c.key === "drawStaggerPermille")).toBe(
+      false,
+    );
+  });
+
+  test("stagger without drawOn fails loudly, naming the fix", () => {
+    const p = project([lineItem()]);
+    expect(() =>
+      motionPresetCommands(
+        p.sequences[0]!,
+        id(40),
+        { entrance: "pop", exit: "none", stagger: 500 },
+        style,
+      ),
+    ).toThrow("stagger applies to drawOn; set entrance or exit to drawOn.");
+  });
+
   test("drawOn from the style default is skipped on a video item", () => {
     const p = project([clip(90)], "video");
     const drawStyle = {

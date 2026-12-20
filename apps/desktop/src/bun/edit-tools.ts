@@ -68,12 +68,19 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
       itemId: uuid,
       entrance: motionChoice,
       exit: motionChoice,
+      stagger: z
+        .int()
+        .min(0)
+        .max(1000)
+        .describe("drawOn: next stroke starts once the last drew this permille")
+        .optional(),
     }),
-    toCommands: ({ sequenceId, itemId, entrance, exit }, project) => {
+    toCommands: ({ sequenceId, itemId, entrance, exit, stagger }, project) => {
       const sequence = resolveSequence(project, sequenceId);
       if (!sequence.tracks.some((t) => t.items.some((i) => i.id === itemId)))
         throw new Error(notFound("item", `${itemId} in sequence ${sequenceId}`));
-      return motionPresetCommands(sequence, itemId, { entrance, exit }, styleOf(project));
+      const choice = { entrance, exit, stagger };
+      return motionPresetCommands(sequence, itemId, choice, styleOf(project));
     },
   });
 

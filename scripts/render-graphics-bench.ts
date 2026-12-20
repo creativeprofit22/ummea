@@ -135,7 +135,26 @@ function scene(s: number): GraphicsItem[] {
           strokeWidthPermille: 8,
           cap: "round",
         },
+        // Odd scenes draw a second line after the first (GFX-6 stagger).
+        ...(s % 2 === 1
+          ? [
+              {
+                kind: "shape" as const,
+                geometry: {
+                  type: "line" as const,
+                  points: [
+                    [100, 820],
+                    [900, 820],
+                  ] as [number, number][],
+                },
+                stroke: colour,
+                strokeWidthPermille: 8,
+                cap: "round" as const,
+              },
+            ]
+          : []),
       ],
+      ...(s % 2 === 1 ? { drawStaggerPermille: 600 } : {}),
       keyframes: [
         { property: "drawPermille", frame: 5, value: 0, easing: "easeInOut" },
         { property: "drawPermille", frame: 30, value: 1_000 },

@@ -179,6 +179,21 @@ export function trimDash(visible: number, total: number, own?: readonly number[]
 }
 
 // Stroke width and dashes scale with frame height only, so shapes stay crisp at any output size.
+// Stroke `index` of `count`'s own progress (0..1000) when the item is `draw` drawn: each window is
+// L = 1000 / (1 + (count - 1) * s) long and starts at index * s * L, with s = stagger / 1000.
+export function strokeDraw(
+  draw: number,
+  index: number,
+  count: number,
+  staggerPermille: number | undefined,
+): number {
+  if (!staggerPermille || count <= 1) return draw;
+  const s = staggerPermille / 1000;
+  // (draw - start) / L * 1000, multiplied out to avoid rounding at the window edges.
+  const progress = draw * (1 + (count - 1) * s) - index * staggerPermille;
+  return progress <= 0 ? 0 : progress >= 1000 ? 1000 : progress;
+}
+
 // draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
 export function drawShape(
   ctx: Canvas2D,

@@ -7,6 +7,7 @@ import {
   type LottieDrawer,
   type OverlayItem,
 } from "./index";
+import { strokeDraw } from "./draw-shape";
 import { timelineItemSchema } from "./timeline";
 import type { CaptionItem, GraphicsItem } from "./timeline";
 
@@ -603,6 +604,62 @@ describe("shape layers", () => {
       const px = render(S, S, [drawn(bar({ dashPermille: [100, 100] }), 500)]);
       for (const x of [30, 70]) expect(alpha(px, x, 100)).toBe(255);
       for (const x of [50, 90, 110, 150]) expect(alpha(px, x, 100)).toBe(0);
+    });
+
+    // Three 4 px lines from x 20 to 180 along y 60, 100 and 140.
+    const stack = (drawStaggerPermille?: number): GraphicsItem => ({
+      ...item,
+      ...(drawStaggerPermille === undefined ? {} : { drawStaggerPermille }),
+      layers: [300, 500, 700].map((y) => ({
+        kind: "shape" as const,
+        geometry: {
+          type: "line" as const,
+          points: [
+            [100, y],
+            [900, y],
+          ] as [number, number][],
+        },
+        stroke: "#ffffff",
+        strokeWidthPermille: 20,
+      })),
+    });
+    const pixels = (items: GraphicsItem[]) => {
+      const canvas = createCanvas(S, S);
+      drawGraphicsFrame(canvas.getContext("2d"), items, S, S);
+      return Buffer.from(canvas.data());
+    };
+
+    test("staggered lines draw in turn: first full, second half, third hidden", () => {
+      const px = render(S, S, [drawn(stack(1000), 500)]);
+      for (const x of [22, 100, 178]) expect(alpha(px, x, 60)).toBe(255);
+      for (const x of [22, 60, 98]) expect(alpha(px, x, 100)).toBe(255);
+      for (const x of [102, 140, 178]) expect(alpha(px, x, 100)).toBe(0);
+      for (const x of [22, 100, 178]) expect(alpha(px, x, 140)).toBe(0);
+    });
+
+    test("stagger 0 or absent matches the unstaggered render byte for byte", () => {
+      for (const draw of [0, 350, 500, 1000]) {
+        const base = pixels([drawn(stack(), draw)]);
+        expect(base.some((b) => b !== 0)).toBe(draw > 0);
+        expect(pixels([drawn(stack(0), draw)]).equals(base)).toBe(true);
+      }
+    });
+
+    test("strokeDraw windows: hidden before, full after, overlap at half stagger", () => {
+      expect(strokeDraw(420, 1, 3, undefined)).toBe(420);
+      expect(strokeDraw(420, 1, 3, 0)).toBe(420);
+      expect(strokeDraw(420, 0, 1, 1000)).toBe(420);
+      // s = 1: windows [0, 333.3], [333.3, 666.7], [666.7, 1000].
+      expect(strokeDraw(0, 0, 3, 1000)).toBe(0);
+      expect(strokeDraw(1000 / 3, 1, 3, 1000)).toBe(0);
+      expect(strokeDraw(1000, 2, 3, 1000)).toBe(1000);
+      expect(strokeDraw(1000 / 3, 0, 3, 1000)).toBe(1000);
+      // s = 0.5: L = 666.7, the second window starts at 333.3, when the first is half drawn.
+      expect(strokeDraw(1000 / 3, 0, 2, 500)).toBe(500);
+      expect(strokeDraw(1000 / 3, 1, 2, 500)).toBe(0);
+      expect(strokeDraw(500, 0, 2, 500)).toBe(750);
+      expect(strokeDraw(500, 1, 2, 500)).toBe(250);
+      expect(strokeDraw(1000, 1, 2, 500)).toBe(1000);
     });
   });
   describe("rotation", () => {

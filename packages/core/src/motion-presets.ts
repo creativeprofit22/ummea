@@ -118,6 +118,8 @@ const PICTURE_KINDS: ReadonlySet<TimelineItem["kind"]> = new Set([
 type PresetChoices = {
   entrance?: MotionPresetChoice | undefined;
   exit?: MotionPresetChoice | undefined;
+  // drawOn only: sets the item's drawStaggerPermille.
+  stagger?: number | undefined;
 };
 
 function findPictureItem(sequence: Sequence, itemId: string): PictureItem {
@@ -269,6 +271,23 @@ export function motionPresetCommands(
   const length = item.range.out.value - item.range.in.value;
   const windows = presetWindows(entrance, exit, sequence.rate, length);
   const commands = wipeCommands(item, entrance, exit, windows, box, frame);
+  if (choice.stagger !== undefined) {
+    if (entrance !== "drawOn" && exit !== "drawOn") {
+      throw new CommandError(
+        "invalid_command",
+        "stagger applies to drawOn; set entrance or exit to drawOn.",
+      );
+    }
+    if (item.kind === "graphics" && item.drawStaggerPermille !== choice.stagger) {
+      commands.push({
+        type: "setProperty",
+        target: "item",
+        id: item.id,
+        key: "drawStaggerPermille",
+        value: choice.stagger,
+      });
+    }
+  }
   const base = { box, frame, rate: sequence.rate, length };
   const presetKeys = (name: MotionPresetChoice, offset: number, direction: "in" | "out") =>
     name === "none"

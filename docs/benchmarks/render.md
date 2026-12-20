@@ -1524,3 +1524,34 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 2 runs re-done because the machine was busy.
 ```
+
+## GFX-6: strokes one after another
+
+Graphics items gained `drawStaggerPermille` (odd bench scenes now draw a second line after the first, stagger 600). `bench run .gg/bench/render-graphics.json`:
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast is 57–66% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 67 s | 🟢 **57–66% lower** (2.4–3x faster) |
+| graphics-70-items-60s-1920x1080 | 67 s | 🟢 **62% lower** (2.7x faster) (reference 177 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 178 s | 67 s |
+| CPU time | 279 s | 172 s |
+| Peak memory | 1,951 MB | 1,746 MB |
+
+Stopped after 10 of 10 runs.
+9 runs re-done because the machine was busy.
+```

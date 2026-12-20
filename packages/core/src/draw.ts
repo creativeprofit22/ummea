@@ -1,7 +1,7 @@
 // Draws graphics and caption items onto any Canvas 2D context, at whatever size the canvas is.
 import { captionColour, type CaptionLook } from "./caption-style";
 import { drawCaption } from "./draw-caption";
-import { clipToMask, drawShape, layerBox, type Box, type BoxLayer } from "./draw-shape";
+import { clipToMask, drawShape, layerBox, strokeDraw, type Box, type BoxLayer } from "./draw-shape";
 import { drawText, needsSave } from "./draw-text";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
@@ -214,8 +214,15 @@ export function drawGraphicsItems(
     else if (clipToMask(ctx, item, t, width, height)) {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
       const relFrame = frame === undefined ? 0 : frame - item.range.in.value;
-      for (const layer of item.layers)
-        drawLayer(ctx, layer, width, height, font, type, layout, draw, palette, relFrame, lottie);
+      const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
+      let shapeIndex = 0;
+      for (const layer of item.layers) {
+        const own =
+          layer.kind === "shape"
+            ? strokeDraw(draw, shapeIndex++, shapeCount, item.drawStaggerPermille)
+            : draw;
+        drawLayer(ctx, layer, width, height, font, type, layout, own, palette, relFrame, lottie);
+      }
     }
     ctx.restore();
   }
