@@ -187,7 +187,7 @@ function simplifyOpen(points: readonly Point[], tol: number): Point[] {
 }
 
 // Closed RDP: split at two far-apart points so the result doesn't depend on where the loop starts.
-export function simplifyClosed(points: readonly Point[], tol: number): Point[] {
+function simplifyClosed(points: readonly Point[], tol: number): Point[] {
   if (points.length <= 3) return [...points];
   const farFrom = (p: Point) => {
     let best = 0;
