@@ -41,7 +41,7 @@ export const unit = (seed: number, index: number, salt: number) =>
 
 const SALT = { life: 1, at: 2, speed: 3, dir: 4, colour: 5, angle: 6, spin: 7, alt: 8 } as const;
 
-export const longestLifeSeconds = (l: { lifetimeMs: number; lifetimeSpreadPermille?: number }) =>
+const longestLifeSeconds = (l: { lifetimeMs: number; lifetimeSpreadPermille?: number }) =>
   (l.lifetimeMs * (1 + (l.lifetimeSpreadPermille ?? 0) / 1000)) / 1000;
 
 export const liveParticleMax = (l: {
