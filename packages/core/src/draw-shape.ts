@@ -263,6 +263,89 @@ export function shapePoints3d(
   return { points, closed };
 }
 
+type ScreenPath = { points: [number, number][]; closed: boolean };
+
+// The layer's outline in screen space, or undefined when the camera can't show it.
+function projectShape(
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  morph: number,
+  view: View,
+): ScreenPath | undefined {
+  const { points, closed } = shapePoints3d(layer, width, height, morph);
+  const screen = project(points, view);
+  return screen && { points: screen, closed };
+}
+
+// Traces an already-projected outline; returns its stroke length.
+function traceScreenPath(ctx: Canvas2D, path: ScreenPath): () => number {
+  ctx.beginPath();
+  path.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  if (path.closed) ctx.closePath();
+  return () => pathLength(path.points, path.closed);
+}
+
+function rotateAboutCentre(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  morph: number,
+) {
+  if (!layer.rotationMilliDegrees) return;
+  const b = layerBounds(layer, width, height, morph);
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  ctx.translate(cx, cy);
+  ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
+  ctx.translate(-cx, -cy);
+}
+
+// Rotates and traces the flat (2D) shape, mid-morph or not; returns its stroke length.
+function traceFlatShape(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  morph: number,
+): () => number {
+  const between = morphOutline(layer, morph, width, height);
+  const geometry = shownGeometry(layer, morph);
+  rotateAboutCentre(ctx, layer, width, height, morph);
+  shapePath(ctx, between ?? geometry, width, height);
+  if (between) return () => pathLength(between.points, false);
+  return () => shapeLength(geometry, width, height);
+}
+
+function fillShape(ctx: Canvas2D, layer: ShapeLayer, palette: Palette) {
+  if (!layer.fill) return;
+  ctx.fillStyle = captionColour(layer.fill, palette);
+  ctx.fill();
+}
+
+function strokeShape(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  height: number,
+  draw: number,
+  palette: Palette,
+  length: () => number,
+) {
+  // Nothing drawn means no stroke at all: round caps would otherwise leave a dot.
+  if (!(draw > 0)) return;
+  const px = (permille: number) => (permille * height) / 1000;
+  ctx.strokeStyle = captionColour(layer.stroke, palette);
+  ctx.lineWidth = px(layer.strokeWidthPermille);
+  ctx.lineCap = layer.cap ?? "butt";
+  ctx.lineJoin = layer.join ?? "miter";
+  const dash = layer.dashPermille?.map(px);
+  const total = draw >= 1000 ? 0 : length();
+  if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
+  else if (dash) ctx.setLineDash(dash);
+  ctx.stroke();
+}
+
 // draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
 // morph (0..1000) is how far the layer has turned into its morphTo; view turns it in 3D.
 export function drawShape(
@@ -275,53 +358,14 @@ export function drawShape(
   morph = 0,
   view?: View,
 ): void {
-  const px = (permille: number) => (permille * height) / 1000;
-  let projected: { points: [number, number][]; closed: boolean } | undefined;
-  if (view) {
-    const { points, closed } = shapePoints3d(layer, width, height, morph);
-    const screen = project(points, view);
-    if (!screen) return;
-    projected = { points: screen, closed };
-  }
-  const between = projected ? undefined : morphOutline(layer, morph, width, height);
-  const geometry = shownGeometry(layer, morph);
+  const projected = view && projectShape(layer, width, height, morph, view);
+  if (view && !projected) return;
   ctx.save();
-  if (projected) {
-    ctx.beginPath();
-    projected.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-    if (projected.closed) ctx.closePath();
-  } else if (layer.rotationMilliDegrees) {
-    const b = layerBounds(layer, width, height, morph);
-    const cx = b.x + b.width / 2;
-    const cy = b.y + b.height / 2;
-    ctx.translate(cx, cy);
-    ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
-    ctx.translate(-cx, -cy);
-  }
-  if (!projected) shapePath(ctx, between ?? geometry, width, height);
-  if (layer.fill) {
-    ctx.fillStyle = captionColour(layer.fill, palette);
-    ctx.fill();
-  }
-  // Nothing drawn means no stroke at all: round caps would otherwise leave a dot.
-  if (draw > 0) {
-    ctx.strokeStyle = captionColour(layer.stroke, palette);
-    ctx.lineWidth = px(layer.strokeWidthPermille);
-    ctx.lineCap = layer.cap ?? "butt";
-    ctx.lineJoin = layer.join ?? "miter";
-    const dash = layer.dashPermille?.map(px);
-    const total =
-      draw >= 1000
-        ? 0
-        : projected
-          ? pathLength(projected.points, projected.closed)
-          : between
-            ? pathLength(between.points, false)
-            : shapeLength(geometry, width, height);
-    if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
-    else if (dash) ctx.setLineDash(dash);
-    ctx.stroke();
-  }
+  const length = projected
+    ? traceScreenPath(ctx, projected)
+    : traceFlatShape(ctx, layer, width, height, morph);
+  fillShape(ctx, layer, palette);
+  strokeShape(ctx, layer, height, draw, palette, length);
   ctx.restore();
 }
 

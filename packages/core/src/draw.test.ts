@@ -9,7 +9,7 @@ import {
   type OverlayItem,
   type ParticlesLayer,
 } from "./index";
-import { strokeDraw } from "./draw-shape";
+import { drawShape, strokeDraw } from "./draw-shape";
 import { timelineItemSchema } from "./timeline";
 import type { CaptionItem, GraphicsItem } from "./timeline";
 
@@ -1331,5 +1331,83 @@ describe("particle layers", () => {
     expect(live.length).toBeGreaterThan(groups.size * 2);
     expect(log.filter((l) => l === "fill(0)").length).toBe(groups.size);
     expect(log.filter((l) => l === "beginPath(0)").length).toBe(groups.size);
+  });
+});
+
+describe("drawShape call paths", () => {
+  type Shape = Extract<GraphicsItem["layers"][number], { kind: "shape" }>;
+  const base: Shape = {
+    kind: "shape",
+    geometry: {
+      type: "polygon",
+      points: [
+        [100, 100],
+        [900, 100],
+        [500, 900],
+      ],
+    },
+    stroke: "#ffffff",
+    strokeWidthPermille: 10,
+  };
+  const identity = { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], pivot: [100, 50, 0], distance: 500 };
+  function calls(extra: Partial<Shape>, draw: number, morph = 0, view?: object) {
+    const log: string[] = [];
+    const ctx = new Proxy(
+      {},
+      {
+        get:
+          (_t, k: string) =>
+          (...a: unknown[]) =>
+            log.push(`${k}(${a.join(",")})`),
+        set: (_t, k: string, v) => (log.push(`${k}=${v}`), true),
+      },
+    ) as Parameters<typeof drawShape>[0];
+    const palette = DEFAULT_STYLE_PRESET.colour.palette;
+    drawShape(ctx, { ...base, ...extra }, 200, 100, draw, palette, morph, view as never);
+    return log;
+  }
+  const names = (log: string[]) => log.map((l) => l.replace(/[(=].*/, ""));
+
+  test("a shape behind the camera draws nothing, not even a save", () => {
+    expect(calls({}, 1000, 0, { ...identity, distance: 0.5 })).toEqual([]);
+  });
+
+  test("a projected shape traces its screen points and skips the 2D rotation", () => {
+    const log = calls({ rotationMilliDegrees: 30_000 }, 500, 0, identity);
+    expect(names(log)).not.toContain("translate");
+    expect(names(log).slice(0, 3)).toEqual(["save", "beginPath", "moveTo"]);
+    expect(log.filter((l) => l.startsWith("setLineDash"))).toHaveLength(1);
+    expect(names(log).at(-1)).toBe("restore");
+  });
+
+  test("a rotated flat shape turns about its bounds centre before tracing", () => {
+    const n = names(calls({ rotationMilliDegrees: 90_000 }, 1000));
+    expect(n.slice(0, 5)).toEqual(["save", "translate", "rotate", "translate", "beginPath"]);
+  });
+
+  test("draw 0 (or NaN) fills but sets no stroke state", () => {
+    for (const draw of [0, NaN]) {
+      const n = names(calls({ fill: "#00ff00" }, draw));
+      expect(n).toContain("fill");
+      expect(n).not.toContain("stroke");
+      expect(n).not.toContain("lineWidth");
+    }
+  });
+
+  test("a fully drawn dashed stroke keeps its own dashes; a partial one trims them", () => {
+    const full = calls({ dashPermille: [100, 50] }, 1000);
+    expect(full).toContain("setLineDash(10,5)");
+    expect(full).toContain("lineCap=butt");
+    expect(full).toContain("lineJoin=miter");
+    const part = calls({ dashPermille: [100, 50], cap: "round", join: "bevel" }, 500);
+    expect(part.find((l) => l.startsWith("setLineDash"))).not.toBe("setLineDash(10,5)");
+    expect(part).toContain("lineCap=round");
+  });
+
+  test("mid-morph, a partial stroke trims to the in-between outline's length", () => {
+    const morphTo: Shape["geometry"] = { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 };
+    const dash = (m: number) => calls({ morphTo }, 500, m).find((l) => l.startsWith("setLineDash"));
+    expect(dash(500)).not.toBe(dash(0));
+    expect(dash(500)).not.toBe(dash(1000));
   });
 });
