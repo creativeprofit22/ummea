@@ -1493,3 +1493,34 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## GFX-5: shape layer rotation
+
+Shape layers gained `rotationMilliDegrees` (the fuzz fixtures now rotate half the shapes). `bench run .gg/bench/render-graphics.json`:
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast is 62–63% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 58 s | 🟢 **62–63% lower** (2.6–2.7x faster) |
+| graphics-70-items-60s-1920x1080 | 58 s | 🟢 **63% lower** (2.7x faster) (reference 155 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 156 s | 59 s |
+| CPU time | 257 s | 158 s |
+| Peak memory | 1,971 MB | 1,944 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```

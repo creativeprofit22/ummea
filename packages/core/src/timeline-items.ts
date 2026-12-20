@@ -164,7 +164,7 @@ const layerShadowSchema = z
     offsetYPermille: z.number().min(-500).max(500),
   })
   .strict();
-// Tilt about the layer box centre.
+// Tilt about the layer box centre, or a shape's bounding-box centre.
 const layerRotationSchema = int.min(-360_000).max(360_000);
 
 // Points are permille of frame width/height; lengths (radius, rx, ry) are permille of frame height.
@@ -273,6 +273,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       cap: z.enum(["butt", "round", "square"]).optional(),
       join: z.enum(["miter", "round", "bevel"]).optional(),
       fill: colorSchema.optional(),
+      rotationMilliDegrees: layerRotationSchema.optional(),
     })
     .strict(),
   z

@@ -31,7 +31,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 15;
+export const RENDER_RECIPE_VERSION = 16;
 
 export type RenderQuality = "draft" | "export";
 

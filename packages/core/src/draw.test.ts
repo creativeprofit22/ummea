@@ -605,6 +605,69 @@ describe("shape layers", () => {
       for (const x of [50, 90, 110, 150]) expect(alpha(px, x, 100)).toBe(0);
     });
   });
+  describe("rotation", () => {
+    const oval = (rotationMilliDegrees?: number) =>
+      shape({
+        geometry: { type: "ellipse", centre: [500, 500], rx: 400, ry: 100 },
+        stroke: "#ffffff",
+        strokeWidthPermille: 5,
+        fill: "#ff0000",
+        ...(rotationMilliDegrees === undefined ? {} : { rotationMilliDegrees }),
+      });
+    const pixels = (g: GraphicsItem) => {
+      const canvas = createCanvas(S, S);
+      drawGraphicsFrame(canvas.getContext("2d"), [g], S, S);
+      return canvas.data();
+    };
+
+    test("a 90 degree turn stands a wide ellipse upright about its centre", () => {
+      const flat = render(S, S, [oval()]);
+      expect(alpha(flat, 30, 100)).toBe(255);
+      expect(alpha(flat, 100, 30)).toBe(0);
+      const upright = render(S, S, [oval(90_000)]);
+      expect(alpha(upright, 100, 30)).toBe(255);
+      expect(alpha(upright, 30, 100)).toBe(0);
+    });
+
+    test("a 45 degree turn lays the long axis along the diagonal", () => {
+      const px = render(S, S, [oval(45_000)]);
+      expect(alpha(px, 150, 150)).toBe(255);
+      expect(alpha(px, 50, 50)).toBe(255);
+      expect(alpha(px, 150, 50)).toBe(0);
+      expect(alpha(px, 50, 150)).toBe(0);
+    });
+
+    test("zero rotation draws byte-identically to no rotation", () => {
+      expect(pixels(oval(0)).equals(pixels(oval()))).toBe(true);
+    });
+
+    test("a dashed, half-drawn stroke turns with the shape", () => {
+      // Turned 90 degrees, the path starts at 3 o'clock: 20 px dashes, half the 503 px circle drawn.
+      const g = ring({
+        strokeWidthPermille: 10,
+        dashPermille: [100, 100],
+        rotationMilliDegrees: 90_000,
+      });
+      const px = render(S, S, [{ ...g, transform: { ...g.transform, drawPermille: 500 } }]);
+      const at = (s: number) => {
+        const a = s / 80;
+        return [Math.floor(100 + 80 * Math.cos(a)), Math.floor(100 + 80 * Math.sin(a))] as const;
+      };
+      for (let k = 0; k < 6; k++) {
+        expect(alpha(px, ...at(40 * k + 10))).toBeGreaterThan(128);
+        expect(alpha(px, ...at(40 * k + 30))).toBe(0);
+      }
+      // The undrawn half (top) stays empty, even where a dash would fall.
+      for (let k = 7; k < 12; k++) expect(alpha(px, ...at(40 * k + 10))).toBe(0);
+    });
+
+    test("the schema accepts a tilt and rejects one past a full turn", () => {
+      const layer = oval(45_000).layers[0] as Shape;
+      expect(timelineItemSchema.safeParse(oval(45_000)).success).toBe(true);
+      const tooFar = { ...oval(), layers: [{ ...layer, rotationMilliDegrees: 400_000 }] };
+      expect(timelineItemSchema.safeParse(tooFar).success).toBe(false);
+    });
+  });
 });
 
 describe("palette colours on graphics layers", () => {

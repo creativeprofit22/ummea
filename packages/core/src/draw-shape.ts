@@ -190,6 +190,14 @@ export function drawShape(
 ): void {
   const px = (permille: number) => (permille * height) / 1000;
   ctx.save();
+  if (layer.rotationMilliDegrees) {
+    const b = layerBounds(layer, width, height);
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
+    ctx.translate(-cx, -cy);
+  }
   shapePath(ctx, layer.geometry, width, height);
   if (layer.fill) {
     ctx.fillStyle = captionColour(layer.fill, palette);
