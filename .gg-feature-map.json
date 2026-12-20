@@ -93,7 +93,8 @@
         "music-analysis",
         "final-export",
         "captions",
-        "reference-compare"
+        "reference-compare",
+        "shape-trace"
       ]
     },
     {
@@ -179,7 +180,7 @@
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, shapes, masks and Lottie animations on graphics layers and moves them with keyframes, easing, motion blur and named entrance, exit and wipe presets.",
+      "say": "Draws titles, shapes, masks, particles and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -190,6 +191,9 @@
         "packages/core/src/draw-shape.ts",
         "packages/core/src/draw-text.ts",
         "packages/core/src/draw-caption.ts",
+        "packages/core/src/shape-morph.ts",
+        "packages/core/src/project-3d.ts",
+        "packages/core/src/particles.ts",
         "packages/core/src/motion.fixtures.json",
         "apps/desktop/assets/fonts/"
       ],
@@ -321,6 +325,14 @@
       "say": "Compares a draft with a reference video shot by shot and notes where motion timing or energy differs, as advice only.",
       "files": ["apps/desktop/src/bun/reference-compare.ts", "scripts/compare-reference.ts"],
       "links": ["reference-look", "draft-renders", "agent-tools"]
+    },
+    {
+      "id": "shape-trace",
+      "name": "Shape Tracing",
+      "area": "Media & Render",
+      "say": "Traces a shape from a frame of your footage into an editable outline and scores how closely it matches, as advice only.",
+      "files": ["apps/desktop/src/bun/trace-tools.ts", "packages/core/src/trace.ts"],
+      "links": ["agent-tools", "motion-graphics", "reference-look", "frame-viewer"]
     },
     {
       "id": "music-ducking",
