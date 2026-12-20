@@ -1094,3 +1094,39 @@ describe("lottie layers", () => {
     ]);
   });
 });
+
+describe("particle layers", () => {
+  const particles = {
+    kind: "particles",
+    seed: 42,
+    source: { type: "line", from: [0, 200], to: [0, 800] },
+    ratePerSecond: 200,
+    lifetimeMs: 1_500,
+    speedPermille: 500,
+    directionDeg: 0,
+    spreadDeg: 25,
+    driftPermille: 0,
+    sizePermille: [5, 1],
+    opacityPermille: [0, 1_000, 0],
+    colors: ["#ff8a00", "accent"],
+    shape: "streak",
+  };
+  const withParticles = (over: object) =>
+    mutate((p) => p.sequences[0].tracks[4].items[0].layers.push({ ...particles, ...over }));
+
+  test("a particles layer parses", () => {
+    const parsed = projectSchema.parse(withParticles({}));
+    expect(parsed.sequences[0]!.tracks[4]!.items[0]).toMatchObject({
+      layers: [{}, {}, particles],
+    });
+  });
+
+  test("too many live particles is refused with the fix named", () => {
+    expect(issues(withParticles({ ratePerSecond: 2_000, lifetimeMs: 2_000 }))).toEqual([
+      {
+        path: ["sequences", 0, "tracks", 4, "items", 0, "layers", 2],
+        message: "over 3000 live particles; lower ratePerSecond or lifetimeMs",
+      },
+    ]);
+  });
+});

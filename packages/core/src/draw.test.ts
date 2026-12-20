@@ -5,7 +5,9 @@ import {
   drawGraphicsFrame,
   lottieFrame,
   type LottieDrawer,
+  particlesAt,
   type OverlayItem,
+  type ParticlesLayer,
 } from "./index";
 import { strokeDraw } from "./draw-shape";
 import { timelineItemSchema } from "./timeline";
@@ -1259,5 +1261,75 @@ describe("3D turns", () => {
     );
     expect(tilted.h).toBeLessThan(flat.h * 0.6);
     expect(Math.abs(tilted.w - flat.w)).toBeLessThanOrEqual(flat.w * 0.1);
+  });
+});
+
+describe("particle layers", () => {
+  const sparks: GraphicsItem = {
+    ...item,
+    range: { in: t(0), out: t(120) },
+    layers: [
+      {
+        kind: "particles",
+        seed: 11,
+        source: {
+          type: "area",
+          box: { xPermille: 0, yPermille: 300, widthPermille: 300, heightPermille: 400 },
+        },
+        ratePerSecond: 150,
+        lifetimeMs: 1_200,
+        lifetimeSpreadPermille: 300,
+        speedPermille: 400,
+        directionDeg: -10,
+        spreadDeg: 40,
+        sizePermille: [20, 6],
+        opacityPermille: [200, 1_000, 0],
+        colors: ["#ff8a00", "#ffd27a", "accent"],
+        shape: "shard",
+      },
+    ],
+  };
+  const frameAt = (items: GraphicsItem[], frame: number) => {
+    const canvas = createCanvas(160, 90);
+    drawGraphicsFrame(canvas.getContext("2d"), items, 160, 90, "Inter", frame);
+    return [...canvas.data()];
+  };
+  const withSeed = (seed: number): GraphicsItem => ({
+    ...sparks,
+    layers: sparks.layers.map((l) => (l.kind === "particles" ? { ...l, seed } : l)),
+  });
+
+  test("the layer parses, and the same frame draws pixel-identical", () => {
+    expect(timelineItemSchema.safeParse(sparks).success).toBe(true);
+    const a = frameAt([sparks], 45);
+    expect(a.some((v) => v !== 0)).toBe(true);
+    expect(frameAt([sparks], 45)).toEqual(a);
+    expect(frameAt([withSeed(12)], 45)).not.toEqual(a);
+    expect(frameAt([sparks], 46)).not.toEqual(a);
+  });
+
+  test("particles fill once per colour and opacity step", () => {
+    const log: string[] = [];
+    const state: Record<string, unknown> = {};
+    const ctx = new Proxy(state, {
+      get: (_t, key: string) =>
+        key in state ? state[key] : (...args: unknown[]) => log.push(`${key}(${args.length})`),
+      set(_t, key: string, value) {
+        state[key] = value;
+        log.push(`${key}=${value}`);
+        return true;
+      },
+    }) as unknown as Parameters<typeof drawGraphicsFrame>[0];
+    drawGraphicsFrame(ctx, [sparks], 160, 90, "Inter", 60);
+    const live = particlesAt(sparks.layers[0] as ParticlesLayer, 2, 160, 90);
+    const groups = new Set(
+      live.flatMap((p) => {
+        const step = Math.round(p.opacity * 32);
+        return step > 0 ? [`${p.colour}|${step}`] : [];
+      }),
+    );
+    expect(live.length).toBeGreaterThan(groups.size * 2);
+    expect(log.filter((l) => l === "fill(0)").length).toBe(groups.size);
+    expect(log.filter((l) => l === "beginPath(0)").length).toBe(groups.size);
   });
 });

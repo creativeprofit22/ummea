@@ -53,6 +53,8 @@ export {
   settingsSchema,
 } from "./media";
 export type { LottieDrawer, LottieLayer, OverlayItem } from "./draw";
+export type { Particle, ParticlesLayer } from "./particles";
+export { hash32, particlesAt, unit } from "./particles";
 export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";
 export type { CaptionLook } from "./caption-style";
 export { captionColour, captionStateKey } from "./caption-style";

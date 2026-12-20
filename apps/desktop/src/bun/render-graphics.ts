@@ -57,14 +57,17 @@ const LOTTIE_MAX_SIDE = 4096;
 const lottieLayers = (i: OverlayItem): LottieLayer[] =>
   i.kind === "graphics" ? i.layers.filter((l) => l.kind === "lottie") : [];
 
+const hasParticles = (i: OverlayItem) =>
+  i.kind === "graphics" && i.layers.some((l) => l.kind === "particles");
+
 const moving = (i: OverlayItem) =>
-  !!i.keyframes?.length || timedCaption(i) || lottieLayers(i).length > 0;
+  !!i.keyframes?.length || timedCaption(i) || lottieLayers(i).length > 0 || hasParticles(i);
 
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 type LottieAt = (layer: LottieLayer, relFrame: number) => number;
 
-// Equal keys draw equal pixels: keyed transforms, caption word state (highlight, eases) and
-// Lottie frames.
+// Equal keys draw equal pixels: keyed transforms, caption word state (highlight, eases), Lottie
+// frames and particle time (particles change every frame).
 const itemKey = (
   i: OverlayItem,
   frame: number,
@@ -77,6 +80,7 @@ const itemKey = (
   if (timedCaption(i))
     key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
   for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
+  if (hasParticles(i)) key += `*${frame - i.range.in.value}`;
   return key;
 };
 

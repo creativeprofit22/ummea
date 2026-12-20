@@ -166,7 +166,134 @@ export function fixture(seed: number, frames: number, count: number): OverlayIte
       ...blurSwitch,
     });
   }
+  // A particle emitter mid-stack: it changes every frame with no keyframes.
+  items.splice(Math.floor(count / 2), 0, {
+    id: id(99),
+    kind: "graphics",
+    range: { in: t(0), out: t(frames) },
+    transform: { ...IDENTITY, opacityPermille: 700 },
+    layers: [
+      {
+        ...EMBERS,
+        seed,
+        ratePerSecond: 90,
+        source: { type: "line", from: [100, 0], to: [100, 1_000] },
+        sizePermille: [60, 20],
+      },
+    ],
+  });
   return items;
+}
+
+const IDENTITY = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+type ParticlesLayer = Extract<
+  Extract<OverlayItem, { kind: "graphics" }>["layers"][number],
+  { kind: "particles" }
+>;
+
+// Embers blown in from the left edge, rising a little as they cool.
+const EMBERS: ParticlesLayer = {
+  kind: "particles",
+  seed: 1,
+  source: { type: "line", from: [-15, 400], to: [-15, 860] },
+  ratePerSecond: 240,
+  lifetimeMs: 1_800,
+  lifetimeSpreadPermille: 450,
+  speedPermille: 850,
+  speedSpreadPermille: 550,
+  directionDeg: -4,
+  spreadDeg: 34,
+  gravityPermille: -330,
+  sizePermille: [6, 1.5],
+  opacityPermille: [0, 1_000, 700, 0],
+  // Repeats weight the mix towards orange, with few white-hot ones.
+  colors: ["#ff7a1a", "#ff7a1a", "#e8401c", "#e8401c", "#ffb347", "#b8290f", "#fff1c1"],
+  shape: "streak",
+};
+
+// A left-to-right ember-and-dust sweep behind a wordmark, on a warm near-black ground.
+export function emberSweep(frames = 60, seed = 1): OverlayItem[] {
+  const range = { in: t(0), out: t(frames) };
+  return [
+    {
+      id: id(1),
+      kind: "graphics",
+      range,
+      transform: IDENTITY,
+      layers: [
+        {
+          kind: "rect",
+          box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+          color: "#120c0b",
+        },
+      ],
+    },
+    {
+      id: id(2),
+      kind: "graphics",
+      range,
+      transform: IDENTITY,
+      layers: [
+        {
+          kind: "particles",
+          seed: seed + 1,
+          source: {
+            type: "area",
+            box: { xPermille: -50, yPermille: 150, widthPermille: 1_100, heightPermille: 800 },
+          },
+          ratePerSecond: 70,
+          lifetimeMs: 3_000,
+          lifetimeSpreadPermille: 400,
+          speedPermille: 70,
+          speedSpreadPermille: 600,
+          directionDeg: -15,
+          spreadDeg: 120,
+          driftPermille: 30,
+          sizePermille: [3, 6],
+          opacityPermille: [0, 450, 0],
+          colors: ["#c9b9a6", "#8f8378"],
+          shape: "dot",
+        },
+        { ...EMBERS, seed },
+        // A few white-hot sparks, faster than the rest.
+        {
+          ...EMBERS,
+          seed: seed + 3,
+          ratePerSecond: 22,
+          lifetimeMs: 1_100,
+          speedPermille: 1_350,
+          spreadDeg: 18,
+          sizePermille: [8, 2],
+          colors: ["#fff6d8", "#ffd27a"],
+        },
+      ],
+    },
+    {
+      id: id(3),
+      kind: "graphics",
+      range,
+      transform: IDENTITY,
+      layers: [
+        {
+          kind: "text",
+          box: { xPermille: 100, yPermille: 400, widthPermille: 800, heightPermille: 200 },
+          text: "EMBERFALL",
+          color: "#fff7ea",
+          role: "display",
+          step: 6,
+          weight: 900,
+          align: "centre",
+        },
+      ],
+    },
+  ];
 }
 
 export async function framesOf(

@@ -1,7 +1,8 @@
-// Graphics-heavy export bench (RENDER-3): a 60 s 1920x1080 export of 90 graphics items in 20
+// Graphics-heavy export bench (RENDER-3): a 60 s 1920x1080 export of 95 graphics items in 20
 // three-second scenes over a backdrop video, most keyframed (sliding titles, draw-on lines,
-// orbiting dots, 3D-turning cubes and rings), with the style's motion blur on. --reference draws graphics on the plain path
-// (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
+// orbiting dots, 3D-turning cubes and rings; every 4th scene an ember emitter at 200/s for 1.5 s,
+// about 300 live particles), with the style's motion blur on. --reference draws graphics on the
+// plain path (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -276,6 +277,32 @@ function scene(s: number): GraphicsItem[] {
         ],
       },
     );
+  // Every 4th scene: embers streaming in from the left (FX-2), about 300 live particles.
+  if (s % 4 === 0)
+    items.push({
+      id: id(n + 6),
+      kind: "graphics",
+      range: range(at, at + SCENE),
+      transform,
+      layers: [
+        {
+          kind: "particles",
+          seed: s + 1,
+          source: { type: "line", from: [-15, 400], to: [-15, 860] },
+          ratePerSecond: 200,
+          lifetimeMs: 1_500,
+          speedPermille: 850,
+          speedSpreadPermille: 550,
+          directionDeg: -4,
+          spreadDeg: 34,
+          gravityPermille: -330,
+          sizePermille: [6, 1.5],
+          opacityPermille: [0, 1_000, 700, 0],
+          colors: ["#ff7a1a", "#e8401c", "#ffb347", "#fff1c1"],
+          shape: "streak",
+        },
+      ],
+    });
   return items;
 }
 

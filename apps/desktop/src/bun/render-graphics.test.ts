@@ -5,7 +5,15 @@ import { beforeAll, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET, NO_MOTION_BLUR, type OverlayItem } from "@ummea/core";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
-import { BLURS, SIZES, fastEqualsReference, fixture, framesOf, t } from "./render-graphics-fuzz";
+import {
+  BLURS,
+  SIZES,
+  emberSweep,
+  fastEqualsReference,
+  fixture,
+  framesOf,
+  t,
+} from "./render-graphics-fuzz";
 
 beforeAll(() => registerFonts(() => {}));
 
@@ -94,4 +102,30 @@ test("captions follow blurByDefault false: blur on draws them as if blur were of
   const blurred = await framesOf([caption], 6, 64, 36, blur, false);
   for (let f = 0; f < 6; f++) expect(Buffer.compare(sharp.frames[f]!, plain.frames[f]!)).toBe(0);
   expect(blurred.frames.some((px, f) => Buffer.compare(px, plain.frames[f]!) !== 0)).toBe(true);
+});
+
+test("particles: seeking to frame 90 equals playing there, repeats match, a new seed differs", async () => {
+  const run = async (items: OverlayItem[], startFrame: number, endFrame: number) => {
+    const source = graphicsFrames({
+      items,
+      startFrame,
+      endFrame,
+      width: 96,
+      height: 54,
+      blur: NO_MOTION_BLUR,
+      style: DEFAULT_STYLE_PRESET,
+    });
+    const out: Uint8Array[] = [];
+    for await (const px of source.frames) out.push(px.slice());
+    return out;
+  };
+  const sweep = emberSweep(120);
+  const played = await run(sweep, 0, 91);
+  const [seeked] = await run(sweep, 90, 91);
+  expect(Buffer.compare(seeked!, played[90]!)).toBe(0);
+  expect(Buffer.compare(played[89]!, played[90]!)).not.toBe(0);
+  const [again] = await run(sweep, 90, 91);
+  expect(Buffer.compare(again!, seeked!)).toBe(0);
+  const [reseeded] = await run(emberSweep(120, 5), 90, 91);
+  expect(Buffer.compare(reseeded!, seeked!)).not.toBe(0);
 });

@@ -1617,3 +1617,34 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 9 of 10 runs.
 9 runs re-done because the machine was busy. 1 run skipped because the machine stayed busy.
 ```
+
+## FX-2: Seeded particles
+
+Graphics items gained `particles` layers (seeded, no stored state). Every 4th bench scene (5 of 20) now adds an ember emitter: 200 particles/s, 1.5 s life, so about 300 live particles, streak shape (95 items, up from 90). Particle items change every frame, so the fast path redraws them each frame: fast went from 116 s (GFX-8) to 140 s. `bench run .gg/bench/render-graphics.json`:
+
+```text
+bench: comparing fast with reference, up to 10 runs, seed 1
+**fast is 39–43% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 140 s | 🟢 **39–43% lower** (1.6–1.8x faster) |
+| graphics-90-items-60s-1920x1080 | 140 s | 🟢 **41% lower** (1.7x faster) (reference 237 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 238 s | 141 s |
+| CPU time | 350 s | 246 s |
+| Peak memory | 1,824 MB | 1,794 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```

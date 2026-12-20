@@ -1258,8 +1258,9 @@ describe("video tools", () => {
     // measured), to 33,000 for GFX-4's shape masks and wipes (32,672 measured), to 33,500 for FX-1's
     // lottie layers (33,060 measured), to 34,500 for LOOK-16's compare_reference (34,010 measured),
     // to 35,500 for LOOK-19's trace_shape (35,060 measured), to 36,500 for GFX-7's shape morphTo
-    // (36,051 measured), to 37,500 for GFX-8's 3D turns and z points (37,267 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(37_500);
+    // (36,051 measured), to 37,500 for GFX-8's 3D turns and z points (37,267 measured), to 40,500
+    // for FX-2's particle layers (40,161 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(40_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

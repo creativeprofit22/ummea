@@ -12,6 +12,7 @@ import {
   type ShapeLayer,
 } from "./draw-shape";
 import { drawText, needsSave } from "./draw-text";
+import { particlesAt, type Particle, type ParticlesLayer } from "./particles";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { rotation3d, type View } from "./project-3d";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
@@ -125,12 +126,17 @@ function drawLayer(
   draw: number,
   palette: Palette,
   relFrame: number,
+  seconds: number,
   lottie: LottieDrawer | undefined,
   morph: number,
   view: View | undefined,
 ): void {
   if (layer.kind === "shape") {
     drawShape(ctx, layer, width, height, draw, palette, morph, view);
+    return;
+  }
+  if (layer.kind === "particles") {
+    drawParticles(ctx, layer, seconds, width, height, palette);
     return;
   }
   const box = layerBox(layer, width, height);
@@ -153,6 +159,70 @@ function drawLayer(
     ctx.restore();
   }
   if (styled) ctx.restore();
+}
+
+const OPACITY_STEPS = 32;
+
+function particlePath(ctx: Canvas2D, p: Particle, shape: ParticlesLayer["shape"]) {
+  const c = Math.cos(p.angle);
+  const s = Math.sin(p.angle);
+  if (shape === "dot") {
+    const r = p.size / 2;
+    ctx.moveTo(p.x + r, p.y);
+    ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+    return;
+  }
+  if (shape === "streak") {
+    // Blunt head, tapering to a point behind it.
+    const w = p.size / 2;
+    ctx.moveTo(p.x + c * w, p.y + s * w);
+    ctx.lineTo(p.x - s * w, p.y + c * w);
+    ctx.lineTo(p.x - c * p.length, p.y - s * p.length);
+    ctx.lineTo(p.x + s * w, p.y - c * w);
+    ctx.closePath();
+    return;
+  }
+  // Uneven triangle, so spinning shards glint rather than look like stamps.
+  for (const [k, [turn, r]] of [
+    [0, 0.7],
+    [2.3, 0.4],
+    [4.1, 0.55],
+  ].entries()) {
+    const x = p.x + Math.cos(p.angle + turn!) * r! * p.size;
+    const y = p.y + Math.sin(p.angle + turn!) * r! * p.size;
+    if (k === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+// One path and one fill per colour and opacity step, so thousands of particles cost a few fills.
+function drawParticles(
+  ctx: Canvas2D,
+  layer: ParticlesLayer,
+  seconds: number,
+  width: number,
+  height: number,
+  palette: Palette,
+) {
+  const groups = new Map<string, { colour: string; step: number; list: Particle[] }>();
+  for (const p of particlesAt(layer, seconds, width, height)) {
+    const step = Math.round(p.opacity * OPACITY_STEPS);
+    if (step <= 0 || p.size <= 0) continue;
+    const key = `${p.colour}|${step}`;
+    const group = groups.get(key);
+    if (group) group.list.push(p);
+    else groups.set(key, { colour: p.colour, step, list: [p] });
+  }
+  const alpha = ctx.globalAlpha;
+  for (const { colour, step, list } of groups.values()) {
+    ctx.globalAlpha = (alpha * step) / OPACITY_STEPS;
+    ctx.fillStyle = captionColour(colour, palette);
+    ctx.beginPath();
+    for (const p of list) particlePath(ctx, p, layer.shape);
+    ctx.fill();
+  }
+  ctx.globalAlpha = alpha;
 }
 
 // Canvas shadow offsets ignore the transform: a tilted card's shadow still falls straight down.
@@ -263,6 +333,7 @@ export function drawGraphicsItems(
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
       const morph = Math.min(1000, Math.max(0, t.morphPermille ?? 0));
       const relFrame = frame === undefined ? 0 : frame - item.range.in.value;
+      const seconds = (relFrame * item.range.in.rateDenominator) / item.range.in.rateNumerator;
       const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
       const view = itemView(item, t, width, height, morph);
       let shapeIndex = 0;
@@ -282,6 +353,7 @@ export function drawGraphicsItems(
           own,
           palette,
           relFrame,
+          seconds,
           lottie,
           morph,
           view,

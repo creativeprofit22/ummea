@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { captionLookOverrideSchema, PALETTE_COLOURS } from "./caption-style";
 import { EASING_HELP } from "./motion";
+import { liveParticleMax, PARTICLE_LIVE_MAX } from "./particles";
 import { frameRangeSchema, nonNegativeInt, rationalTimeSchema } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
 
@@ -345,6 +346,36 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       loop: z.boolean().optional(),
     })
     .strict(),
+  // Seeded particles: the same seed and settings draw the same frame every time.
+  z
+    .object({
+      kind: z.literal("particles"),
+      seed: int.min(0).max(2_147_483_647),
+      source: z.discriminatedUnion("type", [
+        z.object({ type: z.literal("area"), box: boxSchema }).strict(),
+        z.object({ type: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
+      ]),
+      ratePerSecond: z.number().min(1).max(2_000),
+      lifetimeMs: int.min(50).max(10_000),
+      // Each particle's life varies by up to this share either way.
+      lifetimeSpreadPermille: int.min(0).max(900).optional(),
+      speedPermille: z.number().min(0).max(5_000).describe("frame heights/1000 per second"),
+      speedSpreadPermille: int.min(0).max(1_000).optional(),
+      directionDeg: z.number().min(-360).max(360).describe("0 = right, clockwise"),
+      spreadDeg: z.number().min(0).max(360),
+      gravityPermille: z.number().min(-5_000).max(5_000).describe("per s², + = down").optional(),
+      driftPermille: z.number().min(-5_000).max(5_000).describe("+ = right").optional(),
+      sizePermille: z
+        .tuple([z.number().min(0).max(200), z.number().min(0).max(200)])
+        .describe("[at birth, at death]"),
+      opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
+      colors: z.array(colorSchema).min(1).max(8),
+      shape: z.enum(["dot", "streak", "shard"]),
+    })
+    .strict()
+    .refine((l) => liveParticleMax(l) <= PARTICLE_LIVE_MAX, {
+      message: `over ${PARTICLE_LIVE_MAX} live particles; lower ratePerSecond or lifetimeMs`,
+    }),
 ]);
 
 const graphicsItemSchema = z

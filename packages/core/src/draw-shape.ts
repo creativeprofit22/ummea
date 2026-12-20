@@ -1,6 +1,7 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
 import type { Canvas2D } from "./draw";
+import { particleSourceBounds, type ParticlesLayer } from "./particles";
 import { project, type Pt3, type View } from "./project-3d";
 import {
   arcPoints,
@@ -17,7 +18,7 @@ import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./tim
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 export type Box = { x: number; y: number; w: number; h: number };
 export type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
-export type BoxLayer = Exclude<GraphicsLayer, ShapeLayer>;
+export type BoxLayer = Exclude<GraphicsLayer, ShapeLayer | ParticlesLayer>;
 
 export function layerBox(layer: BoxLayer, width: number, height: number): Box {
   return {
@@ -331,6 +332,7 @@ export function layerBounds(
   height: number,
   morph = 0,
 ): { x: number; y: number; width: number; height: number } {
+  if (layer.kind === "particles") return particleSourceBounds(layer, width, height);
   if (layer.kind !== "shape") {
     const b = layerBox(layer, width, height);
     return { x: b.x, y: b.y, width: b.w, height: b.h };
