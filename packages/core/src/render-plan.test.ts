@@ -1057,6 +1057,30 @@ describe("lottie layers", () => {
     });
   });
 
+  test("the plan carries each image texture file", () => {
+    const TEX = id(6);
+    const track = fx(FX);
+    const item = track.items[0] as Extract<TimelineItem, { kind: "graphics" }>;
+    item.layers.push({
+      kind: "rect",
+      box: { xPermille: 0, yPermille: 0, widthPermille: 500, heightPermille: 500 },
+      color: "#000000",
+      texture: { kind: "image", assetId: TEX, scalePermille: 100 },
+    });
+    const p = project([track]);
+    p.assets.push({ id: FX, name: "fx", path: "C:/m/fx.json", media: "lottie" });
+    p.assets.push({ id: TEX, name: "paper", path: "C:/m/paper.png", media: "image" });
+    const plan = compileRenderPlan({
+      project: p,
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+    });
+    expect(plan.graphics?.textures).toEqual({ [TEX]: "C:/m/paper.png" });
+  });
+
   test("a lottie layer without a lottie asset is missing media", () => {
     expect(codeOf(() => withFx(fx(id(500))))).toBe("missing_media");
     expect(codeOf(() => withFx(fx(CLIP)))).toBe("missing_media");

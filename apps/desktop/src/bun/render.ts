@@ -163,6 +163,7 @@ async function encodeOnce(
         signal: options.signal,
         style,
         lottie: g.lottie,
+        textures: g.textures,
         fps: g.fps,
         reference: options.graphicsReference ?? false,
       })

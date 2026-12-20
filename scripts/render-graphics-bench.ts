@@ -1,7 +1,8 @@
 // Graphics-heavy export bench (RENDER-3): a 60 s 1920x1080 export of 95 graphics items in 20
 // three-second scenes over a backdrop video, most keyframed (sliding titles, draw-on lines,
 // orbiting dots, 3D-turning cubes and rings; every 4th scene an ember emitter at 200/s for 1.5 s,
-// about 300 live particles), with the style's motion blur on. --reference draws graphics on the
+// about 300 live particles; every 3rd scene a halftone plate and a smoky noise-filled title), with
+// the style's motion blur on. --reference draws graphics on the
 // plain path (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
@@ -139,6 +140,17 @@ function scene(s: number): GraphicsItem[] {
           kind: "rect",
           box: box(60, 560, 880, 300),
           color: "#101418cc",
+          // Every 3rd scene: a halftone plate (FX-3).
+          ...(s % 3 === 0
+            ? {
+                texture: {
+                  kind: "halftone" as const,
+                  scalePermille: 14,
+                  angleDeg: 45,
+                  colors: ["#ffffff30", "#101418cc"],
+                },
+              }
+            : {}),
           shadow: { color: "#00000099", blurPermille: 20, offsetXPermille: 0, offsetYPermille: 8 },
         },
       ],
@@ -155,6 +167,17 @@ function scene(s: number): GraphicsItem[] {
           text: `Scene ${s + 1}: designed motion`,
           color: "#ffffff",
           fontSizePermille: 90,
+          // Every 3rd scene: a smoky noise-filled title (FX-3).
+          ...(s % 3 === 0
+            ? {
+                texture: {
+                  kind: "noise" as const,
+                  seed: s,
+                  scalePermille: 4,
+                  colors: ["#ffffff", "#ffd8a8", "#ffffff60"],
+                },
+              }
+            : {}),
         },
       ],
       keyframes: [

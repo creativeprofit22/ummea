@@ -17,7 +17,7 @@ import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { rotation3d, type View } from "./project-3d";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
-import { hasDepth } from "./timeline-items";
+import { hasDepth, type FillTexture } from "./timeline-items";
 
 export { captionBox, captionLookFor } from "./draw-caption";
 export { layerBounds, shapeLength, trimDash } from "./draw-shape";
@@ -100,6 +100,14 @@ export type LottieDrawer = (
   relFrame: number,
 ) => void;
 
+// A fill style (canvas pattern) for texture, its tile anchored at origin (pixels, in the layer's
+// own space) so the texture moves with its layer. Injected by the host, like LottieDrawer.
+export type TexturePaint = (
+  ctx: Canvas2D,
+  texture: FillTexture,
+  origin: { x: number; y: number },
+) => unknown;
+
 // The Lottie frame shown relFrames sequence frames into the item; rounded to 1/1000 frame so
 // cache keys and the drawn frame agree.
 export function lottieFrame(
@@ -131,9 +139,10 @@ function drawLayer(
   lottie: LottieDrawer | undefined,
   morph: number,
   view: View | undefined,
+  paint: TexturePaint | undefined,
 ): void {
   if (layer.kind === "shape") {
-    drawShape(ctx, layer, width, height, draw, palette, morph, view);
+    drawShape(ctx, layer, width, height, draw, palette, morph, view, paint);
     return;
   }
   if (layer.kind === "particles") {
@@ -150,7 +159,11 @@ function drawLayer(
     ctx.save();
     pivotAndShadow(ctx, layer, box, height, palette);
   }
-  ctx.fillStyle = captionColour(layer.color, palette);
+  // Only fills take the texture: a text outline keeps its own strokeStyle.
+  ctx.fillStyle =
+    layer.texture && paint
+      ? paint(ctx, layer.texture, { x: box.x, y: box.y })
+      : captionColour(layer.color, palette);
   if (layer.kind === "rect") ctx.fillRect(box.x, box.y, box.w, box.h);
   else if (styled || !needsSave(layer))
     drawText(ctx, layer, box, width, height, font, type, layout, palette);
@@ -306,6 +319,7 @@ type DrawArgs = [
   captionLook?: Readonly<CaptionLook>,
   palette?: Palette,
   lottie?: LottieDrawer,
+  texture?: TexturePaint,
 ];
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
@@ -321,6 +335,7 @@ export function drawGraphicsItems(
   captionLook: Readonly<CaptionLook> = DEFAULT_STYLE_PRESET.captionLook,
   palette: Palette = DEFAULT_STYLE_PRESET.colour.palette,
   lottie?: LottieDrawer,
+  texture?: TexturePaint,
 ): void {
   for (const item of items) {
     ctx.save();
@@ -357,6 +372,7 @@ export function drawGraphicsItems(
           lottie,
           morph,
           view,
+          texture,
         );
       }
     }

@@ -6,6 +6,7 @@ import {
   lottieFrame,
   type LottieDrawer,
   particlesAt,
+  type TexturePaint,
   type OverlayItem,
   type ParticlesLayer,
 } from "./index";
@@ -1409,5 +1410,58 @@ describe("drawShape call paths", () => {
     const dash = (m: number) => calls({ morphTo }, 500, m).find((l) => l.startsWith("setLineDash"));
     expect(dash(500)).not.toBe(dash(0));
     expect(dash(500)).not.toBe(dash(1000));
+  });
+});
+
+describe("texture fills", () => {
+  const noise = {
+    kind: "noise" as const,
+    seed: 3,
+    scalePermille: 4,
+    colors: ["#00ff00", "#0000ff"],
+  };
+  const s = DEFAULT_STYLE_PRESET;
+  const style = [s.type, s.layout, s.captionLook, s.colour.palette, undefined] as const;
+  function paintWith(items: GraphicsItem[], paint?: TexturePaint) {
+    const canvas = createCanvas(200, 100);
+    drawGraphicsFrame(canvas.getContext("2d"), items, 200, 100, "Inter", 0, ...style, paint);
+    const data = canvas.data();
+    return (x: number, y: number) => [...data.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
+  }
+  const rect = { ...item.layers[0]!, texture: noise } as GraphicsItem["layers"][number];
+  const shape = {
+    kind: "shape" as const,
+    geometry: {
+      type: "polygon" as const,
+      points: [
+        [100, 100],
+        [400, 100],
+        [400, 400],
+      ] as [number, number][],
+    },
+    stroke: "#ffffff00",
+    strokeWidthPermille: 1,
+    texture: noise,
+  };
+
+  test("the painter gets the layer box origin, or a shape's bounds origin, and fills with its style", () => {
+    const calls: unknown[] = [];
+    const paint: TexturePaint = (_ctx, texture, origin) => {
+      calls.push([texture.kind, origin]);
+      return "#00ffff";
+    };
+    const px = paintWith([{ ...item, layers: [rect, shape] }], paint);
+    expect(calls[0]).toEqual(["noise", { x: 50, y: 50 }]);
+    const [kind, origin] = calls[1] as [string, { x: number; y: number }];
+    expect(kind).toBe("noise");
+    expect(origin.x).toBeCloseTo(20 - 0.05);
+    expect(origin.y).toBeCloseTo(10 - 0.05);
+    expect(px(60, 60)).toEqual([0, 255, 255, 255]);
+  });
+
+  test("without a painter a textured rect keeps its colour and a fill-less shape takes the first texture colour", () => {
+    const px = paintWith([{ ...item, layers: [rect, shape] }]);
+    expect(px(60, 60)).toEqual([255, 0, 0, 255]);
+    expect(px(70, 20)).toEqual([0, 255, 0, 255]);
   });
 });

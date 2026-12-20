@@ -1,5 +1,13 @@
 // Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin.
-import { type Canvas, createCanvas, LottieAnimation, type SKRSContext2D } from "@napi-rs/canvas";
+import {
+  type Canvas,
+  createCanvas,
+  DOMMatrix,
+  type Image,
+  loadImage,
+  LottieAnimation,
+  type SKRSContext2D,
+} from "@napi-rs/canvas";
 import {
   captionLookFor,
   captionStateKey,
@@ -12,6 +20,10 @@ import {
   type MotionBlur,
   type OverlayItem,
   type ReadonlyStylePreset,
+  TEXTURE_TILE_MAX,
+  type TexturePaint,
+  texturePixels,
+  textureTile,
 } from "@ummea/core";
 import { DEFAULT_FONT } from "./render-fonts";
 
@@ -144,6 +156,7 @@ export function graphicsFrames({
   blur,
   style,
   lottie = {},
+  textures = {},
   fps,
   reference = false,
   alwaysSnapshot = false,
@@ -159,6 +172,8 @@ export function graphicsFrames({
   style: ReadonlyStylePreset;
   // Lottie file path by asset id, and the sequence rate it plays against.
   lottie?: Readonly<Record<string, string>>;
+  // Image path by asset id, for image textures.
+  textures?: Readonly<Record<string, string>>;
   fps?: number;
   // Tests and bench only: the plain path (every shown item redrawn, full-frame reads).
   reference?: boolean;
@@ -215,6 +230,44 @@ export function graphicsFrames({
       anim.render(sctx, { x: 0, y: 0, width: w, height: h });
       ctx2.drawImage(scratch, box.x, box.y, box.width, box.height);
     };
+    const images = new Map<string, Image>();
+    for (const [assetId, path] of Object.entries(textures))
+      images.set(assetId, await loadImage(path));
+    // One tile per texture per render; the pattern is made per fill, as its anchor differs.
+    const tiles = new Map<string, Canvas>();
+    const tileFor = (texture: Parameters<TexturePaint>[1]) => {
+      const key = JSON.stringify(texture);
+      let tile = tiles.get(key);
+      if (tile) return tile;
+      if (texture.kind === "image") {
+        const image = images.get(texture.assetId);
+        if (!image) throw new Error(`No texture image for asset ${texture.assetId}`);
+        const h = texturePixels(texture.scalePermille, height);
+        const w = Math.min(
+          TEXTURE_TILE_MAX,
+          Math.max(1, Math.round((image.width * h) / image.height)),
+        );
+        tile = createCanvas(w, h);
+        tile.getContext("2d").drawImage(image, 0, 0, w, h);
+      } else {
+        const t = textureTile(texture, height, palette);
+        tile = createCanvas(t.width, t.height);
+        const tctx = tile.getContext("2d");
+        const data = tctx.createImageData(t.width, t.height);
+        data.data.set(t.data);
+        tctx.putImageData(data, 0, 0);
+      }
+      tiles.set(key, tile);
+      return tile;
+    };
+    const paintTexture: TexturePaint = (c, texture, origin) => {
+      const pattern = (c as SKRSContext2D).createPattern(tileFor(texture), "repeat");
+      if (!pattern) throw new Error(`Texture pattern failed for ${texture.kind}`);
+      pattern.setTransform(
+        new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0),
+      );
+      return pattern;
+    };
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();
     let accA: Uint32Array | null = null;
@@ -238,6 +291,7 @@ export function graphicsFrames({
         captionLook,
         palette,
         drawLottie,
+        paintTexture,
       );
       stats.itemDraws += shown.length;
     };

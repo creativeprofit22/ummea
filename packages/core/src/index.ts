@@ -1,8 +1,10 @@
 export { framesToMicroseconds, framesToSeconds } from "./time";
 export type { Keyframe, Project, Sequence, Track } from "./timeline";
-export type { TimelineItem } from "./timeline-items";
+export type { FillTexture, TimelineItem } from "./timeline-items";
 export { shapeGeometrySchema } from "./timeline-items";
 export type { ShapeLayer } from "./draw-shape";
+export type { GeneratedTexture, TextureTile } from "./texture";
+export { TEXTURE_TILE_MAX, texturePixels, textureTile } from "./texture";
 export { drawShape } from "./draw-shape";
 export type { Point } from "./trace";
 export { maskScore, toPermillePoints, traceField } from "./trace";
@@ -52,7 +54,7 @@ export {
   pickEncoder,
   settingsSchema,
 } from "./media";
-export type { LottieDrawer, LottieLayer, OverlayItem } from "./draw";
+export type { LottieDrawer, LottieLayer, OverlayItem, TexturePaint } from "./draw";
 export type { Particle, ParticlesLayer } from "./particles";
 export { hash32, particlesAt, unit } from "./particles";
 export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";

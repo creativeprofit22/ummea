@@ -46,7 +46,11 @@ function addAsset(draft: Project, command: Of<"addAsset">): Command[] {
 const usesAsset = (item: TimelineItem, assetId: string) =>
   itemAssetId(item) === assetId ||
   (item.kind === "graphics" &&
-    item.layers.some((l) => l.kind === "lottie" && l.assetId === assetId));
+    item.layers.some(
+      (l) =>
+        (l.kind === "lottie" && l.assetId === assetId) ||
+        ("texture" in l && l.texture?.kind === "image" && l.texture.assetId === assetId),
+    ));
 
 function removeAsset(draft: Project, command: Of<"removeAsset">): Command[] {
   const index = draft.assets.findIndex((a) => a.id === command.assetId);

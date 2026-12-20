@@ -15,7 +15,7 @@ import {
   assetLookup,
   audibility,
   isHidden,
-  lottieLookup,
+  assetPathLookup,
   overlaps,
   requireAssetId,
   sourceStartUs,
@@ -36,6 +36,10 @@ function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
   for (const layer of item.layers)
     if (layer.kind === "lottie")
       walk.out.lottie[layer.assetId] = walk.lottiePath(layer.assetId, item.id);
+    else if ("texture" in layer && layer.texture?.kind === "image") {
+      const id = layer.texture.assetId;
+      walk.out.textures[id] = walk.texturePath(id, item.id);
+    }
 }
 
 function drawVisual(
@@ -132,13 +136,15 @@ export function collectItems(
     last: "base",
     overlays: [],
     lottie: {},
+    textures: {},
     audioSources: [],
     stretchJobs: [],
   };
   const walk: Walk = {
     ctx,
     assetFor: assetLookup(project, media),
-    lottiePath: lottieLookup(project),
+    lottiePath: assetPathLookup(project, "lottie", "Lottie"),
+    texturePath: assetPathLookup(project, "image", "texture image"),
     audible: audibility(sequence),
     out,
     media,

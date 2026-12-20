@@ -1,6 +1,6 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
-import type { Canvas2D } from "./draw";
+import type { Canvas2D, TexturePaint } from "./draw";
 import { particleSourceBounds, type ParticlesLayer } from "./particles";
 import { project, type Pt3, type View } from "./project-3d";
 import {
@@ -13,6 +13,7 @@ import {
   type Outline,
 } from "./shape-morph";
 import type { ReadonlyStylePreset } from "./style-preset";
+import { textureFallback } from "./texture";
 import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
@@ -318,9 +319,20 @@ function traceFlatShape(
   return () => shapeLength(geometry, width, height);
 }
 
-function fillShape(ctx: Canvas2D, layer: ShapeLayer, palette: Palette) {
-  if (!layer.fill) return;
-  ctx.fillStyle = captionColour(layer.fill, palette);
+function fillShape(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  palette: Palette,
+  origin: () => { x: number; y: number },
+  paint: TexturePaint | undefined,
+) {
+  const texture = layer.texture;
+  if (!layer.fill && !texture) return;
+  if (texture && paint) ctx.fillStyle = paint(ctx, texture, origin());
+  else {
+    const colour = texture ? textureFallback(texture, layer.fill) : layer.fill!;
+    ctx.fillStyle = captionColour(colour, palette);
+  }
   ctx.fill();
 }
 
@@ -357,6 +369,7 @@ export function drawShape(
   palette: Palette,
   morph = 0,
   view?: View,
+  paint?: TexturePaint,
 ): void {
   const projected = view && projectShape(layer, width, height, morph, view);
   if (view && !projected) return;
@@ -364,7 +377,8 @@ export function drawShape(
   const length = projected
     ? traceScreenPath(ctx, projected)
     : traceFlatShape(ctx, layer, width, height, morph);
-  fillShape(ctx, layer, palette);
+  // A shape's texture is anchored at its bounds' top-left.
+  fillShape(ctx, layer, palette, () => layerBounds(layer, width, height, morph), paint);
   strokeShape(ctx, layer, height, draw, palette, length);
   ctx.restore();
 }

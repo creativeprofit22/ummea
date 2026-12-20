@@ -945,3 +945,38 @@ test("removeAsset refuses an asset a lottie layer uses", () => {
   ]).project;
   expect(() => applyCommand(start, { type: "removeAsset", assetId: FX })).toThrow(GFX);
 });
+
+test("removeAsset refuses an image a layer texture uses", () => {
+  const PAPER = id(51);
+  const GFX = id(52);
+  const start = applyCommands(project(), [
+    { type: "addAsset", asset: { id: PAPER, name: "paper", path: "paper.png", media: "image" } },
+    {
+      type: "addTrack",
+      sequenceId: SEQ,
+      index: 3,
+      track: { id: id(53), kind: "graphics", items: [] },
+    },
+    {
+      type: "addItem",
+      sequenceId: SEQ,
+      trackId: id(53),
+      index: 0,
+      item: {
+        id: GFX,
+        kind: "graphics",
+        range: range(0, 30),
+        transform,
+        layers: [
+          {
+            kind: "rect",
+            color: "#ff0000",
+            box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+            texture: { kind: "image", assetId: PAPER, scalePermille: 200 },
+          },
+        ],
+      },
+    },
+  ]).project;
+  expect(() => applyCommand(start, { type: "removeAsset", assetId: PAPER })).toThrow(GFX);
+});

@@ -191,6 +191,45 @@ const layerShadowSchema = z
     offsetYPermille: z.number().min(-500).max(500),
   })
   .strict();
+// Replaces a layer's flat fill. Scales are permille of frame height; colours ramp low to high.
+const textureScale = z.number().min(1).max(1_000);
+const textureAngle = z.number().min(-360).max(360).optional();
+const fillTextureSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("noise"),
+      seed: int.min(0).max(2_147_483_647),
+      scalePermille: textureScale.describe("grain cell"),
+      colors: z.array(colorSchema).min(2).max(4),
+      angleDeg: textureAngle,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("halftone"),
+      scalePermille: textureScale.describe("dot spacing"),
+      dotPermille: int.min(50).max(1_000).describe("dot diameter share of spacing").optional(),
+      angleDeg: textureAngle,
+      colors: z.array(colorSchema).min(1).max(2).describe("[dots, paper]"),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("stripes"),
+      scalePermille: textureScale.describe("one period"),
+      angleDeg: textureAngle,
+      colors: z.array(colorSchema).min(2).max(4),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("image"),
+      assetId: z.uuid(),
+      scalePermille: textureScale.describe("tile height"),
+      angleDeg: textureAngle,
+    })
+    .strict(),
+]);
 // Tilt about the layer box centre, or a shape's bounding-box centre.
 const layerRotationSchema = int.min(-360_000).max(360_000);
 
@@ -297,6 +336,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: layerShadowSchema.optional(),
+      texture: fillTextureSchema.optional(),
     })
     .strict()
     .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
@@ -309,6 +349,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       color: colorSchema,
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: layerShadowSchema.optional(),
+      texture: fillTextureSchema.optional(),
     })
     .strict(),
   z
@@ -323,6 +364,8 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       cap: z.enum(["butt", "round", "square"]).optional(),
       join: z.enum(["miter", "round", "bevel"]).optional(),
       fill: colorSchema.optional(),
+      // Fills the shape even without fill; the stroke stays solid.
+      texture: fillTextureSchema.optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
       // The shape this layer turns into as the item's morphPermille goes 0 to 1000.
       morphTo: morphGeometrySchema.optional(),
@@ -443,6 +486,7 @@ export type AudioItem = z.infer<typeof audioItemSchema>;
 export type ImageItem = z.infer<typeof imageItemSchema>;
 export type CaptionItem = z.infer<typeof captionItemSchema>;
 export type CaptionWord = z.infer<typeof captionWordSchema>;
+export type FillTexture = z.infer<typeof fillTextureSchema>;
 export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
 export type GraphicsItem = z.infer<typeof graphicsItemSchema>;
 export type MaskGeometry = z.infer<typeof maskGeometrySchema>;

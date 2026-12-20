@@ -105,6 +105,7 @@ Both MIT, so porting is allowed with the notice kept.
   height unless `perspectivePermille` says otherwise.
 - FX-2: stateless, integer hash, draws batched by opacity step.
 - FX-3: seeded tiles made once per render, `createPattern` fills (text included). No Skottie noise.
+  Built: noise, halftone, stripes and image fills on text, rect and shape layers; tiles cached per render; a pattern fill's glyph edges match mid-grey solid text (Skia tunes solid-colour text by brightness).
 
 ## Phase order
 

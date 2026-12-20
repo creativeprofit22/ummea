@@ -1648,3 +1648,13 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 1 run re-done because the machine was busy.
 ```
+
+## FX-3: Texture fills
+
+Text, rect and shape layers gained `texture` fills (seeded noise, halftone, stripes, image), drawn as `createPattern` fills from tiles made once per render. Every 3rd bench scene (7 of 20) now has a halftone plate and a smoky noise-filled title. The full `bench run .gg/bench/render-graphics.json` comparison was stopped before it finished, because the machine was busy and runs took about 45 minutes each. This is one direct fast run (`bun scripts/render-graphics-bench.ts`), as printed:
+
+```text
+render graphics: 13855 draws, 65521 item draws, draw 21637 ms, read 42601 ms, blend 51105 ms
+render export done in 125460 ms, 1920x1080, encoder h264_nvenc, 13855 graphics draws
+BENCH renderMs=125460
+```

@@ -30,6 +30,7 @@ const assetMediaForItem = {
   audio: ["audio", "video"],
   image: ["image"],
   lottie: ["lottie"],
+  texture: ["image"],
 } as const;
 
 export type Path = (string | number)[];
@@ -195,6 +196,13 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
       item.layers.forEach((layer, l) => {
         if (layer.kind === "lottie")
           checkAsset("lottie", layer.assetId, [...itemPath, "layers", l, "assetId"], ctx);
+        else if ("texture" in layer && layer.texture?.kind === "image")
+          checkAsset(
+            "texture",
+            layer.texture.assetId,
+            [...itemPath, "layers", l, "texture", "assetId"],
+            ctx,
+          );
       });
       break;
     case "midi":

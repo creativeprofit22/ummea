@@ -1,8 +1,11 @@
 // The fast graphics path (blur region, bottom snapshot) against the plain reference path: frames
 // must be byte-equal on seeded fixtures of keyframed items, captions, Lottie, shadows and masks.
 // The 480x270 size lives in render-graphics-large.test.ts.
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET, NO_MOTION_BLUR, type OverlayItem } from "@ummea/core";
+
+type GraphicsLayer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
+type TextTexture = Extract<GraphicsLayer, { kind: "text" }>["texture"];
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
 import {
@@ -128,4 +131,103 @@ test("particles: seeking to frame 90 equals playing there, repeats match, a new 
   expect(Buffer.compare(again!, seeked!)).toBe(0);
   const [reseeded] = await run(emberSweep(120, 5), 90, 91);
   expect(Buffer.compare(reseeded!, seeked!)).not.toBe(0);
+});
+
+describe("texture fills", () => {
+  const W = 200;
+  const H = 100;
+  const card = (layers: GraphicsLayer[]): OverlayItem => ({
+    id: "00000000-0000-4000-8000-000000000002",
+    kind: "graphics",
+    range: { in: t(0), out: t(1) },
+    transform: {
+      positionXPermille: 0,
+      positionYPermille: 0,
+      scaleXPermille: 1000,
+      scaleYPermille: 1000,
+      rotationMilliDegrees: 0,
+      opacityPermille: 1000,
+    },
+    layers,
+  });
+  const full = { xPermille: 0, yPermille: 0, widthPermille: 1000, heightPermille: 1000 };
+  const still = async (layers: GraphicsLayer[]) => {
+    const source = graphicsFrames({
+      items: [card(layers)],
+      endFrame: 1,
+      width: W,
+      height: H,
+      blur: NO_MOTION_BLUR,
+      style: DEFAULT_STYLE_PRESET,
+    });
+    for await (const px of source.frames) return px.slice();
+    throw new Error("no frame");
+  };
+  const alpha = (px: Uint8Array, x: number, y: number) => px[(y * W + x) * 4 + 3]!;
+
+  test("halftone dots sit one spacing apart from the layer box origin", async () => {
+    const px = await still([
+      {
+        kind: "rect",
+        box: full,
+        color: "#000000",
+        texture: { kind: "halftone", scalePermille: 200, dotPermille: 500, colors: ["#ff0000"] },
+      },
+    ]);
+    for (const [x, y] of [
+      [10, 10],
+      [30, 10],
+      [50, 30],
+      [190, 90],
+    ])
+      expect(alpha(px, x!, y!)).toBe(255);
+    for (const [x, y] of [
+      [0, 0],
+      [20, 20],
+      [40, 0],
+      [10, 20],
+    ])
+      expect(alpha(px, x!, y!)).toBe(0);
+  });
+
+  test("a noise fill renders the same bytes every run", async () => {
+    const layers: GraphicsLayer[] = [
+      {
+        kind: "rect",
+        box: full,
+        color: "#000000",
+        texture: { kind: "noise", seed: 11, scalePermille: 20, colors: ["#101010", "#f0e0d0"] },
+      },
+    ];
+    const a = await still(layers);
+    expect(Buffer.compare(a, await still(layers))).toBe(0);
+    expect(new Set(a.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(20);
+  });
+
+  test("textured text covers exactly the pixels solid text does", async () => {
+    const text = (texture?: TextTexture) =>
+      still([
+        {
+          kind: "text",
+          box: { xPermille: 50, yPermille: 100, widthPermille: 900, heightPermille: 800 },
+          text: "GRAIN",
+          // Skia tunes glyph edges to a solid colour's brightness; mid grey is its neutral, as a pattern gets.
+          color: "#808080",
+          fontSizePermille: 500,
+          weight: 900,
+          ...(texture ? { texture } : {}),
+        },
+      ]);
+    const solid = await text();
+    const grainy = await text({
+      kind: "noise",
+      seed: 4,
+      scalePermille: 10,
+      colors: ["#202020", "#f0f0f0"],
+    });
+    const alphas = (px: Uint8Array) => px.filter((_, i) => i % 4 === 3);
+    expect(alphas(solid).some((a) => a > 0)).toBe(true);
+    expect(Buffer.compare(alphas(grainy), alphas(solid))).toBe(0);
+    expect(Buffer.compare(grainy, solid)).not.toBe(0);
+  });
 });

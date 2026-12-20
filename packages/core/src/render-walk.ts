@@ -57,6 +57,8 @@ export type CollectedItems = {
   last: string;
   overlays: OverlayItem[];
   lottie: Record<string, string>;
+  // Image file path by asset id, for every image texture drawn.
+  textures: Record<string, string>;
   audioSources: { trackId: string; source: AudioSource }[];
   stretchJobs: Omit<StretchJob, "sampleRate">[];
 };
@@ -79,6 +81,7 @@ export type Walk = {
   ctx: ItemContext;
   assetFor: AssetFor;
   lottiePath: (assetId: string, itemId: string) => string;
+  texturePath: (assetId: string, itemId: string) => string;
   audible: (t: Track) => boolean;
   out: CollectedItems;
   media: ReadonlyMap<string, MediaInfo>;
@@ -142,12 +145,17 @@ export function requireAssetId(item: ItemOf<"video" | "image" | "audio">): strin
   return assetId;
 }
 
-export function lottieLookup(project: Project): Walk["lottiePath"] {
+// Paths of the Lottie files and texture images graphics layers draw.
+export function assetPathLookup(
+  project: Project,
+  media: "lottie" | "image",
+  label: string,
+): Walk["lottiePath"] {
   const assets = new Map(project.assets.map((a) => [a.id, a]));
   return (assetId, itemId) => {
     const asset = assets.get(assetId);
-    if (asset?.media !== "lottie")
-      throw new RenderPlanError("missing_media", `item ${itemId}: no Lottie asset ${assetId}`);
+    if (asset?.media !== media)
+      throw new RenderPlanError("missing_media", `item ${itemId}: no ${label} asset ${assetId}`);
     return inputPath(asset.path);
   };
 }

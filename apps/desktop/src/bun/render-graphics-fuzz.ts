@@ -154,13 +154,18 @@ export function fixture(seed: number, frames: number, count: number): OverlayIte
             ...(r() < 0.5 ? { maskInvert: true } : {}),
           }
         : {};
+    // By item index, not r(), so adding textures kept every other item's shape.
+    const texture = FUZZ_TEXTURES[n % FUZZ_TEXTURES.length];
+    const textured = texture
+      ? layers.map((l) => (l.kind === "lottie" ? l : { ...l, texture }))
+      : layers;
     // Drawn last, so adding it kept every other item's shape.
     const blurSwitch = r() < 0.35 ? { motionBlur: r() < 0.75 ? false : true } : {};
     items.push({
       ...base,
       kind: "graphics",
       transform,
-      layers,
+      layers: textured,
       ...mask,
       ...keyframes,
       ...blurSwitch,
@@ -184,6 +189,25 @@ export function fixture(seed: number, frames: number, count: number): OverlayIte
   });
   return items;
 }
+
+// Fill textures cycled over items; every fourth stays flat.
+const FUZZ_TEXTURES = [
+  {
+    kind: "noise" as const,
+    seed: 9,
+    scalePermille: 6,
+    colors: ["#101418", "#ff5a36cc", "#fff1c1"],
+  },
+  {
+    kind: "halftone" as const,
+    scalePermille: 18,
+    dotPermille: 600,
+    angleDeg: 30,
+    colors: ["#36c5ff"],
+  },
+  undefined,
+  { kind: "stripes" as const, scalePermille: 25, angleDeg: -45, colors: ["#ffffff", "#ffd40022"] },
+];
 
 const IDENTITY = {
   positionXPermille: 0,

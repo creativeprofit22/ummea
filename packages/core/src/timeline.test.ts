@@ -741,6 +741,29 @@ describe("graphics text layers", () => {
     expect(ok({ rotationMilliDegrees: 360_001 })).toBe(false);
     expect(ok({ shadow: { ...shadow, blurPermille: 201 } })).toBe(false);
   });
+
+  test("fill textures are accepted and bounded", () => {
+    const ok = (texture: object) =>
+      projectSchema.safeParse(mutate((p) => Object.assign(textLayer(p), { texture }))).success;
+    const noise = { kind: "noise", seed: 7, scalePermille: 4, colors: ["#000000", "#ffffff80"] };
+    expect(ok(noise)).toBe(true);
+    expect(ok({ kind: "halftone", scalePermille: 12, dotPermille: 700, colors: ["ink"] })).toBe(
+      true,
+    );
+    expect(
+      ok({ kind: "stripes", scalePermille: 20, angleDeg: 45, colors: ["ink", "surface"] }),
+    ).toBe(true);
+    expect(ok({ kind: "image", assetId: IMAGE_ASSET, scalePermille: 200 })).toBe(true);
+    expect(ok({ kind: "image", assetId: "nope", scalePermille: 200 })).toBe(false);
+    expect(ok({ ...noise, colors: ["#000000"] })).toBe(false);
+    expect(ok({ ...noise, scalePermille: 0 })).toBe(false);
+    expect(ok({ kind: "halftone", scalePermille: 12, colors: ["ink", "surface", "ink"] })).toBe(
+      false,
+    );
+    expect(
+      ok({ kind: "stripes", scalePermille: 20, angleDeg: 400, colors: ["ink", "surface"] }),
+    ).toBe(false);
+  });
 });
 
 describe("graphics motionBlur", () => {
@@ -1092,6 +1115,23 @@ describe("lottie layers", () => {
         message: "A image item cannot use a lottie asset",
       },
     ]);
+  });
+});
+
+describe("image textures", () => {
+  const withTexture = (assetId: string) =>
+    mutate((p) => {
+      const layers = p.sequences[0].tracks[4].items[0].layers;
+      layers[0].texture = { kind: "image", assetId, scalePermille: 200 };
+    });
+  const at = ["sequences", 0, "tracks", 4, "items", 0, "layers", 0, "texture", "assetId"];
+
+  test("an image texture needs an existing image asset", () => {
+    expect(projectSchema.safeParse(withTexture(IMAGE_ASSET)).success).toBe(true);
+    expect(issues(withTexture(VIDEO_ASSET))).toEqual([
+      { path: at, message: "A texture item cannot use a video asset" },
+    ]);
+    expect(issues(withTexture(id(500)))).toEqual([{ path: at, message: "Asset does not exist" }]);
   });
 });
 

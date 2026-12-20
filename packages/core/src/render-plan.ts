@@ -31,7 +31,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 20;
+export const RENDER_RECIPE_VERSION = 21;
 
 export type RenderQuality = "draft" | "export";
 
@@ -58,6 +58,8 @@ type GraphicsInput = {
   items: OverlayItem[];
   // Lottie file path by asset id, for every lottie layer drawn.
   lottie: Record<string, string>;
+  // Image path by asset id, for every image texture drawn.
+  textures: Record<string, string>;
   // Sequence frames per second, to map item frames to Lottie frames.
   fps: number;
 };
@@ -119,6 +121,7 @@ export function renderSize(
 function graphicsInput(
   overlays: OverlayItem[],
   lottie: Record<string, string>,
+  textures: Record<string, string>,
   fps: number,
   index: number,
   W: number,
@@ -149,6 +152,7 @@ function graphicsInput(
       endFrame: range ? Math.min(range.outFrame, endFrame) : endFrame,
       items: overlays,
       lottie,
+      textures,
       fps,
     },
     chains: lut
@@ -307,6 +311,7 @@ function buildVideo(
     const g = graphicsInput(
       overlays,
       collected.lottie,
+      collected.textures,
       o.fps,
       inputs.length,
       o.W,
