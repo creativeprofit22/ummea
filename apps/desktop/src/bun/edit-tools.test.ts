@@ -1,0 +1,265 @@
+import { describe, expect, test } from "bun:test";
+import { DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
+import { createEditTools } from "./edit-tools";
+import { openJournal } from "./journal";
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const PROJECT = id(99);
+const SEQ = id(10);
+const IMAGE = id(1);
+const transform = {
+  positionXPermille: 0,
+  positionYPermille: 0,
+  scaleXPermille: 1_000,
+  scaleYPermille: 1_000,
+  rotationMilliDegrees: 0,
+  opacityPermille: 1_000,
+};
+const line = {
+  type: "line",
+  points: [
+    [100, 500],
+    [900, 500],
+  ],
+};
+const box = { xPermille: 0, yPermille: 0, widthPermille: 500, heightPermille: 500 };
+
+// One graphics track: a stroked line (id 30) and a plain rect (id 31); one image track (id 32).
+const items: Command[] = [
+  {
+    type: "addTrack",
+    sequenceId: SEQ,
+    index: 0,
+    track: { id: id(20), kind: "graphics", items: [] },
+  },
+  { type: "addTrack", sequenceId: SEQ, index: 1, track: { id: id(21), kind: "video", items: [] } },
+  {
+    type: "addItem",
+    sequenceId: SEQ,
+    trackId: id(20),
+    index: 0,
+    item: {
+      id: id(30),
+      kind: "graphics",
+      range: { in: t(0), out: t(30) },
+      transform,
+      layers: [{ kind: "shape", geometry: line, stroke: "#ffffff", strokeWidthPermille: 10 }],
+    },
+  } as Command,
+  {
+    type: "addItem",
+    sequenceId: SEQ,
+    trackId: id(20),
+    index: 1,
+    item: {
+      id: id(31),
+      kind: "graphics",
+      range: { in: t(30), out: t(60) },
+      transform,
+      layers: [{ kind: "rect", box, color: "#ff0000" }],
+    },
+  } as Command,
+  {
+    type: "addItem",
+    sequenceId: SEQ,
+    trackId: id(21),
+    index: 0,
+    item: {
+      id: id(32),
+      kind: "image",
+      range: { in: t(0), out: t(30) },
+      assetId: IMAGE,
+      transform,
+    },
+  } as Command,
+];
+
+function setup() {
+  const journal = openJournal(":memory:");
+  const project: Project = {
+    id: PROJECT,
+    name: "Demo",
+    assets: [{ id: IMAGE, name: "still", path: "/nowhere/still.png", media: "image" }],
+    sequences: [
+      {
+        id: SEQ,
+        name: "Main",
+        rate: { numerator: 30, denominator: 1 },
+        width: 160,
+        height: 90,
+        audioSampleRate: 48_000,
+        tracks: [],
+      },
+    ],
+    activeSequenceId: SEQ,
+  };
+  journal.createProject(project);
+  const ctx = {
+    journal,
+    projectId: PROJECT,
+    runId: "run-1",
+    appDataDir: "",
+    toolsDir: "",
+    cacheDir: "",
+    getKey: async () => null,
+    log: () => {},
+  };
+  const tools = createEditTools(ctx, {
+    load: () => journal.load(PROJECT),
+    styleOf: () => DEFAULT_STYLE_PRESET,
+  });
+  const call = async (tool: keyof typeof tools, input: Record<string, unknown>) => {
+    const { execute, parameters } = tools[tool];
+    const signal = new AbortController().signal;
+    const r = (await execute(parameters.parse(input), { signal })) as
+      | string
+      | { content: string; isError?: boolean };
+    return typeof r === "string" ? { content: r } : r;
+  };
+  const item = (itemId: string) =>
+    journal
+      .load(PROJECT)
+      .project.sequences[0]!.tracks.flatMap((tr) => tr.items)
+      .find((i) => i.id === itemId) as Record<string, unknown>;
+  return { journal, tools, call, item };
+}
+
+describe("edit tools", () => {
+  test("motion_preset stagger sets drawStaggerPermille in one undo step", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const r = await call("motionPreset", {
+      sequenceId: SEQ,
+      itemId: id(30),
+      entrance: "drawOn",
+      exit: "none",
+      stagger: 250,
+    });
+    expect(r.content).toStartWith("Done.");
+    expect(item(id(30)).drawStaggerPermille).toBe(250);
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    expect(item(id(30)).drawStaggerPermille).toBeUndefined();
+    journal.close();
+  });
+
+  test("motion_preset stagger is bounded to whole permille", () => {
+    const { tools, journal } = setup();
+    const parse = (stagger: number) =>
+      tools.motionPreset.parameters.safeParse({ sequenceId: SEQ, itemId: id(30), stagger }).success;
+    expect([parse(0), parse(1000), parse(-1), parse(1001), parse(2.5)]).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    journal.close();
+  });
+
+  test("motion_preset fails loudly on choices the item can't take, and changes nothing", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const revision = journal.load(PROJECT).revision;
+    const noStrokes = await call("motionPreset", {
+      sequenceId: SEQ,
+      itemId: id(31),
+      entrance: "drawOn",
+    });
+    expect(noStrokes).toMatchObject({ isError: true });
+    expect(noStrokes.content).toContain("add a stroked shape layer");
+    const wipeOnImage = await call("motionPreset", {
+      sequenceId: SEQ,
+      itemId: id(32),
+      entrance: "circleWipe",
+    });
+    expect(wipeOnImage).toMatchObject({ isError: true });
+    expect(wipeOnImage.content).toContain("circleWipe masks graphics layers; this is a image item");
+    const staggerAlone = await call("motionPreset", {
+      sequenceId: SEQ,
+      itemId: id(30),
+      stagger: 500,
+    });
+    expect(staggerAlone.content).toContain("set entrance or exit to drawOn");
+    const missing = await call("motionPreset", { sequenceId: SEQ, itemId: id(77) });
+    expect(missing.content).toContain(`No item ${id(77)} in sequence ${SEQ}`);
+    expect(journal.load(PROJECT).revision).toBe(revision);
+    expect(item(id(32)).mask).toBeUndefined();
+    journal.close();
+  });
+
+  test("motion_preset wipes set a mask on a graphics item, and undo removes it", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    for (const wipe of ["circleWipe", "chevronWipe"]) {
+      const r = await call("motionPreset", {
+        sequenceId: SEQ,
+        itemId: id(31),
+        entrance: wipe,
+        exit: "none",
+      });
+      expect(r.content).toStartWith("Done.");
+      expect(item(id(31)).mask).toBeDefined();
+      await call("undo", {});
+      expect(item(id(31)).mask).toBeUndefined();
+    }
+    journal.close();
+  });
+
+  test("edit_timeline reports addAsset paths for the folder check", () => {
+    const { tools, journal } = setup();
+    const addAsset = {
+      type: "addAsset",
+      asset: { id: id(2), name: "b", path: "/media/b.mp4", media: "video" },
+    };
+    const rename = { type: "setProperty", target: "project", id: PROJECT, key: "name", value: "X" };
+    const args = tools.editTimeline.parameters.parse({ commands: [rename, addAsset] });
+    expect(tools.editTimeline.paths?.(args)).toEqual(["/media/b.mp4"]);
+    journal.close();
+  });
+
+  test("punch_in with nothing to zoom says why and leaves the timeline alone", async () => {
+    const { call, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const revision = journal.load(PROJECT).revision;
+    const r = await call("punchIn", {
+      sequenceId: SEQ,
+      trackId: id(21),
+      cutFrames: [15],
+      zoomPermille: 1000,
+    });
+    expect(r).toMatchObject({ isError: true });
+    expect(r.content).toStartWith("Nothing to zoom");
+    expect(journal.load(PROJECT).revision).toBe(revision);
+    journal.close();
+  });
+
+  test("undo stops at another run's step", async () => {
+    const { call, journal } = setup();
+    journal.apply(PROJECT, {
+      baseRevision: journal.load(PROJECT).revision,
+      commands: [
+        {
+          type: "setProperty",
+          target: "project",
+          id: PROJECT,
+          key: "name",
+          value: "other",
+        } as Command,
+      ],
+      actor: "agent",
+      runId: "run-2",
+      label: "other run",
+    });
+    await call("editTimeline", {
+      commands: [
+        { type: "setProperty", target: "project", id: PROJECT, key: "name", value: "mine" },
+      ],
+    });
+    const r = await call("undo", { steps: 5 });
+    expect(r.content).toContain("Undid 1 step.");
+    expect(r.content).toContain('Stopped at "other run" by the another run.');
+    expect(journal.load(PROJECT).project.name).toBe("other");
+    journal.close();
+  });
+});
