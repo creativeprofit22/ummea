@@ -222,3 +222,23 @@ printed:
 | promptChars | 4,574 | 4,768 |
 | toolListChars | 34,198 | 35,060 |
 ```
+
+## STOCK-2: `search_stock` and `fetch_stock` (2026-12-20)
+
+Two new tools (`search_stock`, `fetch_stock`) and one prompt clause. The tool list went from 42,539
+to 43,184 characters, so the ceiling in `video-tools.test.ts` rose from 43,000 to 43,500.
+`bench run .gg/bench/agent-request.json` with `UMMEA_BASE_DIR` set to a copy of 486aeea, output as
+printed:
+
+```text
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 48,065 | 🔴 **1.6% higher** |
+| video-agent-request | 48,065 | ⚪ about even (base 47,307) |
+
+| Reading | base | yours |
+|---|---|---|
+| tools | 19 | 21 |
+| promptChars | 4,768 | 4,881 |
+| toolListChars | 42,539 | 43,184 |
+```

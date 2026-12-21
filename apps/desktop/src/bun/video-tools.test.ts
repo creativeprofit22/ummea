@@ -470,6 +470,8 @@ describe("video tools", () => {
       compare_reference: "auto",
       trace_shape: "auto",
       import_media: "auto",
+      search_stock: "auto",
+      fetch_stock: "auto",
       edit_timeline: "auto",
       punch_in: "auto",
       motion_preset: "auto",
@@ -1246,7 +1248,7 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(19);
+    expect(listed.map((tool) => tool.name)).toHaveLength(21);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
@@ -1260,8 +1262,9 @@ describe("video tools", () => {
     // to 35,500 for LOOK-19's trace_shape (35,060 measured), to 36,500 for GFX-7's shape morphTo
     // (36,051 measured), to 37,500 for GFX-8's 3D turns and z points (37,267 measured), to 40,500
     // for FX-2's particle layers (40,161 measured), to 42,500 for FX-3's texture fills (42,139
-    // measured), to 43,000 for STOCK-1's asset source (42,539 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(43_000);
+    // measured), to 43,000 for STOCK-1's asset source (42,539 measured), to 43,500 for STOCK-2's
+    // search_stock and fetch_stock (43,184 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(43_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

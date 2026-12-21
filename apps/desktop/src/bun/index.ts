@@ -8,9 +8,11 @@ import { createClaudeCode, type ClaudeCode } from "./claude-code";
 import { DEFAULT_BUILD } from "@ummea/core";
 import { chooseEncoder, loadSettings, probeMedia, toolsFor } from "./ffmpeg";
 import { openJournal } from "./journal";
+import { createProviderNet } from "./provider-net";
 import { createProjectStore } from "./projects";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
 import { ASSEMBLYAI_KEY, createProviderKeys, createSecrets } from "./secrets";
+import { createStock } from "./stock";
 
 const logs = join(Utils.paths.userData, "logs");
 mkdirSync(logs, { recursive: true });
@@ -57,6 +59,7 @@ const runs = createRunManager({
     toolsDir,
     cacheDir: join(Utils.paths.userData, "cache"),
     getKey: () => secrets.get(ASSEMBLYAI_KEY),
+    stock: createStock({ net: createProviderNet({ log }), secrets, log }),
   },
   send: (event) => rpc.send.runEvent(event),
   log,

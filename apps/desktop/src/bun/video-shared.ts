@@ -8,6 +8,7 @@ import type { Decode } from "./reference";
 import type { Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import type { PartError } from "./media-cache";
+import type { Stock } from "./stock";
 
 export interface VideoToolsContext {
   readonly journal: Journal;
@@ -27,6 +28,8 @@ export interface VideoToolsContext {
   readonly run?: Runner;
   // Test seam: the reference decode path to try first (else the app picks).
   readonly referenceDecode?: Decode;
+  // Pexels and Pixabay; missing in bench scripts and most tests.
+  readonly stock?: Stock;
 }
 
 export const uuid = z.uuid();

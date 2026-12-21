@@ -33,8 +33,9 @@ import { createEditTools } from "./edit-tools";
 import { createExportTool } from "./export-tools";
 import { createImageBudget, createViewFramesTool } from "./frame-tools";
 import { createSoundTools } from "./sound-tools";
+import { createStockTools } from "./stock-tools";
 import { createTraceShapeTool } from "./trace-tools";
-import { toolsFor } from "./ffmpeg";
+import { probeMedia, toolsFor } from "./ffmpeg";
 import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
 import { diffStyle, lookDraft, mergeStyle } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
@@ -407,6 +408,13 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     compareRef,
     createTraceShapeTool(ctx, { analyse, load, styleOf }),
     edits.importMediaTool,
+    ...createStockTools(ctx, {
+      probeFor: (signal) => async (path) =>
+        probeMedia((await toolsFor(DEFAULT_BUILD, ctx.toolsDir)).ffprobe, path, {
+          log: ctx.log,
+          signal,
+        }),
+    }),
     edits.editTimeline,
     edits.punchIn,
     edits.motionPreset,

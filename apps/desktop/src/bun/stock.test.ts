@@ -7,6 +7,8 @@ import { createProjectStore, type ProjectStore } from "./projects";
 import { createProviderNet, NetError } from "./provider-net";
 import { PEXELS_KEY, PIXABAY_KEY, type Secrets } from "./secrets";
 import { bestFile, createStock, parseStockId } from "./stock";
+import { createStockTools } from "./stock-tools";
+import type { VideoToolsContext } from "./video-shared";
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(resolve(import.meta.dir, `fixtures/stock/${name}.json`), "utf8"));
@@ -368,5 +370,80 @@ describe("stock fetch", () => {
     } as const;
     await expect(makeStock().fetch("pexels:video:5", target)).rejects.toThrow("was not found");
     await expect(makeStock().fetch("pixabay:photo:5", target)).rejects.toThrow("was not found");
+  });
+});
+
+describe("stock tools", () => {
+  const signal = new AbortController().signal;
+  const toolsFor = (
+    stock: ReturnType<typeof makeStock> | undefined,
+    projectId = "x",
+    folder = dir,
+  ) => {
+    const ctx: VideoToolsContext = {
+      journal,
+      projectId,
+      runId: "run-stock",
+      appDataDir: dir,
+      toolsDir: dir,
+      cacheDir: dir,
+      getKey: async () => null,
+      log,
+      projectFolder: folder,
+      ...(stock ? { stock } : {}),
+    };
+    const [search, fetchTool] = createStockTools(ctx, { probeFor: () => probe });
+    return { search: search!, fetchTool: fetchTool! };
+  };
+  const text = (r: unknown) => (typeof r === "string" ? r : (r as { content: string }).content);
+
+  test("search_stock: compact lines, capped, no URLs; minDurationS drops short videos", async () => {
+    const { search } = toolsFor(makeStock());
+    const all = text(await search.execute({ query: "ocean", kind: "video" }, { signal }));
+    const rows = all.split("\n");
+    expect(rows.length).toBeLessThanOrEqual(10);
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toBe("pexels:video:1918465 3840x2160 12 s by Ruvim Miksanskiy");
+    expect(all).not.toContain("https://");
+    const long = text(
+      await search.execute({ query: "ocean", kind: "video", minDurationS: 10 }, { signal }),
+    );
+    expect(long).toContain("pixabay:video:125");
+    expect(long).not.toContain("pixabay:video:473");
+  });
+
+  test("fetch_stock imports in one agent step with a credit line; undo removes it", async () => {
+    const made = store.create("Stock tools");
+    const { fetchTool } = toolsFor(makeStock(), made.project.id, made.folder);
+    const before = journal.history(made.project.id).length;
+    const out = text(await fetchTool.execute({ id: "pixabay:video:125" }, { signal }));
+    const [asset] = journal.load(made.project.id).project.assets;
+    expect(out).toStartWith(`Asset ${asset!.id} pixabay-video-125.mp4 video 1920x1080 12 s.`);
+    expect(out).toContain(
+      "Credit: Video by Coverr-Free-Footage on Pixabay (Pixabay Content License) https://pixabay.com/videos/id-125/",
+    );
+    const steps = journal.history(made.project.id).slice(before);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ actor: "agent", runId: "run-stock" });
+    expect(journal.undo(made.project.id, 1).project.assets).toEqual([]);
+  });
+
+  test("missing keys or no stock: a plain error result, not a crash", async () => {
+    const none = toolsFor(makeStock({}));
+    const fetched = await none.fetchTool.execute({ id: "pexels:video:1" }, { signal });
+    expect(fetched).toEqual({
+      content: "No Pexels key saved. Add one in Settings.",
+      isError: true,
+    });
+    const searched = await none.search.execute({ query: "ocean", kind: "photo" }, { signal });
+    expect(searched).toMatchObject({ isError: true });
+    expect(text(searched)).toContain("No Pexels or Pixabay key saved");
+    const off = toolsFor(undefined);
+    expect(text(await off.search.execute({ query: "ocean", kind: "photo" }, { signal }))).toContain(
+      "isn't set up",
+    );
+    expect(await off.fetchTool.execute({ id: "pexels:video:1" }, { signal })).toMatchObject({
+      isError: true,
+    });
   });
 });
