@@ -70,6 +70,14 @@ export interface Canvas2D {
   setLineDash(segments: number[]): void;
   measureText(text: string): { width: number };
   getTransform?(): { a: number; b: number; c: number; d: number; e: number; f: number };
+  createRadialGradient(
+    x0: number,
+    y0: number,
+    r0: number,
+    x1: number,
+    y1: number,
+    r1: number,
+  ): { addColorStop(offset: number, colour: string): void };
 }
 
 export type OverlayItem = GraphicsItem | CaptionItem;
@@ -180,7 +188,7 @@ function drawLayer(
 
 const OPACITY_STEPS = 32;
 
-function particlePath(ctx: Canvas2D, p: Particle, shape: ParticlesLayer["shape"]) {
+function particlePath(ctx: Canvas2D, p: Particle, shape: "dot" | "streak" | "shard") {
   const c = Math.cos(p.angle);
   const s = Math.sin(p.angle);
   if (shape === "dot") {
@@ -213,6 +221,59 @@ function particlePath(ctx: Canvas2D, p: Particle, shape: ParticlesLayer["shape"]
   ctx.closePath();
 }
 
+// `#rrggbb` or `#rrggbbaa` at `share` of its own alpha.
+function withAlpha(hex: string, share: number): string {
+  const own = hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1;
+  const a = Math.round(Math.min(1, Math.max(0, own * share)) * 255);
+  return hex.slice(0, 7) + a.toString(16).padStart(2, "0");
+}
+
+function polylines(ctx: Canvas2D, lines: readonly number[][], close: boolean) {
+  for (const pts of lines) {
+    ctx.moveTo(pts[0]!, pts[1]!);
+    for (let k = 2; k < pts.length; k += 2) ctx.lineTo(pts[k]!, pts[k + 1]!);
+    if (close) ctx.closePath();
+  }
+}
+
+// Glow without shadowBlur: wide faint halo, mid glow, coloured body, then a white-hot core.
+const BOLT_PASSES = [
+  { width: 9, alpha: 0.2, core: false },
+  { width: 4, alpha: 0.45, core: false },
+  { width: 1.8, alpha: 0.9, core: false },
+  { width: 0.8, alpha: 1, core: true },
+] as const;
+
+function drawBolts(ctx: Canvas2D, list: readonly Particle[], colour: string, alpha: number) {
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  for (const pass of BOLT_PASSES) {
+    ctx.globalAlpha = alpha * pass.alpha;
+    ctx.strokeStyle = pass.core ? "#ffffff" : colour;
+    for (const branch of [false, true]) {
+      ctx.lineWidth = list[0]!.size * pass.width * (branch ? 0.6 : 1);
+      ctx.beginPath();
+      for (const p of list)
+        polylines(ctx, branch ? p.points!.slice(1) : p.points!.slice(0, 1), false);
+      ctx.stroke();
+    }
+  }
+}
+
+// Soft lit puff: a radial gradient whose centre sits up and left, as if lit from above.
+function drawPuff(ctx: Canvas2D, p: Particle, hex: string) {
+  const r = p.size / 2;
+  const g = ctx.createRadialGradient(p.x - r * 0.3, p.y - r * 0.3, 0, p.x, p.y, r);
+  g.addColorStop(0, hex);
+  g.addColorStop(0.35, withAlpha(hex, 0.55));
+  g.addColorStop(0.7, withAlpha(hex, 0.15));
+  g.addColorStop(1, withAlpha(hex, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
 // One path and one fill per colour and opacity step, so thousands of particles cost a few fills.
 function drawParticles(
   ctx: Canvas2D,
@@ -232,12 +293,35 @@ function drawParticles(
     else groups.set(key, { colour: p.colour, step, list: [p] });
   }
   const alpha = ctx.globalAlpha;
+  const shape = layer.shape;
   for (const { colour, step, list } of groups.values()) {
-    ctx.globalAlpha = (alpha * step) / OPACITY_STEPS;
-    ctx.fillStyle = captionColour(colour, palette);
-    ctx.beginPath();
-    for (const p of list) particlePath(ctx, p, layer.shape);
-    ctx.fill();
+    const a = (alpha * step) / OPACITY_STEPS;
+    const css = captionColour(colour, palette);
+    ctx.globalAlpha = a;
+    if (shape === "lightning") {
+      // Bolt widths follow size, so group them by it too.
+      const bySize = new Map<number, Particle[]>();
+      for (const p of list) bySize.set(p.size, [...(bySize.get(p.size) ?? []), p]);
+      for (const bolts of bySize.values()) drawBolts(ctx, bolts, css, a);
+    } else if (shape === "smoke") {
+      for (const p of list) drawPuff(ctx, p, css);
+    } else if (shape === "glass") {
+      ctx.fillStyle = css;
+      ctx.beginPath();
+      for (const p of list) polylines(ctx, p.points!, true);
+      ctx.fill();
+      // A thin bright edge is what makes a flat triangle read as glass.
+      ctx.globalAlpha = a * 0.7;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = height / 1080;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = css;
+      ctx.beginPath();
+      for (const p of list) particlePath(ctx, p, shape);
+      ctx.fill();
+    }
   }
   ctx.globalAlpha = alpha;
 }

@@ -79,3 +79,121 @@ test("size and opacity follow life", () => {
   expect(p.size).toBeCloseTo(4);
   expect(p.opacity).toBeCloseTo(0.5);
 });
+
+const bolts: ParticlesLayer = {
+  ...embers,
+  source: { type: "line", from: [400, 100], to: [600, 100] },
+  ratePerSecond: 3,
+  lifetimeMs: 300,
+  lifetimeSpreadPermille: 0,
+  speedPermille: 2_000,
+  speedSpreadPermille: 300,
+  directionDeg: 90,
+  spreadDeg: 30,
+  gravityPermille: 0,
+  driftPermille: 0,
+  sizePermille: [4, 4],
+  opacityPermille: [1_000, 1_000, 0],
+  colors: ["#8fd3ff"],
+  shape: "lightning",
+};
+const glass: ParticlesLayer = {
+  ...embers,
+  source: {
+    type: "area",
+    box: { xPermille: 300, yPermille: 300, widthPermille: 400, heightPermille: 400 },
+  },
+  ratePerSecond: 120,
+  lifetimeMs: 1_500,
+  speedPermille: 300,
+  spreadDeg: 360,
+  gravityPermille: 600,
+  sizePermille: [10, 4],
+  opacityPermille: [1_000, 1_000, 0],
+  colors: ["#cfe8ff"],
+  shape: "glass",
+};
+const smoke: ParticlesLayer = {
+  ...embers,
+  source: {
+    type: "area",
+    box: { xPermille: 400, yPermille: 700, widthPermille: 200, heightPermille: 50 },
+  },
+  ratePerSecond: 40,
+  lifetimeMs: 2_500,
+  lifetimeSpreadPermille: 200,
+  speedPermille: 60,
+  directionDeg: -90,
+  gravityPermille: -40,
+  driftPermille: 30,
+  sizePermille: [40, 160],
+  opacityPermille: [0, 600, 0],
+  colors: ["#9a9aa6"],
+  shape: "smoke",
+};
+
+for (const layer of [bolts, glass, smoke])
+  test(`${layer.shape}: same seed same output, other seed other output, seek equals stepping`, () => {
+    const a = particlesAt(layer, 0.9, 1000, 1000);
+    expect(a.length).toBeGreaterThan(0);
+    expect(particlesAt(layer, 0.9, 1000, 1000)).toEqual(a);
+    expect(particlesAt({ ...layer, seed: 99 }, 0.9, 1000, 1000)).not.toEqual(a);
+    let last = a;
+    for (let f = 0; f <= 27; f++) last = particlesAt(layer, f / 30, 1000, 1000);
+    expect(last).toEqual(a);
+  });
+
+test("lightning stays within its source plus its reach", () => {
+  const reach = 2 * 1.3 * 0.3 * 1.5;
+  for (let f = 0; f < 90; f++)
+    for (const p of particlesAt(bolts, f / 30, 1000, 1000)) {
+      expect(p.points!.length).toBeGreaterThanOrEqual(1);
+      for (const pts of p.points!)
+        for (let k = 0; k < pts.length; k += 2) {
+          expect(pts[k]!).toBeGreaterThanOrEqual(400 - reach * 1000);
+          expect(pts[k]!).toBeLessThanOrEqual(600 + reach * 1000);
+          expect(pts[k + 1]!).toBeGreaterThanOrEqual(100 - reach * 1000);
+          expect(pts[k + 1]!).toBeLessThanOrEqual(100 + reach * 1000);
+        }
+    }
+});
+
+test("lightning draws on, then flickers", () => {
+  const born = particlesAt(bolts, 0.01, 1000, 1000)[0]!;
+  const full = particlesAt(bolts, 0.1, 1000, 1000)[0]!;
+  expect(born.points![0]!.length).toBeLessThan(full.points![0]!.length);
+  expect(born.opacity).toBe(1);
+  const later = [0.1, 0.13, 0.17, 0.2].map((t) => particlesAt(bolts, t, 1000, 1000)[0]!.opacity);
+  expect(new Set(later).size).toBeGreaterThan(1);
+});
+
+test("glass tiles its area exactly at the start", () => {
+  const shards = particlesAt(glass, 0, 1000, 1000);
+  expect(shards.length).toBeLessThanOrEqual(120);
+  expect(shards.length).toBeGreaterThan(100);
+  let area = 0;
+  for (const p of shards) {
+    const [ax, ay, bx, by, cx, cy] = p.points![0]!;
+    area += Math.abs((bx! - ax!) * (cy! - ay!) - (cx! - ax!) * (by! - ay!)) / 2;
+    for (let k = 0; k < 6; k += 2) {
+      expect(p.points![0]![k]!).toBeGreaterThanOrEqual(300 - 1e-6);
+      expect(p.points![0]![k]!).toBeLessThanOrEqual(700 + 1e-6);
+      expect(p.points![0]![k + 1]!).toBeGreaterThanOrEqual(300 - 1e-6);
+      expect(p.points![0]![k + 1]!).toBeLessThanOrEqual(700 + 1e-6);
+    }
+  }
+  expect(Math.abs(area - 400 * 400) / (400 * 400)).toBeLessThan(0.005);
+  expect(particlesAt(glass, 1.5 * 1.4, 1000, 1000)).toEqual([]);
+});
+
+test("smoke centres stay near the source, carried by drift and sway", () => {
+  const life = 2.5 * 1.2;
+  const reach = 60 * life + 0.5 * (40 + 30) * life * life + 0.25 * 160;
+  for (let f = 0; f < 120; f += 5)
+    for (const p of particlesAt(smoke, f / 30, 1000, 1000)) {
+      expect(p.x).toBeGreaterThanOrEqual(400 - reach);
+      expect(p.x).toBeLessThanOrEqual(600 + reach);
+      expect(p.y).toBeGreaterThanOrEqual(700 - reach);
+      expect(p.y).toBeLessThanOrEqual(750 + reach);
+    }
+});

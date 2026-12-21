@@ -1309,6 +1309,45 @@ describe("particle layers", () => {
     expect(frameAt([sparks], 46)).not.toEqual(a);
   });
 
+  const kinds: Record<string, Partial<ParticlesLayer>> = {
+    lightning: {
+      ratePerSecond: 3,
+      lifetimeMs: 600,
+      speedPermille: 1_500,
+      directionDeg: 90,
+      sizePermille: [6, 6],
+    },
+    glass: { ratePerSecond: 80, lifetimeMs: 3_000, gravityPermille: 500, spreadDeg: 360 },
+    smoke: {
+      ratePerSecond: 40,
+      lifetimeMs: 2_500,
+      sizePermille: [60, 200],
+      colors: ["#9a9aa6", "accent"],
+    },
+  };
+  for (const [shape, extra] of Object.entries(kinds))
+    test(`${shape} draws, pixel-identical twice, and another seed differs`, () => {
+      const layer = { ...sparks.layers[0]!, ...extra, shape } as ParticlesLayer;
+      const at = (seed: number): GraphicsItem => ({ ...sparks, layers: [{ ...layer, seed }] });
+      expect(timelineItemSchema.safeParse(at(11)).success).toBe(true);
+      const a = frameAt([at(11)], 15);
+      expect(a.some((v) => v !== 0)).toBe(true);
+      expect(frameAt([at(11)], 15)).toEqual(a);
+      expect(frameAt([at(12)], 15)).not.toEqual(a);
+    });
+
+  test("glass needs an area, and smoke and glass have lower caps", () => {
+    const base = sparks.layers[0] as ParticlesLayer;
+    const parse = (l: Partial<ParticlesLayer>) =>
+      timelineItemSchema.safeParse({ ...sparks, layers: [{ ...base, ...l }] }).success;
+    expect(parse({ shape: "glass", source: { type: "line", from: [0, 0], to: [500, 500] } })).toBe(
+      false,
+    );
+    expect(parse({ shape: "glass", ratePerSecond: 700, lifetimeMs: 100 })).toBe(false);
+    expect(parse({ shape: "glass", ratePerSecond: 600, lifetimeMs: 10_000 })).toBe(true);
+    expect(parse({ shape: "smoke", ratePerSecond: 200, lifetimeMs: 2_500 })).toBe(false);
+  });
+
   test("particles fill once per colour and opacity step", () => {
     const log: string[] = [];
     const state: Record<string, unknown> = {};

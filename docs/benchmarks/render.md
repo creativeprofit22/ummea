@@ -1795,3 +1795,32 @@ vs blur: Stopped after 10 of 10 runs.
 vs graded: Stopped after 10 of 10 runs.
 vs captioned: Stopped after 10 of 10 runs.
 ```
+
+## FX-5: Lightning, glass shatter and smoke particles
+
+The graphics bench gained one scene in five with a lightning burst (3/s, 300 ms), a 120-shard glass break and gradient smoke (40/s for 2.5 s). `bench run .gg/bench/render-graphics.json`, as printed:
+
+```text
+**fast is 55–58% lower on renderMs than reference (sure).**
+
+🟢 = fast better · ⚪ = about even · 🔴 = fast worse · ❔ = not sure. "67% less" means fast needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | fast | vs reference |
+|---|---|---|
+| All items (tested) | 213 s | 🟢 **55–58% lower** (2.2–2.4x faster) |
+| graphics-90-items-60s-1920x1080 | 213 s | 🟢 **57% lower** (2.3x faster) (reference 499 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference | fast |
+|---|---|---|
+| Wall time | 499 s | 214 s |
+| CPU time | 608 s | 317 s |
+| Peak memory | 1,837 MB | 1,859 MB |
+
+Stopped after 10 of 10 runs.
+```

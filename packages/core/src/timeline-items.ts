@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { captionLookOverrideSchema, PALETTE_COLOURS } from "./caption-style";
 import { EASING_HELP } from "./motion";
-import { liveParticleMax, PARTICLE_LIVE_MAX } from "./particles";
+import { GLASS_SHARDS_MAX, liveParticleMax, PARTICLE_LIVE_MAX, SMOKE_LIVE_MAX } from "./particles";
 import { frameRangeSchema, nonNegativeInt, rationalTimeSchema } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
 
@@ -441,11 +441,22 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .describe("[at birth, at death]"),
       opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
       colors: z.array(colorSchema).min(1).max(8),
-      shape: z.enum(["dot", "streak", "shard"]),
+      shape: z
+        .enum(["dot", "streak", "shard", "lightning", "glass", "smoke"])
+        .describe("lightning: bolt per particle; glass: area shatters into ~rate shards at start"),
     })
     .strict()
     .refine((l) => liveParticleMax(l) <= PARTICLE_LIVE_MAX, {
       message: `over ${PARTICLE_LIVE_MAX} live particles; lower ratePerSecond or lifetimeMs`,
+    })
+    .refine((l) => l.shape !== "glass" || l.source.type === "area", {
+      message: "glass shatters an area; use an area source",
+    })
+    .refine((l) => l.shape !== "glass" || l.ratePerSecond <= GLASS_SHARDS_MAX, {
+      message: `glass takes at most ${GLASS_SHARDS_MAX} shards; lower ratePerSecond`,
+    })
+    .refine((l) => l.shape !== "smoke" || liveParticleMax(l) <= SMOKE_LIVE_MAX, {
+      message: `smoke holds at most ${SMOKE_LIVE_MAX} live puffs; lower ratePerSecond or lifetimeMs`,
     }),
 ]);
 

@@ -1,7 +1,8 @@
 // Graphics-heavy export bench (RENDER-3): a 60 s 1920x1080 export of 95 graphics items in 20
 // three-second scenes over a backdrop video, most keyframed (sliding titles, draw-on lines,
 // orbiting dots, 3D-turning cubes and rings; every 4th scene an ember emitter at 200/s for 1.5 s,
-// about 300 live particles; every 3rd scene a halftone plate and a smoky noise-filled title), with
+// about 300 live particles; every 3rd scene a halftone plate and a smoky noise-filled title; every 5th lightning, a
+// 120-shard glass break and gradient smoke, FX-5), with
 // the style's motion blur on. --reference draws graphics on the
 // plain path (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
 // --textures renders the RENDER-8 texture and particle project instead (see below);
@@ -325,6 +326,72 @@ function scene(s: number): GraphicsItem[] {
           opacityPermille: [0, 1_000, 700, 0],
           colors: ["#ff7a1a", "#e8401c", "#ffb347", "#fff1c1"],
           shape: "streak",
+        },
+      ],
+    });
+  // Every 5th scene (FX-5): lightning bolts, a 120-shard glass break and rising smoke.
+  if (s % 5 === 0)
+    items.push({
+      id: id(n + 7),
+      kind: "graphics",
+      range: range(at, at + SCENE),
+      transform,
+      layers: [
+        {
+          kind: "particles",
+          seed: s + 2,
+          source: {
+            type: "area",
+            box: { xPermille: 600, yPermille: 150, widthPermille: 250, heightPermille: 400 },
+          },
+          ratePerSecond: 120,
+          lifetimeMs: 1_500,
+          lifetimeSpreadPermille: 300,
+          speedPermille: 250,
+          speedSpreadPermille: 500,
+          directionDeg: -90,
+          spreadDeg: 120,
+          gravityPermille: 900,
+          sizePermille: [10, 6],
+          opacityPermille: [1_000, 1_000, 0],
+          colors: ["#cfe8ff66", "#8fb8e04d", "#ffffff40"],
+          shape: "glass",
+        },
+        {
+          kind: "particles",
+          seed: s + 3,
+          source: {
+            type: "area",
+            box: { xPermille: 150, yPermille: 820, widthPermille: 200, heightPermille: 40 },
+          },
+          ratePerSecond: 40,
+          lifetimeMs: 2_500,
+          lifetimeSpreadPermille: 250,
+          speedPermille: 220,
+          speedSpreadPermille: 400,
+          directionDeg: -90,
+          spreadDeg: 40,
+          gravityPermille: -30,
+          driftPermille: 25,
+          sizePermille: [50, 280],
+          opacityPermille: [0, 450, 250, 0],
+          colors: ["#8a8a96", "#6e6e7a", "#b0b0ba"],
+          shape: "smoke",
+        },
+        {
+          kind: "particles",
+          seed: s + 4,
+          source: { type: "line", from: [350, 0], to: [650, 0] },
+          ratePerSecond: 3,
+          lifetimeMs: 300,
+          speedPermille: 2_600,
+          speedSpreadPermille: 200,
+          directionDeg: 90,
+          spreadDeg: 40,
+          sizePermille: [5, 5],
+          opacityPermille: [1_000, 1_000, 0],
+          colors: ["#7fc8ff", "#b48cff"],
+          shape: "lightning",
         },
       ],
     });
