@@ -125,6 +125,10 @@ const itemSourceSchema = z.discriminatedUnion("kind", [
 
 const itemBase = { id: z.uuid(), range: frameRangeSchema };
 
+// How a visual item mixes with the layers below; absent = normal (plain overlay).
+export const BLEND_MODES = ["normal", "screen", "add", "multiply"] as const;
+const blendField = z.enum(BLEND_MODES).optional();
+
 const videoItemSchema = z
   .object({
     ...itemBase,
@@ -134,6 +138,7 @@ const videoItemSchema = z
     transform: transformSchema,
     gainMilliDecibels: itemGainMilliDecibelsSchema,
     keyframes: keyframesField,
+    blend: blendField,
     // Built-in FFmpeg denoise on the item's sound (talking-head voice).
     voiceCleanup: z.boolean().optional(),
   })
@@ -166,6 +171,7 @@ const imageItemSchema = z
     assetId: z.uuid(),
     transform: transformSchema,
     keyframes: keyframesField,
+    blend: blendField,
   })
   .strict();
 

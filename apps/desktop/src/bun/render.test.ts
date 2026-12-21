@@ -38,6 +38,8 @@ let dir: string;
 let tone: string;
 let clip: string;
 let boxClip: string;
+// Blend and alpha fixtures, in their own folder so the draft test's file list stays as it is.
+let fxDir: string;
 const lines: string[] = [];
 const log = (line: string) => lines.push(line);
 
@@ -203,7 +205,36 @@ beforeAll(async () => {
   clip = join(dir, "clip.mp4");
   boxClip = join(dir, "box.mp4");
   const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
+  fxDir = mkdtempSync(join(tmpdir(), "ummea-render-fx-"));
+  // Left half clear, right half opaque red.
+  const halfRed =
+    "color=c=red:s=160x90:r=30:d=1,format=rgba,drawbox=x=0:y=0:w=80:h=90:c=black@0:t=fill:replace=1";
+  const fixture = (args: string[], name: string) =>
+    runFfmpeg(tools.ffmpeg, [...args, "-y", join(fxDir, name)], { label: `fixture ${name}` });
   await Promise.all([
+    fixture([...lavfi("color=c=0x808080:s=160x90"), "-frames:v", "1"], "grey.png"),
+    fixture(
+      [...lavfi(halfRed), "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"],
+      "alpha.mov",
+    ),
+    fixture(
+      [
+        ...lavfi(halfRed),
+        "-c:v",
+        "libvpx-vp9",
+        "-pix_fmt",
+        "yuva420p",
+        "-deadline",
+        "realtime",
+        "-cpu-used",
+        "8",
+        "-b:v",
+        "0",
+        "-crf",
+        "20",
+      ],
+      "alpha.webm",
+    ),
     runFfmpeg(
       tools.ffmpeg,
       [
@@ -257,7 +288,10 @@ beforeAll(async () => {
   ]);
 }, 300_000);
 
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(fxDir, { recursive: true, force: true });
+});
 
 // A loaded font is cached for the process, so forget it first.
 test("a font that fails to load rejects the render before FFmpeg starts", async () => {
@@ -1097,3 +1131,64 @@ test("a range starting after frame 0 keeps graphics-only frames matching the ful
   rmSync(full);
   rmSync(part);
 }, 30_000);
+
+describe("blend and alpha", () => {
+  const GREY = id(4);
+  const FX = id(5);
+  // A grey still under one layer item, rendered at 160x90.
+  async function over(
+    fx: string,
+    layer: Partial<Extract<Track["items"][number], { kind: "video" }>>,
+  ) {
+    const p = project([
+      {
+        id: id(20),
+        kind: "video",
+        items: [{ id: id(30), kind: "image", range: range(0, 30), assetId: GREY, transform }],
+      },
+      {
+        id: id(22),
+        kind: "video",
+        items: [
+          {
+            id: id(31),
+            kind: "video",
+            range: range(0, 30),
+            source: { kind: "asset", assetId: FX },
+            sourceIn: t(0),
+            transform,
+            gainMilliDecibels: 0,
+            ...layer,
+          },
+        ],
+      },
+    ]);
+    p.assets.push(
+      { id: GREY, name: "grey", path: join(fxDir, "grey.png"), media: "image" },
+      { id: FX, name: "fx", path: fx, media: "video" },
+    );
+    expect(projectSchema.safeParse(p).success).toBe(true);
+    const out = join(fxDir, `out-${Bun.hash(fx + JSON.stringify(layer))}.mp4`);
+    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+    return out;
+  }
+  const near = (got: number[], want: number[], within: number) =>
+    got.forEach((v, i) => expect(Math.abs(v - want[i]!)).toBeLessThanOrEqual(within));
+
+  test("screen: a white-on-black clip brightens the footage and leaves black areas unchanged", async () => {
+    const out = await over(boxClip, { blend: "screen" });
+    const [box, black] = await Promise.all([pixel(out, 0.5, 80, 45), pixel(out, 0.5, 10, 10)]);
+    for (const v of box) expect(v).toBeGreaterThanOrEqual(250);
+    near(black, [128, 128, 128], 3);
+  }, 30_000);
+
+  for (const name of ["alpha.mov", "alpha.webm"])
+    test(`${name} keeps its transparent area`, async () => {
+      const out = await over(join(fxDir, name), {});
+      const [clear, red] = await Promise.all([pixel(out, 0.5, 20, 45), pixel(out, 0.5, 140, 45)]);
+      near(clear, [128, 128, 128], 3);
+      expect(red[0]!).toBeGreaterThanOrEqual(230);
+      expect(red[1]!).toBeLessThanOrEqual(30);
+      expect(red[2]!).toBeLessThanOrEqual(30);
+    }, 30_000);
+});

@@ -47,12 +47,13 @@ function drawVisual(
   item: ItemOf<"video" | "image">,
   path: string,
   sourceInUs: number,
+  decoder: string | undefined,
 ): void {
   if (!overlaps(walk, item.range.in.value, item.range.out.value)) return;
   const { us } = walk.ctx;
   const startUs = us(item.range.in.value);
   const lenUs = us(item.range.out.value) - startUs;
-  const input = itemInput(item.kind, path, sourceInUs, lenUs);
+  const input = itemInput(item.kind, path, sourceInUs, lenUs, decoder);
   emit(walk.out, videoItemChains(item, walk.out.inputs.length, videoCtx(walk, input)));
 }
 
@@ -81,9 +82,18 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
     const outOf = links.outgoing.get(m.id);
     const head = into ? transitionWindow(into.durationFrames).head : 0;
     const tail = outOf ? tailFor(walk, m, outOf) : 0;
-    const { path } = walk.assetFor(requireAssetId(m), "video", m.id);
+    const { path, info } = walk.assetFor(requireAssetId(m), "video", m.id);
     const sourceInUs = m.kind === "video" ? sourceStartUs(m, head) : 0;
-    members.push({ item: m, path, sourceInUs, head, tail, into: into ?? null });
+    const decoder = info.video?.alphaDecoder;
+    members.push({
+      item: m,
+      path,
+      sourceInUs,
+      head,
+      tail,
+      into: into ?? null,
+      ...(decoder ? { decoder } : {}),
+    });
     walk.drawn.add(m.id);
     m = outOf ? links.items.get(outOf.toItemId) : undefined;
   }
@@ -101,14 +111,14 @@ const collectVideo: Collect<"video"> = (walk, track, item) => {
   collectClipAudio(walk, track, item, path, info);
   if (isHidden(track)) return;
   if (linked(walk, item)) drawChain(walk, item);
-  else drawVisual(walk, item, path, sourceStartUs(item, 0));
+  else drawVisual(walk, item, path, sourceStartUs(item, 0), info.video?.alphaDecoder);
 };
 
 const collectImage: Collect<"image"> = (walk, track, item) => {
-  const { path } = walk.assetFor(requireAssetId(item), "video", item.id);
+  const { path, info } = walk.assetFor(requireAssetId(item), "video", item.id);
   if (isHidden(track)) return;
   if (linked(walk, item)) drawChain(walk, item);
-  else drawVisual(walk, item, path, 0);
+  else drawVisual(walk, item, path, 0, info.video?.alphaDecoder);
 };
 
 const COLLECTORS: { [K in TimelineItem["kind"]]: Collect<K> } = {

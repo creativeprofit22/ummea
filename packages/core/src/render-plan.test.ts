@@ -1169,3 +1169,90 @@ describe("frame range", () => {
     ).toBe("unknown_sequence");
   });
 });
+
+describe("blend modes", () => {
+  const WEBM = id(5);
+  const LAYER =
+    "[1:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,setpts=PTS+0.500000/TB[v1]";
+  const WINDOW = "enable='gte(t\\,0.500000)*lt(t\\,1.500000)'";
+  const layered = (item: Partial<TimelineItem>, m: ReadonlyMap<string, MediaInfo> = media) => {
+    const p = project([
+      { id: id(20), kind: "video", items: [clip(30, 0, 60)] },
+      { id: id(21), kind: "video", items: [{ ...clip(31, 15, 45), ...item } as TimelineItem] },
+    ]);
+    p.assets.push({ id: WEBM, name: "fx", path: "C:/m/fx.webm", media: "video" });
+    return compileRenderPlan({
+      project: p,
+      sequenceId: SEQ,
+      media: m,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+    });
+  };
+  // Everything after the bottom clip's overlay, minus the final delivery conversion.
+  const top = (f: string) => f.split(";").slice(3, -1);
+
+  test("unset and normal keep today's plain overlay", () => {
+    const plain = [LAYER, `[c0][v1]overlay=x=0:y=0:format=auto:eof_action=pass:${WINDOW}[c1]`];
+    expect(top(layered({}).videoFilter)).toEqual(plain);
+    expect(top(layered({ blend: "normal" }).videoFilter)).toEqual(plain);
+  });
+
+  for (const [blend, mode] of [
+    ["screen", "screen"],
+    ["add", "addition"],
+    ["multiply", "multiply"],
+  ] as const)
+    test(`${blend}: drawn on a clear canvas, blended, then laid in by its own alpha`, () => {
+      expect(top(layered({ blend }).videoFilter)).toEqual([
+        "color=c=black@0:s=540x960:r=30/1:d=1.500000,format=rgba[bk1]",
+        LAYER,
+        `[bk1][v1]overlay=x=0:y=0:format=auto:eof_action=pass:${WINDOW}[c1]`,
+        "[c0]format=gbrp,split[bm1][bb1]",
+        "[c1]format=gbrap,split[bl1][bs1]",
+        "[bl1]format=gbrp[bc1]",
+        "[bs1]alphaextract[ba1]",
+        `[bb1][bc1]blend=all_mode=${mode}:eof_action=pass:${WINDOW}[bx1]`,
+        "[bx1][ba1]alphamerge[by1]",
+        `[bm1][by1]overlay=x=0:y=0:format=auto:eof_action=pass:${WINDOW}[bo1]`,
+      ]);
+    });
+
+  test("an alpha WebM is read with libvpx-vp9, before -i", () => {
+    const alpha = { ...video, video: { ...video.video!, alphaDecoder: "libvpx-vp9" as const } };
+    const p = layered(
+      { blend: "screen", source: { kind: "asset", assetId: WEBM } },
+      new Map(media).set(WEBM, alpha),
+    );
+    expect(p.inputs[1]).toEqual([
+      "-ss",
+      "0.500000",
+      "-t",
+      "1.000000",
+      "-c:v",
+      "libvpx-vp9",
+      "-i",
+      "C:/m/fx.webm",
+    ]);
+    expect(p.inputs[0]).not.toContain("-c:v");
+  });
+
+  test("a transition chain blends once, by its first item's mode", () => {
+    const chain: Track = {
+      id: id(21),
+      kind: "video",
+      items: [{ ...clip(31, 0, 30), blend: "add" } as TimelineItem, clip(32, 30, 60)],
+      transitions: [
+        { id: id(60), fromItemId: id(31), toItemId: id(32), kind: "fade", durationFrames: 10 },
+      ],
+    };
+    const p = plan([{ id: id(20), kind: "video", items: [clip(30, 0, 60)] }, chain]);
+    const chains = p.videoFilter.split(";");
+    expect(chains).toContain("color=c=black@0:s=540x960:r=30/1:d=2.000000,format=rgba[tb1]");
+    expect(chains).toContain(
+      "[bb1][bc1]blend=all_mode=addition:eof_action=pass:enable='gte(t\\,0.000000)*lt(t\\,2.000000)'[bx1]",
+    );
+    expect(chains.filter((c) => c.includes("blend="))).toHaveLength(1);
+  });
+});

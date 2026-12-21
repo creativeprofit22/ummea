@@ -523,6 +523,19 @@ describe("video tools", () => {
     expect(bad.isError).toBe(true);
   });
 
+  test("edit_timeline sets a clip's blend mode and rejects an unknown one", async () => {
+    const { call, journal } = setup();
+    await call("edit_timeline", { commands: placeClip() });
+    const blend = (value: string) =>
+      call("edit_timeline", {
+        commands: [{ type: "setProperty", target: "item", id: id(30), key: "blend", value }],
+      });
+    expect((await blend("screen")).isError).toBeFalsy();
+    const item = journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items[0]!;
+    expect(item).toMatchObject({ blend: "screen" });
+    expect((await blend("overlay")).isError).toBe(true);
+  });
+
   test("a failed FFmpeg pass tells the agent why, in one line", async () => {
     const run: Runner = async () => {
       throw new Error("ffmpeg exited 1: Invalid data found\nfull stderr here");

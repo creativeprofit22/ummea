@@ -1764,3 +1764,34 @@ bench: comparing export with draft, up to 10 runs, seed 1
 Stopped after 10 of 10 runs.
 4 runs re-done because the machine was busy.
 ```
+
+## FX-4: Blend modes and alpha video
+
+Video and image items gained an optional `blend` (screen, add, multiply). Unblended items keep the plain overlay chain unchanged, and the bench timeline has no blended items, so this run checks that normal projects did not slow down. `bench run .gg/bench/render.json`, as printed:
+
+```text
+**lottie is 122–154% higher on renderMs than draft (sure). lottie is 5.2–22% higher on renderMs than export (sure). lottie is 6.6–20% higher on renderMs than blur (sure). lottie is 7.7–24% lower on renderMs than graded (sure). lottie is 7.2–19% higher on renderMs than captioned (sure).**
+
+## ⚡ renderMs
+
+| Item | lottie | vs draft | vs export | vs blur | vs graded | vs captioned |
+|---|---|---|---|---|---|---|
+| All items (tested) | 50 s | 🔴 **122–154% higher** | 🔴 **5.2–22% higher** | 🔴 **6.6–20% higher** | 🟢 **7.7–24% lower** (1.1–1.3x faster) | 🔴 **7.2–19% higher** |
+| timeline-60s-1080x1920 | 50 s | 🔴 **142% higher** (draft 21 s) | 🔴 **14% higher** (export 44 s) | ⚪ about even (blur 45 s) | 🟢 **14% lower** (1.2x faster) (graded 59 s) | 🔴 **14% higher** (captioned 44 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export | blur | graded | captioned | lottie |
+|---|---|---|---|---|---|---|
+| Wall time | 21 s | 45 s | 46 s | 59 s | 45 s | 51 s |
+| CPU time | 106 s | 198 s | 200 s | 278 s | 199 s | 233 s |
+| Peak memory | 790 MB | 2,952 MB | 3,014 MB | 2,952 MB | 3,216 MB | 3,360 MB |
+
+vs draft: Stopped after 10 of 10 runs.
+vs export: Stopped after 10 of 10 runs.
+vs blur: Stopped after 10 of 10 runs.
+vs graded: Stopped after 10 of 10 runs.
+vs captioned: Stopped after 10 of 10 runs.
+```

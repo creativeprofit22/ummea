@@ -159,6 +159,15 @@ describe("parseProbe", () => {
     expect(tag.video?.rotation).toBe(180);
     expect(parseProbe({ streams: [stream] }).video?.rotation).toBeUndefined();
   });
+
+  test("alpha WebM picks the libvpx decoder; plain VP9 and H.264 don't", () => {
+    const vp9 = { ...stream, codec_name: "vp9" };
+    const alpha = (s: object) => parseProbe({ streams: [s] }).video?.alphaDecoder;
+    expect(alpha({ ...vp9, tags: { alpha_mode: "1" } })).toBe("libvpx-vp9");
+    expect(alpha({ ...vp9, codec_name: "vp8", tags: { ALPHA_MODE: "1" } })).toBe("libvpx");
+    expect(alpha(vp9)).toBeUndefined();
+    expect(alpha({ ...stream, tags: { alpha_mode: "1" } })).toBeUndefined();
+  });
 });
 
 describe("inputPath", () => {

@@ -165,6 +165,8 @@ export type MediaInfo = {
     rate: FrameRate;
     // Display rotation in degrees (90, 180 or 270); absent when the picture is stored upright.
     rotation?: number;
+    // FFmpeg's native VP8/VP9 decoders drop the alpha side channel; libvpx keeps it.
+    alphaDecoder?: "libvpx" | "libvpx-vp9";
   } | null;
   // index counts audio streams only, as in FFmpeg's `0:a:<index>`.
   audio: { index: number }[];
@@ -175,12 +177,19 @@ const probeSchema = z.object({
   streams: z.array(
     z.object({
       codec_type: z.string().optional(),
+      codec_name: z.string().optional(),
       width: z.number().optional(),
       height: z.number().optional(),
       avg_frame_rate: z.string().optional(),
       r_frame_rate: z.string().optional(),
       disposition: z.object({ attached_pic: z.number().optional() }).optional(),
-      tags: z.object({ rotate: z.string().optional() }).optional(),
+      tags: z
+        .object({
+          rotate: z.string().optional(),
+          alpha_mode: z.string().optional(),
+          ALPHA_MODE: z.string().optional(),
+        })
+        .optional(),
       side_data_list: z.array(z.object({ rotation: z.number().optional() })).optional(),
     }),
   ),
@@ -195,7 +204,7 @@ const rate = (text: string | undefined): FrameRate | null => {
 
 // ffprobe -print_format json -show_format -show_streams output → what the timeline needs.
 // Part of the probe cache name: bump when MediaInfo or this parser changes.
-export const PROBE_VERSION = 2;
+export const PROBE_VERSION = 3;
 export function parseProbe(json: unknown): MediaInfo {
   const probe = probeSchema.parse(json);
   const seconds = num(probe.format?.duration);
@@ -212,6 +221,9 @@ export function parseProbe(json: unknown): MediaInfo {
     const rotation =
       raw === null || raw === undefined ? 0 : (((Math.round(raw / 90) * 90) % 360) + 360) % 360;
     if (rotation) video.rotation = rotation;
+    const alpha = (v.tags?.alpha_mode ?? v.tags?.ALPHA_MODE) === "1";
+    if (alpha && v.codec_name === "vp9") video.alphaDecoder = "libvpx-vp9";
+    else if (alpha && v.codec_name === "vp8") video.alphaDecoder = "libvpx";
   }
   const audio = probe.streams
     .filter((s) => s.codec_type === "audio")

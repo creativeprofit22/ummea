@@ -228,10 +228,12 @@ export function itemInput(
   path: string,
   sourceInUs: number,
   lenUs: number,
+  decoder?: string,
 ): string[] {
+  const codec = decoder ? ["-c:v", decoder] : [];
   return kind === "image"
-    ? ["-loop", "1", "-t", seconds(lenUs), "-i", path]
-    : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), "-i", path];
+    ? ["-loop", "1", "-t", seconds(lenUs), ...codec, "-i", path]
+    : ["-ss", seconds(sourceInUs), "-t", seconds(lenUs), ...codec, "-i", path];
 }
 
 export type VideoContext = {
@@ -333,7 +335,41 @@ function branchWindow(
   return `enable=${quote(ranges.join("+"))}`;
 }
 
+type Blend = NonNullable<VideoItem["blend"]>;
+const BLEND_FILTER: Record<Exclude<Blend, "normal">, string> = {
+  screen: "screen",
+  add: "addition",
+  multiply: "multiply",
+};
+const blendOf = (item: VideoItem | ImageItem) =>
+  item.blend && item.blend !== "normal" ? BLEND_FILTER[item.blend] : null;
+
+// A full-frame RGBA `layer` mixed into `last` with FFmpeg's blend, then laid over it by the layer's
+// own alpha, so opacity, transparent padding and alpha video keep the base where the layer is clear.
+function blendComposite(
+  last: string,
+  layer: string,
+  mode: string,
+  window: string,
+  tag: string,
+): { chains: string[]; last: string } {
+  const l = (s: string) => `[${s}${tag}]`;
+  return {
+    chains: [
+      `[${last}]format=gbrp,split${l("bm")}${l("bb")}`,
+      `[${layer}]format=gbrap,split${l("bl")}${l("bs")}`,
+      `${l("bl")}format=gbrp${l("bc")}`,
+      `${l("bs")}alphaextract${l("ba")}`,
+      `${l("bb")}${l("bc")}blend=all_mode=${mode}:eof_action=pass:${window}${l("bx")}`,
+      `${l("bx")}${l("ba")}alphamerge${l("by")}`,
+      `${l("bm")}${l("by")}overlay=x=0:y=0:format=auto:eof_action=pass:${window}[bo${tag}]`,
+    ],
+    last: `bo${tag}`,
+  };
+}
+
 // One video/image item as overlay chains on `ctx.last`; each extra branch re-reads `ctx.input`.
+// A blended item draws its branches onto a transparent canvas first, then blends that canvas in.
 export function videoItemChains(
   item: VideoItem | ImageItem,
   index: number,
@@ -357,7 +393,14 @@ export function videoItemChains(
   const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
   const inputs: string[][] = [];
   const chains: string[] = [];
+  const mode = blendOf(item);
   let last = ctx.last;
+  if (mode) {
+    last = `bk${index}`;
+    chains.push(
+      `color=c=black@0:s=${ctx.W}x${ctx.H}:r=${ctx.rateText}:d=${seconds(startUs + lenUs)},format=rgba[${last}]`,
+    );
+  }
   for (const [b, branch] of branches.entries()) {
     inputs.push(ctx.input);
     const label = b === 0 ? `${index}` : `${index}k${b}`;
@@ -371,7 +414,15 @@ export function videoItemChains(
     );
     last = out;
   }
-  return { inputs, chains, last };
+  if (!mode) return { inputs, chains, last };
+  const blended = blendComposite(
+    ctx.last,
+    last,
+    mode,
+    branchWindow(null, startUs, lenUs, at),
+    `${index}`,
+  );
+  return { inputs, chains: [...chains, ...blended.chains], last: blended.last };
 }
 
 // One item of a transition chain: `head`/`tail` frames of source beyond its range, the transition
@@ -383,6 +434,8 @@ export type ChainMember = {
   head: number;
   tail: number;
   into: Transition | null;
+  // Decoder forced before -i (libvpx for alpha WebM), as in MediaInfo.video.alphaDecoder.
+  decoder?: string;
 };
 
 // Items joined by transitions (from supa 7de30c35 placed-video.ts, mechanics only): each is drawn
@@ -405,14 +458,16 @@ export function transitionChains(
     const ext = head + item.range.out.value - item.range.in.value + m.tail;
     const extUs = us(ext);
     const at = index + inputs.length;
+    // The chain blends once as a whole (below), so members draw plainly onto its canvas.
+    const { blend: _blend, ...plain } = item;
     const stretched = {
-      ...item,
+      ...plain,
       range: { in: { ...item.range.in, value: 0 }, out: { ...item.range.out, value: ext } },
       ...(item.keyframes
         ? { keyframes: item.keyframes.map((k) => ({ ...k, frame: k.frame + head })) }
         : {}),
     };
-    const input = itemInput(item.kind, m.path, m.sourceInUs, extUs);
+    const input = itemInput(item.kind, m.path, m.sourceInUs, extUs, m.decoder);
     chains.push(
       `color=c=black@0:s=${W}x${H}:r=${rateText}:d=${seconds(extUs)},format=rgba[tk${at}]`,
     );
@@ -432,9 +487,21 @@ export function transitionChains(
     length += ext - d;
   }
   const start = us(members[0]!.item.range.in.value - members[0]!.head);
+  chains.push(`[${current}]setpts=PTS+${seconds(start)}/TB[tv${index}]`);
+  // One layer, one mode: the first member's blend applies to the whole chain.
+  const mode = blendOf(members[0]!.item);
+  if (!mode) {
+    chains.push(`[${ctx.last}][tv${index}]overlay=x=0:y=0:format=auto:eof_action=pass[tc${index}]`);
+    return { inputs, chains, last: `tc${index}` };
+  }
+  const startFrame = members[0]!.item.range.in.value - members[0]!.head;
+  const endUs = us(startFrame + length);
   chains.push(
-    `[${current}]setpts=PTS+${seconds(start)}/TB[tv${index}]`,
-    `[${ctx.last}][tv${index}]overlay=x=0:y=0:format=auto:eof_action=pass[tc${index}]`,
+    `color=c=black@0:s=${W}x${H}:r=${rateText}:d=${seconds(endUs)},format=rgba[tb${index}]`,
+    `[tb${index}][tv${index}]overlay=x=0:y=0:format=auto:eof_action=pass[tw${index}]`,
   );
-  return { inputs, chains, last: `tc${index}` };
+  const window = `enable='gte(t\\,${seconds(start)})*lt(t\\,${seconds(endUs)})'`;
+  const blended = blendComposite(ctx.last, `tw${index}`, mode, window, `${index}`);
+  chains.push(...blended.chains);
+  return { inputs, chains, last: blended.last };
 }
