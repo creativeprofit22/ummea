@@ -14,6 +14,7 @@ import { checkMidi, collectAudio, collectClipAudio } from "./render-sound";
 import {
   assetLookup,
   audibility,
+  bandLabel,
   isHidden,
   assetPathLookup,
   overlaps,
@@ -31,7 +32,14 @@ import {
 
 function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
   if (isHidden(track) || !overlaps(walk, item.range.in.value, item.range.out.value)) return;
-  walk.out.overlays.push(item);
+  const { out } = walk;
+  const band = out.bands.at(-1);
+  // Items on tracks with no footage drawn between them share one band (one drawn layer).
+  if (band && out.last === bandLabel(out.bands.length - 1)) band.items.push(item);
+  else {
+    out.bands.push({ items: [item], at: out.chains.length, below: out.last });
+    out.last = bandLabel(out.bands.length - 1);
+  }
   if (item.kind !== "graphics") return;
   for (const layer of item.layers)
     if (layer.kind === "lottie")
@@ -144,7 +152,7 @@ export function collectItems(
     inputs: [],
     chains: [`color=c=black:s=${W}x${H}:r=${rateText}:d=${dur}[base]`],
     last: "base",
-    overlays: [],
+    bands: [],
     lottie: {},
     textures: {},
     audioSources: [],

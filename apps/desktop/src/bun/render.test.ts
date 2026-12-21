@@ -1192,3 +1192,43 @@ describe("blend and alpha", () => {
       expect(red[2]!).toBeLessThanOrEqual(30);
     }, 30_000);
 });
+
+test("an image between two graphics tracks is covered by the top graphics only", async () => {
+  const GREY = id(4);
+  const box = (n: number, color: string, b: [number, number, number, number]) => ({
+    ...rect(n, 0, 30, color),
+    layers: [
+      {
+        kind: "rect" as const,
+        box: { xPermille: b[0], yPermille: b[1], widthPermille: b[2], heightPermille: b[3] },
+        color,
+      },
+    ],
+  });
+  const p = project([
+    { id: id(23), kind: "graphics", items: [box(40, "#ff0000", [0, 0, 1000, 1000])] },
+    {
+      id: id(20),
+      kind: "video",
+      items: [{ id: id(30), kind: "image", range: range(0, 30), assetId: GREY, transform }],
+    },
+    { id: id(24), kind: "graphics", items: [box(41, "#0000ff", [100, 100, 300, 100])] },
+  ]);
+  p.assets.push({ id: GREY, name: "grey", path: join(fxDir, "grey.png"), media: "image" });
+  const near = (got: number[], want: number[]) =>
+    got.forEach((v, i) => expect(Math.abs(v - want[i]!)).toBeLessThanOrEqual(12));
+  for (const r of [null, { inFrame: 10, outFrame: 20 }]) {
+    const out = join(fxDir, `order-${r ? "range" : "full"}.mp4`);
+    await render(p, SEQ, {
+      quality: "draft",
+      outPath: out,
+      toolsDir,
+      log,
+      ...(r ? { range: r } : {}),
+    });
+    // Inside the top box (x 16..64, y 9..18) it shows; elsewhere the grey image hides the red.
+    const [top, middle] = await Promise.all([pixel(out, 0.1, 40, 13), pixel(out, 0.1, 120, 60)]);
+    near(top, [0, 0, 255]);
+    near(middle, [128, 128, 128]);
+  }
+}, 30_000);

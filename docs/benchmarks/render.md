@@ -1824,3 +1824,63 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## RENDER-9: graphics and footage in true track order (2026-12-21)
+
+Graphics and captions are now drawn in bands between footage tracks: each band is stacked into the one piped graphics frame (W x H*bands), cropped back apart and overlaid at its track. A sequence with all graphics above footage still gets one band and the same filter graph. `RENDER_RECIPE_VERSION` 24 to 25. Before is the committed FX-5 code from a clean worktree; after is this change. Configs: `render.json`'s `draft` and `export` candidates, before vs after (`.gg/render9/*.json`, not kept). Output as printed.
+
+Draft:
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**after and before score the same on renderMs: any difference is under 13% (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 19 s | ⚪ about even |
+| timeline-60s-1080x1920 | 19 s | ⚪ about even (before 20 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 20 s | 19 s |
+| CPU time | 98 s | 98 s |
+| Peak memory | 790 MB | 784 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+Export:
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**after and before score the same on renderMs: any difference is under 6.2% (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 40 s | ⚪ about even |
+| timeline-60s-1080x1920 | 40 s | ⚪ about even (before 39 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 40 s | 40 s |
+| CPU time | 180 s | 183 s |
+| Peak memory | 2,937 MB | 2,933 MB |
+
+Stopped after 10 of 10 runs.
+```

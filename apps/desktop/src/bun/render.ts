@@ -30,7 +30,7 @@ import {
 } from "./ffmpeg";
 import { registerFonts } from "./render-fonts";
 import { gradeLut } from "./render-grade";
-import { graphicsFrames } from "./render-graphics";
+import { graphicsFrames, stackedFrames } from "./render-graphics";
 import { type Calibration, measure } from "./render-measure";
 import { ms, type RenderOptions, STALL_MS } from "./render-shared";
 import { prepareStretch } from "./render-stretch";
@@ -152,22 +152,28 @@ async function encodeOnce(
 ) {
   const threads = Math.max(1, Math.floor(os.availableParallelism() / 2));
   const g = plan.graphics;
-  const source = g
-    ? graphicsFrames({
-        ...graphicsBlurFor(options, style, g.items),
-        items: g.items,
-        startFrame: g.startFrame,
-        endFrame: g.endFrame,
-        width: plan.width,
-        height: plan.height,
-        signal: options.signal,
-        style,
-        lottie: g.lottie,
-        textures: g.textures,
-        fps: g.fps,
-        reference: options.graphicsReference ?? false,
-      })
-    : null;
+  const blur = g && graphicsBlurFor(options, style, g.items);
+  const source =
+    g && blur
+      ? stackedFrames(
+          g.layers.map((items) =>
+            graphicsFrames({
+              ...blur,
+              items,
+              startFrame: g.startFrame,
+              endFrame: g.endFrame,
+              width: plan.width,
+              height: plan.height,
+              signal: options.signal,
+              style,
+              lottie: g.lottie,
+              textures: g.textures,
+              fps: g.fps,
+              reference: options.graphicsReference ?? false,
+            }),
+          ),
+        )
+      : null;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads, keyGainsDb }), {
     label: `render ${options.quality}`,
     log: options.log,

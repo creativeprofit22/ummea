@@ -55,13 +55,19 @@ export type CollectedItems = {
   inputs: string[][];
   chains: string[];
   last: string;
-  overlays: OverlayItem[];
+  // Graphics and captions between footage layers, bottom first: each band is overlaid where the
+  // chain stood (`below`) when its first item was met; `at` is the chain index it goes in at.
+  bands: GraphicsBand[];
   lottie: Record<string, string>;
   // Image file path by asset id, for every image texture drawn.
   textures: Record<string, string>;
   audioSources: { trackId: string; source: AudioSource }[];
   stretchJobs: Omit<StretchJob, "sampleRate">[];
 };
+
+export type GraphicsBand = { items: OverlayItem[]; at: number; below: string };
+// Placeholder chain label of band k until render-plan.ts names the overlay outputs.
+export const bandLabel = (k: number) => `g#${k}`;
 
 export type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
 type AssetFor = (

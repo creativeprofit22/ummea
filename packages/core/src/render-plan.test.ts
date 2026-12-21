@@ -1256,3 +1256,65 @@ describe("blend modes", () => {
     expect(chains.filter((c) => c.includes("blend="))).toHaveLength(1);
   });
 });
+
+describe("track order", () => {
+  const logo = (n: number): TimelineItem => ({
+    id: id(n),
+    kind: "image",
+    range: range(0, 30),
+    assetId: LOGO,
+    transform,
+  });
+  const gfx = (n: number): TimelineItem => ({ ...graphic, id: id(n) });
+  const tracks = (): Track[] => [
+    { id: id(20), kind: "graphics", items: [gfx(40)] },
+    { id: id(21), kind: "video", items: [logo(30)] },
+    { id: id(22), kind: "graphics", items: [gfx(41)] },
+    {
+      id: id(23),
+      kind: "caption",
+      items: [{ id: id(42), kind: "caption", range: range(0, 30), text: "hi" }],
+    },
+  ];
+
+  test("graphics between footage are stacked bands, each overlaid at its own track", () => {
+    const p = plan(tracks());
+    expect(p.inputs.at(-1)).toEqual([
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-s",
+      "540x1920",
+      "-r",
+      "30/1",
+      "-i",
+      "pipe:0",
+    ]);
+    expect(p.graphics!.layers.map((l) => l.map((i) => i.id))).toEqual([[id(40)], [id(41), id(42)]]);
+    expect(p.videoFilter.split(";")).toEqual([
+      "color=c=black:s=540x960:r=30/1:d=1.000000[base]",
+      "[1:v:0]split=2[gs0][gs1]",
+      "[gs0]crop=540:960:0:0[gl0]",
+      "[gs1]crop=540:960:0:960[gl1]",
+      "[base][gl0]overlay=x=0:y=0:format=auto:eof_action=pass[g0]",
+      "[0:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,setpts=PTS+0.000000/TB[v0]",
+      "[g0][v0]overlay=x=0:y=0:format=auto:eof_action=pass:enable='gte(t\\,0.000000)*lt(t\\,1.000000)'[c0]",
+      "[c0][gl1]overlay=x=0:y=0:format=auto:eof_action=pass[g1]",
+      "[g1]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]",
+    ]);
+  });
+
+  test("a range shifts the stacked input once, before it is split", () => {
+    const p = compileRenderPlan({
+      project: project(tracks()),
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+      range: { inFrame: 15, outFrame: 30 },
+    });
+    expect(p.videoFilter).toContain("[1:v:0]setpts=PTS-STARTPTS+0.500000/TB,split=2[gs0][gs1]");
+  });
+});

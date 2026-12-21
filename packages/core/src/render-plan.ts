@@ -31,7 +31,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 24;
+export const RENDER_RECIPE_VERSION = 25;
 
 export type RenderQuality = "draft" | "export";
 
@@ -55,7 +55,10 @@ type GraphicsInput = {
   // Frames startFrame..endFrame-1 are drawn; the stream is offset to start at startFrame.
   startFrame: number;
   endFrame: number;
+  // Every drawn item, bottom first.
   items: OverlayItem[];
+  // The items of each band, bottom band first; band k fills rows k*height..(k+1)*height-1.
+  layers: OverlayItem[][];
   // Lottie file path by asset id, for every lottie layer drawn.
   lottie: Record<string, string>;
   // Image path by asset id, for every image texture drawn.
@@ -117,27 +120,42 @@ export function renderSize(
   return { width: even(width * scale), height: even(height * scale) };
 }
 
-// The rawvideo stdin input the graphics are drawn into, overlaid on `last` as one layer.
+// The rawvideo stdin input the graphics are drawn into: one band per layer, stacked top to bottom
+// in one frame W x H*bands, cut back apart and overlaid where each band sits in the track order.
 function graphicsInput(
-  overlays: OverlayItem[],
-  lottie: Record<string, string>,
-  textures: Record<string, string>,
+  collected: ReturnType<typeof collectItems>,
   fps: number,
   index: number,
   W: number,
   H: number,
   rateText: string,
-  last: string,
   lut: string | null,
   range: FrameRange | null,
   offset: string,
-): { input: string[]; graphics: GraphicsInput; chains: string[] } {
-  const endFrame = Math.max(...overlays.map((o) => o.range.out.value));
+): { input: string[]; graphics: GraphicsInput; chains: string[]; last: string } {
+  const { bands } = collected;
+  const items = bands.flatMap((b) => b.items);
+  const endFrame = Math.max(...items.map((o) => o.range.out.value));
   // FFmpeg re-zeroes a lone piped input's start (cancelling -itsoffset), so shift in the graph.
   const pre = [
     ...(range ? [`setpts=PTS-STARTPTS+${offset}/TB`] : []),
     ...(lut ? [lut3d(lut)] : []),
   ];
+  const n = bands.length;
+  const src = `[${index}:v:0]`;
+  const split = n > 1 ? [...pre, `split=${n}${bands.map((_, k) => `[gs${k}]`).join("")}`] : pre;
+  const head = split.length ? [`${src}${split.join(",")}${n > 1 ? "" : "[gl]"}`] : [];
+  const into = (k: number) => (n > 1 ? `[gl${k}]` : pre.length ? "[gl]" : src);
+  const crops = n > 1 ? bands.map((_, k) => `[gs${k}]crop=${W}:${H}:0:${k * H}[gl${k}]`) : [];
+  const out = (k: number) => (n > 1 ? `g${k}` : "g");
+  const named = (label: string) => label.replace(/g#(\d+)/g, (_, k: string) => out(Number(k)));
+  // Splice each band's overlay in at its place, top band first so earlier indexes hold.
+  const chains = [...collected.chains];
+  for (let k = n - 1; k >= 0; k--) {
+    const band = bands[k]!;
+    const overlay = `[${band.below}]${into(k)}overlay=x=0:y=0:format=auto:eof_action=pass[${out(k)}]`;
+    chains.splice(band.at, 0, ...(k === 0 ? [...head, ...crops] : []), overlay);
+  }
   return {
     input: [
       "-f",
@@ -145,7 +163,7 @@ function graphicsInput(
       "-pix_fmt",
       "rgba",
       "-s",
-      `${W}x${H}`,
+      `${W}x${H * n}`,
       "-r",
       rateText,
       "-i",
@@ -154,17 +172,14 @@ function graphicsInput(
     graphics: {
       startFrame: range?.inFrame ?? 0,
       endFrame: range ? Math.min(range.outFrame, endFrame) : endFrame,
-      items: overlays,
-      lottie,
-      textures,
+      items,
+      layers: bands.map((b) => b.items),
+      lottie: collected.lottie,
+      textures: collected.textures,
       fps,
     },
-    chains: pre.length
-      ? [
-          `[${index}:v:0]${pre.join(",")}[gl]`,
-          `[${last}][gl]overlay=x=0:y=0:format=auto:eof_action=pass[g]`,
-        ]
-      : [`[${last}][${index}:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]`],
+    chains: chains.map(named),
+    last: named(collected.last),
   };
 }
 
@@ -303,39 +318,37 @@ type VideoOptions = {
   pix: string;
 };
 
-// Adds the graphics layer (when anything is drawn) and the final colour/trim chain, in place.
+// Adds the graphics layers (when anything is drawn) and the final colour/trim chain.
 function buildVideo(
   collected: ReturnType<typeof collectItems>,
   o: VideoOptions,
 ): { graphics: GraphicsInput | null; videoFilter: string } {
-  const { inputs, chains, overlays } = collected;
-  let last = collected.last;
+  const { inputs } = collected;
+  let { chains, last } = collected;
   let graphics: GraphicsInput | null = null;
-  if (overlays.length > 0) {
+  if (collected.bands.length > 0) {
     const g = graphicsInput(
-      overlays,
-      collected.lottie,
-      collected.textures,
+      collected,
       o.fps,
       inputs.length,
       o.W,
       o.H,
       o.rateText,
-      last,
       o.graphicsLut,
       o.range,
       o.rangeIn,
     );
     inputs.push(g.input);
     graphics = g.graphics;
-    chains.push(...g.chains);
-    last = "g";
+    ({ chains, last } = g);
   }
   const trim = o.range
     ? `,trim=start_frame=${o.range.inFrame}:end_frame=${o.range.outFrame},setpts=PTS-STARTPTS`
     : "";
-  chains.push(`[${last}]${colorFilter(o.pix)}${trim}[vout]`);
-  return { graphics, videoFilter: chains.join(";") };
+  return {
+    graphics,
+    videoFilter: [...chains, `[${last}]${colorFilter(o.pix)}${trim}[vout]`].join(";"),
+  };
 }
 
 export function compileRenderPlan(options: CompileOptions): RenderPlan {

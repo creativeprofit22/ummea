@@ -38,7 +38,7 @@ export type GraphicsStats = {
   readMs: number;
   blendMs: number;
 };
-type FrameSource = {
+export type FrameSource = {
   frames: AsyncGenerator<Uint8Array>;
   draws: () => number;
   stats: () => GraphicsStats;
@@ -568,4 +568,34 @@ export function graphicsFrames({
     draws: () => draws,
     stats: () => ({ ...stats, draws }),
   };
+}
+
+// One source per graphics band, drawn in lockstep and stacked into one frame per output frame
+// (band k at rows k*height..), the layout render-plan.ts crops back apart.
+export function stackedFrames(sources: readonly FrameSource[]): FrameSource {
+  const sum = <K extends keyof GraphicsStats>(k: K) =>
+    sources.reduce((n, s) => n + s.stats()[k], 0);
+  const stats = (): GraphicsStats => ({
+    draws: sum("draws"),
+    itemDraws: sum("itemDraws"),
+    drawMs: sum("drawMs"),
+    readMs: sum("readMs"),
+    blendMs: sum("blendMs"),
+  });
+  if (sources.length === 1) return sources[0]!;
+  async function* frames() {
+    for (;;) {
+      const next = await Promise.all(sources.map((s) => s.frames.next()));
+      if (next.some((r) => r.done)) return;
+      const size = next.reduce((n, r) => n + (r.value as Uint8Array).length, 0);
+      const out = new Uint8Array(size);
+      let at = 0;
+      for (const r of next) {
+        out.set(r.value as Uint8Array, at);
+        at += (r.value as Uint8Array).length;
+      }
+      yield out;
+    }
+  }
+  return { frames: frames(), draws: () => sum("draws"), stats };
 }
