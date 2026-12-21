@@ -1687,3 +1687,69 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 19 runs re-done because the machine was busy. 1 run taken on a busy machine was kept because its re-runs ran out.
 ```
+
+## RENDER-8: textures and particles
+
+LOOK-20 exports slowed sharply once cards had textures (WEBTOON 1.6 s to 124 s). Fixture: `bun scripts/render-graphics-bench.ts --textures [--size WxH] [--shots n] [--shot-frames n]`, a graphics-only WEBTOON-like project. Each 1.5 s shot has 10 tilted, shadowed cards (halftone, stripes at varied angles, flat), a noise-textured ellipse, a camera move (scale and position keys) on every item, a 500/s streak burst and an 1800/s dust of dots, all with the style's motion blur.
+
+**Hot spot.** At 640x360, 10 shots, blur on, the log split read `3600 draws, draw 264382 ms, read 124420 ms, blend 6424 ms`. With blur off it was 450 draws in 15 s. Timing 10 tilted cards per frame in isolation, in ms at 640x360 / 1920x1080:
+
+| Card                | ms             |
+| ------------------- | -------------- |
+| flat, no shadow     | 0.24 / 3.13    |
+| flat, shadow        | 1.34 / 5.48    |
+| halftone, no shadow | 3.10 / 6.82    |
+| halftone, shadow    | 44.72 / 520.56 |
+| stripes, shadow     | 39.13 / 476.88 |
+
+Small 20 px cards cost just as much (72.57 / 452.15), because the cost follows canvas area, not card size. @napi-rs/canvas 1.2.1 (`blink_composites` in `ctx.rs`) sends any shadowed pattern fill through Blink's CompositedDraw: two full-canvas layers per fill. Blur doubles that again, because its coverage pass redraws every moving card at every sample.
+
+**Fix, same bytes.**
+
+- `draw.ts` clips a shadowed textured rect to a box from the canvas's top-left corner to past the card and its shadow, which bounds Skia's layers. The clip is given in the layer's own coordinates. Any clip that moved the layers' origin, and any `setTransform(getTransform())`, changed pixels by up to 12 levels.
+- The blur coverage pass fills textures with flat mid grey. Coverage only needs to include every pixel that changes, and grey covers what a pattern covers, text edges included.
+
+SHA-256 over every frame matched before and after, on four runs: 640x360 with and without blur (450 frames each), 1920x1080 (15 frames) and the reference path. A test in `render-graphics.test.ts` checks clipped against unclipped bytes, and fast against reference with blur. No `RENDER_RECIPE_VERSION` bump.
+
+`bench run .gg/bench/render-textures.json` runs the fixture on a copy of the code before the change (`before`, extracted from git into `.gg/tmp/render8-before`) and on the changed code (`after`): 640x360 with 4 shots, and 1920x1080 with one 15-frame shot. Output as printed:
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**after is 51–72% lower on renderMs than before (sure).**
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 31 s | 🟢 **51–72% lower** (2–3.6x faster) |
+| --size 640x360 --shots 4 | 41 s | 🟢 **53% lower** (2.1x faster) (before 87 s) |
+| --size 1920x1080 --shots 1 --shot-frames 15 | 21 s | 🟢 **70% lower** (3.3x faster) (before 69 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 78 s | 31 s |
+| CPU time | 79 s | 33 s |
+| Peak memory | 986 MB | 916 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+Peak memory, `bench run .gg/bench/render-memory.json` (its fixture has no textures). Before: export 2,927 MB, draft 787 MB. After, as printed:
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 268–278% more memory than draft (sure).**
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,939 MB | 🔴 **268–278% more memory** |
+| timeline-60s-1080x1920 | 2,939 MB | 🔴 **274% more** (draft 786 MB) |
+
+Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```

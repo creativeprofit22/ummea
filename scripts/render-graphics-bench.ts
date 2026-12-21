@@ -4,6 +4,8 @@
 // about 300 live particles; every 3rd scene a halftone plate and a smoky noise-filled title), with
 // the style's motion blur on. --reference draws graphics on the
 // plain path (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
+// --textures renders the RENDER-8 texture and particle project instead (see below);
+// .gg/bench/render-textures.json runs it on a copy of the code before the change and on this one.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -385,13 +387,177 @@ const project: Project = {
   activeSequenceId: id(10),
 };
 
+// --textures (RENDER-8): a WEBTOON-like graphics-only project at --size (default 640x360), 10
+// shots (15 s) or --shots n, each 45 frames or --shot-frames n.
+// Per 1.5 s shot: 10 tilted, shadowed cards (halftone, stripes at varied angles, flat), a
+// noise-textured ellipse, every item moved by a camera key (scale + position), and two particle
+// layers (a 500/s streak burst, an 1800/s dust of dots).
+const arg = (name: string) =>
+  process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined;
+const TEX_SHOT = Number(arg("--shot-frames") ?? 45);
+const texShots = Number(arg("--shots") ?? 10);
+const [texW, texH] = (arg("--size") ?? "640x360").split("x").map(Number) as [number, number];
+const camera = (s: number): GraphicsItem["keyframes"] => [
+  { property: "scaleXPermille", frame: 0, value: 1_060, easing: "easeOut" },
+  { property: "scaleXPermille", frame: TEX_SHOT - 1, value: 1_000 + (s % 3) * 40 },
+  { property: "scaleYPermille", frame: 0, value: 1_060, easing: "easeOut" },
+  { property: "scaleYPermille", frame: TEX_SHOT - 1, value: 1_000 + (s % 3) * 40 },
+  { property: "positionXPermille", frame: 0, value: s % 2 ? -30 : 30 },
+  { property: "positionXPermille", frame: TEX_SHOT - 1, value: s % 2 ? 20 : -20 },
+  { property: "positionYPermille", frame: 0, value: -10 },
+  { property: "positionYPermille", frame: TEX_SHOT - 1, value: 15 },
+];
+function textureShot(s: number): GraphicsItem[] {
+  const at = s * TEX_SHOT;
+  const n = 5000 + s * 20;
+  const items: GraphicsItem[] = [
+    {
+      id: id(n),
+      kind: "graphics",
+      range: range(at, at + TEX_SHOT),
+      transform,
+      layers: [
+        {
+          kind: "shape",
+          geometry: { type: "ellipse", centre: [500, 470], rx: 520, ry: 250 },
+          stroke: "#7e528c",
+          strokeWidthPermille: 2,
+          fill: "#7e528c",
+          texture: {
+            kind: "noise",
+            seed: 4 + s,
+            scalePermille: 30,
+            colors: ["#523290", "#7e528c", "#9a6aa8"],
+          },
+        },
+      ],
+      keyframes: camera(s),
+    },
+  ];
+  for (let c = 0; c < 10; c++) {
+    const kind = (s + c) % 3;
+    const texture =
+      kind === 0
+        ? {
+            kind: "halftone" as const,
+            scalePermille: 10 + (c % 3) * 2,
+            dotPermille: 450 + (c % 2) * 150,
+            angleDeg: 45,
+            colors: ["#1e4e4b", "#ccc5b2"],
+          }
+        : kind === 1
+          ? {
+              kind: "stripes" as const,
+              scalePermille: 18,
+              angleDeg: 30 + c * 15,
+              colors: ["#7e528c", "#3c2470"],
+            }
+          : undefined;
+    items.push({
+      id: id(n + 1 + c),
+      kind: "graphics",
+      range: range(at, at + TEX_SHOT),
+      transform,
+      layers: [
+        {
+          kind: "rect",
+          box: box(40 + (c % 5) * 190, 80 + Math.floor(c / 5) * 420, 170, 360),
+          color: kind === 2 ? "#f078b0" : "#ccc5b2",
+          rotationMilliDegrees: ((c * 7 + s * 3) % 13) * 1_000 - 6_000,
+          ...(texture ? { texture } : {}),
+          shadow: { color: "#00000060", blurPermille: 12, offsetXPermille: 4, offsetYPermille: 6 },
+        },
+      ],
+      keyframes: camera(s),
+    });
+  }
+  items.push(
+    {
+      id: id(n + 12),
+      kind: "graphics",
+      range: range(at, at + Math.min(12, TEX_SHOT)),
+      transform,
+      layers: [
+        {
+          kind: "particles",
+          seed: s + 1,
+          source: { type: "line", from: [0, 500], to: [1000, 500] },
+          ratePerSecond: 500,
+          lifetimeMs: 300,
+          lifetimeSpreadPermille: 400,
+          speedPermille: 1800,
+          speedSpreadPermille: 600,
+          directionDeg: 270,
+          spreadDeg: 140,
+          sizePermille: [24, 6],
+          opacityPermille: [1_000, 700, 0],
+          colors: ["#ffffff", "#9fdb39", "#2bc756"],
+          shape: "streak",
+        },
+      ],
+    },
+    {
+      id: id(n + 13),
+      kind: "graphics",
+      range: range(at, at + TEX_SHOT),
+      transform,
+      layers: [
+        {
+          kind: "particles",
+          seed: s + 100,
+          source: { type: "area", box: box(0, 0, 1000, 1000) },
+          ratePerSecond: 1_800,
+          lifetimeMs: 1_500,
+          speedPermille: 40,
+          speedSpreadPermille: 500,
+          directionDeg: -90,
+          spreadDeg: 360,
+          sizePermille: [4, 2],
+          opacityPermille: [0, 600, 0],
+          colors: ["#ffffff", "#ffd8a8"],
+          shape: "dot",
+        },
+      ],
+    },
+  );
+  return items;
+}
+
+const textureProject: Project = {
+  id: id(98),
+  name: "Render textures bench",
+  assets: [],
+  sequences: [
+    {
+      id: id(11),
+      name: "Textures",
+      rate: { numerator: 30, denominator: 1 },
+      width: texW,
+      height: texH,
+      audioSampleRate: 48_000,
+      tracks: [
+        {
+          id: id(23),
+          kind: "graphics",
+          items: Array.from({ length: texShots }, (_, s) => textureShot(s)).flat(),
+        },
+      ],
+    },
+  ],
+  activeSequenceId: id(11),
+};
+const textures = process.argv.includes("--textures");
+
 const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
 await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
-const result = await render(project, id(10), {
+const result = await render(textures ? textureProject : project, id(textures ? 11 : 10), {
   quality: "export",
-  outPath: join(dir, `out${reference ? "-reference" : ""}.mp4`),
+  outPath: join(
+    dir,
+    `out${textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
+  ),
   toolsDir,
   log,
   motionBlur: motionBlurFrom(DEFAULT_STYLE_PRESET.motion),

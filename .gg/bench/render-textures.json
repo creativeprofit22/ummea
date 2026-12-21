@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "before", "command": "bash", "args": ["-c", "cd .gg/tmp/render8-before && bun scripts/render-graphics-bench.ts --textures {item}"] },
+    { "name": "after", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --textures {item}"] }
+  ],
+  "items": ["--size 640x360 --shots 4", "--size 1920x1080 --shots 1 --shot-frames 15"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}
