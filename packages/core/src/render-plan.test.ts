@@ -1121,7 +1121,9 @@ describe("frame range", () => {
     ]);
     expect(p.graphics).toMatchObject({ startFrame: 45, endFrame: 75 });
     expect(p.graphics!.items.map((i) => i.id)).toEqual([id(42)]);
-    expect(p.inputs.at(-1)!.slice(0, 2)).toEqual(["-itsoffset", "1.500000"]);
+    expect(p.inputs.at(-1)!.slice(0, 2)).toEqual(["-f", "rawvideo"]);
+    const g = p.inputs.length - 1;
+    expect(p.videoFilter).toContain(`[${g}:v:0]setpts=PTS-STARTPTS+1.500000/TB[gl]`);
     expect(p.videoFilter).toEndWith(",trim=start_frame=45:end_frame=75,setpts=PTS-STARTPTS[vout]");
     const args = p.args().join(" ");
     expect(args).toContain(";[amix]atrim=start=1.500000:end=2.500000,asetpts=PTS-STARTPTS[arange]");

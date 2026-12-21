@@ -1060,3 +1060,40 @@ test("a 1 s range renders 30 frames whose first matches the full draft's frame 3
   rmSync(full);
   rmSync(part);
 }, 30_000);
+
+test("a range starting after frame 0 keeps graphics-only frames matching the full draft", async () => {
+  const p = project([{ id: id(23), kind: "graphics", items: [rect(41, 0, 150)] }]);
+  const full = join(dir, "gfx-full.mp4");
+  const part = join(dir, "gfx-60-120.mp4");
+  const opts = { quality: "draft" as const, toolsDir, log };
+  await render(p, SEQ, { ...opts, outPath: full });
+  await render(p, SEQ, { ...opts, outPath: part, range: { inFrame: 60, outFrame: 120 } });
+  const rgb = (path: string) =>
+    decodeRaw(
+      ["-v", "error", "-i", path, "-vf", "format=rgb24", "-fps_mode", "passthrough"].concat([
+        "-f",
+        "rawvideo",
+        "-",
+      ]),
+    );
+  const size = 160 * 90 * 3;
+  const [all, ranged] = await Promise.all([rgb(full), rgb(part)]);
+  expect(ranged.length).toBe(size * 60);
+  // Centre of the rect's box (x 16..64, y 9..18): yellow, not black.
+  const at = (buf: Uint8Array, f: number) =>
+    Array.from(buf.subarray(f * size + (13 * 160 + 40) * 3, f * size + (13 * 160 + 40) * 3 + 3));
+  for (const f of [0, 30, 59]) {
+    const [r, g, b] = at(ranged, f);
+    expect(r!).toBeGreaterThan(200);
+    expect(g!).toBeGreaterThan(160);
+    expect(b!).toBeLessThan(60);
+  }
+  const diff = (f: number, n: number) =>
+    ranged
+      .subarray(f * size, (f + 1) * size)
+      .reduce((a, v, i) => a + Math.abs(v - all[n * size + i]!), 0) / size;
+  expect(diff(0, 60)).toBeLessThan(10);
+  expect(diff(30, 90)).toBeLessThan(10);
+  rmSync(full);
+  rmSync(part);
+}, 30_000);

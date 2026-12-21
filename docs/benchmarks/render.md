@@ -1658,3 +1658,32 @@ render graphics: 13855 draws, 65521 item draws, draw 21637 ms, read 42601 ms, bl
 render export done in 125460 ms, 1920x1080, encoder h264_nvenc, 13855 graphics draws
 BENCH renderMs=125460
 ```
+
+## RENDER-7: range drafts keep graphics
+
+The graphics pipe no longer uses `-itsoffset` (FFmpeg re-zeroed the lone piped input, so a range starting after frame 0 lost its graphics); the shift is now a `setpts` in the filter graph. `bench run .gg/bench/render-range.json`, as printed:
+
+```text
+bench: comparing range with full, up to 10 runs, seed 1
+**range is 83–90% lower on renderMs than full (sure).**
+
+## ⚡ renderMs
+
+| Item | range | vs full |
+|---|---|---|
+| All items (tested) | 812 ms | 🟢 **83–90% lower** (5.8–10x faster) |
+| template-59s | 812 ms | 🟢 **88% lower** (8x faster) (full 6.52 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | full | range |
+|---|---|---|
+| Wall time | 6.81 s | 1.04 s |
+| CPU time | 23 s | 2.76 s |
+| Peak memory | 1,248 MB | 267 MB |
+
+Stopped after 10 of 10 runs.
+19 runs re-done because the machine was busy. 1 run taken on a busy machine was kept because its re-runs ran out.
+```

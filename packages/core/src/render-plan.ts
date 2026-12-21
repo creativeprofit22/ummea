@@ -31,7 +31,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 21;
+export const RENDER_RECIPE_VERSION = 22;
 
 export type RenderQuality = "draft" | "export";
 
@@ -133,9 +133,13 @@ function graphicsInput(
   offset: string,
 ): { input: string[]; graphics: GraphicsInput; chains: string[] } {
   const endFrame = Math.max(...overlays.map((o) => o.range.out.value));
+  // FFmpeg re-zeroes a lone piped input's start (cancelling -itsoffset), so shift in the graph.
+  const pre = [
+    ...(range ? [`setpts=PTS-STARTPTS+${offset}/TB`] : []),
+    ...(lut ? [lut3d(lut)] : []),
+  ];
   return {
     input: [
-      ...(range ? ["-itsoffset", offset] : []),
       "-f",
       "rawvideo",
       "-pix_fmt",
@@ -155,9 +159,9 @@ function graphicsInput(
       textures,
       fps,
     },
-    chains: lut
+    chains: pre.length
       ? [
-          `[${index}:v:0]${lut3d(lut)}[gl]`,
+          `[${index}:v:0]${pre.join(",")}[gl]`,
           `[${last}][gl]overlay=x=0:y=0:format=auto:eof_action=pass[g]`,
         ]
       : [`[${last}][${index}:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]`],

@@ -499,10 +499,11 @@ Between rounds:
 The compare notes were read as advice: for example, "motion starts at 2.87 s in the draft, 1.83 s in
 the reference" led to finding the tile slide.
 
-Engine bug found (not fixed here; no engine changes in this phase): a `render_draft` or
-`compare_reference` range that starts after frame 0 renders **no graphics**. Graphics-only ranges come out black,
-and ranges with footage show only the footage. The likely cause is the graphics raw-video input's `-itsoffset`
-against the range trim in `render-plan.ts`. Every round used ranges starting at 0 as a workaround.
+Engine bug found here and fixed by RENDER-7: a `render_draft` or `compare_reference` range that
+started after frame 0 rendered **no graphics** (graphics-only ranges came out black, ranges with
+footage showed only the footage). FFmpeg re-zeroed the piped graphics input, cancelling its
+`-itsoffset`; the shift is now a `setpts` in the filter graph. Every LOOK-20 round used ranges starting
+at 0 as a workaround.
 
 LoL, round 1 (full) and export:
 
@@ -646,7 +647,7 @@ is too gentle to count as motion.
 | Cut count on wipe-based edits          | quality shortfall | 12 shots (median 4.2 s), was 5; draw-ons and morphs are reported as beats, not cuts                                                                                   | closed by LOOK-11, LOOK-14                                                             |
 | Soft edges on moved or scaled graphics | quality shortfall | Cause: export motion blur (RENDER-4); LOOK-13 shows fast mask wipes as 8 stepped bands. A per-item blur switch would let crisp wipes and blurred motion share a video | closed by RENDER-4; per-item switch built in RENDER-6 (`motionBlur` on graphics items) |
 | Export time with many keyed graphics   | quality shortfall | Template 172 s (LOOK-13), 165 s (LOOK-20). Textures and particles: WEBTOON 1.6 → 124 s, LoL 9.8 → 40 s in LOOK-20                                                     | no phase yet                                                                           |
-| Range drafts drop graphics             | engine bug        | A render_draft or compare_reference range starting after frame 0 renders no graphics (LOOK-20); likely the graphics input offset against the range trim               | no phase yet                                                                           |
+| Range drafts drop graphics             | engine bug        | A render_draft or compare_reference range starting after frame 0 renders no graphics (LOOK-20); likely the graphics input offset against the range trim               | closed by RENDER-7                                                                     |
 
 GFX-2 finding: `@napi-rs/canvas` drives Archivo's variable `wdth` axis from `fontStretch` (WIDE at
 900: 114.8 px normal, 136.7 px expanded), so no static wide instance is bundled. Setting `font`
@@ -655,7 +656,7 @@ resets `fontStretch`, so it is set after; italic needs faces registered with des
 Top gaps after LOOK-20, ranked by how much closer they would get the three rebuilds:
 
 1. Art assets (footage, comic art, rock, map line art): the main thing left between all three and their references.
-2. Range drafts that start after frame 0 drop every graphic (engine bug): blocks fast per-section compare rounds.
+2. ~~Range drafts that start after frame 0 drop every graphic~~ (engine bug): fixed by RENDER-7, so per-section compare rounds can use ranges.
 3. Texture and particle render cost (WEBTOON export 1.6 s → 124 s; LoL 9.8 s → 40 s).
 4. Template export time (165 s for 59 s).
 5. Lightning bolts, glass shatter and smoke shading (beyond dot, streak and shard particles).
