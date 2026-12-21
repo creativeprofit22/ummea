@@ -1,4 +1,4 @@
-# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18, LOOK-19, LOOK-21)
+# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18, LOOK-19, LOOK-20, LOOK-21)
 
 Three user-supplied references, rebuilt in ummea with `draft_look` plus the agent's tools
 (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a scratch
@@ -409,6 +409,218 @@ permille of the asset frame; the score compares the redrawn polygons (`drawShape
   holes; stack shapes in the background colour on top (or trace the letters' colour separately).
   The other 3 shapes are the green counters inside the O and B letters.
 
+## Measure, compare and fix (LOOK-20)
+
+The three rebuilds again, this time fed from measured numbers and using the graphics added since
+LOOK-13. Scratch scripts, logs, exports and `compare.png` side-by-sides are in git-ignored
+`.gg/runs/look-20/` (`<video>/run.log` holds every compare table and export line).
+
+**Recovery.** `.gg/runs/look-8`, `look-10` and `look-13` had been deleted, and `.gg/` is not in git.
+`recover.py` replayed the bash heredocs, `sed` and python edits from the GG session logs in time
+order. That rebuilt harness.ts, build.ts, v1080.ts, v360.ts, template.ts, measure.ts and the LOOK-8
+grey footage clip. Harness, build and v1080 match later `cat` outputs byte for byte. Round 0 (the
+recovered scripts, only updated to the current API) reproduced the LOOK-16 compare totals:
+
+- LoL: 95 vs 51 moving frames.
+- Template: 741 vs 123.
+- WEBTOON: 479 vs 47. The reference reads 479 rather than 482 because LOOK-21 changed its cuts.
+
+So the hand-rewrite fallback was not needed.
+
+**Inputs, measured once** (`.gg/runs/look-20/inputs/`):
+
+- `draft_look` elements and camera moves per video.
+- `trace_shape` for the LoL mark at 0.5 s (IoU 0.965) and the WEBTOON badge (IoU 0.677).
+- The LoL end-card wordmark, traced one letter at a time in `#1cd1e3`: letter IoU 0.89-0.975, with
+  the counters of O, P and R traced as black holes.
+- The WEBTOON badge letters, traced in black (IoU 0.74-0.88).
+
+Wipe radii and positions come from the element boxes frame by frame. Values marked "by eye" in the
+scripts are the ones the measurement can't give.
+
+What changed per video:
+
+- **LoL** (`v1080.ts`, rewritten):
+  - Traced mark. Its arrows fly in, turning 180° and scaling 1.5x to 1x, and snap at 0.27 s.
+  - Low-poly rock turned in 3D (GFX-8).
+  - LOL wall rows sliding against each other while the wall zooms 1.0x → 1.44x.
+  - ESPORTS rows with a noise texture on a smoky noise plate (FX-3).
+  - Ice shard particles on the footage (FX-2), and a tunnel of brackets with streak particles.
+  - Traced wordmark on the end card. The mark morphs from the opening pieces into the end mark in
+    0.25 s (GFX-7), with gold dust and an orange fire cloud as particles.
+- **WEBTOON** (`v360.ts`, now a generator):
+  - One composition per measured shot (24). Each shot's measured elements become textured
+    cards (halftone or stripes) with their own colour, box and tilt; there is no longer one shared layout.
+  - Element box keys combined with the measured camera keys (x 2.5 gain, 0.06 punch-in over 0.15 s,
+    both by eye).
+  - Traced badge with black letters.
+  - Titles retimed to the measured shots.
+  - Spark particles and a white flash at 18.6 s, streak sparks at 23.1 s.
+- **Template** (`template.ts`):
+  - Chevron push at 2.875 s with the measured notch path.
+  - Circle wipes on measured radius paths:
+    - cyan at 23.6-24.6 s
+    - light and navy at 27.9-28.3 s
+    - red at 36.4 s, light at 36.6 s
+    - navy shrinking 46.4-46.65 s
+    - end wipe gone by 58.8 s, inside the video
+  - Wipes and plates have `motionBlur: false` (RENDER-6), so their edges are crisp, with no stepped bands.
+  - Staggered draw-on (GFX-6) for the traces, hexagon network, lattice, maze and orbit rings.
+  - 3D wireframe cube turning about X and Y with perspective (GFX-8).
+  - Tilted filled and dotted ellipses (GFX-5).
+  - The 49-51.5 s rays fold into the hexagon by morphing (GFX-7).
+  - Dot ring sized from the measurement: 267 → 374 → about 480 permille.
+  - Tile and traces slide on measured centres.
+  - Floating shapes and ring groups drift continuously.
+  - Words pop on a 5-frame overshoot instead of a 1-frame pop.
+
+**Compare rounds** (`compare_reference`, LOOK-16; range drafts, RENDER-5). Moving frames, reference
+vs draft, summed per shot with cuts skipped:
+
+| Video    | Ranges used (frames)   | Round 0   | Round 1   | Round 2   | Round 3  | Export    |
+| -------- | ---------------------- | --------- | --------- | --------- | -------- | --------- |
+| LoL      | 0-49, 0-88, 0-126, all | 95 / 51   | 95 / 142  | 95 / 122  | 95 / 122 | 95 / 116  |
+| WEBTOON  | 0-108, 0-338, all      | 479 / 47  | 479 / 368 | 479 / 442 | -        | 479 / 439 |
+| Template | 0-450, 0-1100, all     | 741 / 123 | 741 / 181 | 741 / 231 | -        | 741 / 232 |
+
+Between rounds:
+
+- **LoL, round 1 to 2:** the wall and ESPORTS moves were retimed so their peaks land on the cuts, as
+  in the reference.
+- **WEBTOON, round 1 to 2:** added camera gain and the punch-in.
+- **Template, round 1 to 2:**
+  - The tile and traces now slide on the measured path.
+  - Floating shapes and ring groups drift.
+  - The cube turns further.
+  - The dot ring keeps spreading until 30 s.
+  - The fold starts later.
+  - The 36.6 s red circle keeps growing.
+
+The compare notes were read as advice: for example, "motion starts at 2.87 s in the draft, 1.83 s in
+the reference" led to finding the tile slide.
+
+Engine bug found (not fixed here; no engine changes in this phase): a `render_draft` or
+`compare_reference` range that starts after frame 0 renders **no graphics**. Graphics-only ranges come out black,
+and ranges with footage show only the footage. The likely cause is the graphics raw-video input's `-itsoffset`
+against the range trim in `render-plan.ts`. Every round used ranges starting at 0 as a workaround.
+
+LoL, round 1 (full) and export:
+
+| Shot | Span s    | Round 1 moving r/d | Export moving r/d | Export pixels differ |
+| ---- | --------- | ------------------ | ----------------- | -------------------- |
+| 1    | 0.00-1.63 | 27% / 35%          | 27% / 33%         | 0%                   |
+| 2    | 1.63-2.43 | 78% / 100%         | 78% / 100%        | 58%                  |
+| 3    | 2.43-2.93 | 79% / 100%         | 79% / 86%         | 81%                  |
+| 4    | 2.93-3.13 | 80% / 100%         | 80% / 100%        | 90%                  |
+| 5    | 3.13-3.43 | 75% / 100%         | 75% / 100%        | 70%                  |
+| 6    | 3.43-3.77 | 80% / 100%         | 80% / 100%        | 59%                  |
+| 7    | 3.77-4.20 | 82% / 100%         | 82% / 100%        | 69%                  |
+| 8    | 4.20-5.63 | 36% / 100%         | 36% / 55%         | 31%                  |
+| 9    | 5.63-7.02 | 28% / 30%          | 28% / 20%         | 4%                   |
+
+Template, round 1 (full) and export:
+
+| Shot | Span s      | Round 0 r/d | Round 1 r/d | Export r/d | Export pixels differ |
+| ---- | ----------- | ----------- | ----------- | ---------- | -------------------- |
+| 1    | 0.00-2.88   | 30% / 6%    | 30% / 8%    | 30% / 8%   | 5%                   |
+| 2    | 2.88-13.13  | 40% / 5%    | 40% / 5%    | 40% / 11%  | 9%                   |
+| 3    | 13.13-15.77 | 20% / 4%    | 20% / 3%    | 20% / 3%   | 1%                   |
+| 4    | 15.77-18.13 | 17% / 9%    | 17% / 16%   | 17% / 16%  | 1%                   |
+| 5    | 18.13-24.63 | 60% / 6%    | 60% / 7%    | 60% / 7%   | 14%                  |
+| 6    | 24.63-28.27 | 77% / 11%   | 77% / 9%    | 77% / 9%   | 8%                   |
+| 7    | 28.27-36.63 | 68% / 3%    | 68% / 27%   | 68% / 41%  | 7%                   |
+| 8    | 36.63-42.43 | 21% / 5%    | 21% / 6%    | 21% / 7%   | 27%                  |
+| 9    | 42.43-46.38 | 30% / 2%    | 30% / 1%    | 30% / 1%   | 4%                   |
+| 10   | 46.38-54.13 | 24% / 7%    | 24% / 3%    | 24% / 3%   | 2%                   |
+| 11   | 54.13-58.60 | 47% / 16%   | 47% / 23%   | 47% / 23%  | 6%                   |
+| 12   | 58.60-59.37 | 23% / 73%   | 23% / 23%   | 23% / 18%  | 1%                   |
+
+The round 0 column is the round 0 draft (124 moving frames; the round 0 export compares at 123). Shot 12 moved
+73% there because the old end wipe was still running when the video ended.
+
+WEBTOON, draft moving share per shot (the reference sits at 46-80% except shots 1 and 24):
+
+| Shots               | Round 0 | Round 1 | Export |
+| ------------------- | ------- | ------- | ------ |
+| 1-6 (0-7.2 s)       | 0-17%   | 0-100%  | 4-100% |
+| 7-12 (7.2-14.1 s)   | 0-16%   | 29-91%  | 32-91% |
+| 13-18 (14.1-20.3 s) | 0-13%   | 23-83%  | 33-83% |
+| 19-24 (20.3-30 s)   | 0-17%   | 2-86%   | 2-97%  |
+
+**Whole-video moving frames** (`.gg/runs/look-20/count.ts`, LOOK-13 decode, cuts not skipped, pinned
+FFmpeg 8.1.2). Round 0 is the recovered LOOK-13 design rendered on today's build.
+
+| Video    | Reference    | Round 0 (LOOK-13 design) | LOOK-20 export | Gap before → after |
+| -------- | ------------ | ------------------------ | -------------- | ------------------ |
+| LoL      | 103 of 210   | 57                       | 123            | −46 → +20          |
+| Template | 750 of 1,781 | 128                      | 241            | −622 → −509        |
+| WEBTOON  | 499 of 900   | 60                       | 460            | −439 → −39         |
+
+The session baseline (LoL 103 vs 57; template 720 vs 126 on the earlier FFmpeg) reads 103 vs 57 and
+750 vs 128 on the pinned 8.1.2 build. All three got closer. LoL now overshoots: shots 2-7 move on
+every frame where the reference holds about 1 frame in 5. The template still moves far less: thin
+hairlines drifting change the mean grey by under one level, so slow line-art drift rarely counts as
+"moving", even where the frames show it.
+
+**Export times** (from `run.log`, `render export done in`, NVENC):
+
+| Video    | LOOK-13   | Round 0 (today) | LOOK-20   | Why slower                                                   |
+| -------- | --------- | --------------- | --------- | ------------------------------------------------------------ |
+| LoL      | 9419 ms   | 9807 ms         | 40303 ms  | particles (dust 1800/s, fire, ice), noise textures           |
+| WEBTOON  | 2100 ms   | 1576 ms         | 124364 ms | halftone and stripe textures on about 100 cards (6551 draws) |
+| Template | 172030 ms | 159878 ms       | 165484 ms | about the same                                               |
+
+The WEBTOON export is 80x slower for 30 s at 640x360. Texture draw cost is the next speed problem
+(see Gaps).
+
+**Drift** (`eyes/drift.mjs`, export frame vs reference frame at the LOOK-13 times, full JSON in
+`.gg/runs/look-20/drift.txt`): every pair is still a "mismatch".
+
+| Frame           | LOOK-13 pixels differ | LOOK-20 pixels differ | DSSIM |
+| --------------- | --------------------- | --------------------- | ----- |
+| LoL 2.1 s       | 21-36% (range)        | 36.08%                | 16736 |
+| LoL 2.7 s       | 21-36% (range)        | 26.01%                | 18423 |
+| LoL 4.0 s       | 21-36% (range)        | 25.90%                | 24401 |
+| Template 21 s   | 1.2%                  | 1.35%                 | 1270  |
+| Template 26.5 s | 2.0%                  | 2.06%                 | 9501  |
+| Template 45.5 s | 1.95%                 | 1.95%                 | 1773  |
+| Template 57.5 s | 2.9%                  | 2.91%                 | 3569  |
+| WEBTOON 12.2 s  | 21-36% (range)        | 22.33%                | 21175 |
+| WEBTOON 27.0 s  | 21-36% (range)        | 17.78%                | 22929 |
+
+For WEBTOON, the export (640 wide) is cropped to the reference's 638. Single frames barely move
+because the differences are art (footage, comic panels) or line placement by a few pixels. The gains
+are in motion and timing, which drift does not see.
+
+**Elements re-judged** after LOOK-20 (side-by-sides in `.gg/runs/look-20/<video>/compare.png`, viewed):
+
+| Video    | Element                              | Result  | Note                                                                                           |
+| -------- | ------------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
+| LoL      | Bracket mark and arrow fly-in        | matched | Traced outline; fly-in, snap at 0.27 s and shrink line up frame for frame on the sheet.        |
+| LoL      | 3D rock                              | partial | Real 3D turn of a low-poly stand-in; the rock texture is an asset.                             |
+| LoL      | LOL wall zoom and scroll             | partial | Rows slide against each other while it zooms; no glass swirl (asset).                          |
+| LoL      | ESPORTS textured type                | partial | Noise texture inside the letters on a smoky plate; reads as textured, not the reference smoke. |
+| LoL      | Ice, tunnel, fire and dust           | partial | Particles in the right places and colours; no smoke shading, the fire is a cloud of dots.      |
+| LoL      | End-card wordmark and morph          | matched | Traced letters and holes; the mark morphs in 0.25 s; turns cyan at 6 s.                        |
+| LoL      | Player footage                       | missing | Grey stand-in clip (asset).                                                                    |
+| WEBTOON  | Composition per shot                 | partial | Every shot has its own measured layout and colours; the comic art is still missing.            |
+| WEBTOON  | Camera moves                         | partial | Measured keys with a by-eye gain; moves land in most shots (export 2-97% moving).              |
+| WEBTOON  | Badge logo                           | matched | Traced outline, letters and counters.                                                          |
+| WEBTOON  | Halftone and stripe cards            | partial | Textures on the cards; no spray paint.                                                         |
+| WEBTOON  | Sparks, lightning, shatter           | partial | Spark and streak particles at the measured beats; no lightning bolts or glass.                 |
+| Template | Wipes at 3, 24, 28, 36.5, 46.5, 59 s | matched | Measured paths, crisp edges, the end wipe finishes at 58.8 s.                                  |
+| Template | Hexagon network, traces, maze        | partial | Build stroke by stroke (stagger); the layouts are by eye.                                      |
+| Template | Wireframe cube                       | partial | Real 3D turn with perspective; smaller and lighter strokes than the reference.                 |
+| Template | Tilted ellipses                      | matched | Shape rotation (GFX-5).                                                                        |
+| Template | 49-51 s fold                         | partial | Rays morph into the hexagon; the reference pivots each line, ours bends them.                  |
+| Template | Dot ring, orbit rings                | partial | Measured sizes; ring counts by eye; drift on hairlines barely registers as motion.             |
+| Template | World map                            | missing | Still hatch rows (asset).                                                                      |
+
+Plainly: timing, wipes, logos and the LoL opening and end card now match the reference frame by
+frame. WEBTOON finally changes composition every shot. What still looks clearly worse is all art:
+footage, comic panels, the rock texture, the world map. Second to that, the template's line drift
+is too gentle to count as motion.
+
 ## Gaps
 
 | Element                                | Kind              | What                                                                                                                                                                  | Phase                                                                                  |
@@ -418,32 +630,32 @@ permille of the asset frame; the score compares the redrawn polygons (`drawShape
 | Music                                  | missing asset     | No music for any reference                                                                                                                                            | no phase yet                                                                           |
 | Lottie in the rebuilds                 | missing asset     | FX-1 Lottie layers untested here: no Lottie file was supplied                                                                                                         | no phase yet                                                                           |
 | Stroked shapes and draw-on             | missing feature   | Hairline, dotted and dashed circles, polygons, arcs, rounded traces, trim-path reveal: all used in LOOK-13                                                            | closed by SHAPE-1, SHAPE-2                                                             |
-| Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles, lightning, shatter, smoke                                                                                                         | no phase yet                                                                           |
-| Texture and matte on type              | missing feature   | Footage or texture inside letters (ESPORTS smoke), halftone and spray on cards                                                                                        | no phase yet                                                                           |
+| Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles: particles used in LOOK-20. Still missing: lightning bolts, glass shatter, smoke shading                                           | closed by FX-2 (bolts, shatter, smoke: no phase yet)                                   |
+| Texture and matte on type              | missing feature   | Noise inside ESPORTS and halftone or stripes on cards used in LOOK-20; spray paint still missing                                                                      | closed by FX-3                                                                         |
 | Graphics text weight, italic, outline  | missing feature   | Used in LOOK-13: Archivo 900 expanded words, 900 italic titles, outline-only NOW and wordmark                                                                         | closed by GFX-2                                                                        |
 | Layers bleeding off-frame              | missing feature   | Used in LOOK-13: LOL wall and ESPORTS bleed past every edge                                                                                                           | closed by GFX-3                                                                        |
 | Per-layer rotation and shadow          | missing feature   | Used in LOOK-13: tilted, shadowed collage cards and logo                                                                                                              | closed by GFX-3                                                                        |
 | Shape layer rotation                   | missing feature   | Shape layers have no rotation: a tilted ellipse needs its own item turned about the frame centre                                                                      | closed by GFX-5                                                                        |
 | Shape wipes                            | missing feature   | Circle and chevron wipes as masks (LOOK-13); RGB glitch hit still static bars                                                                                         | closed by GFX-4 (glitch: no phase yet)                                                 |
-| Staggered draw-on inside one item      | missing feature   | drawPermille draws every stroke of an item at once; the hexagon network builds one hexagon at a time, which needs one item per stroke                                 | no phase yet                                                                           |
-| 3D motion                              | missing feature   | Rotating wireframe cube (LOOK-13: 2D iso wireframe only), tunnel frame                                                                                                | no phase yet                                                                           |
+| Staggered draw-on inside one item      | missing feature   | Hexagon network, traces, maze and rings build stroke by stroke in LOOK-20                                                                                             | closed by GFX-6                                                                        |
+| 3D motion                              | missing feature   | LOOK-20: wireframe cube and rock turn in 3D; the tunnel is still flat brackets                                                                                        | closed by GFX-8                                                                        |
 | Graphics colours are literal hex       | quality shortfall | Used in LOOK-13: every script names palette roles (bg, ink, accent, accent2, surface, sub)                                                                            | closed by GFX-1                                                                        |
 | draft_look misses small accents        | quality shortfall | Pink kept on cpu; lime (a spread gradient) still missed                                                                                                               | closed by LOOK-12                                                                      |
 | Accent ranking flips on near ties      | quality shortfall | WEBTOON: cpu pink 1.3% > violet 1.1%, cuda tied at 1.2% picks violet; accent2 flips with sub-point share noise                                                        | closed by LOOK-15                                                                      |
 | draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage                                          | no phase yet                                                                           |
 | Cut count on wipe-based edits          | quality shortfall | 12 shots (median 4.2 s), was 5; draw-ons and morphs are reported as beats, not cuts                                                                                   | closed by LOOK-11, LOOK-14                                                             |
 | Soft edges on moved or scaled graphics | quality shortfall | Cause: export motion blur (RENDER-4); LOOK-13 shows fast mask wipes as 8 stepped bands. A per-item blur switch would let crisp wipes and blurred motion share a video | closed by RENDER-4; per-item switch built in RENDER-6 (`motionBlur` on graphics items) |
-| Export time with many keyed graphics   | quality shortfall | Template (59 s, 74 graphics items) 330 s in LOOK-10, 172 s in LOOK-13 (RENDER-3); against 9.4 s for the 7 s sting; blend is 106 s of the 172 s                        | no phase yet                                                                           |
+| Export time with many keyed graphics   | quality shortfall | Template 172 s (LOOK-13), 165 s (LOOK-20). Textures and particles: WEBTOON 1.6 → 124 s, LoL 9.8 → 40 s in LOOK-20                                                     | no phase yet                                                                           |
+| Range drafts drop graphics             | engine bug        | A render_draft or compare_reference range starting after frame 0 renders no graphics (LOOK-20); likely the graphics input offset against the range trim               | no phase yet                                                                           |
 
 GFX-2 finding: `@napi-rs/canvas` drives Archivo's variable `wdth` axis from `fontStretch` (WIDE at
 900: 114.8 px normal, 136.7 px expanded), so no static wide instance is bundled. Setting `font`
 resets `fontStretch`, so it is set after; italic needs faces registered with descriptors.
 
-Top gaps after LOOK-13, ranked by how much closer they would get the three rebuilds:
+Top gaps after LOOK-20, ranked by how much closer they would get the three rebuilds:
 
-1. Art assets (footage, comic art, 3D, map line art): now the main thing between videos 1-2 and their references.
-2. Particle and texture effects (fire sweep, smoke type, sparkles, halftone and spray).
-3. Per-item motion blur switch (crisp wipes beside blurred motion; every fast wipe in video 3 bands).
-4. Staggered draw-on inside one item (hexagon network, maze, traces build stroke by stroke).
-5. Template export time (172 s for 59 s).
-6. Shape layer rotation and 3D (accent near ties closed by LOOK-15).
+1. Art assets (footage, comic art, rock, map line art): the main thing left between all three and their references.
+2. Range drafts that start after frame 0 drop every graphic (engine bug): blocks fast per-section compare rounds.
+3. Texture and particle render cost (WEBTOON export 1.6 s → 124 s; LoL 9.8 s → 40 s).
+4. Template export time (165 s for 59 s).
+5. Lightning bolts, glass shatter and smoke shading (beyond dot, streak and shard particles).
