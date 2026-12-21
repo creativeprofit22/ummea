@@ -412,6 +412,16 @@ describe("stock tools", () => {
     expect(long).not.toContain("pixabay:video:473");
   });
 
+  test("search_stock: minDurationS keeps photos, which have no duration", async () => {
+    const { search } = toolsFor(makeStock());
+    const out = text(
+      await search.execute({ query: "ocean", kind: "photo", minDurationS: 10 }, { signal }),
+    );
+    expect(out).not.toContain("No results.");
+    expect(out).toContain("pexels:photo:2014422");
+    expect(out).toContain("pixabay:photo:195893");
+  });
+
   test("fetch_stock imports in one agent step with a credit line; undo removes it", async () => {
     const made = store.create("Stock tools");
     const { fetchTool } = toolsFor(makeStock(), made.project.id, made.folder);

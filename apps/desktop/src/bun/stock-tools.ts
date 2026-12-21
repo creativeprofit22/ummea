@@ -32,7 +32,7 @@ export function createStockTools(ctx: VideoToolsContext, { probeFor }: Deps): Ag
         if (!ctx.stock) return failed(NO_STOCK);
         const { results, failed: down } = await ctx.stock.search(query, kind, provider);
         const kept = results.filter(
-          (r) => minDurationS === undefined || (r.durationS ?? 0) >= minDurationS,
+          (r) => minDurationS === undefined || r.durationS === null || r.durationS >= minDurationS,
         );
         const lines = [
           ...kept.map(
