@@ -14,10 +14,12 @@ import {
   KIE_VIDEO_FINAL,
   KIE_VIDEO_FROM_IMAGE,
   KieError,
+  chargedMicroUsd,
   checkRequest,
   type KieModelId,
   createKie,
   estimateMicroUsd,
+  readTaskRecord,
   resolveModel,
   type KieRequest,
 } from "./kie";
@@ -599,4 +601,159 @@ test("checkRequest names each refusal, in order, and passes good requests", () =
     ],
   ];
   for (const [model, req] of fine) expect(() => checkRequest(model, req)).not.toThrow();
+});
+
+describe("readTaskRecord", () => {
+  const reply = (data: unknown, code = 200) => JSON.stringify({ code, data });
+  const thrown = (text: string) => {
+    try {
+      readTaskRecord(text, KEY);
+    } catch (error) {
+      expect(error).toBeInstanceOf(KieError);
+      return error as KieError;
+    }
+    throw new Error("expected a throw");
+  };
+
+  test("running states return null; success returns the URL and valid credits only", () => {
+    for (const state of ["waiting", "queuing", "generating"])
+      expect(readTaskRecord(reply({ state }), KEY)).toBeNull();
+    const resultJson = JSON.stringify({ resultUrls: ["https://x/a.png"] });
+    expect(
+      readTaskRecord(reply({ state: "success", resultJson, creditsConsumed: 3 }), KEY),
+    ).toEqual({ url: "https://x/a.png", creditsConsumed: 3 });
+    for (const creditsConsumed of [-1, Number.NaN, "3", null])
+      expect(
+        readTaskRecord(reply({ state: "success", resultJson, creditsConsumed }), KEY)
+          ?.creditsConsumed,
+      ).toBeNull();
+  });
+
+  test("bad replies: not code 200, unreadable, no data, unknown or prototype state, no URL", () => {
+    expect(thrown(reply({ state: "waiting" }, 500)).message).toBe(
+      "kie.ai refused to report the task",
+    );
+    expect(thrown("not json").code).toBe("bad_reply");
+    for (const data of [null, { state: "exploded" }, { state: "toString" }])
+      expect(thrown(reply(data)).message).toBe("kie.ai reported an unknown task state");
+    for (const resultJson of [undefined, "{}", JSON.stringify({ resultUrls: [""] })]) {
+      const error = thrown(reply({ state: "success", resultJson }));
+      expect([error.code, error.billed, error.message]).toEqual([
+        "bad_reply",
+        true,
+        "kie.ai returned no result URL",
+      ]);
+    }
+  });
+
+  test("fail: code and message trimmed, key hidden, credits carried", () => {
+    const error = thrown(
+      reply({ state: "fail", failCode: 42, failMsg: ` no ${KEY} `, creditsConsumed: 0 }),
+    );
+    expect([error.code, error.billed, error.creditsConsumed]).toEqual(["failed", true, 0]);
+    expect(error.message).toBe("kie.ai task failed (code 42): no [hidden]");
+    const bare = thrown(reply({ state: "fail", failCode: { x: 1 }, failMsg: 7 }));
+    expect([bare.message, bare.creditsConsumed]).toEqual(["kie.ai task failed (code ?)", null]);
+    const long = thrown(reply({ state: "fail", failCode: "x".repeat(30) }));
+    expect(long.message).toBe(`kie.ai task failed (code ${"x".repeat(20)})`);
+  });
+});
+
+test("chargedMicroUsd: kie's credits win, else the estimate only if billed", () => {
+  expect(chargedMicroUsd(5, false, 999)).toBe(5 * 5_000);
+  expect(chargedMicroUsd(0, true, 999)).toBe(0);
+  expect(chargedMicroUsd(null, true, 999)).toBe(999);
+  expect(chargedMicroUsd(null, false, 999)).toBe(0);
+});
+
+test("generate uploads a reference file first; a refused upload sends no task and charges 0", async () => {
+  const project = folder();
+  const ref = join(project, "ref.png");
+  writeFileSync(ref, BYTES);
+  const out = await makeKie().generate("p1", project, image({ referencePath: ref }));
+  expect(out.model).toBe(KIE_IMAGE_DRAFT_REF);
+  expect(seen[0]!.host).toBe("kieai.redpandaai.co");
+
+  seen.length = 0;
+  charges.length = 0;
+  uploadReply = () => Response.json({ code: 401, msg: "bad key" });
+  const error = await failure(makeKie().generate("p1", project, image({ referencePath: ref })));
+  expect(error.code).toBe("refused");
+  expect(error.message).not.toContain(ref);
+  expect(kieCalls()).toEqual([]);
+  expect(charges).toEqual([]);
+  expect(lines.at(-1)).toMatch(/^kie image failed: .* charged 0 micro-USD$/);
+});
+
+test("reference upload: local checks, refusals, network failures and bad URLs fail unbilled", async () => {
+  const project = folder();
+  const ref = join(project, "ref.png");
+  writeFileSync(ref, BYTES);
+  const gen = (path = ref) =>
+    failure(makeKie().generate("p1", project, image({ referencePath: path })));
+  const local: [string, string][] = [
+    [join(project, "ref.gif"), "must be png, jpg or webp"],
+    [join(project, "gone.png"), "file is missing"],
+  ];
+  writeFileSync(join(project, "ref.gif"), BYTES);
+  writeFileSync(join(project, "big.webp"), new Uint8Array(10 * 1024 * 1024 + 1));
+  local.push([join(project, "big.webp"), "over 10 MB"]);
+  for (const [path, message] of local) {
+    seen.length = 0;
+    expect((await gen(path)).message).toContain(message);
+    expect(seen).toEqual([]);
+  }
+  const replies: [() => Response, KieError["code"], string][] = [
+    [
+      () => new Response("no", { status: 403 }),
+      "refused",
+      "kie.ai upload: kie.ai refused the task (code 403)",
+    ],
+    [() => Response.json({ code: 402 }), "refused", "kie.ai upload: not enough kie.ai credits"],
+    [
+      () => Response.json({ code: 200, data: {} }),
+      "bad_reply",
+      "kie.ai upload returned no usable URL",
+    ],
+    [
+      () => Response.json({ code: 200, data: { downloadUrl: "http://x.example/a.png" } }),
+      "bad_reply",
+      "no usable URL",
+    ],
+    [
+      () => Response.json({ code: 200, data: { downloadUrl: "not a url" } }),
+      "bad_reply",
+      "no usable URL",
+    ],
+    [() => new Response("{not json"), "bad_reply", "no usable URL"],
+  ];
+  for (const [reply, code, message] of replies) {
+    uploadReply = reply;
+    charges.length = 0;
+    const e = await gen();
+    expect([e.code, e.billed]).toEqual([code, false]);
+    expect(e.message).toContain(message);
+    expect(charges).toEqual([]);
+  }
+  const offline = createKie({
+    net: createProviderNet({
+      log: () => {},
+      fetch: (async () => {
+        throw new TypeError("offline");
+      }) as unknown as typeof fetch,
+      sleep: async () => {},
+    }),
+    secrets: { get: async () => KEY, set: async () => {}, delete: async () => false },
+    budget: mapBudget,
+    log: () => {},
+  });
+  const net = await failure(offline.generate("p1", project, image({ referencePath: ref })));
+  expect([net.code, net.billed]).toEqual(["network", false]);
+  expect(net.message).toStartWith("kie.ai upload failed");
+  const aborted = new AbortController();
+  aborted.abort();
+  const cancel = await failure(
+    makeKie().generate("p1", project, image({ referencePath: ref }), aborted.signal),
+  );
+  expect([cancel.code, cancel.billed]).toEqual(["cancelled", false]);
 });

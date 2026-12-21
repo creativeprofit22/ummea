@@ -288,7 +288,13 @@
       "name": "AI Images",
       "area": "Media & Render",
       "say": "Generates still images with kie.ai inside your spend budget and imports them as project assets.",
-      "files": ["apps/desktop/src/bun/gen-tools.ts", "apps/desktop/src/bun/kie.ts"],
+      "files": [
+        "apps/desktop/src/bun/gen-tools.ts",
+        "apps/desktop/src/bun/kie.ts",
+        "apps/desktop/src/bun/kie-models.ts",
+        "apps/desktop/src/bun/kie-request.ts",
+        "apps/desktop/src/bun/kie-reply.ts"
+      ],
       "links": ["agent-tools", "projects-import", "api-keys", "spend-budget", "stock-media"]
     },
     {
