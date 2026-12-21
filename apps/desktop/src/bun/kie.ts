@@ -337,6 +337,9 @@ export function createKie(deps: {
       // A 4xx answer means kie.ai refused it, so nothing ran.
       if (error instanceof NetError && error.status && error.status < 500)
         throw new KieError("refused", refusal(error.status), false);
+      // Cancelled while queued behind another kie.ai call or waiting to retry: never reached kie.ai.
+      if (error instanceof NetError && error.code === "cancelled" && !error.sent)
+        throw cancelled(false);
       throw fromNet(error, "kie.ai task create");
     }
     const reply = parse(text);

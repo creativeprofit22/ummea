@@ -34,6 +34,8 @@ export class NetError extends Error {
     readonly code: NetErrorCode,
     message: string,
     readonly status?: number,
+    /** True once the request may have reached the host; false while queued or waiting to retry. */
+    readonly sent = false,
   ) {
     super(message);
     this.name = "NetError";
@@ -185,6 +187,7 @@ export function createProviderNet(deps: {
     fail: () => NetError;
     log: (line: string) => void;
     waited: number;
+    sent: boolean;
   };
 
   function begin(provider: NetProvider, opts: NetOptions, defaultTimeout: number): Op {
@@ -194,8 +197,8 @@ export function createProviderNet(deps: {
       throw new NetError("insecure_url", "kie-files never takes a credential");
     const fail = () =>
       opts.signal?.aborted
-        ? new NetError("cancelled", "cancelled")
-        : new NetError("timeout", "timed out");
+        ? new NetError("cancelled", "cancelled", undefined, op.sent)
+        : new NetError("timeout", "timed out", undefined, op.sent);
     const secret = opts.credential?.value;
     const log = (line: string) => {
       let safe = line;
@@ -205,7 +208,8 @@ export function createProviderNet(deps: {
       }
       deps.log(safe);
     };
-    return { provider, opts, signal, fail, log, waited: 0 };
+    const op: Op = { provider, opts, signal, fail, log, waited: 0, sent: false };
+    return op;
   }
 
   function retryWait(header: string | null, attempt: number): number {
@@ -232,6 +236,7 @@ export function createProviderNet(deps: {
       else target.searchParams.set(credential.query, credential.value);
     }
     if (op.signal.aborted) throw op.fail();
+    op.sent = true;
     // The catch drops fetch errors: their message can carry the URL with a query key.
     try {
       return await fetcher(target.toString(), {
@@ -242,7 +247,9 @@ export function createProviderNet(deps: {
         signal: op.signal,
       });
     } catch {
-      throw op.signal.aborted ? op.fail() : new NetError("network", "network error");
+      throw op.signal.aborted
+        ? op.fail()
+        : new NetError("network", "network error", undefined, true);
     }
   }
 
@@ -254,7 +261,9 @@ export function createProviderNet(deps: {
       const wait = retryWait(response.headers.get("retry-after"), attempt);
       await response.body?.cancel().catch(() => {});
       if (op.waited + wait > MAX_WAIT_MS)
-        throw new NetError("status", `status ${response.status}`, response.status);
+        throw new NetError("status", `status ${response.status}`, response.status, true);
+      // A 429/503 means the host refused this try, so nothing is sent until the next one.
+      op.sent = false;
       op.log(`net ${op.provider} ${response.status}, retry ${attempt + 1} in ${wait} ms`);
       await abortable(sleep(wait, op.signal), op.signal, op.fail);
       op.waited += wait;
@@ -284,7 +293,7 @@ export function createProviderNet(deps: {
         }
         if (response.status < 200 || response.status >= 300) {
           await response.body?.cancel().catch(() => {});
-          throw new NetError("status", `status ${response.status}`, response.status);
+          throw new NetError("status", `status ${response.status}`, response.status, true);
         }
         kept = true;
         return { response, release, url };

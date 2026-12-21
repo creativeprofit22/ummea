@@ -28,7 +28,7 @@ type Seen = { method: string; host: string; path: string; auth: string | null; b
 const seen: Seen[] = [];
 // oxlint-disable-next-line typescript/no-explicit-any -- fake kie replies
 type Json = any;
-let createReply: () => Response;
+let createReply: () => Response | Promise<Response>;
 let states: Json[];
 
 const record = (data: Json) => Response.json({ code: 200, msg: "success", data });
@@ -367,4 +367,27 @@ test("requests a model can't express are refused before anything is sent", async
   }
   expect(seen).toEqual([]);
   expect(readdirSync(project)).toEqual([]);
+});
+
+test("cancel while queued behind another kie.ai call: nothing sent, nothing charged", async () => {
+  const kie = makeKie();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  createReply = async () => {
+    await held;
+    return created();
+  };
+  const first = kie.generate("p1", folder(), image());
+  while (kieCalls().length === 0) await Bun.sleep(1);
+  const queued = new AbortController();
+  const second = kie.generate("p1", folder(), image(), queued.signal);
+  await Bun.sleep(5);
+  queued.abort();
+  const error = await failure(second);
+  expect([error.code, error.billed, error.chargedMicroUsd]).toEqual(["cancelled", false, 0]);
+  expect(charges).toEqual([]);
+  expect(budgets.get("p1")!.spentMicroUsd).toBe(0);
+  expect(kieCalls()).toEqual(["POST"]);
+  release();
+  await first;
 });

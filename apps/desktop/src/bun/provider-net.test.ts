@@ -404,3 +404,35 @@ test("kie-files refuses IPs, localhost, http and bare hosts, also on a redirect"
   expect(hop.code).toBe("host_not_allowed");
   expect(seen.map((s) => s.host)).toEqual(["files.example"]);
 });
+
+test("cancelling while queued on the host gate gives cancelled, not sent", async () => {
+  seen.length = 0;
+  const { net } = setup();
+  const busy = net.request("kie", "https://api.kie.ai/slow-ok");
+  const controller = new AbortController();
+  const queued = net.request("kie", "https://api.kie.ai/ok", { signal: controller.signal });
+  controller.abort();
+  const error = await failure(queued);
+  expect([error.code, error.sent]).toEqual(["cancelled", false]);
+  await busy;
+  expect(seen.map((s) => s.path)).toEqual(["/slow-ok"]);
+});
+
+test("cancelling during a retry wait after a 503 is not sent; during the fetch it is", async () => {
+  const waiting = new AbortController();
+  const { net } = setup((_ms, signal) => {
+    waiting.abort();
+    return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+  });
+  const retry = await failure(
+    net.request("pixabay", "https://pixabay.com/unavailable", { signal: waiting.signal }),
+  );
+  expect([retry.code, retry.sent]).toEqual(["cancelled", false]);
+
+  const during = new AbortController();
+  const slow = net.request("kie", "https://api.kie.ai/slow-ok", { signal: during.signal });
+  await Bun.sleep(2);
+  during.abort();
+  const error = await failure(slow);
+  expect([error.code, error.sent]).toEqual(["cancelled", true]);
+});
