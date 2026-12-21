@@ -119,6 +119,15 @@ const defaultSleep: Sleep = (ms, signal) =>
 
 const isRedirect = (status: number) => [301, 302, 303, 307, 308].includes(status);
 const formatMb = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+const tooLarge = (maxBytes: number) =>
+  new NetError("too_large", `too large (over ${maxBytes} bytes)`);
+
+// fetch unzips compressed bodies but keeps the compressed Content-Length, so skip it then.
+function declaredLength(headers: Headers): number {
+  const encoding = headers.get("content-encoding")?.trim().toLowerCase();
+  if (encoding && encoding !== "identity") return Number.NaN;
+  return Number(headers.get("content-length") ?? Number.NaN);
+}
 
 export type ProviderNet = {
   request(
@@ -286,6 +295,31 @@ export function createProviderNet(deps: {
     }
   }
 
+  async function readChunk(op: Op, reader: ReadableStreamDefaultReader<Uint8Array>) {
+    try {
+      return await abortable(reader.read(), op.signal, op.fail);
+    } catch (error) {
+      if (error instanceof NetError) throw error;
+      throw op.signal.aborted ? op.fail() : new NetError("network", "connection lost");
+    }
+  }
+
+  async function pump(
+    op: Op,
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    maxBytes: number,
+    onChunk: (chunk: Uint8Array) => Promise<void> | void,
+  ): Promise<number> {
+    let bytes = 0;
+    for (;;) {
+      const next = await readChunk(op, reader);
+      if (next.done) return bytes;
+      bytes += next.value.byteLength;
+      if (bytes > maxBytes) throw tooLarge(maxBytes);
+      await onChunk(next.value);
+    }
+  }
+
   // Streams the body chunk by chunk, stopping at maxBytes or on cancel.
   async function readBody(
     op: Op,
@@ -293,36 +327,16 @@ export function createProviderNet(deps: {
     maxBytes: number,
     onChunk: (chunk: Uint8Array) => Promise<void> | void,
   ): Promise<number> {
-    // fetch unzips compressed bodies but keeps the compressed Content-Length, so skip it then.
-    const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
-    const plain = !encoding || encoding === "identity";
-    const declared = plain
-      ? Number(response.headers.get("content-length") ?? Number.NaN)
-      : Number.NaN;
-    if (Number.isFinite(declared) && declared > maxBytes)
-      throw new NetError("too_large", `too large (over ${maxBytes} bytes)`);
+    const declared = declaredLength(response.headers);
+    const known = Number.isFinite(declared);
+    if (known && declared > maxBytes) throw tooLarge(maxBytes);
     if (!response.body) return 0;
     const reader = response.body.getReader();
-    let bytes = 0;
-    try {
-      for (;;) {
-        let next: Awaited<ReturnType<typeof reader.read>>;
-        try {
-          next = await abortable(reader.read(), op.signal, op.fail);
-        } catch (error) {
-          if (error instanceof NetError) throw error;
-          throw op.signal.aborted ? op.fail() : new NetError("network", "connection lost");
-        }
-        if (next.done) break;
-        bytes += next.value.byteLength;
-        if (bytes > maxBytes) throw new NetError("too_large", `too large (over ${maxBytes} bytes)`);
-        await onChunk(next.value);
-      }
-    } catch (error) {
+    const bytes = await pump(op, reader, maxBytes, onChunk).catch(async (error: unknown) => {
       await reader.cancel().catch(() => {});
       throw error;
-    }
-    if (Number.isFinite(declared) && bytes !== declared)
+    });
+    if (known && bytes !== declared)
       throw new NetError("network", `truncated: got ${bytes} of ${declared} bytes`);
     return bytes;
   }

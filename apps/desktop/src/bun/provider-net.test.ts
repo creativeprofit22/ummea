@@ -436,3 +436,81 @@ test("cancelling during a retry wait after a 503 is not sent; during the fetch i
   const error = await failure(slow);
   expect([error.code, error.sent]).toEqual(["cancelled", true]);
 });
+
+const stubNet = (make: () => Response) =>
+  createProviderNet({ log: () => {}, fetch: (async () => make()) as unknown as typeof fetch });
+const chunks = (...parts: number[]) =>
+  new ReadableStream<Uint8Array>({
+    start(c) {
+      for (const n of parts) c.enqueue(new Uint8Array(n));
+      c.close();
+    },
+  });
+
+test("a declared Content-Length over the limit fails before reading the body", async () => {
+  let pulled = false;
+  // highWaterMark 0: the stream only pulls when someone reads it.
+  const body = new ReadableStream<Uint8Array>(
+    { pull: () => void (pulled = true) },
+    { highWaterMark: 0 },
+  );
+  const net = stubNet(() => new Response(body, { headers: { "content-length": "500" } }));
+  const error = await failure(
+    net.request("pexels", "https://api.pexels.com/big", { maxBytes: 100 }),
+  );
+  expect(error.code).toBe("too_large");
+  expect(error.message).toBe("too large (over 100 bytes)");
+  expect(pulled).toBe(false);
+});
+
+test("an identity Content-Encoding still checks the declared length", async () => {
+  const net = stubNet(
+    () =>
+      new Response(chunks(10), {
+        headers: { "content-encoding": " Identity ", "content-length": "20" },
+      }),
+  );
+  const error = await failure(net.request("pexels", "https://api.pexels.com/short"));
+  expect(error.message).toBe("truncated: got 10 of 20 bytes");
+});
+
+test("a body that streams past the limit fails and cancels the stream", async () => {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull: (c) => c.enqueue(new Uint8Array(60)),
+    cancel: () => void (cancelled = true),
+  });
+  const net = stubNet(() => new Response(body));
+  const error = await failure(
+    net.request("pexels", "https://api.pexels.com/endless", { maxBytes: 100 }),
+  );
+  expect(error.code).toBe("too_large");
+  expect(cancelled).toBe(true);
+});
+
+test("a body exactly at the limit is accepted", async () => {
+  const net = stubNet(() => new Response(chunks(60, 40)));
+  const out = await net.request("pexels", "https://api.pexels.com/exact", { maxBytes: 100 });
+  expect(out.text.length).toBe(100);
+});
+
+test("a stream that errors mid-body gives connection lost", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new Uint8Array(5));
+    },
+    pull: (c) => c.error(new Error("socket reset")),
+  });
+  const net = stubNet(() => new Response(body));
+  const error = await failure(net.request("pexels", "https://api.pexels.com/reset"));
+  expect(error.code).toBe("network");
+  expect(error.message).toBe("connection lost");
+});
+
+test("an answer with no body reads as empty", async () => {
+  const net = stubNet(() => new Response(null, { status: 204 }));
+  expect(await net.request("pexels", "https://api.pexels.com/none")).toEqual({
+    status: 204,
+    text: "",
+  });
+});
