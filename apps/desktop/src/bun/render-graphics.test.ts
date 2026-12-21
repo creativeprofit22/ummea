@@ -2,7 +2,15 @@
 // must be byte-equal on seeded fixtures of keyframed items, captions, Lottie, shadows and masks.
 // The 480x270 size lives in render-graphics-large.test.ts.
 import { beforeAll, describe, expect, test } from "bun:test";
-import { DEFAULT_STYLE_PRESET, NO_MOTION_BLUR, type OverlayItem } from "@ummea/core";
+import { type Canvas, createCanvas, DOMMatrix, type SKRSContext2D } from "@napi-rs/canvas";
+import {
+  DEFAULT_STYLE_PRESET,
+  drawGraphicsFrame,
+  NO_MOTION_BLUR,
+  textureTile,
+  type OverlayItem,
+  type TexturePaint,
+} from "@ummea/core";
 
 type GraphicsLayer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
 type TextTexture = Extract<GraphicsLayer, { kind: "text" }>["texture"];
@@ -229,5 +237,93 @@ describe("texture fills", () => {
     expect(alphas(solid).some((a) => a > 0)).toBe(true);
     expect(Buffer.compare(alphas(grainy), alphas(solid))).toBe(0);
     expect(Buffer.compare(grainy, solid)).not.toBe(0);
+  });
+
+  // RENDER-8: shadowed pattern fills are clipped to bound Skia's layers, and the blur's coverage
+  // pass draws textures flat; neither may change a byte.
+  test("tilted, shadowed, textured cards on a camera move: clip and coverage change no bytes", async () => {
+    const cards: OverlayItem[] = [0, 1, 2].map((n) => ({
+      ...card([
+        {
+          kind: "rect",
+          box: { xPermille: 50 + n * 320, yPermille: 150, widthPermille: 250, heightPermille: 600 },
+          color: "#ccc5b2",
+          rotationMilliDegrees: (n - 1) * 7_000,
+          texture: [
+            { kind: "halftone", scalePermille: 60, dotPermille: 450, colors: ["#1e4e4b"] },
+            { kind: "stripes", scalePermille: 80, angleDeg: 30, colors: ["#7e528c", "#3c2470"] },
+            { kind: "noise", seed: 3, scalePermille: 20, colors: ["#ffffff30", "#101418cc"] },
+          ][n] as TextTexture,
+          shadow: {
+            color: "#00000080",
+            blurPermille: 40,
+            offsetXPermille: 20,
+            offsetYPermille: 30,
+          },
+        },
+        {
+          kind: "text",
+          box: { xPermille: 50 + n * 320, yPermille: 300, widthPermille: 250, heightPermille: 300 },
+          text: "POW",
+          color: "#ffffff",
+          fontSizePermille: 250,
+          weight: 900,
+          texture: {
+            kind: "stripes",
+            scalePermille: 30,
+            angleDeg: n * 40,
+            colors: ["#202020", "#f0f0f0"],
+          },
+          shadow: { color: "#000000c0", blurPermille: 0, offsetXPermille: 20, offsetYPermille: 20 },
+        },
+      ]),
+      id: `00000000-0000-4000-8000-00000000001${n}`,
+      range: { in: t(0), out: t(6) },
+      keyframes: [
+        { property: "scaleXPermille", frame: 0, value: 1_100, easing: "easeOut" },
+        { property: "scaleXPermille", frame: 5, value: 1_000 },
+        { property: "positionXPermille", frame: 0, value: -80, easing: "linear" },
+        { property: "positionXPermille", frame: 5, value: 60 },
+      ],
+    }));
+    const tiles = new Map<string, Canvas>();
+    const tileFor = (texture: Parameters<TexturePaint>[1]) => {
+      if (texture.kind === "image") throw new Error("no image textures here");
+      const key = JSON.stringify(texture);
+      const cached = tiles.get(key);
+      if (cached) return cached;
+      const tile = textureTile(texture, H, DEFAULT_STYLE_PRESET.colour.palette);
+      const canvas = createCanvas(tile.width, tile.height);
+      const data = canvas.getContext("2d").createImageData(tile.width, tile.height);
+      data.data.set(tile.data);
+      canvas.getContext("2d").putImageData(data, 0, 0);
+      tiles.set(key, canvas);
+      return canvas;
+    };
+    const paint: TexturePaint = (c, texture, origin) => {
+      const canvas = tileFor(texture);
+      const pattern = (c as SKRSContext2D).createPattern(canvas, "repeat");
+      if (!pattern) throw new Error("pattern failed");
+      pattern.setTransform(
+        new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0),
+      );
+      return pattern;
+    };
+    // Without getTransform draw.ts skips the clip: the unclipped draw is the old output.
+    const drawn = (clipped: boolean) => {
+      const ctx = createCanvas(W, H).getContext("2d");
+      if (!clipped) Object.defineProperty(ctx, "getTransform", { value: undefined });
+      return [0, 3].map((frame) => {
+        const none = undefined;
+        drawGraphicsFrame(ctx, cards, W, H, "Inter", frame, none, none, none, none, none, paint);
+        return Buffer.from(ctx.getImageData(0, 0, W, H).data);
+      });
+    };
+    const unclipped = drawn(false);
+    drawn(true).forEach((px, f) => expect(Buffer.compare(px, unclipped[f]!)).toBe(0));
+    const blur = BLURS[1]![1];
+    const fast = await framesOf(cards, 2, W, H, blur, false);
+    const reference = await framesOf(cards, 2, W, H, blur, true);
+    fast.frames.forEach((px, f) => expect(Buffer.compare(px, reference.frames[f]!)).toBe(0));
   });
 });

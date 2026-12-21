@@ -69,6 +69,7 @@ export interface Canvas2D {
   clip(fillRule?: "nonzero" | "evenodd"): void;
   setLineDash(segments: number[]): void;
   measureText(text: string): { width: number };
+  getTransform?(): { a: number; b: number; c: number; d: number; e: number; f: number };
 }
 
 export type OverlayItem = GraphicsItem | CaptionItem;
@@ -164,8 +165,10 @@ function drawLayer(
     layer.texture && paint
       ? paint(ctx, layer.texture, { x: box.x, y: box.y })
       : captionColour(layer.color, palette);
-  if (layer.kind === "rect") ctx.fillRect(box.x, box.y, box.w, box.h);
-  else if (styled || !needsSave(layer))
+  if (layer.kind === "rect") {
+    if (layer.shadow && layer.texture && paint) clipShadowedFill(ctx, box);
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+  } else if (styled || !needsSave(layer))
     drawText(ctx, layer, box, width, height, font, type, layout, palette);
   else {
     ctx.save();
@@ -261,6 +264,35 @@ function pivotAndShadow(
     ctx.shadowOffsetX = (shadow.offsetXPermille * height) / 1000;
     ctx.shadowOffsetY = (shadow.offsetYPermille * height) / 1000;
   }
+}
+
+// Skia draws a shadowed pattern fill through full-canvas layers (Blink's CompositedDraw); a clip
+// around the fill and its shadow bounds them. The clip keeps the canvas's top-left corner, as
+// moving the layers' origin changed pixels; given in user space, as setTransform rounds.
+function clipShadowedFill(ctx: Canvas2D, box: Box) {
+  const m = ctx.getTransform?.();
+  const det = m ? m.a * m.d - m.b * m.c : 0;
+  if (!m || det === 0) return;
+  const corners = [
+    [box.x, box.y],
+    [box.x + box.w, box.y],
+    [box.x, box.y + box.h],
+    [box.x + box.w, box.y + box.h],
+  ] as const;
+  const pad = 2 * ctx.shadowBlur + Math.abs(ctx.shadowOffsetX) + Math.abs(ctx.shadowOffsetY) + 4;
+  const right = Math.ceil(Math.max(...corners.map(([x, y]) => m.a * x + m.c * y + m.e)) + pad);
+  const bottom = Math.ceil(Math.max(...corners.map(([x, y]) => m.b * x + m.d * y + m.f)) + pad);
+  const user = (x: number, y: number): [number, number] => [
+    (m.d * (x - m.e) - m.c * (y - m.f)) / det,
+    (m.a * (y - m.f) - m.b * (x - m.e)) / det,
+  ];
+  ctx.beginPath();
+  ctx.moveTo(...user(-1, -1));
+  ctx.lineTo(...user(Math.max(0, right), -1));
+  ctx.lineTo(...user(Math.max(0, right), Math.max(0, bottom)));
+  ctx.lineTo(...user(-1, Math.max(0, bottom)));
+  ctx.closePath();
+  ctx.clip();
 }
 
 const DEFAULT_PERSPECTIVE_PERMILLE = 2_000;

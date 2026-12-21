@@ -278,7 +278,16 @@ export function graphicsFrames({
       stats[field] += performance.now() - t0;
       return out;
     };
-    const drawAt = (c: SKRSContext2D, shown: readonly OverlayItem[], at: number) => {
+    // Coverage only needs a superset of the drawn pixels: an opaque flat fill covers every pixel a
+    // texture could, and skips Skia's slow shadowed-pattern path.
+    // Mid grey, as Skia tunes text edges to a solid colour's brightness and grey matches a pattern.
+    const flatPaint: TexturePaint = () => "#808080";
+    const drawAt = (
+      c: SKRSContext2D,
+      shown: readonly OverlayItem[],
+      at: number,
+      paint: TexturePaint = paintTexture,
+    ) => {
       drawGraphicsItems(
         c,
         shown,
@@ -291,7 +300,7 @@ export function graphicsFrames({
         captionLook,
         palette,
         drawLottie,
-        paintTexture,
+        paint,
       );
       stats.itemDraws += shown.length;
     };
@@ -302,13 +311,14 @@ export function graphicsFrames({
       shown: readonly OverlayItem[],
       at: number,
       frame: number,
+      paint?: TexturePaint,
     ) => {
-      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at);
+      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, paint);
       for (let a = 0; a < shown.length;) {
         const time = timeOf(shown[a]!, at, frame);
         let b = a + 1;
         while (b < shown.length && timeOf(shown[b]!, at, frame) === time) b++;
-        drawAt(c, shown.slice(a, b), time);
+        drawAt(c, shown.slice(a, b), time, paint);
         a = b;
       }
     };
@@ -386,7 +396,7 @@ export function graphicsFrames({
       timed("drawMs", () => {
         cctx.clearRect(0, 0, width, height);
         const solid = movers.map(opaque);
-        for (const at of ats) drawItems(cctx, solid, at, frame);
+        for (const at of ats) drawItems(cctx, solid, at, frame, flatPaint);
       });
       const data = timed("readMs", () => cover!.data());
       return timed("blendMs", () => drawnBox(data, width, height));
