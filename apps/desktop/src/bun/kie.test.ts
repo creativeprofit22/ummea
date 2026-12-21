@@ -1,0 +1,370 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Budget } from "./journal";
+import {
+  KIE_IMAGE_DRAFT,
+  KIE_IMAGE_FINAL,
+  KIE_VIDEO_DRAFT,
+  KIE_VIDEO_FINAL,
+  KIE_VIDEO_FROM_IMAGE,
+  KieError,
+  checkRequest,
+  createKie,
+  estimateMicroUsd,
+  resolveModel,
+  type KieRequest,
+} from "./kie";
+import { createProviderNet } from "./provider-net";
+import { KIE_KEY, type Secrets } from "./secrets";
+
+const KEY = "kie-test-key";
+const PROMPT = "a red maple leaf on dark stone";
+const BYTES = new Uint8Array(5_000).map((_, i) => i % 251);
+const FILES = "tempfile.1f6cabc.example";
+
+type Seen = { method: string; host: string; path: string; auth: string | null; body: string };
+const seen: Seen[] = [];
+// oxlint-disable-next-line typescript/no-explicit-any -- fake kie replies
+type Json = any;
+let createReply: () => Response;
+let states: Json[];
+
+const record = (data: Json) => Response.json({ code: 200, msg: "success", data });
+const success = (url: string, extra: Json = {}) =>
+  record({ state: "success", resultJson: JSON.stringify({ resultUrls: [url] }), ...extra });
+
+async function route(req: Request, host: string, path: string): Promise<Response> {
+  if (host === "api.kie.ai") {
+    if (req.headers.get("authorization") !== `Bearer ${KEY}`)
+      return Response.json({ code: 401, msg: "bad key" });
+    if (path === "/api/v1/jobs/createTask" && req.method === "POST") return createReply();
+    if (path === "/api/v1/jobs/recordInfo") {
+      const next = states.length > 1 ? states.shift() : states[0];
+      return typeof next === "function" ? next() : record(next);
+    }
+  }
+  if (host === FILES && path.startsWith("/out")) return new Response(BYTES);
+  return new Response("not found", { status: 404 });
+}
+
+let server: ReturnType<typeof Bun.serve>;
+let dir: string;
+beforeAll(() => {
+  server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const [, host, ...rest] = url.pathname.split("/");
+      const path = `/${rest.join("/")}`;
+      seen.push({
+        method: req.method,
+        host: host!,
+        path: path + url.search,
+        auth: req.headers.get("authorization"),
+        body: await req.text(),
+      });
+      return route(req, host!, path);
+    },
+  });
+  dir = mkdtempSync(join(tmpdir(), "ummea-kie-"));
+});
+afterAll(() => {
+  server.stop(true);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// Rewrites https://<host>/<path> to the local server so the allowlist sees real kie URLs.
+const localFetch = ((input: string | URL, init?: RequestInit) => {
+  const url = new URL(String(input));
+  return fetch(`http://127.0.0.1:${server.port}/${url.host}${url.pathname}${url.search}`, init);
+}) as typeof fetch;
+
+const created = (taskId = "task_abc123") =>
+  Response.json({ code: 200, msg: "success", data: { taskId } });
+const charges: number[] = [];
+let budgets: Map<string, Budget>;
+let clock = 0;
+let sleeps: number[] = [];
+let lines: string[] = [];
+let onSleep: (n: number) => void = () => {};
+
+beforeEach(() => {
+  seen.length = 0;
+  charges.length = 0;
+  budgets = new Map([["p1", { limitMicroUsd: 10_000_000, spentMicroUsd: 0 }]]);
+  clock = 0;
+  sleeps = [];
+  lines = [];
+  onSleep = () => {};
+  createReply = () => created();
+  states = [{ state: "waiting" }, { state: "generating" }, `https://${FILES}/out.png`].map((s) =>
+    typeof s === "string" ? () => success(s, { creditsConsumed: 5 }) : s,
+  );
+});
+
+const makeKie = (keys: Record<string, string> = { [KIE_KEY]: KEY }) => {
+  const log = (line: string) => lines.push(line);
+  const secrets: Secrets = {
+    get: async (name) => keys[name] ?? null,
+    set: async () => {},
+    delete: async () => false,
+  };
+  return createKie({
+    net: createProviderNet({ log, fetch: localFetch, sleep: async () => {} }),
+    secrets,
+    budget: {
+      budget: (id) => budgets.get(id) ?? null,
+      charge: (id, amount) => {
+        charges.push(amount);
+        const b = budgets.get(id) ?? { limitMicroUsd: 0, spentMicroUsd: 0 };
+        b.spentMicroUsd += amount;
+        budgets.set(id, b);
+        return b;
+      },
+    },
+    log,
+    sleep: async (ms) => {
+      clock += ms;
+      sleeps.push(ms);
+      onSleep(sleeps.length);
+    },
+    now: () => clock,
+    poll: { maxWaitMs: 60_000 },
+  });
+};
+
+const image = (over: Partial<KieRequest> = {}): KieRequest => ({
+  kind: "image",
+  prompt: PROMPT,
+  draft: true,
+  aspectRatio: "16:9",
+  ...over,
+});
+const video = (over: Partial<KieRequest> = {}): KieRequest => ({
+  kind: "video",
+  prompt: PROMPT,
+  draft: false,
+  aspectRatio: "16:9",
+  seconds: 6,
+  ...over,
+});
+const failure = async (p: Promise<unknown>) => {
+  const error = await p.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(KieError);
+  const e = error as KieError;
+  expect(e.message).not.toContain(KEY);
+  expect(e.message).not.toContain(PROMPT);
+  expect(e.message).not.toMatch(/https?:\/\//);
+  return e;
+};
+const folder = () => mkdtempSync(join(dir, "p-"));
+const kieCalls = () => seen.filter((s) => s.host === "api.kie.ai").map((s) => s.method);
+
+test("image: created, polled to success, downloaded without the key, charged kie's credits", async () => {
+  const project = folder();
+  const out = await makeKie().generate("p1", project, image());
+  expect(JSON.parse(seen[0]!.body)).toEqual({
+    model: KIE_IMAGE_DRAFT,
+    input: { prompt: PROMPT, aspect_ratio: "16:9", output_format: "png" },
+  });
+  expect(seen.map((s) => [s.method, s.host, s.auth])).toEqual([
+    ["POST", "api.kie.ai", `Bearer ${KEY}`],
+    ["GET", "api.kie.ai", `Bearer ${KEY}`],
+    ["GET", "api.kie.ai", `Bearer ${KEY}`],
+    ["GET", "api.kie.ai", `Bearer ${KEY}`],
+    ["GET", FILES, null],
+  ]);
+  expect(seen[1]!.path).toBe("/api/v1/jobs/recordInfo?taskId=task_abc123");
+  expect(sleeps).toEqual([2_000, 4_000, 8_000]);
+  expect(out).toEqual({
+    path: join(project, "media", "kie-task_abc123.png"),
+    bytes: BYTES.length,
+    model: KIE_IMAGE_DRAFT,
+    taskId: "task_abc123",
+    seconds: null,
+    chargedMicroUsd: 25_000,
+  });
+  expect(new Uint8Array(readFileSync(out.path))).toEqual(BYTES);
+  expect(charges).toEqual([25_000]);
+  expect(lines.at(-1)).toMatch(/^kie image done in \d+\.\d s, charged 25000 micro-USD$/);
+  for (const line of lines) expect(line).not.toContain(KEY);
+});
+
+test("final image uses Flare at 2K high; without creditsConsumed the estimate is charged", async () => {
+  states = [success(`https://${FILES}/out.webp?sig=x`)].map((r) => () => r.clone());
+  const out = await makeKie().generate("p1", folder(), image({ draft: false, aspectRatio: "3:4" }));
+  expect(JSON.parse(seen[0]!.body)).toEqual({
+    model: KIE_IMAGE_FINAL,
+    input: {
+      prompt: PROMPT,
+      aspect_ratio: "3:4",
+      resolution: "2K",
+      quality: "high",
+      output_format: "png",
+    },
+  });
+  expect(out.path).toEndWith("kie-task_abc123.webp");
+  expect(out.chargedMicroUsd).toBe(1_210_000);
+  expect(charges).toEqual([estimateMicroUsd(KIE_IMAGE_FINAL)]);
+});
+
+test("video: duration sent and seconds billed; a start image switches H3 to image-to-video", async () => {
+  states = [() => success(`https://${FILES}/out.mp4`)];
+  const out = await makeKie().generate("p1", folder(), video());
+  expect(JSON.parse(seen[0]!.body)).toEqual({
+    model: KIE_VIDEO_FINAL,
+    input: { prompt: PROMPT, aspect_ratio: "16:9", duration: 6, resolution: "2K" },
+  });
+  expect([out.seconds, out.chargedMicroUsd]).toEqual([6, 6 * 65_000]);
+  expect(out.path).toEndWith(".mp4");
+
+  seen.length = 0;
+  const start = "https://cdn.example.com/frame.png";
+  const fromImage = await makeKie().generate("p1", folder(), video({ startImageUrl: start }));
+  expect(JSON.parse(seen[0]!.body)).toEqual({
+    model: KIE_VIDEO_FROM_IMAGE,
+    input: { prompt: PROMPT, first_frame_url: start, duration: 6, resolution: "2K" },
+  });
+  expect(fromImage.model).toBe(KIE_VIDEO_FROM_IMAGE);
+
+  seen.length = 0;
+  await makeKie().generate("p1", folder(), video({ draft: true, seconds: 3, aspectRatio: "9:16" }));
+  expect(JSON.parse(seen[0]!.body)).toEqual({
+    model: KIE_VIDEO_DRAFT,
+    input: { prompt: PROMPT, duration: 3, aspect_ratio: "9:16", resolution: "360p" },
+  });
+  expect(charges).toEqual([390_000, 390_000, 60_000]);
+});
+
+test("refused on create (code 402): no poll, no charge, says credits", async () => {
+  createReply = () => Response.json({ code: 402, msg: "Credits insufficient" });
+  const error = await failure(makeKie().generate("p1", folder(), image()));
+  expect([error.code, error.billed, error.chargedMicroUsd]).toEqual(["refused", false, 0]);
+  expect(error.message).toContain("credits");
+  expect(kieCalls()).toEqual(["POST"]);
+  expect(charges).toEqual([]);
+});
+
+test("a 5xx on create may have been billed, so the estimate is charged", async () => {
+  createReply = () => new Response("boom", { status: 500 });
+  const error = await failure(makeKie().generate("p1", folder(), image()));
+  expect([error.billed, error.chargedMicroUsd]).toEqual([true, 25_000]);
+});
+
+test("failed task: charged what kie reports (0), else the estimate; the key never leaks", async () => {
+  states = [
+    {
+      state: "fail",
+      failCode: "500",
+      failMsg: `bad key ${KEY} at https://x.example/y`,
+      creditsConsumed: 0,
+    },
+  ];
+  const zero = await failure(makeKie().generate("p1", folder(), image()));
+  expect([zero.code, zero.billed, zero.chargedMicroUsd]).toEqual(["failed", true, 0]);
+  expect(zero.message).toContain("code 500");
+  expect(charges).toEqual([]);
+
+  states = [{ state: "fail", failCode: 422, failMsg: `refused: ${PROMPT}` }];
+  const unknown = await failure(makeKie().generate("p1", folder(), image()));
+  expect(unknown.chargedMicroUsd).toBe(25_000);
+  expect(charges).toEqual([25_000]);
+  for (const line of lines) {
+    expect(line).not.toContain(KEY);
+    expect(line).not.toContain(PROMPT);
+  }
+});
+
+test("wait cap: stuck generating fails as not finished in time and charges the estimate", async () => {
+  states = [{ state: "generating" }];
+  const error = await failure(makeKie().generate("p1", folder(), image()));
+  expect([error.code, error.chargedMicroUsd]).toEqual(["timeout", 25_000]);
+  expect(error.message).toBe("kie.ai did not finish in time");
+  expect(sleeps).toEqual([2_000, 4_000, 8_000, 15_000, 15_000, 15_000]);
+  expect(clock).toBeLessThanOrEqual(60_000);
+});
+
+test("an unknown state or a bad reply after submit is charged the estimate", async () => {
+  states = [{ state: "exploded" }];
+  const error = await failure(makeKie().generate("p1", folder(), image()));
+  expect([error.code, error.chargedMicroUsd]).toEqual(["bad_reply", 25_000]);
+});
+
+test("cancel: before create nothing is sent or charged; during polling the estimate is charged", async () => {
+  const early = new AbortController();
+  early.abort();
+  const before = await failure(makeKie().generate("p1", folder(), image(), early.signal));
+  expect([before.code, before.billed, before.chargedMicroUsd]).toEqual(["cancelled", false, 0]);
+  expect(seen).toEqual([]);
+
+  const late = new AbortController();
+  states = [{ state: "generating" }];
+  onSleep = (n) => n === 2 && late.abort();
+  const during = await failure(makeKie().generate("p1", folder(), image(), late.signal));
+  expect([during.code, during.billed, during.chargedMicroUsd]).toEqual(["cancelled", true, 25_000]);
+  expect(kieCalls()).toEqual(["POST", "GET"]);
+});
+
+test("missing key: no request, no charge", async () => {
+  const error = await failure(makeKie({}).generate("p1", folder(), image()));
+  expect([error.code, error.chargedMicroUsd]).toEqual(["no_key", 0]);
+  expect(seen).toEqual([]);
+  expect(charges).toEqual([]);
+});
+
+test("over budget, or no budget set, fails before any request", async () => {
+  budgets.set("p1", { limitMicroUsd: 300_000, spentMicroUsd: 0 });
+  const over = await failure(makeKie().generate("p1", folder(), video()));
+  expect(over.code).toBe("over_budget");
+  expect(over.message).toContain("$0.39");
+  const none = await failure(makeKie().generate("p2", folder(), image()));
+  expect(none.message).toContain("set a budget");
+  expect(seen).toEqual([]);
+  expect(charges).toEqual([]);
+});
+
+test("a result URL on http, an IP or localhost is refused, and charged since it ran", async () => {
+  for (const url of [
+    "http://files.example/out.png",
+    "https://10.0.0.5/out.png",
+    "https://localhost/out.png",
+  ]) {
+    seen.length = 0;
+    states = [() => success(url, { creditsConsumed: 5 })];
+    const error = await failure(makeKie().generate("p1", folder(), image()));
+    expect([error.code, error.chargedMicroUsd], url).toEqual(["network", 25_000]);
+    expect(
+      seen.some((s) => s.host !== "api.kie.ai"),
+      url,
+    ).toBe(false);
+  }
+});
+
+test("requests a model can't express are refused before anything is sent", async () => {
+  expect(resolveModel("video", false, "https://a.example/f.png")).toBe(KIE_VIDEO_FROM_IMAGE);
+  const bad: KieRequest[] = [
+    image({ prompt: "  " }),
+    image({ aspectRatio: "5:4" }),
+    image({ seconds: 5 }),
+    image({ startImageUrl: "https://a.example/f.png" }),
+    video({ seconds: 3 }),
+    video({ seconds: 6.5 }),
+    video({ seconds: undefined }),
+    video({ draft: true, aspectRatio: "1:1" }),
+    video({ startImageUrl: "http://a.example/f.png" }),
+  ];
+  const project = folder();
+  for (const req of bad) {
+    const model = resolveModel(req.kind, req.draft, req.startImageUrl);
+    expect(() => checkRequest(model, req), JSON.stringify(req)).toThrow(KieError);
+    expect((await failure(makeKie().generate("p1", project, req))).code).toBe("invalid");
+  }
+  expect(seen).toEqual([]);
+  expect(readdirSync(project)).toEqual([]);
+});
