@@ -50,7 +50,7 @@ export type RunEvent = { runId: string; projectId: string } & (
 /** Paid-job budget for one project, in micro-USD (1 USD = 1,000,000). */
 export type ProjectBudget = { limitMicroUsd: number; spentMicroUsd: number };
 
-export type KeyProvider = "assemblyai";
+export type KeyProvider = "assemblyai" | "kie" | "pexels" | "pixabay";
 
 /** Never carries the key itself. */
 export type KeyStatus = { provider: KeyProvider; status: "ok" | "rejected" | "missing" };
