@@ -207,6 +207,30 @@ describe("timeline project schema", () => {
     expect(projectSchema.parse(validProject())).toEqual(validProject());
   });
 
+  test("assets take an optional strict stock source", () => {
+    const source = {
+      provider: "pexels",
+      id: "123",
+      pageUrl: "https://www.pexels.com/video/123/",
+      creator: "Jo",
+      licence: "Pexels License",
+    };
+    expect(projectSchema.safeParse(mutate((p) => (p.assets[0].source = source))).success).toBe(
+      true,
+    );
+    expect(firstPath(mutate((p) => (p.assets[0].source = { ...source, extra: 1 })))).toEqual([
+      "assets",
+      0,
+      "source",
+    ]);
+    expect(firstPath(mutate((p) => (p.assets[0].source = { ...source, provider: "x" })))).toEqual([
+      "assets",
+      0,
+      "source",
+      "provider",
+    ]);
+  });
+
   test("accepts an empty project with no active sequence", () => {
     expect(
       projectSchema.safeParse({

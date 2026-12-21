@@ -1,0 +1,94 @@
+{
+  "total": 42,
+  "totalHits": 42,
+  "hits": [
+    {
+      "id": 125,
+      "pageURL": "https://pixabay.com/videos/id-125/",
+      "type": "film",
+      "tags": "ocean, waves, sea",
+      "duration": 12,
+      "videos": {
+        "large": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_large.mp4",
+          "width": 3840,
+          "height": 2160,
+          "size": 8294400,
+          "thumbnail": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_large.jpg"
+        },
+        "medium": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_medium.mp4",
+          "width": 1920,
+          "height": 1080,
+          "size": 2073600,
+          "thumbnail": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_medium.jpg"
+        },
+        "small": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_small.mp4",
+          "width": 1280,
+          "height": 720,
+          "size": 921600,
+          "thumbnail": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_small.jpg"
+        },
+        "tiny": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_tiny.mp4",
+          "width": 960,
+          "height": 540,
+          "size": 518400,
+          "thumbnail": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_tiny.jpg"
+        }
+      },
+      "views": 4462,
+      "downloads": 1464,
+      "likes": 18,
+      "comments": 0,
+      "user_id": 1281706,
+      "user": "Coverr-Free-Footage",
+      "userImageURL": "https://cdn.pixabay.com/user/2015/10/16/09-28-45-303_250x250.png"
+    },
+    {
+      "id": 473,
+      "pageURL": "https://pixabay.com/videos/id-473/",
+      "type": "film",
+      "tags": "ocean, waves, sea",
+      "duration": 9,
+      "videos": {
+        "large": {
+          "url": "",
+          "width": 0,
+          "height": 0,
+          "size": 0,
+          "thumbnail": ""
+        },
+        "medium": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/473-135736646_medium.mp4",
+          "width": 1280,
+          "height": 720,
+          "size": 921600,
+          "thumbnail": "https://cdn.pixabay.com/video/2015/08/08/473-135736646_medium.jpg"
+        },
+        "small": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/473-135736646_small.mp4",
+          "width": 960,
+          "height": 540,
+          "size": 518400,
+          "thumbnail": "https://cdn.pixabay.com/video/2015/08/08/473-135736646_small.jpg"
+        },
+        "tiny": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/473-135736646_tiny.mp4",
+          "width": 640,
+          "height": 360,
+          "size": 230400,
+          "thumbnail": "https://cdn.pixabay.com/video/2015/08/08/473-135736646_tiny.jpg"
+        }
+      },
+      "views": 4462,
+      "downloads": 1464,
+      "likes": 18,
+      "comments": 0,
+      "user_id": 1281706,
+      "user": "Pexels",
+      "userImageURL": "https://cdn.pixabay.com/user/2015/10/16/09-28-45-303_250x250.png"
+    }
+  ]
+}

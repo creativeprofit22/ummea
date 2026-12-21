@@ -130,6 +130,30 @@ describe("project store", () => {
     expect(journal.load(project.id).project.assets).toHaveLength(1);
   });
 
+  test("import stores a stock source on the new asset", async () => {
+    const { project } = store.create("Stock");
+    const source = {
+      provider: "pixabay" as const,
+      id: "42",
+      pageUrl: "https://pixabay.com/videos/id-42/",
+      creator: "Ann",
+      licence: "Pixabay Content License",
+    };
+    const probe = async () =>
+      ({ durationUs: 1_000_000, video: { width: 160, height: 90 }, audio: [] }) as never;
+    const opts = {
+      journal,
+      projectId: project.id,
+      paths: [clip],
+      probe,
+      actor: "agent",
+      log,
+    } as const;
+    const result = await importMedia({ ...opts, source });
+    expect(result.added[0]!.source).toEqual(source);
+    expect(journal.load(project.id).project.assets[0]!.source).toEqual(source);
+  });
+
   test("a probe that rejects with a non-Error keeps its reason", async () => {
     const { project } = store.create("Odd");
     const probe = () => Promise.reject("ffprobe said no\nmore detail");

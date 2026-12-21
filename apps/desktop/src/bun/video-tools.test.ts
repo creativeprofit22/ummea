@@ -1260,8 +1260,8 @@ describe("video tools", () => {
     // to 35,500 for LOOK-19's trace_shape (35,060 measured), to 36,500 for GFX-7's shape morphTo
     // (36,051 measured), to 37,500 for GFX-8's 3D turns and z points (37,267 measured), to 40,500
     // for FX-2's particle layers (40,161 measured), to 42,500 for FX-3's texture fills (42,139
-    // measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(42_500);
+    // measured), to 43,000 for STOCK-1's asset source (42,539 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(43_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

@@ -1,0 +1,69 @@
+{
+  "id": 1918465,
+  "width": 3840,
+  "height": 2160,
+  "url": "https://www.pexels.com/video/ocean-waves-1918465/",
+  "image": "https://images.pexels.com/videos/1918465/free-video-1918465.jpg?auto=compress&cs=tinysrgb&fit=crop&h=630&w=1200",
+  "full_res": null,
+  "tags": [],
+  "duration": 12,
+  "user": {
+    "id": 1,
+    "name": "Ruvim Miksanskiy",
+    "url": "https://www.pexels.com/@someone"
+  },
+  "video_files": [
+    {
+      "id": 1,
+      "quality": "uhd",
+      "file_type": "video/mp4",
+      "width": 3840,
+      "height": 2160,
+      "fps": 25,
+      "link": "https://videos.pexels.com/video-files/1918465/1918465-uhd_3840_2160_25fps.mp4"
+    },
+    {
+      "id": 2,
+      "quality": "hd",
+      "file_type": "video/mp4",
+      "width": 1920,
+      "height": 1080,
+      "fps": 25,
+      "link": "https://videos.pexels.com/video-files/1918465/1918465-hd_1920_1080_25fps.mp4"
+    },
+    {
+      "id": 3,
+      "quality": "hd",
+      "file_type": "video/mp4",
+      "width": 1280,
+      "height": 720,
+      "fps": 25,
+      "link": "https://videos.pexels.com/video-files/1918465/1918465-hd_1280_720_25fps.mp4"
+    },
+    {
+      "id": 4,
+      "quality": "sd",
+      "file_type": "video/mp4",
+      "width": 640,
+      "height": 360,
+      "fps": 25,
+      "link": "https://videos.pexels.com/video-files/1918465/1918465-sd_640_360_25fps.mp4"
+    },
+    {
+      "id": 5,
+      "quality": "hls",
+      "file_type": "application/x-mpegURL",
+      "width": 1920,
+      "height": 1080,
+      "fps": 25,
+      "link": "https://videos.pexels.com/video-files/1918465/1918465-hls_1920_1080_25fps.mp4"
+    }
+  ],
+  "video_pictures": [
+    {
+      "id": 1,
+      "nr": 0,
+      "picture": "https://images.pexels.com/videos/1918465/pictures/preview-0.jpg"
+    }
+  ]
+}

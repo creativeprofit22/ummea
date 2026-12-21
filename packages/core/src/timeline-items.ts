@@ -19,6 +19,16 @@ const colorSchema = z
     `Colour must be #rrggbb, #rrggbbaa or a palette name (${PALETTE_COLOURS.join(", ")})`,
   );
 
+export const assetSourceSchema = z
+  .object({
+    provider: z.enum(["pexels", "pixabay"]),
+    id: z.string().min(1).max(64),
+    pageUrl: z.url().max(500),
+    creator: z.string().max(200),
+    licence: z.string().min(1).max(100),
+  })
+  .strict();
+
 export const assetSchema = z
   .object({
     id: z.uuid(),
@@ -27,6 +37,8 @@ export const assetSchema = z
     media: z.enum(["video", "audio", "image", "lottie"]),
     // Probed source length; when set, transitions check the tail handle against it.
     durationUs: z.int().positive().optional(),
+    // Where a stock download came from, for credit.
+    source: assetSourceSchema.optional(),
   })
   .strict();
 
@@ -478,6 +490,7 @@ export const timelineItemSchema = z.discriminatedUnion("kind", [
 ]);
 
 export type Asset = z.infer<typeof assetSchema>;
+export type AssetSource = z.infer<typeof assetSourceSchema>;
 export type Transform = z.infer<typeof transformSchema>;
 export type Keyframe = z.infer<typeof keyframeSchema>;
 export type TransformProperty = (typeof TRANSFORM_PROPERTIES)[number];

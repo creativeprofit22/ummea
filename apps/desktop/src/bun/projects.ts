@@ -2,7 +2,7 @@
 import { mkdirSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { LottieAnimation } from "@napi-rs/canvas";
-import { inputPath, type MediaInfo, type Project } from "@ummea/core";
+import { inputPath, type AssetSource, type MediaInfo, type Project } from "@ummea/core";
 import type { Log } from "./ffmpeg";
 import type { MediaImported, ProjectSummary } from "../shared/rpc-schema";
 import type { Actor, Journal, Snapshot } from "./journal";
@@ -23,6 +23,8 @@ export interface ImportOptions {
   actor: Actor;
   runId?: string;
   baseRevision?: number;
+  // Stock credit, set on newly added assets only.
+  source?: AssetSource;
   log: Log;
 }
 
@@ -103,8 +105,10 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   const added: ImportedAsset[] = [];
   const failed: MediaImported["failed"] = [];
   probed.forEach((result, i) => {
-    if (result.status === "fulfilled") added.push(result.value);
-    else {
+    if (result.status === "fulfilled") {
+      if (options.source) result.value.source = { ...options.source };
+      added.push(result.value);
+    } else {
       const why = result.reason instanceof Error ? result.reason.message : String(result.reason);
       const reason = why.split("\n")[0]?.slice(0, 200);
       failed.push({ path: fresh[i]!, reason: reason || "unreadable" });
