@@ -59,6 +59,10 @@ describe("video agent prompt", () => {
     expect(VIDEO_AGENT_PROMPT).toContain("voiceCleanup");
   });
 
+  it("names the blend property so the agent can reach it", () => {
+    expect(VIDEO_AGENT_PROMPT).toContain("setProperty blend");
+  });
+
   it("names the export tool when finishing", () => {
     expect(section("Finishing")).toContain("export_video");
   });
