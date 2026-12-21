@@ -536,6 +536,8 @@ export function createKie(deps: {
 
   return {
     createTask: async (req: KieRequest, signal?: AbortSignal) => {
+      if (req.referencePath !== undefined)
+        throw invalid("A reference file needs generate, which uploads it first");
       const model = modelFor(req);
       checkRequest(model, req);
       return createWith(await key(), model, req, signal);

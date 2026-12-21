@@ -433,6 +433,12 @@ test("an image reference picks the image-to-image model; a reference file is for
   ).toThrow("A reference file is for images only");
 });
 
+test("createTask refuses a reference file locally: only generate uploads it", async () => {
+  const e = await failure(makeKie().createTask(image({ referencePath: "ref.png" })));
+  expect(e.code).toBe("invalid");
+  expect(seen).toEqual([]);
+});
+
 describe("generate_image", () => {
   const signal = new AbortController().signal;
   const text = (r: unknown) => (typeof r === "string" ? r : (r as { content: string }).content);
