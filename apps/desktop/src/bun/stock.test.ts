@@ -359,6 +359,28 @@ describe("stock fetch", () => {
     expect(journal.load(made.project.id).project.assets).toEqual([]);
   });
 
+  test("an unreadable download is removed and reported; a missing key fails before any request", async () => {
+    const made = store.create("Unreadable");
+    const target = {
+      journal,
+      projectId: made.project.id,
+      projectFolder: made.folder,
+      probe: async () => {
+        throw new Error("no streams");
+      },
+      actor: "agent",
+    } as const;
+    await expect(makeStock().fetch("pixabay:video:125", target)).rejects.toThrow(
+      "pixabay:video:125 downloaded but could not be imported: no streams",
+    );
+    expect(readdirSync(join(made.folder, "media"))).toEqual([]);
+    seen.length = 0;
+    await expect(makeStock({}).fetch("pexels:video:1", target)).rejects.toThrow(
+      "No Pexels key saved",
+    );
+    expect(seen).toEqual([]);
+  });
+
   test("an unknown item says so", async () => {
     const made = store.create("Gone");
     const target = {

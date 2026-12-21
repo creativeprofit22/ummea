@@ -1,7 +1,7 @@
 // Pexels and Pixabay search and download. Mechanics after supa-video-produzah rights/src/providers
 // (pexels.rs, pixabay.rs): lookup URLs, numeric ids, best video file. Records the source for credit.
 import { existsSync, rmSync } from "node:fs";
-import { extname, join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { resolveSequence, type AssetSource } from "@ummea/core";
 import type { MediaImported } from "../shared/rpc-schema";
 import type { Actor, Journal } from "./journal";
@@ -224,6 +224,43 @@ const photoExt = (raw: string) => {
   return [".jpg", ".jpeg", ".png", ".webp"].includes(ext) ? ext : ".jpg";
 };
 
+const signalOf = (target: FetchTarget) => (target.signal ? { signal: target.signal } : {});
+
+function parseItem(id: string, provider: StockProvider, kind: StockKind, text: string): Item {
+  const reply: Json = JSON.parse(text);
+  const record = provider === "pixabay" ? reply?.hits?.[0] : reply;
+  const item = record ? parseOne(provider, kind, record) : null;
+  if (!item || item.id !== id) throw new Error(`${id} was not found or has no usable file.`);
+  return item;
+}
+
+function projectSize(journal: Journal, projectId: string): { width: number; height: number } {
+  const { project } = journal.load(projectId);
+  try {
+    return resolveSequence(project);
+  } catch {
+    return FALLBACK_SIZE;
+  }
+}
+
+function pickFile(item: Item, size: { width: number; height: number }) {
+  const usable = item.files.filter((f) => allowed(item.provider, f.url));
+  if (usable.length === 0)
+    throw new NetError(
+      "host_not_allowed",
+      `${item.id} has no file on an allowed ${LABEL[item.provider]} host`,
+    );
+  return bestFile(usable, size.width, size.height)!;
+}
+
+const sourceOf = (item: Item, num: string): AssetSource => ({
+  provider: item.provider,
+  id: num,
+  pageUrl: item.pageUrl,
+  creator: item.creator,
+  licence: LICENCE[item.provider],
+});
+
 export function createStock(deps: {
   net: ProviderNet;
   secrets: Secrets;
@@ -238,6 +275,59 @@ export function createStock(deps: {
   }
   const noKey = (provider: StockProvider) =>
     new Error(`No ${LABEL[provider]} key saved. Add one in Settings.`);
+
+  async function requestItem(
+    id: string,
+    provider: StockProvider,
+    url: string,
+    cred: Credential,
+    signal: { signal?: AbortSignal },
+  ) {
+    try {
+      return (await net.request(provider, url, { credential: cred, ...signal })).text;
+    } catch (error) {
+      if (error instanceof NetError && error.status === 404)
+        throw new Error(`${id} was not found; it may have been removed.`);
+      throw error;
+    }
+  }
+
+  // An earlier fetch left the file; reuse it (and its asset) instead of downloading again.
+  async function downloadOnce(
+    provider: StockProvider,
+    url: string,
+    path: string,
+    projectFolder: string,
+    signal: { signal?: AbortSignal },
+  ) {
+    if (existsSync(path)) return false;
+    await net.download(provider, url, { projectFolder, name: basename(path), ...signal });
+    return true;
+  }
+
+  async function importFetched(
+    id: string,
+    target: FetchTarget,
+    path: string,
+    source: AssetSource,
+    fresh: boolean,
+  ) {
+    const imported = await importMedia({
+      journal: target.journal,
+      projectId: target.projectId,
+      paths: [path],
+      probe: target.probe,
+      actor: target.actor,
+      ...(target.runId ? { runId: target.runId } : {}),
+      source,
+      log,
+    });
+    if (imported.added.length > 0 || imported.reused.length > 0) return imported;
+    if (fresh) rmSync(path, { force: true });
+    throw new Error(
+      `${id} downloaded but could not be imported: ${imported.failed[0]?.reason ?? "unreadable"}`,
+    );
+  }
 
   async function searchOne(
     provider: StockProvider,
@@ -306,70 +396,14 @@ export function createStock(deps: {
       const { provider, kind, num } = parseStockId(id);
       const cred = await credential(provider);
       if (!cred) throw noKey(provider);
-      const signal = target.signal ? { signal: target.signal } : {};
-      let text: string;
-      try {
-        ({ text } = await net.request(provider, itemUrl(provider, kind, num), {
-          credential: cred,
-          ...signal,
-        }));
-      } catch (error) {
-        if (error instanceof NetError && error.status === 404)
-          throw new Error(`${id} was not found; it may have been removed.`);
-        throw error;
-      }
-      const reply: Json = JSON.parse(text);
-      const record = provider === "pixabay" ? reply?.hits?.[0] : reply;
-      const item = record ? parseOne(provider, kind, record) : null;
-      if (!item || item.id !== id) throw new Error(`${id} was not found or has no usable file.`);
-
-      const { project } = target.journal.load(target.projectId);
-      let size = FALLBACK_SIZE;
-      try {
-        size = resolveSequence(project);
-      } catch {}
-      const usable = item.files.filter((f) => allowed(provider, f.url));
-      if (usable.length === 0)
-        throw new NetError(
-          "host_not_allowed",
-          `${id} has no file on an allowed ${LABEL[provider]} host`,
-        );
-      const file = bestFile(usable, size.width, size.height)!;
-
+      const signal = signalOf(target);
+      const text = await requestItem(id, provider, itemUrl(provider, kind, num), cred, signal);
+      const item = parseItem(id, provider, kind, text);
+      const file = pickFile(item, projectSize(target.journal, target.projectId));
       const name = `${provider}-${kind}-${num}${kind === "video" ? ".mp4" : photoExt(file.url)}`;
       const path = join(target.projectFolder, "media", name);
-      // An earlier fetch left the file; reuse it (and its asset) instead of downloading again.
-      const fresh = !existsSync(path);
-      if (fresh)
-        await net.download(provider, file.url, {
-          projectFolder: target.projectFolder,
-          name,
-          ...signal,
-        });
-
-      const source: AssetSource = {
-        provider,
-        id: num,
-        pageUrl: item.pageUrl,
-        creator: item.creator,
-        licence: LICENCE[provider],
-      };
-      const imported = await importMedia({
-        journal: target.journal,
-        projectId: target.projectId,
-        paths: [path],
-        probe: target.probe,
-        actor: target.actor,
-        ...(target.runId ? { runId: target.runId } : {}),
-        source,
-        log,
-      });
-      if (imported.added.length === 0 && imported.reused.length === 0) {
-        if (fresh) rmSync(path, { force: true });
-        throw new Error(
-          `${id} downloaded but could not be imported: ${imported.failed[0]?.reason ?? "unreadable"}`,
-        );
-      }
+      const fresh = await downloadOnce(provider, file.url, path, target.projectFolder, signal);
+      const imported = await importFetched(id, target, path, sourceOf(item, num), fresh);
       log(
         `stock fetch ${id} ${file.width}x${file.height} in ${((performance.now() - started) / 1000).toFixed(1)} s`,
       );
