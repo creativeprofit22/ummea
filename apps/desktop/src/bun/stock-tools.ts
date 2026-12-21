@@ -67,9 +67,10 @@ export function createStockTools(ctx: VideoToolsContext, { probeFor }: Deps): Ag
         const asset = r.added[0] ?? r.reused[0]!;
         const seconds = asset.durationUs ? ` ${round2(asset.durationUs / 1e6)} s` : "";
         const s = asset.source;
-        const credit = s
-          ? ` Credit: ${asset.media === "image" ? "Photo" : "Video"} by ${s.creator || "unknown"} on ${LABEL[s.provider]} (${s.licence}) ${s.pageUrl}`
-          : "";
+        const credit =
+          s && s.provider !== "kie"
+            ? ` Credit: ${asset.media === "image" ? "Photo" : "Video"} by ${s.creator || "unknown"} on ${LABEL[s.provider]} (${s.licence}) ${s.pageUrl}`
+            : "";
         return `Asset ${asset.id} ${asset.name} ${asset.media} ${r.width}x${r.height}${seconds}. Revision ${r.revision}.${credit}`;
       }),
   });

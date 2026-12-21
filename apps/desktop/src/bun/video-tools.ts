@@ -31,6 +31,7 @@ import { createMakeCaptionsTool } from "./caption-tools";
 import { createDraftRenderer } from "./draft-render";
 import { createEditTools } from "./edit-tools";
 import { createExportTool } from "./export-tools";
+import { createGenTools } from "./gen-tools";
 import { createImageBudget, createViewFramesTool } from "./frame-tools";
 import { createSoundTools } from "./sound-tools";
 import { createStockTools } from "./stock-tools";
@@ -397,6 +398,11 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       }),
   });
 
+  const probeFor = (signal: AbortSignal) => async (path: string) =>
+    probeMedia((await toolsFor(DEFAULT_BUILD, ctx.toolsDir)).ffprobe, path, {
+      log: ctx.log,
+      signal,
+    });
   return [
     readProject,
     readCraftDoc,
@@ -408,13 +414,8 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     compareRef,
     createTraceShapeTool(ctx, { analyse, load, styleOf }),
     edits.importMediaTool,
-    ...createStockTools(ctx, {
-      probeFor: (signal) => async (path) =>
-        probeMedia((await toolsFor(DEFAULT_BUILD, ctx.toolsDir)).ffprobe, path, {
-          log: ctx.log,
-          signal,
-        }),
-    }),
+    ...createStockTools(ctx, { probeFor }),
+    ...createGenTools(ctx, { probeFor }),
     edits.editTimeline,
     edits.punchIn,
     edits.motionPreset,

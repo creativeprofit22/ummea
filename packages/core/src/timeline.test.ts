@@ -231,6 +231,23 @@ describe("timeline project schema", () => {
     ]);
   });
 
+  test("assets take a strict kie source too", () => {
+    const source = {
+      provider: "kie" as const,
+      model: "gpt-image-2-6/economy-text-to-image",
+      prompt: "a fox",
+    };
+    const project = mutate((p) => (p.assets[0].source = source));
+    expect(projectSchema.parse(project).assets[0]!.source).toEqual(source);
+    expect(
+      projectSchema.safeParse(mutate((p) => (p.assets[0].source = { ...source, id: "1" }))).success,
+    ).toBe(false);
+    expect(
+      projectSchema.safeParse(mutate((p) => (p.assets[0].source = { ...source, prompt: "" })))
+        .success,
+    ).toBe(false);
+  });
+
   test("accepts an empty project with no active sequence", () => {
     expect(
       projectSchema.safeParse({

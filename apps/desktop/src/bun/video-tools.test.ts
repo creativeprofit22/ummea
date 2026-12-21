@@ -472,6 +472,7 @@ describe("video tools", () => {
       import_media: "auto",
       search_stock: "auto",
       fetch_stock: "auto",
+      generate_image: "budget",
       edit_timeline: "auto",
       punch_in: "auto",
       motion_preset: "auto",
@@ -1245,10 +1246,26 @@ describe("video tools", () => {
     journal.close();
   });
 
+  test("no video generation tool", () => {
+    const { tools } = setup();
+    const generators = tools.filter((t) =>
+      /generat|video_gen|text_to_video|image_to_video/.test(t.name),
+    );
+    expect(generators.map((t) => t.name)).toEqual(["generate_image"]);
+    const gen = generators[0]!;
+    expect(Object.keys((gen.parameters as unknown as { shape: object }).shape).sort()).toEqual([
+      "prompt",
+      "quality",
+      "referenceAssetId",
+      "size",
+    ]);
+    expect(gen.description).not.toMatch(/video/i);
+  });
+
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(21);
+    expect(listed.map((tool) => tool.name)).toHaveLength(22);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for
@@ -1263,8 +1280,9 @@ describe("video tools", () => {
     // (36,051 measured), to 37,500 for GFX-8's 3D turns and z points (37,267 measured), to 40,500
     // for FX-2's particle layers (40,161 measured), to 42,500 for FX-3's texture fills (42,139
     // measured), to 43,000 for STOCK-1's asset source (42,539 measured), to 43,500 for STOCK-2's
-    // search_stock and fetch_stock (43,184 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(43_500);
+    // search_stock and fetch_stock (43,184 measured), to 44,500 for GEN-2's generate_image and kie
+    // asset source (44,001 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(44_500);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

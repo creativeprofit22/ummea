@@ -11,7 +11,8 @@ export type NetProvider = HostProvider | "kie-files";
 
 // Exact, lowercase hostnames; https on port 443 only.
 export const PROVIDER_HOSTS: Record<HostProvider, readonly string[]> = {
-  kie: ["api.kie.ai"],
+  // The upload host takes the same key.
+  kie: ["api.kie.ai", "kieai.redpandaai.co"],
   pexels: ["api.pexels.com", "images.pexels.com", "videos.pexels.com"],
   pixabay: ["pixabay.com", "cdn.pixabay.com"],
 };

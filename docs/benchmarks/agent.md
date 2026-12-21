@@ -242,3 +242,24 @@ printed:
 | promptChars | 4,768 | 4,881 |
 | toolListChars | 42,539 | 43,184 |
 ```
+
+## GEN-2: `generate_image` (2026-12-21)
+
+One new budget-tier tool (`generate_image`), a kie variant of the asset source (embedded in
+`edit_timeline`'s addAsset) and one prompt clause. The tool list went from 43,184 to 44,001
+characters, so the ceiling in `video-tools.test.ts` rose from 43,500 to 44,500.
+`bench run .gg/bench/agent-request.json` with `UMMEA_BASE_DIR` set to a copy of 8e90e4e, output as
+printed:
+
+```text
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 48,984 | 🔴 **1.9% higher** |
+| video-agent-request | 48,984 | ⚪ about even (base 48,065) |
+
+| Reading | base | yours |
+|---|---|---|
+| tools | 21 | 22 |
+| promptChars | 4,881 | 4,983 |
+| toolListChars | 43,184 | 44,001 |
+```

@@ -2,6 +2,8 @@
 // wait cap, download the result without the key, charge the project budget once.
 // Mechanics after supa-video-produzah media-generation (kie.rs, http.rs, job.rs, cost_ledger.rs).
 // kie.ai has no cancel endpoint: cancel stops our side; a submitted task keeps running and bills.
+import { statSync } from "node:fs";
+import { extname } from "node:path";
 import type { Journal } from "./journal";
 import { NetError, type ProviderNet } from "./provider-net";
 import { KIE_KEY, type Secrets } from "./secrets";
@@ -15,8 +17,10 @@ export type KieRequest = {
   aspectRatio?: string;
   /** Whole seconds; video only. */
   seconds?: number;
-  /** Public https URL of the first frame; video only. */
+  /** Public https URL: the video's first frame, or the image's reference. */
   startImageUrl?: string;
+  /** Local png/jpg/jpeg/webp reference; image only, uploaded to kie.ai inside generate. */
+  referencePath?: string;
 };
 
 // 1 credit = $0.005 (kie.ai/pricing, checked 2026-12-20).
@@ -24,12 +28,16 @@ export const KIE_MICRO_USD_PER_CREDIT = 5_000;
 
 export const KIE_IMAGE_DRAFT = "gpt-image-2-6/economy-text-to-image";
 export const KIE_IMAGE_FINAL = "gpt-image-2-6/flare-text-to-image";
+export const KIE_IMAGE_DRAFT_REF = "gpt-image-2-6/economy-image-to-image";
+export const KIE_IMAGE_FINAL_REF = "gpt-image-2-6/flare-image-to-image";
 export const KIE_VIDEO_DRAFT = "google/gemini-omni-flash-1-2";
 export const KIE_VIDEO_FINAL = "minimax-h3/text-to-video";
 export const KIE_VIDEO_FROM_IMAGE = "minimax-h3/image-to-video";
 export type KieModelId =
   | typeof KIE_IMAGE_DRAFT
   | typeof KIE_IMAGE_FINAL
+  | typeof KIE_IMAGE_DRAFT_REF
+  | typeof KIE_IMAGE_FINAL_REF
   | typeof KIE_VIDEO_DRAFT
   | typeof KIE_VIDEO_FINAL
   | typeof KIE_VIDEO_FROM_IMAGE;
@@ -46,6 +54,25 @@ type KieModel = {
 };
 
 const H3_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
+const ECONOMY_RATIOS = ["auto", "1:1", "16:9", "9:16", "3:2", "2:3", "21:9", "4:3"] as const;
+const FLARE_RATIOS = [
+  "auto",
+  "1:1",
+  "3:2",
+  "2:3",
+  "4:3",
+  "3:4",
+  "5:4",
+  "4:5",
+  "16:9",
+  "9:16",
+  "2:1",
+  "1:2",
+  "21:9",
+  "9:21",
+  "3:1",
+  "1:3",
+] as const;
 // Fields and prices from docs.kie.ai model pages and kie.ai model pricing, checked 2026-12-20.
 export const KIE_MODELS: Record<KieModelId, KieModel> = {
   // 5 credits per 1K image.
@@ -54,7 +81,7 @@ export const KIE_MODELS: Record<KieModelId, KieModel> = {
     unit: "image",
     microUsdPerUnit: 5 * KIE_MICRO_USD_PER_CREDIT,
     maxPrompt: 20_000,
-    aspectRatios: ["auto", "1:1", "16:9", "9:16", "3:2", "2:3", "21:9", "4:3"],
+    aspectRatios: ECONOMY_RATIOS,
     seconds: null,
     startImage: "none",
   },
@@ -64,26 +91,29 @@ export const KIE_MODELS: Record<KieModelId, KieModel> = {
     unit: "image",
     microUsdPerUnit: 242 * KIE_MICRO_USD_PER_CREDIT,
     maxPrompt: 32_000,
-    aspectRatios: [
-      "auto",
-      "1:1",
-      "3:2",
-      "2:3",
-      "4:3",
-      "3:4",
-      "5:4",
-      "4:5",
-      "16:9",
-      "9:16",
-      "2:1",
-      "1:2",
-      "21:9",
-      "9:21",
-      "3:1",
-      "1:3",
-    ],
+    aspectRatios: FLARE_RATIOS,
     seconds: null,
     startImage: "none",
+  },
+  // kie.ai/pricing lists gpt-image-2-6-economy from 5 credits per image (checked 2026-12-21).
+  [KIE_IMAGE_DRAFT_REF]: {
+    kind: "image",
+    unit: "image",
+    microUsdPerUnit: 5 * KIE_MICRO_USD_PER_CREDIT,
+    maxPrompt: 20_000,
+    aspectRatios: ECONOMY_RATIOS,
+    seconds: null,
+    startImage: "required",
+  },
+  // The 242 worst case plus one reference image's input tokens, rounded up.
+  [KIE_IMAGE_FINAL_REF]: {
+    kind: "image",
+    unit: "image",
+    microUsdPerUnit: 250 * KIE_MICRO_USD_PER_CREDIT,
+    maxPrompt: 32_000,
+    aspectRatios: FLARE_RATIOS,
+    seconds: null,
+    startImage: "required",
   },
   // 4 credits/s at 360p, the only resolution sent.
   [KIE_VIDEO_DRAFT]: {
@@ -143,11 +173,21 @@ export class KieError extends Error {
   }
 }
 
-export function resolveModel(kind: KieKind, draft: boolean, startImageUrl?: string): KieModelId {
-  if (kind === "image") return draft ? KIE_IMAGE_DRAFT : KIE_IMAGE_FINAL;
+export function resolveModel(kind: KieKind, draft: boolean, startImage?: string): KieModelId {
+  if (kind === "image")
+    return startImage
+      ? draft
+        ? KIE_IMAGE_DRAFT_REF
+        : KIE_IMAGE_FINAL_REF
+      : draft
+        ? KIE_IMAGE_DRAFT
+        : KIE_IMAGE_FINAL;
   if (draft) return KIE_VIDEO_DRAFT;
-  return startImageUrl ? KIE_VIDEO_FROM_IMAGE : KIE_VIDEO_FINAL;
+  return startImage ? KIE_VIDEO_FROM_IMAGE : KIE_VIDEO_FINAL;
 }
+
+const modelFor = (req: KieRequest) =>
+  resolveModel(req.kind, req.draft, req.startImageUrl ?? req.referencePath);
 
 const invalid = (message: string) => new KieError("invalid", message, false);
 
@@ -166,14 +206,18 @@ export function checkRequest(model: KieModelId, req: KieRequest): void {
     if (s === undefined || !Number.isInteger(s) || s < min || s > max)
       throw invalid(`Video length must be whole seconds from ${min} to ${max} for ${model}`);
   } else if (req.seconds !== undefined) throw invalid("Seconds are for video only");
+  if (req.referencePath !== undefined && req.kind !== "image")
+    throw invalid("A reference file is for images only");
   if (req.startImageUrl !== undefined) {
-    if (spec.startImage === "none") throw invalid(`${model} takes no start image`);
+    if (spec.startImage === "none") throw invalid(`${model} takes no reference image`);
     let https = false;
     try {
       https = new URL(req.startImageUrl).protocol === "https:";
     } catch {}
-    if (!https) throw invalid("The start image must be a public https URL");
-  } else if (spec.startImage === "required") throw invalid(`${model} needs a start image`);
+    if (!https) throw invalid("The reference image must be a public https URL");
+  } else if (req.referencePath !== undefined) {
+    if (spec.startImage === "none") throw invalid(`${model} takes no reference image`);
+  } else if (spec.startImage === "required") throw invalid(`${model} needs a reference image`);
 }
 
 // Each model's own input fields (docs.kie.ai; supa tests/fixtures/kie).
@@ -182,10 +226,26 @@ export function taskInput(model: KieModelId, req: KieRequest): Record<string, un
   switch (model) {
     case KIE_IMAGE_DRAFT:
       return { prompt, aspect_ratio: req.aspectRatio, output_format: "png" };
+    case KIE_IMAGE_DRAFT_REF:
+      return {
+        prompt,
+        input_urls: [req.startImageUrl],
+        aspect_ratio: req.aspectRatio,
+        output_format: "png",
+      };
     // Fixed at 2K high so the worst-case price stays true.
     case KIE_IMAGE_FINAL:
       return {
         prompt,
+        aspect_ratio: req.aspectRatio,
+        resolution: "2K",
+        quality: "high",
+        output_format: "png",
+      };
+    case KIE_IMAGE_FINAL_REF:
+      return {
+        prompt,
+        input_urls: [req.startImageUrl],
         aspect_ratio: req.aspectRatio,
         resolution: "2K",
         quality: "high",
@@ -230,6 +290,14 @@ export type PollPolicy = { initialMs: number; maxMs: number; maxWaitMs: number }
 type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 const BASE = "https://api.kie.ai/api/v1/jobs";
+const UPLOAD = "https://kieai.redpandaai.co/api/file-base64-upload";
+const MAX_REFERENCE_BYTES = 10 * 1024 * 1024;
+const REFERENCE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+};
 const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 512 * 1024 * 1024;
@@ -352,6 +420,48 @@ export function createKie(deps: {
     return taskId;
   }
 
+  // Free and before the task, so every failure here is unbilled. kie.ai deletes it after 24 hours.
+  async function uploadWith(apiKey: string, path: string, signal?: AbortSignal): Promise<string> {
+    const ext = extname(path).toLowerCase();
+    const mime = REFERENCE_TYPES[ext];
+    if (!mime) throw invalid("The reference image must be png, jpg or webp");
+    const size = statSync(path, { throwIfNoEntry: false })?.size;
+    if (size === undefined) throw invalid("The reference image file is missing");
+    if (size > MAX_REFERENCE_BYTES) throw invalid("The reference image is over 10 MB");
+    if (signal?.aborted) throw cancelled(false);
+    const base64 = Buffer.from(await Bun.file(path).bytes()).toString("base64");
+    let text: string;
+    try {
+      ({ text } = await deps.net.request("kie", UPLOAD, {
+        method: "POST",
+        // A random name, so the user's file name never leaves the machine.
+        json: {
+          base64Data: `data:${mime};base64,${base64}`,
+          uploadPath: "ummea",
+          fileName: `ref-${crypto.randomUUID()}${ext}`,
+        },
+        credential: bearer(apiKey),
+        signal,
+      }));
+    } catch (error) {
+      if (error instanceof NetError && error.status)
+        throw new KieError("refused", `kie.ai upload: ${refusal(error.status)}`, false);
+      if (error instanceof NetError && error.code === "cancelled") throw cancelled(false);
+      const why = error instanceof NetError ? `: ${error.message}` : "";
+      throw new KieError("network", `kie.ai upload failed${why}`, false);
+    }
+    const reply = parse(text);
+    if (typeof reply?.code === "number" && reply.code !== 200)
+      throw new KieError("refused", `kie.ai upload: ${refusal(reply.code)}`, false);
+    const url = reply?.data?.downloadUrl;
+    let https = false;
+    try {
+      https = typeof url === "string" && new URL(url).protocol === "https:";
+    } catch {}
+    if (!https) throw new KieError("bad_reply", "kie.ai upload returned no usable URL", false);
+    return url as string;
+  }
+
   async function pollWith(
     apiKey: string,
     taskId: string,
@@ -426,7 +536,7 @@ export function createKie(deps: {
 
   return {
     createTask: async (req: KieRequest, signal?: AbortSignal) => {
-      const model = resolveModel(req.kind, req.draft, req.startImageUrl);
+      const model = modelFor(req);
       checkRequest(model, req);
       return createWith(await key(), model, req, signal);
     },
@@ -442,7 +552,8 @@ export function createKie(deps: {
       signal?: AbortSignal,
     ): Promise<KieResult> {
       const started = performance.now();
-      const model = resolveModel(req.kind, req.draft, req.startImageUrl);
+      const secs = () => ((performance.now() - started) / 1000).toFixed(1);
+      const model = modelFor(req);
       checkRequest(model, req);
       const apiKey = await key();
       const estimate = estimateMicroUsd(model, req.seconds);
@@ -456,6 +567,21 @@ export function createKie(deps: {
             : `This ${req.kind} costs about ${usd(estimate)}; set a budget for this project first`,
           false,
         );
+
+      if (req.referencePath !== undefined) {
+        try {
+          const startImageUrl = await uploadWith(apiKey, req.referencePath, signal);
+          req = { ...req, startImageUrl, referencePath: undefined };
+        } catch (error) {
+          const failure =
+            error instanceof KieError
+              ? error
+              : new KieError("network", "kie.ai upload failed", false);
+          failure.message = scrub(failure.message, [apiKey, req.prompt.trim(), req.referencePath]);
+          deps.log(`kie image failed: ${failure.message} in ${secs()} s, charged 0 micro-USD`);
+          throw failure;
+        }
+      }
 
       let billed = false;
       let credits: number | null = null;
@@ -488,16 +614,15 @@ export function createKie(deps: {
 
       const charged = credits !== null ? creditsToMicroUsd(credits) : billed ? estimate : 0;
       if (charged > 0) deps.budget.charge(projectId, charged);
-      const secs = ((performance.now() - started) / 1000).toFixed(1);
       if (failure) {
         failure.chargedMicroUsd = charged;
         failure.message = scrub(failure.message, [apiKey, req.prompt.trim()]);
         deps.log(
-          `kie ${req.kind} failed: ${failure.message} in ${secs} s, charged ${charged} micro-USD`,
+          `kie ${req.kind} failed: ${failure.message} in ${secs()} s, charged ${charged} micro-USD`,
         );
         throw failure;
       }
-      deps.log(`kie ${req.kind} done in ${secs} s, charged ${charged} micro-USD`);
+      deps.log(`kie ${req.kind} done in ${secs()} s, charged ${charged} micro-USD`);
       return { ...result!, chargedMicroUsd: charged };
     },
   };

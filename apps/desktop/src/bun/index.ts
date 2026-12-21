@@ -8,6 +8,7 @@ import { createClaudeCode, type ClaudeCode } from "./claude-code";
 import { DEFAULT_BUILD } from "@ummea/core";
 import { chooseEncoder, loadSettings, probeMedia, toolsFor } from "./ffmpeg";
 import { openJournal } from "./journal";
+import { createKie } from "./kie";
 import { createProviderNet } from "./provider-net";
 import { createProjectStore } from "./projects";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
@@ -50,6 +51,8 @@ const claude = () =>
   }));
 
 const secrets = createSecrets();
+// One provider net for stock and kie.ai.
+const net = createProviderNet({ log });
 const runs = createRunManager({
   journal,
   projects,
@@ -59,7 +62,8 @@ const runs = createRunManager({
     toolsDir,
     cacheDir: join(Utils.paths.userData, "cache"),
     getKey: () => secrets.get(ASSEMBLYAI_KEY),
-    stock: createStock({ net: createProviderNet({ log }), secrets, log }),
+    stock: createStock({ net, secrets, log }),
+    kie: createKie({ net, secrets, budget: journal, log }),
   },
   send: (event) => rpc.send.runEvent(event),
   log,

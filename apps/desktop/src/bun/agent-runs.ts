@@ -20,7 +20,7 @@ export interface RunManagerOptions {
   readonly transport: () => Promise<RunTransport>;
   readonly toolsContext: Pick<
     VideoToolsContext,
-    "appDataDir" | "toolsDir" | "cacheDir" | "getKey" | "fetch" | "run" | "stock"
+    "appDataDir" | "toolsDir" | "cacheDir" | "getKey" | "fetch" | "run" | "stock" | "kie"
   >;
   readonly send: (event: RunEvent) => void;
   readonly log: Log;

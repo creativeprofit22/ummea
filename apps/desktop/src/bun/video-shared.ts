@@ -7,6 +7,7 @@ import type { Runner } from "./analyse";
 import type { Decode } from "./reference";
 import type { Log } from "./ffmpeg";
 import type { Journal } from "./journal";
+import type { Kie } from "./kie";
 import type { PartError } from "./media-cache";
 import type { Stock } from "./stock";
 
@@ -30,6 +31,8 @@ export interface VideoToolsContext {
   readonly referenceDecode?: Decode;
   // Pexels and Pixabay; missing in bench scripts and most tests.
   readonly stock?: Stock;
+  // kie.ai image generation; missing in bench scripts and most tests.
+  readonly kie?: Kie;
 }
 
 export const uuid = z.uuid();

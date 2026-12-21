@@ -1,11 +1,15 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Budget } from "./journal";
+import { createPolicy } from "@ummea/agent";
+import { createGenTools } from "./gen-tools";
+import { openJournal, type Budget, type Journal } from "./journal";
 import {
   KIE_IMAGE_DRAFT,
+  KIE_IMAGE_DRAFT_REF,
   KIE_IMAGE_FINAL,
+  KIE_IMAGE_FINAL_REF,
   KIE_VIDEO_DRAFT,
   KIE_VIDEO_FINAL,
   KIE_VIDEO_FROM_IMAGE,
@@ -16,8 +20,10 @@ import {
   resolveModel,
   type KieRequest,
 } from "./kie";
+import { createProjectStore, type ProjectStore } from "./projects";
 import { createProviderNet } from "./provider-net";
 import { KIE_KEY, type Secrets } from "./secrets";
+import type { VideoToolsContext } from "./video-shared";
 
 const KEY = "kie-test-key";
 const PROMPT = "a red maple leaf on dark stone";
@@ -29,6 +35,8 @@ const seen: Seen[] = [];
 // oxlint-disable-next-line typescript/no-explicit-any -- fake kie replies
 type Json = any;
 let createReply: () => Response | Promise<Response>;
+let uploadReply: () => Response;
+const UPLOADED = "https://kieai.redpandaai.co/files/ummea/ref-1.png";
 let states: Json[];
 
 const record = (data: Json) => Response.json({ code: 200, msg: "success", data });
@@ -45,12 +53,18 @@ async function route(req: Request, host: string, path: string): Promise<Response
       return typeof next === "function" ? next() : record(next);
     }
   }
+  if (host === "kieai.redpandaai.co" && path === "/api/file-base64-upload" && req.method === "POST")
+    return req.headers.get("authorization") === `Bearer ${KEY}`
+      ? uploadReply()
+      : Response.json({ code: 401, msg: "bad key" });
   if (host === FILES && path.startsWith("/out")) return new Response(BYTES);
   return new Response("not found", { status: 404 });
 }
 
 let server: ReturnType<typeof Bun.serve>;
 let dir: string;
+let journal: Journal;
+let store: ProjectStore;
 beforeAll(() => {
   server = Bun.serve({
     hostname: "127.0.0.1",
@@ -70,9 +84,22 @@ beforeAll(() => {
     },
   });
   dir = mkdtempSync(join(tmpdir(), "ummea-kie-"));
+  journal = openJournal(":memory:");
+  store = createProjectStore({
+    journal,
+    projectsDir: dir,
+    probe: async (path) =>
+      ({
+        durationUs: path.endsWith(".mp4") ? 4_000_000 : null,
+        video: { width: 1024, height: 576 },
+        audio: [],
+      }) as never,
+    log: () => {},
+  });
 });
 afterAll(() => {
   server.stop(true);
+  journal.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -100,12 +127,26 @@ beforeEach(() => {
   lines = [];
   onSleep = () => {};
   createReply = () => created();
+  uploadReply = () => Response.json({ code: 200, msg: "ok", data: { downloadUrl: UPLOADED } });
   states = [{ state: "waiting" }, { state: "generating" }, `https://${FILES}/out.png`].map((s) =>
     typeof s === "string" ? () => success(s, { creditsConsumed: 5 }) : s,
   );
 });
 
-const makeKie = (keys: Record<string, string> = { [KIE_KEY]: KEY }) => {
+const mapBudget = {
+  budget: (id: string) => budgets.get(id) ?? null,
+  charge: (id: string, amount: number) => {
+    charges.push(amount);
+    const b = budgets.get(id) ?? { limitMicroUsd: 0, spentMicroUsd: 0 };
+    b.spentMicroUsd += amount;
+    budgets.set(id, b);
+    return b;
+  },
+};
+const makeKie = (
+  keys: Record<string, string> = { [KIE_KEY]: KEY },
+  budget: Pick<Journal, "budget" | "charge"> = mapBudget,
+) => {
   const log = (line: string) => lines.push(line);
   const secrets: Secrets = {
     get: async (name) => keys[name] ?? null,
@@ -115,16 +156,7 @@ const makeKie = (keys: Record<string, string> = { [KIE_KEY]: KEY }) => {
   return createKie({
     net: createProviderNet({ log, fetch: localFetch, sleep: async () => {} }),
     secrets,
-    budget: {
-      budget: (id) => budgets.get(id) ?? null,
-      charge: (id, amount) => {
-        charges.push(amount);
-        const b = budgets.get(id) ?? { limitMicroUsd: 0, spentMicroUsd: 0 };
-        b.spentMicroUsd += amount;
-        budgets.set(id, b);
-        return b;
-      },
-    },
+    budget,
     log,
     sleep: async (ms) => {
       clock += ms;
@@ -352,7 +384,8 @@ test("requests a model can't express are refused before anything is sent", async
     image({ prompt: "  " }),
     image({ aspectRatio: "5:4" }),
     image({ seconds: 5 }),
-    image({ startImageUrl: "https://a.example/f.png" }),
+    image({ startImageUrl: "http://a.example/f.png" }),
+    video({ referencePath: "ref.png" }),
     video({ seconds: 3 }),
     video({ seconds: 6.5 }),
     video({ seconds: undefined }),
@@ -361,7 +394,7 @@ test("requests a model can't express are refused before anything is sent", async
   ];
   const project = folder();
   for (const req of bad) {
-    const model = resolveModel(req.kind, req.draft, req.startImageUrl);
+    const model = resolveModel(req.kind, req.draft, req.startImageUrl ?? req.referencePath);
     expect(() => checkRequest(model, req), JSON.stringify(req)).toThrow(KieError);
     expect((await failure(makeKie().generate("p1", project, req))).code).toBe("invalid");
   }
@@ -390,4 +423,138 @@ test("cancel while queued behind another kie.ai call: nothing sent, nothing char
   expect(kieCalls()).toEqual(["POST"]);
   release();
   await first;
+});
+
+test("an image reference picks the image-to-image model; a reference file is for images only", () => {
+  expect(resolveModel("image", true, "x")).toBe(KIE_IMAGE_DRAFT_REF);
+  expect(resolveModel("image", false, "x")).toBe(KIE_IMAGE_FINAL_REF);
+  expect(() =>
+    checkRequest(KIE_VIDEO_DRAFT, video({ draft: true, referencePath: "a.png" })),
+  ).toThrow("A reference file is for images only");
+});
+
+describe("generate_image", () => {
+  const signal = new AbortController().signal;
+  const text = (r: unknown) => (typeof r === "string" ? r : (r as { content: string }).content);
+  const isError = (r: unknown) => typeof r !== "string" && (r as { isError?: boolean }).isError;
+  const setup = (limitMicroUsd: number, keys?: Record<string, string>) => {
+    const made = store.create("Gen");
+    const projectId = made.project.id;
+    journal.setBudget(projectId, limitMicroUsd);
+    const ctx: VideoToolsContext = {
+      journal,
+      projectId,
+      runId: "run-gen",
+      appDataDir: dir,
+      toolsDir: dir,
+      cacheDir: dir,
+      getKey: async () => null,
+      log: () => {},
+      projectFolder: made.folder,
+      kie: makeKie(keys, journal),
+    };
+    const tools = createGenTools(ctx, {
+      probeFor: () => async () =>
+        ({ durationUs: null, video: { width: 1024, height: 576 }, audio: [] }) as never,
+    });
+    const tool = tools[0]!;
+    const policy = createPolicy({
+      tools,
+      projectId,
+      roots: [dir],
+      budget: { get: journal.budget, charge: journal.charge },
+    });
+    const run = async (args: Record<string, unknown>) => {
+      const decision = await policy.decide("generate_image", args, signal);
+      expect(decision.behavior).toBe("allow");
+      return tool.execute((decision as { updatedInput: Record<string, unknown> }).updatedInput, {
+        signal,
+      });
+    };
+    const spent = () => journal.budget(projectId)!.spentMicroUsd;
+    const addFile = async (name: string) => {
+      const path = join(made.folder, name);
+      writeFileSync(path, BYTES);
+      return (await store.import(projectId, [path])).added[0]!.id;
+    };
+    return { projectId, run, spent, addFile };
+  };
+  const draft = { prompt: ` ${PROMPT} `, size: "16:9", quality: "draft" };
+
+  test("imports in one agent step with the kie source, charges kie's credits once; undo removes it", async () => {
+    const { projectId, run, spent } = setup(1_000_000);
+    const before = journal.history(projectId).length;
+    const out = await run(draft);
+    const [asset] = journal.load(projectId).project.assets;
+    expect(text(out)).toBe(
+      `Asset ${asset!.id} kie-task_abc123.png image 1024x576. Revision 1. Charged $0.03 (${KIE_IMAGE_DRAFT}).`,
+    );
+    expect(asset).toMatchObject({
+      media: "image",
+      source: { provider: "kie", model: KIE_IMAGE_DRAFT, prompt: PROMPT },
+    });
+    const steps = journal.history(projectId).slice(before);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ actor: "agent", runId: "run-gen" });
+    expect(spent()).toBe(5 * 5_000);
+    expect(journal.undo(projectId, 1).project.assets).toEqual([]);
+  });
+
+  test("over budget: a plain message, no kie.ai request, nothing charged", async () => {
+    const { run, spent } = setup(10_000);
+    const out = await run({ ...draft, quality: "final" });
+    expect(isError(out)).toBe(true);
+    expect(text(out)).toContain("costs about");
+    expect(text(out)).toContain("left");
+    expect(seen).toEqual([]);
+    expect(spent()).toBe(0);
+  });
+
+  test("missing key: the message names Settings, nothing charged", async () => {
+    const { run, spent } = setup(1_000_000, {});
+    const out = await run(draft);
+    expect(isError(out)).toBe(true);
+    expect(text(out)).toContain("Settings");
+    expect(seen).toEqual([]);
+    expect(spent()).toBe(0);
+  });
+
+  test("a reference image is uploaded, then sent to image-to-image; a video asset is refused", async () => {
+    const { projectId, run, addFile } = setup(1_000_000);
+    const clip = await addFile("clip.mp4");
+    const refused = await run({ ...draft, referenceAssetId: clip });
+    expect(isError(refused)).toBe(true);
+    expect(text(refused)).toContain("not an image");
+    expect(seen).toEqual([]);
+
+    const ref = await addFile("my holiday.png");
+    await run({ ...draft, referenceAssetId: ref });
+    const upload = seen[0]!;
+    expect([upload.method, upload.host, upload.auth]).toEqual([
+      "POST",
+      "kieai.redpandaai.co",
+      `Bearer ${KEY}`,
+    ]);
+    const sent = JSON.parse(upload.body);
+    expect(sent.uploadPath).toBe("ummea");
+    expect(sent.fileName).toMatch(/^ref-[0-9a-f-]{36}\.png$/);
+    expect(sent.base64Data).toBe(`data:image/png;base64,${Buffer.from(BYTES).toString("base64")}`);
+    const task = JSON.parse(seen.find((s) => s.path === "/api/v1/jobs/createTask")!.body);
+    expect(task.model).toBe(KIE_IMAGE_DRAFT_REF);
+    expect(task.input.input_urls).toEqual([UPLOADED]);
+    const made = journal.load(projectId).project.assets.at(-1)!;
+    expect(made.source).toMatchObject({ provider: "kie", model: KIE_IMAGE_DRAFT_REF });
+  });
+
+  test("an upload kie.ai refuses fails before the task and charges nothing", async () => {
+    const { run, spent, addFile } = setup(1_000_000);
+    const ref = await addFile("ref.png");
+    uploadReply = () => Response.json({ code: 401, msg: "bad key" });
+    const out = await run({ ...draft, referenceAssetId: ref });
+    expect(isError(out)).toBe(true);
+    expect(text(out)).toContain("kie.ai rejected the key");
+    expect(kieCalls()).toEqual([]);
+    expect(spent()).toBe(0);
+    expect(lines.at(-1)).toContain("charged 0 micro-USD");
+  });
 });
