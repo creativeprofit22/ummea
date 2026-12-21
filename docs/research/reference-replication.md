@@ -1,4 +1,4 @@
-# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18, LOOK-19, LOOK-20, LOOK-21)
+# Reference replication (LOOK-8, LOOK-10, LOOK-13, LOOK-16, LOOK-17, LOOK-18, LOOK-19, LOOK-20, LOOK-21, LOOK-22)
 
 Three user-supplied references, rebuilt in ummea with `draft_look` plus the agent's tools
 (`edit_timeline`, `motion_preset`, `import_media`, `export_video`), called directly from a scratch
@@ -622,11 +622,153 @@ frame. WEBTOON finally changes composition every shot. What still looks clearly 
 footage, comic panels, the rock texture, the world map. Second to that, the template's line drift
 is too gentle to count as motion.
 
+## Real assets, VFX and a template motion pass (LOOK-22)
+
+The LOOK-20 rebuilds again, with real art in place of the stand-ins, stock VFX overlays with blend
+modes (FX-4) and the FX-5 `lightning`, `glass` and `smoke` particles. Scripts, assets, logs and
+`compare.png` side-by-sides are in git-ignored `.gg/runs/look-22/`. `.gg/runs/look-20/` had been
+deleted again; it was rebuilt by replaying the LOOK-20 session's shell calls, and the re-exports
+reproduced the LOOK-20 counts exactly (LoL 123, WEBTOON 460, template 241) before anything changed.
+
+**Assets** (all in `.gg/runs/look-22/assets/`, listed in `assets.json`). Pexels was not used: its key is not
+in the keychain. Pixabay and kie.ai keys were. Brand-like references (LoL, WEBTOON) and any
+brand-like footage in these rebuilds are for local testing only, not for publishing.
+
+| Used for                       | Source                                           | Creator / prompt                                                                                                                                                                                                                    | Licence                 | Cost   |
+| ------------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------ |
+| LoL plate: gamer at desk       | Pixabay video 69861                              | byymac                                                                                                                                                                                                                              | Pixabay Content License | $0     |
+| LoL plate: crowd               | Pixabay video 26531                              | ninosouza                                                                                                                                                                                                                           | Pixabay Content License | $0     |
+| LoL plate: stage               | Pixabay video 1630                               | Coverr-Free-Footage                                                                                                                                                                                                                 | Pixabay Content License | $0     |
+| LoL splash overlay (screen)    | Pixabay video 15721                              | panpanzer                                                                                                                                                                                                                           | Pixabay Content License | $0     |
+| LoL fire overlay (screen)      | Pixabay video 212968                             | olenchic                                                                                                                                                                                                                            | Pixabay Content License | $0     |
+| LoL gold, WEBTOON sparks (add) | Pixabay video 208675                             | olenchic                                                                                                                                                                                                                            | Pixabay Content License | $0     |
+| LoL ESPORTS smoke (screen)     | Pixabay video 135573                             | sacral75                                                                                                                                                                                                                            | Pixabay Content License | $0     |
+| LoL rock                       | kie.ai `generate_image`, draft                   | "A single jagged dark boulder floating on a pure white background, low-poly faceted volcanic rock with patches of bright green moss, dramatic studio light, isolated object, centred, photorealistic 3D render, no shadow, no text" | generated               | $0.025 |
+| WEBTOON panels (9)             | kie.ai `generate_image`, draft, 16:9             | Subject + style suffix (below)                                                                                                                                                                                                      | generated               | $0.225 |
+| Template world map             | Wikimedia Commons `BlankMap-World-noborders.png` | land masked with concentric rings in `#1d1941` (ImageMagick)                                                                                                                                                                        | public domain           | $0     |
+
+WEBTOON panel subjects, each followed by "Comic panel illustration, modern Korean webtoon style,
+bold black ink lines, flat cel shading, halftone dots, neon lime green and deep emerald palette with
+purple and hot pink accents, dynamic composition, no text, no speech bubbles, no logos":
+
+- winged woman in dark armour hovering, glowing wing veins;
+- wild dark-haired boy grinning, sharp teeth, yellow eyes, jungle vines;
+- tall calm man in a white shirt in a flowering jungle, a green creature in the leaves;
+- hand holding a white lily among purple and yellow flowers;
+- tough man's bruised face, bleeding nose, intense stare;
+- quiet teenage boy, hair over one eye, school uniform;
+- two teenage boys clashing, white and pink shards between them;
+- young man in a black coat looking back with one glowing yellow eye, rooftops;
+- big friendly green-skinned ogre, smirk, arms folded, purple mist (the first wording, "brute", was
+  refused by the provider's filter and not charged).
+
+**Spend:** $0.250 of the $5.00 project budget (`journal.budget()`: 250,000 of 5,000,000 micro-USD),
+ten draft images at $0.025. No final-quality images: at 640x360 the drafts already read cleanly, so
+the planned one or two finals were skipped.
+
+What changed per video:
+
+- **LoL** (`v1080.ts`):
+  - The grey stand-in is replaced with three Pixabay plates (desk, crowd, stage), desaturated and
+    contrast-raised to match the reference's grey player shots, cut to the measured shots.
+  - The generated rock sits on a white image ground with `multiply`, so its white background drops out.
+  - ESPORTS: stock smoke with `screen` over the letters, plus FX-5 smoke particles and a glass
+    shatter of 36 shards.
+  - Footage shots: a splash overlay (`screen`) and FX-5 lightning on the hit beats.
+  - End card: gold sparks (`add`) and fire (`screen`) over the wordmark.
+  - Round 2: the wall settles by 0.62 s so it holds still for part of the shot, as in the reference.
+- **WEBTOON** (`v360.ts`):
+  - Each shot's two biggest cards carry a generated panel as an image texture, with the halftone kept
+    as an overlay rect; the shot's lead panel fills the background under the shot colour.
+  - FX-5 glass (24 shards) at 18.6 s, lightning at 23.1 s, plus the sparks overlay with `add`.
+  - Round 2: each shot's move plays over the first 62% of the shot, then holds.
+- **Template** (`template.ts`), motion pass:
+  - Strokes 1.6x heavier, cube 250 px.
+  - Floating shapes drift 2.5x further and spin 2x; a filled pentagon and a bigger cyan quad.
+  - Ring field and satellite rings spin (70° and -120°) and slide; orbit cluster scales 1.3x → 0.8x
+    while turning 75°.
+  - The world map (two half images, see Gaps) holds, then zooms 1.0x → 1.08x while panning.
+  - The word section pushes to 1.45x by 3.9 s.
+
+**Compare rounds** (`compare_reference` on range drafts starting after frame 0; moving frames,
+reference / draft, cuts skipped):
+
+| Video    | Range (frames) | Round 1   | Round 2   |
+| -------- | -------------- | --------- | --------- |
+| LoL      | 30-88          | 38 / 47   | 38 / 43   |
+| LoL      | 73-126         | 38 / 46   | 38 / 46   |
+| LoL      | 126-211        | 26 / 35   | 26 / 35   |
+| WEBTOON  | 108-338        | 128 / 172 | 128 / 125 |
+| WEBTOON  | 338-900        | 313 / 357 | 313 / 274 |
+| Template | 450-1100       | 385 / 277 | 385 / 276 |
+| Template | 1100-1781      | 193 / 55  | 193 / 57  |
+
+Notes used as advice: "draft still 0% of frames, reference 22%" on the LoL wall led to the settle;
+the WEBTOON surplus led to the hold. On the template, round 2 barely moved: shapes drifting at a
+floating pace still change the mean grey by under one level per frame, and faster drift stops
+reading as floating. The motion pass mostly came from spin and scale on big filled shapes and the map.
+
+**Whole-video moving frames**, both counters (pinned FFmpeg 8.1.2):
+
+| Video    | `count.ts` (cuts kept): ref / LOOK-20 / LOOK-22 | `scripts/compare-reference.ts` (cuts skipped): ref / LOOK-20 / LOOK-22 |
+| -------- | ----------------------------------------------- | ---------------------------------------------------------------------- |
+| LoL      | 103 / 123 / 121                                 | 95 / 116 / 114                                                         |
+| WEBTOON  | 499 / 460 / 445                                 | 479 / 439 / 422                                                        |
+| Template | 750 / 241 / 418                                 | 741 / 232 / 409                                                        |
+
+The template moved from 241 to 418 of the reference's 750: a real gain, still short. LoL is about the
+same (still overshoots by 18). WEBTOON lost 15: the round 2 holds overcorrected the second half.
+
+**Export times** (`render export done in`, NVENC): LoL 49,833 ms (LOOK-20: 40,303; today's
+re-export of the recovered LOOK-20 script: 37 s), WEBTOON 55,262 ms (LOOK-20: 124,364; recovered
+re-export: 59 s), template 201,766 ms (LOOK-20: 165,484; recovered re-export: 170 s). Stock overlays
+add about 10 s to LoL; the template's heavier, spinning shapes add about 30 s.
+
+**Drift** (`eyes/drift.mjs` at the LOOK-13 times, WEBTOON cropped to 638 wide; JSON in
+`.gg/runs/look-22/drift.txt`): still "mismatch" on every pair.
+
+| Frame           | LOOK-20 pixels differ | LOOK-22 pixels differ | LOOK-22 DSSIM |
+| --------------- | --------------------- | --------------------- | ------------- |
+| LoL 2.1 s       | 36.08%                | 36.08%                | 16736         |
+| LoL 2.7 s       | 26.01%                | 25.99%                | 18219         |
+| LoL 4.0 s       | 25.90%                | 40.14%                | 24755         |
+| Template 21 s   | 1.35%                 | 2.11%                 | 1449          |
+| Template 26.5 s | 2.06%                 | 2.36%                 | 9657          |
+| Template 45.5 s | 1.95%                 | 2.50%                 | 2107          |
+| Template 57.5 s | 2.91%                 | 3.14%                 | 3779          |
+| WEBTOON 12.2 s  | 22.33%                | 25.73%                | 26618         |
+| WEBTOON 27.0 s  | 17.78%                | 20.82%                | 25793         |
+
+Pixel drift rose almost everywhere: real art and heavier strokes put more pixels in different places
+than flat stand-ins did (LoL 4.0 s is a footage frame; the plate is a different person). Drift
+can't tell "closer in kind" from "closer per pixel", so the side-by-sides decide the verdicts below.
+
+**Elements re-judged** (side-by-sides in `.gg/runs/look-22/<video>/compare.png`, viewed):
+
+| Video    | Element                    | LOOK-20 | LOOK-22 | Note                                                                                          |
+| -------- | -------------------------- | ------- | ------- | --------------------------------------------------------------------------------------------- |
+| LoL      | Player footage             | missing | partial | Real grey stage, crowd and desk plates; different people and framing.                         |
+| LoL      | 3D rock                    | partial | partial | Generated mossy rock reads as the reference rock; it scales, but no 3D turn on an image.      |
+| LoL      | ESPORTS textured type      | partial | partial | Real smoke drifting through the letters plus smoke particles and a shatter; closer.           |
+| LoL      | Lightning, fire, gold      | partial | matched | Bolts on the hit beats; stock fire and gold sparks over the end card read like the reference. |
+| LoL      | Mark, wordmark, morph      | matched | matched | Unchanged.                                                                                    |
+| WEBTOON  | Comic art                  | missing | partial | Generated panels on every shot in the right palette; different characters and drawing.        |
+| WEBTOON  | Composition per shot       | partial | partial | Now art-filled like the reference.                                                            |
+| WEBTOON  | Lightning, shatter, sparks | partial | matched | FX-5 glass at 18.6 s, bolts and `add` sparks at 23.1 s.                                       |
+| WEBTOON  | Spray paint                | missing | missing | No usable stock texture was fetched.                                                          |
+| Template | World map                  | missing | matched | Public-domain map in concentric-ring line art; the reference's look at 38 and 42 s.           |
+| Template | Continuous motion          | partial | partial | 241 → 418 moving frames of 750; shots 5, 9 and 10 still hold too still.                       |
+| Template | Wireframe cube             | partial | partial | Bigger, heavier strokes; closer in weight.                                                    |
+
+Plainly: assets closed most of the "missing" rows for $0.25. Footage and panels are generic stand-ins
+for specific brand shots, so they read as the same kind of video, not the same video. The template
+moves much more but still about half as much as the reference.
+
 ## Gaps
 
 | Element                                | Kind              | What                                                                                                                                                                  | Phase                                                                                  |
 | -------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Footage, illustrations, 3D objects     | missing asset     | Player footage, comic art, rock, tunnel, world-map line art (LOOK-13: hatch rows as line shapes are still blobs)                                                      | no phase yet                                                                           |
+| Footage, illustrations, 3D objects     | missing asset     | LOOK-22 filled them: Pixabay plates, generated rock and panels, public-domain map. Still generic, not the brand shots; tunnel and spray paint still missing           | closed by LOOK-22 (tunnel, spray paint: no phase yet)                                  |
 | Brand fonts and logos                  | missing asset     | LoL wordmark face, WEBTOON logo and rounded title face; template's wide sans now close with Archivo 900 expanded                                                      | no phase yet                                                                           |
 | Music                                  | missing asset     | No music for any reference                                                                                                                                            | no phase yet                                                                           |
 | Lottie in the rebuilds                 | missing asset     | FX-1 Lottie layers untested here: no Lottie file was supplied                                                                                                         | no phase yet                                                                           |
@@ -647,16 +789,21 @@ is too gentle to count as motion.
 | Cut count on wipe-based edits          | quality shortfall | 12 shots (median 4.2 s), was 5; draw-ons and morphs are reported as beats, not cuts                                                                                   | closed by LOOK-11, LOOK-14                                                             |
 | Soft edges on moved or scaled graphics | quality shortfall | Cause: export motion blur (RENDER-4); LOOK-13 shows fast mask wipes as 8 stepped bands. A per-item blur switch would let crisp wipes and blurred motion share a video | closed by RENDER-4; per-item switch built in RENDER-6 (`motionBlur` on graphics items) |
 | Export time with many keyed graphics   | quality shortfall | Template 172 s (LOOK-13), 165 s (LOOK-20). Textures and particles: WEBTOON 1.6 → 124 s, LoL 9.8 → 40 s in LOOK-20                                                     | no phase yet                                                                           |
+| Graphics always above video items      | engine limit      | All graphics tracks composite over every video and image item, so a footage or image overlay can't sit between two graphics layers (LOOK-22 rock workaround)          | no phase yet                                                                           |
+| Muted clip audio breaks range drafts   | engine bug        | A clip whose audio is silent (-96 dB) fails a range draft in loudnorm/AAC (exit 234); LOOK-22 used video-only copies                                                  | no phase yet                                                                           |
+| Long FFmpeg command on Windows         | engine bug        | Eased keys on video and image items expand to long expressions; a full draft hit ENAMETOOLONG (41k chars). Needs `-filter_complex_script`; LOOK-22 used linear keys   | no phase yet                                                                           |
+| Image textures capped at 1024 px       | engine bug        | A full-frame image texture squashes and tiles at 1080p (tile cap 1024) while 640 drafts look right; LOOK-22 split the map into two halves                             | no phase yet                                                                           |
+| No opacity keys on video items         | missing feature   | Video and image items can't fade; LOOK-22 overlays end at the fade point instead                                                                                      | no phase yet                                                                           |
 | Range drafts drop graphics             | engine bug        | A render_draft or compare_reference range starting after frame 0 renders no graphics (LOOK-20); likely the graphics input offset against the range trim               | closed by RENDER-7                                                                     |
 
 GFX-2 finding: `@napi-rs/canvas` drives Archivo's variable `wdth` axis from `fontStretch` (WIDE at
 900: 114.8 px normal, 136.7 px expanded), so no static wide instance is bundled. Setting `font`
 resets `fontStretch`, so it is set after; italic needs faces registered with descriptors.
 
-Top gaps after LOOK-20, ranked by how much closer they would get the three rebuilds:
+Top gaps after LOOK-22, ranked by how much closer they would get the three rebuilds:
 
-1. Art assets (footage, comic art, rock, map line art): the main thing left between all three and their references.
-2. ~~Range drafts that start after frame 0 drop every graphic~~ (engine bug): fixed by RENDER-7, so per-section compare rounds can use ranges.
-3. Texture and particle render cost (WEBTOON export 1.6 s → 124 s; LoL 9.8 s → 40 s).
-4. Template export time (165 s for 59 s).
-5. Lightning bolts, glass shatter and smoke shading (beyond dot, streak and shard particles): closed by FX-5 (`lightning`, `glass`, `smoke` particle shapes).
+1. Template motion: 418 of 750 moving frames; slow floating drift stays under the motion threshold, so the remaining gap needs the reference's faster spins and redraws per shot.
+2. Engine limits found with real assets: graphics can't sit under footage, image textures cap at 1024 px (wrong at 1080p, hidden in drafts), long FFmpeg commands on Windows, muted audio breaking range drafts, no opacity keys on video items.
+3. Art specificity: generic stock and generated art reads as the same kind of video, not the same shots; brand footage and fonts stay local-only.
+4. Texture and particle render cost (WEBTOON 55 s, LoL 50 s for 7 s).
+5. Template export time (202 s for 59 s).
