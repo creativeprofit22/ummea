@@ -64,7 +64,7 @@ export type ShellRPC = {
       claudeSignInCode: { params: { code: string }; response: undefined };
       claudeSignInCancel: { params: undefined; response: undefined };
       claudeSignOut: { params: undefined; response: ClaudeStatus };
-      // Planned UI: projectCreate through removeKey, and the runEvent message below, have no
+      // Planned UI: projectCreate through setBudget, and the runEvent message below, have no
       // webview caller yet; the editor UI phases wire them (see Roadmap UX-3).
       projectCreate: { params: { name?: string } | undefined; response: ProjectOpened };
       projectOpen: { params: { projectId: string }; response: ProjectOpened };

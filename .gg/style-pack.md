@@ -93,7 +93,9 @@ here as a decision row — never as a `variant` prop, flag or dead branch in pro
 
 | Check            | Rule | Where | Reason | Recorded |
 | ---------------- | ---- | ----- | ------ | -------- |
-| _None recorded._ |      |       |        |          |
+| affordance | small-target | `input#key-*` | Keys panel uses unstyled browser controls until the styling/world-pack phase sizes them; owner chose a temporary exception (KEYS-1). | 2026-12-21 |
+| affordance | small-target | `button#key-*` | Same as above: Save/Remove buttons in the Keys panel stay unstyled until the styling/world-pack phase (KEYS-1). | 2026-12-21 |
+| a11y | contrast | `#key-*` | Only the disabled Save/Remove buttons in the Keys panel fail (browser default grey; WCAG 1.4.3 exempts inactive controls); owner chose a temporary exception until the styling/world-pack phase (KEYS-1). | 2026-12-21 |
 
 <!-- prettier-ignore -->
 A hard check's rule bent on purpose for this project: one row per exception, never
@@ -423,7 +425,7 @@ Full table in `methodology/03-eyes.md`.
 
 | date                     | change | probes + deltas | pass/fail |
 | ------------------------ | ------ | --------------- | --------- |
-| _Fill in as turns ship._ |        |                 |           |
+| 2026-12-21 | KEYS-1: Provider keys panel (4 rows: password field, Save/Remove, status) under Claude account; no CSS | affordance pass (8 small-target excepted), a11y: disabled-only contrast, drivah 2560×1440 | pass |
 
 ## 9. Liveness
 

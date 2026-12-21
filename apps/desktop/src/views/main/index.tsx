@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Electroview } from "electrobun/view";
 import type { ClaudeSignInResult, ShellRPC } from "../../shared/rpc-schema";
 import { ClaudeAccount } from "./claude-account";
+import { Keys } from "./keys";
 import { shellViewRPCConfig } from "./handlers";
 
 let signInDone: (result: ClaudeSignInResult) => void = () => {};
@@ -42,6 +43,7 @@ function App() {
           signInDone = handler;
         }}
       />
+      <Keys rpc={rpc} />
       {src && (
         <video
           src={src}
