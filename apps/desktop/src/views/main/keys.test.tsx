@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { KeyProvider } from "../../shared/rpc-schema";
-import { KeysPanel, PROVIDERS, type KeyDrafts, type KeyRow, type KeyRows } from "./keys";
+import { KEY_PROVIDERS } from "../../bun/secrets";
+import {
+  KeysPanel,
+  PROVIDERS,
+  saveDecision,
+  type KeyDrafts,
+  type KeyRow,
+  type KeyRows,
+} from "./keys";
 
 const noop = () => {};
 const actions = { setDraft: noop, save: noop, remove: noop, check: noop };
@@ -105,4 +113,20 @@ test("a typed key appears only as its own password field's value", () => {
   const markup = html({ pexels: { status: "ok", busy: false } }, { pexels: "TEST-KEY-123" });
   expect(markup.split("TEST-KEY-123")).toHaveLength(2);
   expect(row(markup, "pexels")).toMatch(/type="password"[^>]*value="TEST-KEY-123"/);
+});
+
+test("the panel lists every key provider the app stores", () => {
+  expect(PROVIDERS.map((p) => p.id).sort()).toEqual([...KEY_PROVIDERS].sort());
+});
+
+test("Save trims the draft and stops an over-long paste with the backend's wording", () => {
+  expect(saveDecision("pexels", "   ")).toBeNull();
+  expect(saveDecision("pexels", `  ${"k".repeat(200)}\n`)).toEqual({ value: "k".repeat(200) });
+  const long = "SECRET".repeat(40);
+  expect(saveDecision("pexels", long)).toEqual({
+    error: "That doesn't look like a Pexels key. Paste the whole key: 1-200 characters, no spaces.",
+  });
+  const error = (saveDecision("assemblyai", long) as { error: string }).error;
+  expect(error).toStartWith("That doesn't look like an AssemblyAI key.");
+  expect(error).not.toContain("SECRET");
 });

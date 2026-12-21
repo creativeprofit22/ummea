@@ -27,6 +27,23 @@ export type KeyActions = {
   check: (provider: KeyProvider) => void;
 };
 
+const MAX_KEY_LENGTH = 200; // matches setKey in bun/rpc.ts
+
+/** Trimmed value to send, a friendly error for an over-long paste, or null for an empty draft. */
+export function saveDecision(
+  provider: KeyProvider,
+  draft: string,
+): { value: string } | { error: string } | null {
+  const value = draft.trim();
+  if (value === "") return null;
+  if (value.length <= MAX_KEY_LENGTH) return { value };
+  const label = PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
+  const article = /^[aeiou]/i.test(label) ? "an" : "a";
+  return {
+    error: `That doesn't look like ${article} ${label} key. Paste the whole key: 1-200 characters, no spaces.`,
+  };
+}
+
 const each = <T,>(value: T) =>
   Object.fromEntries(PROVIDERS.map(({ id }) => [id, value])) as Record<KeyProvider, T>;
 
@@ -47,10 +64,12 @@ export function Keys({ rpc }: { rpc: Rpc }) {
   const actions: KeyActions = {
     setDraft: (provider, value) => setDrafts((current) => ({ ...current, [provider]: value })),
     save: (provider) => {
-      const value = drafts[provider];
-      if (value.trim() === "" || rows[provider].busy) return;
+      const decision = saveDecision(provider, drafts[provider]);
+      if (!decision || rows[provider].busy) return;
       setDrafts((current) => ({ ...current, [provider]: "" }));
-      run(provider, rpc.request.setKey({ provider, value }));
+      if ("error" in decision)
+        update(provider, { status: rows[provider].status, busy: false, error: decision.error });
+      else run(provider, rpc.request.setKey({ provider, value: decision.value }));
     },
     remove: (provider) => run(provider, rpc.request.removeKey({ provider })),
     check: (provider) => run(provider, rpc.request.checkKey({ provider })),
