@@ -1305,6 +1305,23 @@ describe("track order", () => {
     ]);
   });
 
+  test("a LUT path containing g#<digits> survives band renaming", () => {
+    const p = compileRenderPlan({
+      project: project(tracks()),
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+      grade: { lutPath: "C:/Users/Greg#2/luts/a.cube", graphics: false },
+    });
+    expect(p.videoFilter).toContain("lut3d=file=C\\\\:/Users/Greg#2/luts/a.cube");
+    expect(p.videoFilter).toContain("[base][gl0]overlay=x=0:y=0:format=auto:eof_action=pass[g0]");
+    expect(p.videoFilter).toContain("[c0][gl1]overlay=x=0:y=0:format=auto:eof_action=pass[g1]");
+    expect(p.videoFilter).toContain("[g1]scale=");
+    expect(p.videoFilter).not.toMatch(/\[g#|Greg2|Greg\//);
+  });
+
   test("a range shifts the stacked input once, before it is split", () => {
     const p = compileRenderPlan({
       project: project(tracks()),

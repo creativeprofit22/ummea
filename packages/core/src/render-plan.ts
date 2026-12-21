@@ -25,7 +25,7 @@ import { sequenceUs } from "./time";
 import { sequenceEndFrame } from "./timeline";
 import type { Project } from "./timeline";
 import { collectItems } from "./render-collect";
-import { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
+import { bandLabel, RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
@@ -148,12 +148,18 @@ function graphicsInput(
   const into = (k: number) => (n > 1 ? `[gl${k}]` : pre.length ? "[gl]" : src);
   const crops = n > 1 ? bands.map((_, k) => `[gs${k}]crop=${W}:${H}:0:${k * H}[gl${k}]`) : [];
   const out = (k: number) => (n > 1 ? `g${k}` : "g");
-  const named = (label: string) => label.replace(/g#(\d+)/g, (_, k: string) => out(Number(k)));
+  // Only whole bracketed labels: filterPath escapes brackets, so a path can't hold one.
+  const named = (chain: string) =>
+    chain.replace(/\[g#(\d+)\]/g, (_, k: string) => `[${out(Number(k))}]`);
+  const bare = (label: string) => {
+    const k = bands.findIndex((_, i) => label === bandLabel(i));
+    return k < 0 ? label : out(k);
+  };
   // Splice each band's overlay in at its place, top band first so earlier indexes hold.
   const chains = [...collected.chains];
   for (let k = n - 1; k >= 0; k--) {
     const band = bands[k]!;
-    const overlay = `[${band.below}]${into(k)}overlay=x=0:y=0:format=auto:eof_action=pass[${out(k)}]`;
+    const overlay = `[${bare(band.below)}]${into(k)}overlay=x=0:y=0:format=auto:eof_action=pass[${out(k)}]`;
     chains.splice(band.at, 0, ...(k === 0 ? [...head, ...crops] : []), overlay);
   }
   return {
@@ -179,7 +185,7 @@ function graphicsInput(
       fps,
     },
     chains: chains.map(named),
-    last: named(collected.last),
+    last: bare(collected.last),
   };
 }
 
