@@ -19,9 +19,17 @@ const bump = (name: string) => {
 const BYTES = new Uint8Array(70_000).map((_, i) => i % 251);
 
 // Paths name the behaviour; hosts arrive as the first path segment (see localFetch).
-async function route(host: string, path: string): Promise<Response> {
+async function route(host: string, path: string, req: Request): Promise<Response> {
   const name = path.split("?")[0]!;
   if (name === "/ok") return Response.json({ ok: true });
+  if (name === "/echo")
+    return Response.json({
+      method: req.method,
+      type: req.headers.get("content-type"),
+      body: await req.text(),
+    });
+  if (name === "/to-ip")
+    return new Response(null, { status: 302, headers: { location: "https://127.0.0.1/file.mp4" } });
   if (name === "/to-cdn")
     return new Response(null, {
       status: 302,
@@ -92,7 +100,7 @@ beforeAll(() => {
         [...inFlight.values()].reduce((a, b) => a + b, 0),
       );
       try {
-        return await route(host!, path + url.search);
+        return await route(host!, path + url.search, req);
       } finally {
         inFlight.set(host!, inFlight.get(host!)! - 1);
       }
@@ -330,4 +338,69 @@ test("Pixabay's query key never reaches a log line or error", async () => {
   expect(redactUrl(`https://u:p@pixabay.com/api/?key=${key}&q=a&token=t#frag`)).toBe(
     "https://pixabay.com/api/?q=a",
   );
+});
+
+test("a POST sends the JSON body and content type, and logs its method", async () => {
+  const { net, logs } = setup();
+  const out = await net.request("kie", "https://api.kie.ai/echo", {
+    method: "POST",
+    json: { model: "m", input: { prompt: "hi" } },
+  });
+  expect(JSON.parse(out.text)).toEqual({
+    method: "POST",
+    type: "application/json",
+    body: '{"model":"m","input":{"prompt":"hi"}}',
+  });
+  expect(logs[0]).toMatch(/^net kie POST https:\/\/api\.kie\.ai\/echo 200 in \d+ ms$/);
+});
+
+test("a redirect answer to a POST fails instead of being followed", async () => {
+  seen.length = 0;
+  const { net } = setup();
+  const error = await failure(
+    net.request("pexels", "https://api.pexels.com/to-cdn", { method: "POST", json: {} }),
+  );
+  expect([error.code, error.status]).toEqual(["status", 302]);
+  expect(seen).toHaveLength(1);
+});
+
+test("kie-files takes any public https host, without a credential", async () => {
+  seen.length = 0;
+  const folder = mkdtempSync(join(tmp, "k-"));
+  const { net } = setup();
+  const out = await net.download("kie-files", "https://tempfile.1f6cxyz.example/file.mp4", {
+    projectFolder: folder,
+    name: "kie.mp4",
+  });
+  expect(out.bytes).toBe(BYTES.length);
+  expect(seen.map((s) => [s.host, s.auth])).toEqual([["tempfile.1f6cxyz.example", null]]);
+  const keyed = await failure(
+    net.request("kie-files", "https://tempfile.example/ok", {
+      credential: { header: "authorization", value: "Bearer k" },
+    }),
+  );
+  expect(keyed.code).toBe("insecure_url");
+  expect(seen).toHaveLength(1);
+});
+
+test("kie-files refuses IPs, localhost, http and bare hosts, also on a redirect", async () => {
+  seen.length = 0;
+  const { net } = setup();
+  const cases: [string, NetError["code"]][] = [
+    ["https://127.0.0.1/ok", "host_not_allowed"],
+    ["https://0x7f.1/ok", "host_not_allowed"],
+    ["https://[::1]/ok", "host_not_allowed"],
+    ["https://localhost/ok", "host_not_allowed"],
+    ["https://localhost./ok", "host_not_allowed"],
+    ["https://files.localhost/ok", "host_not_allowed"],
+    ["https://intranet/ok", "host_not_allowed"],
+    ["https://files.example:8443/ok", "host_not_allowed"],
+    ["http://files.example/ok", "insecure_url"],
+  ];
+  for (const [url, code] of cases)
+    expect((await failure(net.request("kie-files", url))).code, url).toBe(code);
+  expect(seen).toEqual([]);
+  const hop = await failure(net.request("kie-files", "https://files.example/to-ip"));
+  expect(hop.code).toBe("host_not_allowed");
+  expect(seen.map((s) => s.host)).toEqual(["files.example"]);
 });

@@ -1,14 +1,16 @@
-// Calls and downloads for stock and generation providers: exact-host allowlist checked on every
-// redirect hop, one request at a time per host, 429/503 retries, cancel, redacted log lines.
+// Calls and downloads for stock and generation providers: exact-host allowlist (or, for kie.ai
+// result files, a public-https rule) checked on every redirect hop, one request at a time per host, 429/503 retries, cancel, redacted log lines.
 // Mechanics after supa-video-produzah rights/src/net.rs.
 import { mkdir, open as openFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import desktopPackage from "../../package.json";
 
-export type NetProvider = "kie" | "pexels" | "pixabay";
+export type HostProvider = "kie" | "pexels" | "pixabay";
+// kie-files: kie.ai result files, served from undocumented per-file hosts; never sent a credential.
+export type NetProvider = HostProvider | "kie-files";
 
 // Exact, lowercase hostnames; https on port 443 only.
-export const PROVIDER_HOSTS: Record<NetProvider, readonly string[]> = {
+export const PROVIDER_HOSTS: Record<HostProvider, readonly string[]> = {
   kie: ["api.kie.ai"],
   pexels: ["api.pexels.com", "images.pexels.com", "videos.pexels.com"],
   pixabay: ["pixabay.com", "cdn.pixabay.com"],
@@ -66,13 +68,27 @@ function allowedUrl(provider: NetProvider, raw: string): URL {
   if (url.protocol !== "https:") throw new NetError("insecure_url", "only https URLs are allowed");
   if (url.username || url.password)
     throw new NetError("insecure_url", "URLs with a user name or password are not allowed");
-  if (url.port !== "" || !PROVIDER_HOSTS[provider].includes(url.hostname))
+  if (url.port !== "" || !hostAllowed(provider, url.hostname))
     throw new NetError("host_not_allowed", `host ${url.host} is not allowed for ${provider}`);
   return url;
 }
 
+// The URL parser already turns IPv4 shorthands (0x7f.1, 2130706433) into dotted form.
+const IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
+
+function hostAllowed(provider: NetProvider, hostname: string): boolean {
+  if (provider !== "kie-files") return PROVIDER_HOSTS[provider].includes(hostname);
+  const host = hostname.replace(/\.$/, "");
+  if (host.startsWith("[") || IPV4.test(host)) return false;
+  if (host === "localhost" || host.endsWith(".localhost")) return false;
+  return host.includes(".");
+}
+
 export type Credential = { header: string; value: string } | { query: string; value: string };
 export type NetOptions = {
+  method?: "GET" | "POST";
+  /** Sent as a JSON body with content-type application/json. */
+  json?: unknown;
   credential?: Credential;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -174,6 +190,8 @@ export function createProviderNet(deps: {
   function begin(provider: NetProvider, opts: NetOptions, defaultTimeout: number): Op {
     const timeout = AbortSignal.timeout(opts.timeoutMs ?? defaultTimeout);
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    if (provider === "kie-files" && opts.credential)
+      throw new NetError("insecure_url", "kie-files never takes a credential");
     const fail = () =>
       opts.signal?.aborted
         ? new NetError("cancelled", "cancelled")
@@ -202,6 +220,12 @@ export function createProviderNet(deps: {
   async function fetchOnce(op: Op, url: URL, withCredential: boolean): Promise<Response> {
     const target = new URL(url);
     const headers: Record<string, string> = { "user-agent": USER_AGENT };
+    const method = op.opts.method ?? "GET";
+    let body: string | undefined;
+    if (op.opts.json !== undefined) {
+      headers["content-type"] = "application/json";
+      body = JSON.stringify(op.opts.json);
+    }
     const credential = op.opts.credential;
     if (withCredential && credential) {
       if ("header" in credential) headers[credential.header] = credential.value;
@@ -210,7 +234,13 @@ export function createProviderNet(deps: {
     if (op.signal.aborted) throw op.fail();
     // The catch drops fetch errors: their message can carry the URL with a query key.
     try {
-      return await fetcher(target.toString(), { headers, redirect: "manual", signal: op.signal });
+      return await fetcher(target.toString(), {
+        method,
+        headers,
+        body,
+        redirect: "manual",
+        signal: op.signal,
+      });
     } catch {
       throw op.signal.aborted ? op.fail() : new NetError("network", "network error");
     }
@@ -242,6 +272,9 @@ export function createProviderNet(deps: {
         const response = await withRetries(op, url, url.host === origin);
         if (isRedirect(response.status)) {
           await response.body?.cancel().catch(() => {});
+          // Following would resend or drop the body; neither is safe for a paid call.
+          if ((op.opts.method ?? "GET") !== "GET")
+            throw new NetError("status", `status ${response.status}`, response.status);
           if (hop >= MAX_REDIRECTS)
             throw new NetError("too_many_redirects", `more than ${MAX_REDIRECTS} redirects`);
           const location = response.headers.get("location");
@@ -317,7 +350,7 @@ export function createProviderNet(deps: {
           });
           const text = new TextDecoder().decode(Buffer.concat(chunks));
           op.log(
-            `net ${provider} GET ${redactUrl(final.toString())} ${response.status} in ${elapsed(started)} ms`,
+            `net ${provider} ${opts.method ?? "GET"} ${redactUrl(final.toString())} ${response.status} in ${elapsed(started)} ms`,
           );
           return { status: response.status, text };
         } finally {
