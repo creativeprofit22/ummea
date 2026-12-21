@@ -1711,7 +1711,18 @@ Small 20 px cards cost just as much (72.57 / 452.15), because the cost follows c
 
 SHA-256 over every frame matched before and after, on four runs: 640x360 with and without blur (450 frames each), 1920x1080 (15 frames) and the reference path. A test in `render-graphics.test.ts` checks clipped against unclipped bytes, and fast against reference with blur. No `RENDER_RECIPE_VERSION` bump.
 
-`bench run .gg/bench/render-textures.json` runs the fixture on a copy of the code before the change (`before`, extracted from git into `.gg/tmp/render8-before`) and on the changed code (`after`): 640x360 with 4 shots, and 1920x1080 with one 15-frame shot. Output as printed:
+`bench run .gg/bench/render-textures.json` runs the fixture on a copy of the code before the change (`before`, extracted from git into `.gg/tmp/render8-before`) and on the changed code (`after`): 640x360 with 4 shots, and 1920x1080 with one 15-frame shot.
+
+`.gg/tmp/` is git-ignored, so rebuild `before` on a new checkout. It is commit `75548f8` (the parent of the RENDER-8 fix `5069818`) plus today's fixture script, since the old script has no `--textures` flag.
+
+```sh
+rm -rf .gg/tmp/render8-before && mkdir -p .gg/tmp/render8-before
+git archive 75548f8 | tar -x -C .gg/tmp/render8-before
+cp scripts/render-graphics-bench.ts .gg/tmp/render8-before/scripts/
+(cd .gg/tmp/render8-before && bun install --minimum-release-age=172800 --frozen-lockfile)
+```
+
+Output as printed:
 
 ```text
 bench: comparing after with before, up to 10 runs, seed 1
