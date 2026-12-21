@@ -15,6 +15,7 @@ import {
   KIE_VIDEO_FROM_IMAGE,
   KieError,
   checkRequest,
+  type KieModelId,
   createKie,
   estimateMicroUsd,
   resolveModel,
@@ -563,4 +564,39 @@ describe("generate_image", () => {
     expect(spent()).toBe(0);
     expect(lines.at(-1)).toContain("charged 0 micro-USD");
   });
+});
+
+test("checkRequest names each refusal, in order, and passes good requests", () => {
+  const refusals: [KieModelId, KieRequest, string][] = [
+    [KIE_IMAGE_DRAFT, video(), `${KIE_IMAGE_DRAFT} makes image, not video`],
+    [KIE_IMAGE_DRAFT, image({ prompt: " \n " }), "The prompt is empty"],
+    [KIE_IMAGE_DRAFT, image({ prompt: "x".repeat(20_001) }), "The prompt is over 20000 characters"],
+    [KIE_IMAGE_DRAFT, image({ aspectRatio: undefined }), "Aspect ratio must be one of"],
+    [KIE_IMAGE_DRAFT, image({ seconds: 5 }), "Seconds are for video only"],
+    [KIE_VIDEO_FINAL, video({ seconds: 16 }), "whole seconds from 4 to 15"],
+    [KIE_VIDEO_FINAL, video({ referencePath: "a.png" }), "A reference file is for images only"],
+    [
+      KIE_IMAGE_DRAFT,
+      image({ startImageUrl: "https://a.example/f.png" }),
+      "takes no reference image",
+    ],
+    [KIE_IMAGE_DRAFT, image({ referencePath: "a.png" }), "takes no reference image"],
+    [KIE_IMAGE_DRAFT_REF, image({ startImageUrl: "not a url" }), "must be a public https URL"],
+    [KIE_IMAGE_DRAFT_REF, image(), `${KIE_IMAGE_DRAFT_REF} needs a reference image`],
+    [KIE_VIDEO_FROM_IMAGE, video(), `${KIE_VIDEO_FROM_IMAGE} needs a reference image`],
+  ];
+  for (const [model, req, message] of refusals)
+    expect(() => checkRequest(model, req), message).toThrow(message);
+  const fine: [KieModelId, KieRequest][] = [
+    [KIE_IMAGE_DRAFT, image()],
+    [KIE_IMAGE_DRAFT_REF, image({ referencePath: "a.png" })],
+    [KIE_IMAGE_FINAL_REF, image({ startImageUrl: "https://a.example/f.png" })],
+    [KIE_VIDEO_DRAFT, video({ draft: true, seconds: 3 })],
+    [KIE_VIDEO_DRAFT, video({ draft: true, startImageUrl: "https://a.example/f.png" })],
+    [
+      KIE_VIDEO_FROM_IMAGE,
+      video({ aspectRatio: undefined, startImageUrl: "https://a.example/f.png" }),
+    ],
+  ];
+  for (const [model, req] of fine) expect(() => checkRequest(model, req)).not.toThrow();
 });
