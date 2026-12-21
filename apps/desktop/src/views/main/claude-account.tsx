@@ -5,6 +5,7 @@ import {
   cancelFailed,
   codeFailed,
   isBusy,
+  message,
   planLabel,
   signInFailed,
   signInOpened,
@@ -27,7 +28,6 @@ type Rpc = {
       : (params: Requests[K]["params"]) => Promise<Requests[K]["response"]>;
   };
 };
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export type AccountActions = {
   code: string;

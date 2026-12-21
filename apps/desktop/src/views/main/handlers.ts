@@ -1,6 +1,8 @@
 import type { ElectrobunRPCConfig } from "electrobun/rpc";
 import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
 
+export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 export function planLabel(status: ClaudeStatus): string {
   const plan = status.subscriptionType;
   if (!plan) return "Claude plan";

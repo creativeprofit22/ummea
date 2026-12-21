@@ -19,7 +19,7 @@ const colorSchema = z
     `Colour must be #rrggbb, #rrggbbaa or a palette name (${PALETTE_COLOURS.join(", ")})`,
   );
 
-export const assetSourceSchema = z.discriminatedUnion("provider", [
+const assetSourceSchema = z.discriminatedUnion("provider", [
   z
     .object({
       provider: z.enum(["pexels", "pixabay"]),

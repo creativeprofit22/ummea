@@ -127,12 +127,26 @@ export type DownloadOptions = {
   stallMs?: number;
 };
 
-// Races so a fetch or read that ignores the signal still settles.
-function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    work.then(resolve, reject);
+// Rejects with fail() as soon as the signal aborts, so a fetch or read that ignores it still settles.
+export function abortable<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+  fail: () => unknown = () => signal.reason,
+): Promise<T> {
+  if (signal.aborted) return Promise.reject(fail());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(fail());
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
   });
 }
 

@@ -26,7 +26,7 @@ const GRAIN_WEIGHT = 0.1;
 export const texturePixels = (permille: number, frameHeight: number) =>
   Math.min(TEXTURE_TILE_MAX, Math.max(1, Math.round((permille * frameHeight) / 1000)));
 
-export function parseColour(ref: string, palette: Palette): Rgba {
+function parseColour(ref: string, palette: Palette): Rgba {
   const hex = captionColour(ref, palette).slice(1);
   const n = (i: number) => parseInt(hex.slice(i, i + 2), 16);
   return [n(0), n(2), n(4), hex.length >= 8 ? n(6) : 255];

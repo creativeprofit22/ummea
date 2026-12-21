@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { KeyProvider, KeyStatus, ShellRPC } from "../../shared/rpc-schema";
+import { message } from "./handlers";
 
 type Requests = ShellRPC["bun"]["requests"];
 type Used = "setKey" | "checkKey" | "removeKey";
@@ -7,7 +8,6 @@ type Used = "setKey" | "checkKey" | "removeKey";
 type Rpc = {
   request: { [K in Used]: (params: Requests[K]["params"]) => Promise<Requests[K]["response"]> };
 };
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export const PROVIDERS: { id: KeyProvider; label: string }[] = [
   { id: "assemblyai", label: "AssemblyAI" },

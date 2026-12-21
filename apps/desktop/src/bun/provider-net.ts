@@ -4,6 +4,7 @@
 import { mkdir, open as openFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import desktopPackage from "../../package.json";
+import { abortable } from "./toolchain";
 
 export type HostProvider = "kie" | "pexels" | "pixabay";
 // kie-files: kie.ai result files, served from undocumented per-file hosts; never sent a credential.
@@ -115,25 +116,6 @@ const defaultSleep: Sleep = (ms, signal) =>
     const timer = setTimeout(resolve, ms);
     signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   });
-
-// Rejects with fail() as soon as the signal aborts, even if p never settles.
-function abortable<T>(p: Promise<T>, signal: AbortSignal, fail: () => NetError): Promise<T> {
-  if (signal.aborted) return Promise.reject(fail());
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(fail());
-    signal.addEventListener("abort", onAbort, { once: true });
-    p.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
-}
 
 const isRedirect = (status: number) => [301, 302, 303, 307, 308].includes(status);
 const formatMb = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
