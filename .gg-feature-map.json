@@ -12,7 +12,7 @@
         "apps/desktop/assets/sample.mp4",
         "apps/desktop/electrobun.config.ts"
       ],
-      "links": ["claude-sign-in", "ffmpeg-setup"]
+      "links": ["claude-sign-in", "api-keys", "ffmpeg-setup"]
     },
     {
       "id": "claude-sign-in",
@@ -43,15 +43,19 @@
       "id": "api-keys",
       "name": "Saved API Keys",
       "area": "Desktop App",
-      "say": "Keeps service keys like AssemblyAI in the OS keychain and checks they still work, never writing them to files or logs.",
-      "files": ["apps/desktop/src/bun/secrets.ts", "scripts/set-assemblyai-key.ts"],
-      "links": ["transcription"]
+      "say": "Lets you add, check and remove keys for AssemblyAI, kie.ai, Pexels and Pixabay, kept in the OS keychain and never written to files or logs.",
+      "files": [
+        "apps/desktop/src/views/main/keys.tsx",
+        "apps/desktop/src/bun/secrets.ts",
+        "scripts/set-assemblyai-key.ts"
+      ],
+      "links": ["transcription", "stock-media", "ai-images", "app-window"]
     },
     {
       "id": "agent-runs",
       "name": "Video Agent",
       "area": "Video Agent",
-      "say": "Runs the AI editor on your project from the window, streams what it does, and can restore the project to before the run.",
+      "say": "Runs the AI editor on your project with taste guides on pacing, captions, motion, sound and story, lets undoable edits run straight away, streams what it does, and can restore the project to before the run.",
       "files": [
         "packages/agent/src/run.ts",
         "apps/desktop/src/bun/agent-runs.ts",
@@ -59,21 +63,18 @@
         "packages/agent/src/index.ts",
         "packages/agent/src/util.ts",
         "apps/desktop/src/bun/agent-transport.ts",
-        "packages/agent/NOTICE.md"
+        "packages/agent/NOTICE.md",
+        "packages/agent/src/policy.ts",
+        "docs/craft/",
+        "apps/desktop/src/bun/md.d.ts"
       ],
-      "links": [
-        "claude-sign-in",
-        "agent-tools",
-        "agent-permissions",
-        "spend-budget",
-        "edit-history"
-      ]
+      "links": ["claude-sign-in", "agent-tools", "spend-budget", "edit-history"]
     },
     {
       "id": "agent-tools",
       "name": "Agent Tools",
       "area": "Video Agent",
-      "say": "Gives the agent tools to read the project, measure media, edit the timeline and render drafts.",
+      "say": "Gives the agent tools to read the project, measure media, look at exact frames, edit the timeline and render drafts.",
       "files": [
         "apps/desktop/src/bun/video-tools.ts",
         "apps/desktop/src/bun/video-shared.ts",
@@ -81,37 +82,23 @@
         "apps/desktop/src/bun/agent-tools.ts",
         "packages/agent/src/tool.ts",
         "packages/agent/src/tool-server.ts",
-        "packages/agent/src/output-check.ts"
+        "packages/agent/src/output-check.ts",
+        "apps/desktop/src/bun/frame-tools.ts"
       ],
       "links": [
         "agent-runs",
         "timeline-edits",
         "media-analysis",
         "draft-renders",
-        "frame-viewer",
         "sound-effects",
         "music-analysis",
         "final-export",
         "captions",
         "reference-compare",
-        "shape-trace"
+        "shape-trace",
+        "stock-media",
+        "ai-images"
       ]
-    },
-    {
-      "id": "frame-viewer",
-      "name": "Frame Viewer",
-      "area": "Video Agent",
-      "say": "Lets the agent look at exact frames and zoom into regions of the video.",
-      "files": ["apps/desktop/src/bun/frame-tools.ts"],
-      "links": ["agent-tools", "draft-renders"]
-    },
-    {
-      "id": "agent-permissions",
-      "name": "Agent Permissions",
-      "area": "Video Agent",
-      "say": "Lets undoable edits run straight away and asks only for risky actions.",
-      "files": ["packages/agent/src/policy.ts"],
-      "links": ["agent-runs"]
     },
     {
       "id": "spend-budget",
@@ -119,21 +106,13 @@
       "area": "Video Agent",
       "say": "Estimates what model and transcription calls cost and keeps spending within your budget.",
       "files": ["packages/agent/src/cost.ts"],
-      "links": ["agent-runs", "edit-history"]
-    },
-    {
-      "id": "craft-guides",
-      "name": "Craft Guides",
-      "area": "Video Agent",
-      "say": "Gives the agent taste guides on pacing, captions, motion, sound and story.",
-      "files": ["docs/craft/", "apps/desktop/src/bun/md.d.ts"],
-      "links": ["agent-tools"]
+      "links": ["agent-runs", "edit-history", "ai-images"]
     },
     {
       "id": "timeline-edits",
       "name": "Timeline Editing",
       "area": "Editing",
-      "say": "Holds the project's sequences and clips and applies edits as commands.",
+      "say": "Holds the project's sequences and clips, applies edits as commands, and adds a subtle punch-in zoom on jump cuts.",
       "files": [
         "packages/core/src/timeline.ts",
         "packages/core/src/timeline-items.ts",
@@ -148,7 +127,8 @@
         "packages/core/src/derived-id.ts",
         "packages/core/src/time.ts",
         "packages/core/src/time-schema.ts",
-        "packages/core/src/index.ts"
+        "packages/core/src/index.ts",
+        "packages/core/src/punch-in.ts"
       ],
       "links": ["edit-history", "render-export"]
     },
@@ -166,21 +146,20 @@
       "area": "Editing",
       "say": "Creates and reopens projects and brings your footage, audio, images and Lottie animations into them.",
       "files": ["apps/desktop/src/bun/projects.ts"],
-      "links": ["edit-history", "timeline-edits", "ffmpeg-setup", "agent-tools"]
-    },
-    {
-      "id": "punch-in",
-      "name": "Punch-in Zoom",
-      "area": "Editing",
-      "say": "Adds a subtle zoom on jump cuts so they feel smooth.",
-      "files": ["packages/core/src/punch-in.ts"],
-      "links": ["timeline-edits", "media-analysis"]
+      "links": [
+        "edit-history",
+        "timeline-edits",
+        "ffmpeg-setup",
+        "agent-tools",
+        "stock-media",
+        "ai-images"
+      ]
     },
     {
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, shapes, masks, particles and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets.",
+      "say": "Draws titles, shapes with textured fills, masks, particles and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -194,6 +173,7 @@
         "packages/core/src/shape-morph.ts",
         "packages/core/src/project-3d.ts",
         "packages/core/src/particles.ts",
+        "packages/core/src/texture.ts",
         "packages/core/src/motion.fixtures.json",
         "apps/desktop/assets/fonts/"
       ],
@@ -247,7 +227,11 @@
       "name": "Media Analysis",
       "area": "Media & Render",
       "say": "Finds silences, loudness and scene cuts and makes contact sheets of your footage, cached per file.",
-      "files": ["apps/desktop/src/bun/analyse.ts", "apps/desktop/src/bun/media-cache.ts"],
+      "files": [
+        "apps/desktop/src/bun/analyse.ts",
+        "apps/desktop/src/bun/media-cache.ts",
+        "apps/desktop/src/bun/source-hash.ts"
+      ],
       "links": ["transcription", "agent-tools"]
     },
     {
@@ -288,12 +272,32 @@
       "links": ["render-export", "captions", "agent-tools"]
     },
     {
+      "id": "stock-media",
+      "name": "Stock Footage",
+      "area": "Media & Render",
+      "say": "Lets the agent search Pexels and Pixabay and import a photo or clip into the project, recording its source for credit.",
+      "files": [
+        "apps/desktop/src/bun/stock.ts",
+        "apps/desktop/src/bun/stock-tools.ts",
+        "apps/desktop/src/bun/provider-net.ts"
+      ],
+      "links": ["agent-tools", "projects-import", "api-keys"]
+    },
+    {
+      "id": "ai-images",
+      "name": "AI Images",
+      "area": "Media & Render",
+      "say": "Generates still images with kie.ai inside your spend budget and imports them as project assets.",
+      "files": ["apps/desktop/src/bun/gen-tools.ts", "apps/desktop/src/bun/kie.ts"],
+      "links": ["agent-tools", "projects-import", "api-keys", "spend-budget", "stock-media"]
+    },
+    {
       "id": "draft-renders",
       "name": "Draft Renders",
       "area": "Media & Render",
       "say": "Makes quick preview renders of each project revision for review.",
       "files": ["apps/desktop/src/bun/draft-render.ts"],
-      "links": ["render-export", "frame-viewer"]
+      "links": ["render-export", "agent-tools"]
     },
     {
       "id": "colour-grade",
@@ -332,7 +336,7 @@
       "area": "Media & Render",
       "say": "Traces a shape from a frame of your footage into an editable outline and scores how closely it matches, as advice only.",
       "files": ["apps/desktop/src/bun/trace-tools.ts", "packages/core/src/trace.ts"],
-      "links": ["agent-tools", "motion-graphics", "reference-look", "frame-viewer"]
+      "links": ["agent-tools", "motion-graphics", "reference-look"]
     },
     {
       "id": "music-ducking",
