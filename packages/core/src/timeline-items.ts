@@ -126,7 +126,7 @@ const itemSourceSchema = z.discriminatedUnion("kind", [
 const itemBase = { id: z.uuid(), range: frameRangeSchema };
 
 // How a visual item mixes with the layers below; absent = normal (plain overlay).
-export const BLEND_MODES = ["normal", "screen", "add", "multiply"] as const;
+const BLEND_MODES = ["normal", "screen", "add", "multiply"] as const;
 const blendField = z.enum(BLEND_MODES).optional();
 
 const videoItemSchema = z
