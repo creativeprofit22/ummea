@@ -764,43 +764,140 @@ Plainly: assets closed most of the "missing" rows for $0.25. Footage and panels 
 for specific brand shots, so they read as the same kind of video, not the same video. The template
 moves much more but still about half as much as the reference.
 
+## Workarounds removed and template motion keyed per shot (LOOK-23)
+
+The LOOK-22 rebuilds again, on the engine after RENDER-9 to RENDER-13, with element notes. Scripts
+and renders are in git-ignored `.gg/runs/look-23/`. No engine code changed.
+
+**What was lost and recovered.** Most of `.gg/runs/look-22/` and all of `look-20/` were gone.
+`recover/recover.py` replayed only the file writes and edits from the two session logs; the measured
+inputs were re-run. The stock clips were fetched again by the same Pixabay IDs ($0). The ten draft
+images were regenerated from the same prompts, so the art differs from LOOK-22's.
+
+**Baseline** (recovered scripts, unchanged, `compare-reference.ts`): template 409 (exactly
+LOOK-22's), WEBTOON 430 (was 422), LoL 133 (was 114). The LoL gap is not explained: new art and
+engine changes both happened in between.
+
+**Workarounds removed.**
+
+| LOOK-22 workaround              | Now                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------- |
+| Rock multiplied onto white      | Transparent cutout on a video track between the white ground and the arrows     |
+| Map split in two halves         | One 1700x720 image texture                                                      |
+| Linear keys on video and images | Eased keys restored; full exports run                                           |
+| Silent copies of stock clips    | Downloaded clips with their audio (black-and-white copies keep it), items muted |
+| Overlays cut at the fade point  | `opacityPermille` fades                                                         |
+
+**Assets and spend.** `journal.budget()`: **$0.438** of $5.00 (438,101 micro-USD). Ten drafts
+($0.25) and four final-quality `generate_image` shots with a crop of a reference frame as input
+($0.043 to $0.049 each): the LoL rock and three WEBTOON panels (dragonfly fighter, profile with
+flowers, villain). Stock: the seven Pixabay videos in the LOOK-22 table. Pexels was not used (no
+key in the keychain). The crops were uploaded to kie.ai for those four calls. Brand footage, the
+crops and everything made from them stay local-only and out of git.
+
+**Template motion.** `measured.ts` dumps every `measureReference` element track per shot. The
+floating shapes (18-25 s) are driven straight from those tracks. The other still shots were keyed
+from the reference frames, the tracks and a second-by-second moving map (`motionmap.ts`,
+`persec.py`): traces, hex collapse, ring clusters, map zoom, turning words, maze and ray fold. The
+slow global push-in on the words section is gone.
+
+**Note rounds.** Two rounds per video of `compare_reference` with `elements: true` on range drafts:
+LoL 30-88 and 73-126, WEBTOON 108-338 and 338-900, template 450-1100 and 1100-1781. LoL 126-211
+could not be rendered as a range (see Gaps). The flat cards first added for WEBTOON's "missing"
+notes were removed after looking at the frames: they hid the art.
+
+**Moving frames** (pinned FFmpeg 8.1.2):
+
+| Video    | `count.ts` (cuts kept): ref / LOOK-22 / LOOK-23 | `compare-reference.ts` (cuts skipped): ref / LOOK-22 / LOOK-23 |
+| -------- | ----------------------------------------------- | -------------------------------------------------------------- |
+| LoL      | 103 / 121 / 140                                 | 95 / 114 / 133                                                 |
+| WEBTOON  | 499 / 445 / 447                                 | 479 / 422 / 424                                                |
+| Template | 750 / 418 / 530                                 | 741 / 409 / 521                                                |
+
+The template gained 112 moving frames and is still 220 short. LoL overshoots by 38 (it already did
+in the unchanged baseline). WEBTOON is level.
+
+**Export times** (`render export done in`, NVENC): LoL 46,289 ms (LOOK-22: 49,833), WEBTOON
+59,893 ms (LOOK-22: 55,262), template 228,226 ms (LOOK-22: 201,766).
+
+**Drift** (`eyes/drift.mjs` at the LOOK-13 times, WEBTOON cropped to 638 wide): "mismatch" on every
+pair.
+
+| Frame           | LOOK-22 pixels differ | LOOK-23 pixels differ | LOOK-23 DSSIM |
+| --------------- | --------------------- | --------------------- | ------------- |
+| LoL 2.1 s       | 36.08%                | 36.08%                | 16737         |
+| LoL 2.7 s       | 25.99%                | 29.07%                | 11524         |
+| LoL 4.0 s       | 40.14%                | 41.28%                | 22170         |
+| Template 21 s   | 2.11%                 | 1.05%                 | 1278          |
+| Template 26.5 s | 2.36%                 | 2.33%                 | 9635          |
+| Template 45.5 s | 2.50%                 | 1.77%                 | 1727          |
+| Template 57.5 s | 3.14%                 | 3.14%                 | 3658          |
+| WEBTOON 12.2 s  | 25.73%                | 25.88%                | 26936         |
+| WEBTOON 27.0 s  | 20.82%                | 20.91%                | 24908         |
+
+**Elements re-judged** (`compare.png` per video, viewed):
+
+| Video    | Element                | LOOK-22 | LOOK-23 | Note                                                                                 |
+| -------- | ---------------------- | ------- | ------- | ------------------------------------------------------------------------------------ |
+| LoL      | 3D rock                | partial | matched | Final-quality rock reads as the reference's; it turns in 2D only.                    |
+| LoL      | Player footage         | partial | partial | Generic plates, different people.                                                    |
+| LoL      | Ice splash             | partial | partial | Larger, but flat shards where the reference has ice chunks.                          |
+| LoL      | ESPORTS type           | partial | partial | Solid white and larger; the dark smoke behind it is lighter than the reference.      |
+| LoL      | LOL wall               | partial | partial | Fewer words, no liquid swirl.                                                        |
+| LoL      | Tunnel brackets        | partial | partial | Corner bars added; the mark still differs.                                           |
+| LoL      | End-card fire and dust | matched | partial | Side by side it is a round blue-edged burst, not the reference's orange dust cloud.  |
+| LoL      | Mark, wordmark, morph  | matched | matched | Unchanged.                                                                           |
+| WEBTOON  | Comic art              | partial | partial | Three final panels follow reference shots closely; other shots are still generic.    |
+| WEBTOON  | Composition per shot   | partial | partial | The biggest visible gap: flat colour cards cover art where the reference has panels. |
+| WEBTOON  | Titles and end type    | partial | partial | Unchanged.                                                                           |
+| WEBTOON  | Spray paint            | missing | missing | No texture.                                                                          |
+| Template | World map and arcs     | matched | matched | One image; it now zooms into the next section.                                       |
+| Template | Cube and tile          | partial | partial | Unchanged in look.                                                                   |
+| Template | Floating shapes        | partial | partial | Now follow measured paths; shapes are simpler and some differ in kind.               |
+| Template | Ring clusters          | partial | partial | Larger and placed like the reference; less turning.                                  |
+| Template | Words and lines, rays  | partial | partial | Words and lines now turn; the ray fold is a simpler shape.                           |
+| Template | Hex network            | partial | partial | Collapses before the cube; the triangle lattice is still missing.                    |
+| Template | Continuous motion      | partial | partial | 521 of 741; 21-23 s and 35 s are still much stiller than the reference.              |
+
 ## Gaps
 
-| Element                                | Kind              | What                                                                                                                                                                  | Phase                                                                                  |
-| -------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Footage, illustrations, 3D objects     | missing asset     | LOOK-22 filled them: Pixabay plates, generated rock and panels, public-domain map. Still generic, not the brand shots; tunnel and spray paint still missing           | closed by LOOK-22 (tunnel, spray paint: no phase yet)                                  |
-| Brand fonts and logos                  | missing asset     | LoL wordmark face, WEBTOON logo and rounded title face; template's wide sans now close with Archivo 900 expanded                                                      | no phase yet                                                                           |
-| Music                                  | missing asset     | No music for any reference                                                                                                                                            | no phase yet                                                                           |
-| Lottie in the rebuilds                 | missing asset     | FX-1 Lottie layers untested here: no Lottie file was supplied                                                                                                         | no phase yet                                                                           |
-| Stroked shapes and draw-on             | missing feature   | Hairline, dotted and dashed circles, polygons, arcs, rounded traces, trim-path reveal: all used in LOOK-13                                                            | closed by SHAPE-1, SHAPE-2                                                             |
-| Particles and organic effects          | missing feature   | Fire and dust sweep, ice, sparkles: particles used in LOOK-20. Lightning bolts, glass shatter and shaded smoke added as particle shapes                               | closed by FX-2 and FX-5                                                                |
-| Texture and matte on type              | missing feature   | Noise inside ESPORTS and halftone or stripes on cards used in LOOK-20; spray paint still missing                                                                      | closed by FX-3                                                                         |
-| Graphics text weight, italic, outline  | missing feature   | Used in LOOK-13: Archivo 900 expanded words, 900 italic titles, outline-only NOW and wordmark                                                                         | closed by GFX-2                                                                        |
-| Layers bleeding off-frame              | missing feature   | Used in LOOK-13: LOL wall and ESPORTS bleed past every edge                                                                                                           | closed by GFX-3                                                                        |
-| Per-layer rotation and shadow          | missing feature   | Used in LOOK-13: tilted, shadowed collage cards and logo                                                                                                              | closed by GFX-3                                                                        |
-| Shape layer rotation                   | missing feature   | Shape layers have no rotation: a tilted ellipse needs its own item turned about the frame centre                                                                      | closed by GFX-5                                                                        |
-| Shape wipes                            | missing feature   | Circle and chevron wipes as masks (LOOK-13); RGB glitch hit still static bars                                                                                         | closed by GFX-4 (glitch: no phase yet)                                                 |
-| Staggered draw-on inside one item      | missing feature   | Hexagon network, traces, maze and rings build stroke by stroke in LOOK-20                                                                                             | closed by GFX-6                                                                        |
-| 3D motion                              | missing feature   | LOOK-20: wireframe cube and rock turn in 3D; the tunnel is still flat brackets                                                                                        | closed by GFX-8                                                                        |
-| Graphics colours are literal hex       | quality shortfall | Used in LOOK-13: every script names palette roles (bg, ink, accent, accent2, surface, sub)                                                                            | closed by GFX-1                                                                        |
-| draft_look misses small accents        | quality shortfall | Pink kept on cpu; lime (a spread gradient) still missed                                                                                                               | closed by LOOK-12                                                                      |
-| Accent ranking flips on near ties      | quality shortfall | WEBTOON: cpu pink 1.3% > violet 1.1%, cuda tied at 1.2% picks violet; accent2 flips with sub-point share noise                                                        | closed by LOOK-15                                                                      |
-| draft_look grade on graphic videos     | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage                                          | no phase yet                                                                           |
-| Cut count on wipe-based edits          | quality shortfall | 12 shots (median 4.2 s), was 5; draw-ons and morphs are reported as beats, not cuts                                                                                   | closed by LOOK-11, LOOK-14                                                             |
-| Soft edges on moved or scaled graphics | quality shortfall | Cause: export motion blur (RENDER-4); LOOK-13 shows fast mask wipes as 8 stepped bands. A per-item blur switch would let crisp wipes and blurred motion share a video | closed by RENDER-4; per-item switch built in RENDER-6 (`motionBlur` on graphics items) |
-| Export time with many keyed graphics   | quality shortfall | Template 172 s (LOOK-13), 165 s (LOOK-20). Textures and particles: WEBTOON 1.6 → 124 s, LoL 9.8 → 40 s in LOOK-20                                                     | no phase yet                                                                           |
-| Graphics always above video items      | engine limit      | All graphics tracks composite over every video and image item, so a footage or image overlay can't sit between two graphics layers (LOOK-22 rock workaround)          | no phase yet                                                                           |
-| Muted clip audio breaks range drafts   | engine bug        | A clip whose audio is silent (-96 dB) fails a range draft in loudnorm/AAC (exit 234); LOOK-22 used video-only copies                                                  | fixed by RENDER-12                                                                     |
-| Long FFmpeg command on Windows         | engine bug        | Eased keys on video and image items expand to long expressions; a full draft hit ENAMETOOLONG (41k chars). Needs `-filter_complex_script`; LOOK-22 used linear keys   | fixed in RENDER-11                                                                     |
-| Image textures capped at 1024 px       | engine bug        | A full-frame image texture squashes and tiles at 1080p (tile cap 1024) while 640 drafts look right; LOOK-22 split the map into two halves                             | closed by RENDER-10                                                                    |
-| No opacity keys on video items         | missing feature   | Video and image items can't fade; LOOK-22 overlays end at the fade point instead                                                                                      | closed by RENDER-13                                                                    |
-| Range drafts drop graphics             | engine bug        | A render_draft or compare_reference range starting after frame 0 renders no graphics (LOOK-20); likely the graphics input offset against the range trim               | closed by RENDER-7                                                                     |
+| Element                                 | Kind              | What                                                                                                                                                                  | Phase                                                                                  |
+| --------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Footage, illustrations, 3D objects      | missing asset     | LOOK-22 filled them: Pixabay plates, generated rock and panels, public-domain map. Still generic, not the brand shots; tunnel and spray paint still missing           | closed by LOOK-22 (tunnel, spray paint: no phase yet)                                  |
+| Brand fonts and logos                   | missing asset     | LoL wordmark face, WEBTOON logo and rounded title face; template's wide sans now close with Archivo 900 expanded                                                      | no phase yet                                                                           |
+| Music                                   | missing asset     | No music for any reference                                                                                                                                            | no phase yet                                                                           |
+| Lottie in the rebuilds                  | missing asset     | FX-1 Lottie layers untested here: no Lottie file was supplied                                                                                                         | no phase yet                                                                           |
+| Stroked shapes and draw-on              | missing feature   | Hairline, dotted and dashed circles, polygons, arcs, rounded traces, trim-path reveal: all used in LOOK-13                                                            | closed by SHAPE-1, SHAPE-2                                                             |
+| Particles and organic effects           | missing feature   | Fire and dust sweep, ice, sparkles: particles used in LOOK-20. Lightning bolts, glass shatter and shaded smoke added as particle shapes                               | closed by FX-2 and FX-5                                                                |
+| Texture and matte on type               | missing feature   | Noise inside ESPORTS and halftone or stripes on cards used in LOOK-20; spray paint still missing                                                                      | closed by FX-3                                                                         |
+| Graphics text weight, italic, outline   | missing feature   | Used in LOOK-13: Archivo 900 expanded words, 900 italic titles, outline-only NOW and wordmark                                                                         | closed by GFX-2                                                                        |
+| Layers bleeding off-frame               | missing feature   | Used in LOOK-13: LOL wall and ESPORTS bleed past every edge                                                                                                           | closed by GFX-3                                                                        |
+| Per-layer rotation and shadow           | missing feature   | Used in LOOK-13: tilted, shadowed collage cards and logo                                                                                                              | closed by GFX-3                                                                        |
+| Shape layer rotation                    | missing feature   | Shape layers have no rotation: a tilted ellipse needs its own item turned about the frame centre                                                                      | closed by GFX-5                                                                        |
+| Shape wipes                             | missing feature   | Circle and chevron wipes as masks (LOOK-13); RGB glitch hit still static bars                                                                                         | closed by GFX-4 (glitch: no phase yet)                                                 |
+| Staggered draw-on inside one item       | missing feature   | Hexagon network, traces, maze and rings build stroke by stroke in LOOK-20                                                                                             | closed by GFX-6                                                                        |
+| 3D motion                               | missing feature   | LOOK-20: wireframe cube and rock turn in 3D; the tunnel is still flat brackets                                                                                        | closed by GFX-8                                                                        |
+| Graphics colours are literal hex        | quality shortfall | Used in LOOK-13: every script names palette roles (bg, ink, accent, accent2, surface, sub)                                                                            | closed by GFX-1                                                                        |
+| draft_look misses small accents         | quality shortfall | Pink kept on cpu; lime (a spread gradient) still missed                                                                                                               | closed by LOOK-12                                                                      |
+| Accent ranking flips on near ties       | quality shortfall | WEBTOON: cpu pink 1.3% > violet 1.1%, cuda tied at 1.2% picks violet; accent2 flips with sub-point share noise                                                        | closed by LOOK-15                                                                      |
+| draft_look grade on graphic videos      | quality shortfall | Grade hints read flat plates as a grade (tint -0.5, contrast +0.5); harmless with `gradeGraphics` off, but wrong for footage                                          | no phase yet                                                                           |
+| Cut count on wipe-based edits           | quality shortfall | 12 shots (median 4.2 s), was 5; draw-ons and morphs are reported as beats, not cuts                                                                                   | closed by LOOK-11, LOOK-14                                                             |
+| Soft edges on moved or scaled graphics  | quality shortfall | Cause: export motion blur (RENDER-4); LOOK-13 shows fast mask wipes as 8 stepped bands. A per-item blur switch would let crisp wipes and blurred motion share a video | closed by RENDER-4; per-item switch built in RENDER-6 (`motionBlur` on graphics items) |
+| Export time with many keyed graphics    | quality shortfall | Template 172 s (LOOK-13), 165 s (LOOK-20). Textures and particles: WEBTOON 1.6 → 124 s, LoL 9.8 → 40 s in LOOK-20                                                     | no phase yet                                                                           |
+| Graphics always above video items       | engine limit      | All graphics tracks composite over every video and image item, so a footage or image overlay can't sit between two graphics layers (LOOK-22 rock workaround)          | closed by RENDER-9                                                                     |
+| Range draft fails after clip audio ends | engine bug        | With muted clip audio in the project, LoL range 126-211 (and 100-200) fails in AAC (exit 234); the full export works                                                  | no phase yet                                                                           |
+| Last frames of a short clip go black    | engine bug        | LoL footage items of 6-10 frames from 25/29.97 fps stock render their last 2 frames black (LOOK-23, also in the baseline)                                             | no phase yet                                                                           |
+| Muted clip audio breaks range drafts    | engine bug        | A clip whose audio is silent (-96 dB) fails a range draft in loudnorm/AAC (exit 234); LOOK-22 used video-only copies                                                  | fixed by RENDER-12                                                                     |
+| Long FFmpeg command on Windows          | engine bug        | Eased keys on video and image items expand to long expressions; a full draft hit ENAMETOOLONG (41k chars). Needs `-filter_complex_script`; LOOK-22 used linear keys   | fixed in RENDER-11                                                                     |
+| Image textures capped at 1024 px        | engine bug        | A full-frame image texture squashes and tiles at 1080p (tile cap 1024) while 640 drafts look right; LOOK-22 split the map into two halves                             | closed by RENDER-10                                                                    |
+| No opacity keys on video items          | missing feature   | Video and image items can't fade; LOOK-22 overlays end at the fade point instead                                                                                      | closed by RENDER-13                                                                    |
+| Range drafts drop graphics              | engine bug        | A render_draft or compare_reference range starting after frame 0 renders no graphics (LOOK-20); likely the graphics input offset against the range trim               | closed by RENDER-7                                                                     |
 
 GFX-2 finding: `@napi-rs/canvas` drives Archivo's variable `wdth` axis from `fontStretch` (WIDE at
 900: 114.8 px normal, 136.7 px expanded), so no static wide instance is bundled. Setting `font`
 resets `fontStretch`, so it is set after; italic needs faces registered with descriptors.
 
-Top gaps after LOOK-22, ranked by how much closer they would get the three rebuilds:
+Top gaps after LOOK-22 (engine limits in item 2 are closed by RENDER-9 to RENDER-13), ranked by how much closer they would get the three rebuilds:
 
 1. Template motion: 418 of 750 moving frames; slow floating drift stays under the motion threshold, so the remaining gap needs the reference's faster spins and redraws per shot.
 2. Engine limits found with real assets: graphics can't sit under footage, image textures cap at 1024 px (wrong at 1080p, hidden in drafts), long FFmpeg commands on Windows, muted audio breaking range drafts, no opacity keys on video items.
