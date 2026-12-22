@@ -11,6 +11,8 @@ export type TextureTile = { width: number; height: number; data: Uint8ClampedArr
 type Rgba = [number, number, number, number];
 
 export const TEXTURE_TILE_MAX = 1024;
+// Image tiles may be larger: a full-frame 16:9 picture at 4K fits.
+export const IMAGE_TILE_MAX = 4096;
 const NOISE_TILE_MIN = 256;
 // Grain cells per tile side, so the repeat is far rarer than the grain.
 const NOISE_CELLS = 128;
@@ -25,6 +27,22 @@ const GRAIN_WEIGHT = 0.1;
 // A texture length (permille of frame height) in whole pixels, at least 1.
 export const texturePixels = (permille: number, frameHeight: number) =>
   Math.min(TEXTURE_TILE_MAX, Math.max(1, Math.round((permille * frameHeight) / 1000)));
+
+// The tile an image texture is drawn into: scalePermille of the frame high, aspect kept. Past the
+// cap both sides shrink together and the pattern is scaled back up, so it never squashes or tiles.
+export function imageTileSize(
+  scalePermille: number,
+  imageWidth: number,
+  imageHeight: number,
+  frameHeight: number,
+) {
+  const logicalHeight = Math.max(1, Math.round((scalePermille * frameHeight) / 1000));
+  const logicalWidth = Math.max(1, Math.round((imageWidth * logicalHeight) / imageHeight));
+  const fit = Math.min(1, IMAGE_TILE_MAX / Math.max(logicalWidth, logicalHeight));
+  const width = Math.max(1, Math.round(logicalWidth * fit));
+  const height = Math.max(1, Math.round(logicalHeight * fit));
+  return { width, height, scaleX: logicalWidth / width, scaleY: logicalHeight / height };
+}
 
 function parseColour(ref: string, palette: Palette): Rgba {
   const hex = captionColour(ref, palette).slice(1);

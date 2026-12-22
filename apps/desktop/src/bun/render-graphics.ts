@@ -12,6 +12,7 @@ import {
   captionLookFor,
   captionStateKey,
   drawGraphicsItems,
+  imageTileSize,
   lottieFrame,
   transformAt,
   type CaptionLook,
@@ -20,9 +21,7 @@ import {
   type MotionBlur,
   type OverlayItem,
   type ReadonlyStylePreset,
-  TEXTURE_TILE_MAX,
   type TexturePaint,
-  texturePixels,
   textureTile,
 } from "@ummea/core";
 import { DEFAULT_FONT } from "./render-fonts";
@@ -234,38 +233,40 @@ export function graphicsFrames({
     for (const [assetId, path] of Object.entries(textures))
       images.set(assetId, await loadImage(path));
     // One tile per texture per render; the pattern is made per fill, as its anchor differs.
-    const tiles = new Map<string, Canvas>();
+    // Image tiles are shared across angles, as a large one is costly to hold twice.
+    const tiles = new Map<string, { canvas: Canvas; scaleX: number; scaleY: number }>();
     const tileFor = (texture: Parameters<TexturePaint>[1]) => {
-      const key = JSON.stringify(texture);
+      const key =
+        texture.kind === "image"
+          ? `image:${texture.scalePermille}:${texture.assetId}`
+          : JSON.stringify(texture);
       let tile = tiles.get(key);
       if (tile) return tile;
       if (texture.kind === "image") {
         const image = images.get(texture.assetId);
         if (!image) throw new Error(`No texture image for asset ${texture.assetId}`);
-        const h = texturePixels(texture.scalePermille, height);
-        const w = Math.min(
-          TEXTURE_TILE_MAX,
-          Math.max(1, Math.round((image.width * h) / image.height)),
-        );
-        tile = createCanvas(w, h);
-        tile.getContext("2d").drawImage(image, 0, 0, w, h);
+        const size = imageTileSize(texture.scalePermille, image.width, image.height, height);
+        const canvas = createCanvas(size.width, size.height);
+        canvas.getContext("2d").drawImage(image, 0, 0, size.width, size.height);
+        tile = { canvas, scaleX: size.scaleX, scaleY: size.scaleY };
       } else {
         const t = textureTile(texture, height, palette);
-        tile = createCanvas(t.width, t.height);
-        const tctx = tile.getContext("2d");
+        const canvas = createCanvas(t.width, t.height);
+        const tctx = canvas.getContext("2d");
         const data = tctx.createImageData(t.width, t.height);
         data.data.set(t.data);
         tctx.putImageData(data, 0, 0);
+        tile = { canvas, scaleX: 1, scaleY: 1 };
       }
       tiles.set(key, tile);
       return tile;
     };
     const paintTexture: TexturePaint = (c, texture, origin) => {
-      const pattern = (c as SKRSContext2D).createPattern(tileFor(texture), "repeat");
+      const { canvas: tile, scaleX, scaleY } = tileFor(texture);
+      const pattern = (c as SKRSContext2D).createPattern(tile, "repeat");
       if (!pattern) throw new Error(`Texture pattern failed for ${texture.kind}`);
-      pattern.setTransform(
-        new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0),
-      );
+      const matrix = new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0);
+      pattern.setTransform(scaleX === 1 && scaleY === 1 ? matrix : matrix.scale(scaleX, scaleY));
       return pattern;
     };
     const empty = new Uint8Array(width * height * 4);

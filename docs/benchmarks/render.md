@@ -1884,3 +1884,95 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## RENDER-10: full-size image textures (2026-12-21)
+
+Image textures now tile up to 4096 px per side (was 1024), keeping their aspect. Measured on the same machine.
+
+A temporary probe drew a full-frame 1920x1080 image texture for 60 frames at 1080p, old drawing code (`before`) against new (`after`). The new tile holds the whole picture instead of a squashed 1024x1024 one:
+
+```
+bench: comparing after with before, up to 10 runs, seed 1
+**after uses 30–31% more memory than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 1,048 MB | 🔴 **30–31% more memory** |
+| image-texture-1920x1080 | 1,048 MB | 🔴 **31% more** (before 801 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 1.02 s | 1.25 s |
+| CPU time | 1.16 s | 1.34 s |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+`render-memory.json` (its timeline has no image texture), new code:
+
+```
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 267–282% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,952 MB | 🔴 **267–282% more memory** |
+| timeline-60s-1080x1920 | 2,952 MB | 🔴 **275% more** (draft 787 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 23 s | 49 s |
+| CPU time | 103 s | 203 s |
+| renderMs | 23 s | 48 s |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+The same bench with the old drawing code, to separate drift from this change:
+
+```
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 271–282% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,956 MB | 🔴 **271–282% more memory** |
+| timeline-60s-1080x1920 | 2,956 MB | 🔴 **276% more** (draft 787 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 24 s | 50 s |
+| CPU time | 106 s | 201 s |
+| renderMs | 24 s | 50 s |
+
+Stopped after 10 of 10 runs.
+5 runs re-done because the machine was busy.
+```
+
+Both are a little above the BENCH-3 baseline (export 2,936 MB, draft 782 MB; a baseline, not a target), and old and new code read alike, so this change does not raise it.

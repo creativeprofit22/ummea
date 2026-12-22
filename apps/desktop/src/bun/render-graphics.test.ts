@@ -2,6 +2,9 @@
 // must be byte-equal on seeded fixtures of keyframed items, captions, Lottie, shadows and masks.
 // The 480x270 size lives in render-graphics-large.test.ts.
 import { beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type Canvas, createCanvas, DOMMatrix, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   DEFAULT_STYLE_PRESET,
@@ -172,6 +175,91 @@ describe("texture fills", () => {
     throw new Error("no frame");
   };
   const alpha = (px: Uint8Array, x: number, y: number) => px[(y * W + x) * 4 + 3]!;
+
+  // A picture that never repeats: two ramps plus blocks of different sizes.
+  const picture = (width: number, height: number) => {
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    const across = ctx.createLinearGradient(0, 0, width, 0);
+    across.addColorStop(0, "#000000");
+    across.addColorStop(1, "#ff0000");
+    ctx.fillStyle = across;
+    ctx.fillRect(0, 0, width, height);
+    const down = ctx.createLinearGradient(0, 0, 0, height);
+    down.addColorStop(0, "#000000");
+    down.addColorStop(1, "#00ff00");
+    ctx.globalCompositeOperation = "lighter";
+    ctx.fillStyle = down;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = "#0000ff";
+    for (const [x, y, side] of [
+      [0.02, 0.1, 0.2],
+      [0.1, 0.55, 0.35],
+      [0.45, 0.2, 0.15],
+      [0.7, 0.6, 0.25],
+    ])
+      ctx.fillRect(x! * width, y! * height, side! * height, side! * height);
+    return canvas.encodeSync("png");
+  };
+
+  // The 640x360 draft against the 1920x1080 export averaged down to the draft's size.
+  const draftAgainstExport = async (png: Uint8Array) => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-texture-"));
+    try {
+      const path = join(dir, "picture.png");
+      writeFileSync(path, png);
+      const item = card([
+        {
+          kind: "rect",
+          box: full,
+          color: "#000000",
+          texture: { kind: "image", assetId: "picture", scalePermille: 1000 },
+        },
+      ]);
+      const render = async (width: number, height: number) => {
+        const source = graphicsFrames({
+          items: [item],
+          endFrame: 1,
+          width,
+          height,
+          blur: NO_MOTION_BLUR,
+          style: DEFAULT_STYLE_PRESET,
+          textures: { picture: path },
+        });
+        for await (const px of source.frames) return px.slice();
+        throw new Error("no frame");
+      };
+      const small = await render(640, 360);
+      const large = await render(1920, 1080);
+      let sum = 0;
+      let far = 0;
+      for (let y = 0; y < 360; y++)
+        for (let x = 0; x < 640; x++)
+          for (let c = 0; c < 4; c++) {
+            let block = 0;
+            for (let dy = 0; dy < 3; dy++)
+              for (let dx = 0; dx < 3; dx++)
+                block += large[((y * 3 + dy) * 1920 + x * 3 + dx) * 4 + c]!;
+            const diff = Math.abs(small[(y * 640 + x) * 4 + c]! - block / 9);
+            sum += diff;
+            if (diff > 24) far++;
+          }
+      const values = 640 * 360 * 4;
+      return { mean: sum / values, far: far / values };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  for (const [name, width, height] of [
+    ["a full-frame image", 1920, 1080],
+    ["an image wider than the tile cap at 1080p", 4800, 600],
+  ] as const)
+    test(`${name} sits the same in a 640 draft and a 1080p export`, async () => {
+      const { mean, far } = await draftAgainstExport(picture(width, height));
+      expect(mean).toBeLessThan(2);
+      expect(far).toBeLessThan(0.01);
+    });
 
   test("halftone dots sit one spacing apart from the layer box origin", async () => {
     const px = await still([

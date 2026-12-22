@@ -1,11 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
-import { textureTile } from "./texture";
+import { imageTileSize, textureTile } from "./texture";
 
 const palette = DEFAULT_STYLE_PRESET.colour.palette;
 const px = (tile: { width: number; data: Uint8ClampedArray }, x: number, y: number) => [
   ...tile.data.subarray((y * tile.width + x) * 4, (y * tile.width + x) * 4 + 4),
 ];
+
+describe("imageTileSize", () => {
+  test("a full-frame 16:9 image at 1080p keeps its size", () => {
+    expect(imageTileSize(1000, 1920, 1080, 1080)).toEqual({
+      width: 1920,
+      height: 1080,
+      scaleX: 1,
+      scaleY: 1,
+    });
+  });
+
+  test("past the cap both sides shrink together and scale back to the logical size", () => {
+    for (const [w, h, frame] of [
+      [8000, 1000, 2160],
+      [100, 200, 4320],
+    ]) {
+      const tile = imageTileSize(1000, w!, h!, frame!);
+      expect(Math.max(tile.width, tile.height)).toBe(4096);
+      expect(tile.width / tile.height).toBeCloseTo(w! / h!, 1);
+      expect(tile.width * tile.scaleX).toBeCloseTo(Math.round((w! * frame!) / h!), 6);
+      expect(tile.height * tile.scaleY).toBeCloseTo(frame!, 6);
+    }
+  });
+});
 
 describe("textureTile", () => {
   test("a halftone tile is one dot spacing with ink at the centre and paper at the corner", () => {
