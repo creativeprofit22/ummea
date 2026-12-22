@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, type Progress } from "@ummea/core";
@@ -15,6 +15,7 @@ import {
   probeMedia,
   resetEncoderChoice,
   runFfmpeg,
+  shortenInputs,
   withThreadCap,
 } from "./ffmpeg";
 import * as ffmpeg from "./ffmpeg";
@@ -408,5 +409,41 @@ test("a long filter graph goes through a script file that is removed after the r
     expect(existsSync(scriptPath())).toBe(false);
   } finally {
     spawn.mockRestore();
+  }
+});
+
+test("input paths shorten to their common folder; outputs stay put", () => {
+  const argv = (a: string, b: string) => [
+    "-i",
+    a,
+    "-i",
+    b,
+    "-f",
+    "lavfi",
+    "-i",
+    "anullsrc",
+    "-y",
+    "C:\\out\\o.mp4",
+  ];
+  const short = shortenInputs(argv("C:\\media\\a\\1.mp4", "c:/Media/b/2.mp4"));
+  expect(short.cwd).toBe("C:\\media\\");
+  expect(short.args).toEqual(argv("a\\1.mp4", "b\\2.mp4"));
+  expect(shortenInputs(argv("C:\\a.mp4", "D:\\b.mp4")).cwd).toBeUndefined();
+});
+
+test.if(process.platform === "win32")("inputs past the command line limit still run", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ummea-argv-"));
+  try {
+    // A long folder name, so few inputs reach the limit.
+    const folder = join(root, "f".repeat(180));
+    mkdirSync(folder);
+    const image = join(folder, "i.ppm");
+    writeFileSync(image, `P6 2 2 255 ${"a".repeat(12)}`);
+    const inputs = Array.from({ length: 140 }, () => ["-i", image]).flat();
+    const out = join(root, "o.ppm");
+    await runFfmpeg(tools.ffmpeg, [...inputs, "-frames:v", "1", "-y", out], { label: "long argv" });
+    expect(existsSync(out)).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -1,7 +1,7 @@
 // Runs FFmpeg/ffprobe with argument arrays only (never a shell), plus encoder choice per launch.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import {
   DEFAULT_BUILD,
   encoderArgs,
@@ -119,6 +119,38 @@ async function feed(
   return failure;
 }
 
+// CreateProcess takes 32,767 characters; the margin covers quoting.
+const WINDOWS_COMMAND_CHARS = 32_000;
+const commandLength = (argv: string[]) => argv.reduce((sum, arg) => sum + arg.length + 3, 0);
+
+// The folder holding every path, or null (different drives, or a network share).
+function commonFolder(paths: string[]): string | null {
+  const [first, ...rest] = paths.map((p) => win32.dirname(win32.normalize(p)).split("\\"));
+  if (!first?.[0]) return null;
+  let length = first.length;
+  for (const parts of rest) {
+    let same = 0;
+    while (same < length && parts[same]?.toLowerCase() === first[same]!.toLowerCase()) same++;
+    length = same;
+  }
+  const parts = first.slice(0, length).filter(Boolean);
+  return parts.length ? `${parts.join("\\")}\\` : null;
+}
+
+// Windows paths after -i made relative to their common folder, to spawn there. FFmpeg reads the
+// same files, so the output is unchanged; this only raises the limit.
+export function shortenInputs(args: string[]): { args: string[]; cwd?: string } {
+  const isInput = (i: number) => args[i - 1] === "-i" && /^[a-z]:[\\/]/i.test(args[i]!);
+  const cwd = commonFolder(args.filter((_, i) => isInput(i)));
+  if (!cwd) return { args };
+  const short = args.map((arg, i) => {
+    if (isInput(i)) return win32.relative(cwd, arg);
+    // Outputs must not move with the working folder.
+    return args[i - 1] === "-y" ? win32.resolve(arg) : arg;
+  });
+  return { args: short, cwd };
+}
+
 // One timed log line per run; rejects with FfmpegError on failure or abort.
 async function run(exe: string, args: string[], options: RunOptions): Promise<string> {
   const { label, signal, onProgress, log, input, stallMs } = options;
@@ -128,11 +160,26 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
     log?.(`${tag} cancelled after 0 ms`);
     throw new FfmpegError("cancelled", `${tag} cancelled`);
   }
-  const proc = Bun.spawn([exe, ...args], {
-    stdin: input ? "pipe" : "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const spawn = () => {
+    const short =
+      process.platform === "win32" && commandLength([exe, ...args]) > WINDOWS_COMMAND_CHARS
+        ? shortenInputs(args)
+        : { args };
+    try {
+      return Bun.spawn([exe, ...short.args], {
+        ...(short.cwd ? { cwd: short.cwd } : {}),
+        stdin: input ? "pipe" : "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENAMETOOLONG") throw error;
+      const reason = "too many clips for one render: the command is over Windows' length limit";
+      log?.(`${tag} failed: ${reason}`);
+      throw new FfmpegError("failed", `${tag} failed: ${reason}`, "", "input");
+    }
+  };
+  const proc = spawn();
   if (options.belowNormal) {
     try {
       os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
