@@ -1,0 +1,45 @@
+{
+  "candidates": [
+    {
+      "name": "tools-a",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/agent-bench.ts --detail=tools-a"
+      ],
+      "version": {
+        "command": "bash",
+        "args": [
+          "-c",
+          "bun scripts/agent-bench.ts --check-sign-in"
+        ],
+        "contains": "signed in"
+      }
+    },
+    {
+      "name": "tools-only",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/agent-bench.ts --detail=tools-only"
+      ],
+      "version": {
+        "command": "bash",
+        "args": [
+          "-c",
+          "bun scripts/agent-bench.ts --check-sign-in"
+        ],
+        "contains": "signed in"
+      }
+    }
+  ],
+  "items": [
+    "planted-shot-8"
+  ],
+  "metric": "costMicroUsd",
+  "direction": "lower",
+  "maxRuns": 10,
+  "aaRepeats": 0,
+  "onFailure": "count",
+  "seed": 1
+}

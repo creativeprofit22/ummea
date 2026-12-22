@@ -5,9 +5,20 @@
 // `--check-sign-in` only reports whether Claude Code is signed in (free). Optional first argument:
 // another checkout's root to load the agent from (the bench's base); if its exports differ from the
 // shapes below, that candidate fails to start.
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+// `--detail=<name>` runs the BENCH-6 task instead: list the planted differences between a fixed
+// project and its reference (.gg/runs/bench-6/), editing nothing; answers are kept under <name>.
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseAnswer, readTruth, RUN_DIR, score } from "./detail-score";
 
 // Loaded by path so a base checkout can be run; scripts/ doesn't typecheck desktop code.
 type Usage = {
@@ -21,6 +32,7 @@ type RunResult = {
   ok: boolean;
   stop: string;
   error?: string;
+  text: string;
   turns: number;
   usage: Usage;
   costMicroUsd: number;
@@ -47,6 +59,7 @@ type Project = {
 type Snapshot = { project: Project; revision: number };
 type Journal = {
   load(projectId: string): Snapshot;
+  createProject(project: unknown, folder: string): Snapshot;
   budget: unknown;
   charge: unknown;
   close(): void;
@@ -61,6 +74,7 @@ type ClaudeCode = {
 const ROOT = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
 const checkOnly = args.includes("--check-sign-in");
+const detail = args.find((a) => a.startsWith("--detail="))?.slice("--detail=".length);
 const root = resolve(args.find((a) => !a.startsWith("--")) ?? ROOT);
 const load = <T>(path: string) => import(join(root, path)) as Promise<T>;
 const log = (line: string) => console.error(line);
@@ -85,6 +99,9 @@ function claudeDir(): string {
 
 const BRIEF =
   'Put clip-a then clip-b back to back on the timeline, lay music.wav under the whole edit, add the title "Bench Day" over the first 2 seconds, then render a draft.';
+
+const detailBrief = (reference: string) =>
+  `Compare the draft with the reference video at ${reference}, using compare_reference with elements: true. List every element-level difference you find. Do not edit the project. Answer with one line per difference, exactly: MISS: <seconds> | <x%>,<y%> | <missing|rotation|late|easing|travel|other> where x% and y% are the shape's position in the frame. If there are none, answer: MISS: none`;
 
 const { createClaudeCode } = await load<{
   createClaudeCode(options: { userDataDir: string }): Promise<ClaudeCode>;
@@ -219,10 +236,28 @@ function check(snapshot: Snapshot, appDataDir: string, projectId: string, result
   return failures;
 }
 
+function checkDetail(snapshot: Snapshot, result: RunResult, compared: boolean, name: string) {
+  const failures: string[] = [];
+  if (!result.ok) failures.push(`run did not finish: ${result.stop} ${result.error ?? ""}`.trim());
+  if (snapshot.revision !== 0) failures.push("the project was edited");
+  if (!compared) failures.push("compare_reference was never called with elements");
+  const answer = result.text ?? "";
+  const dir = join(RUN_DIR, "answers", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.txt`), answer);
+  const claims = parseAnswer(answer);
+  if (claims === null) failures.push("no readable answer");
+  const { found, falseNotes } = score(claims ?? [], readTruth());
+  console.log(answer);
+  console.log(`BENCH foundPlanted=${found.length}`);
+  console.log(`BENCH falseNotes=${falseNotes}`);
+  return failures;
+}
+
 let ffmpeg: { ffmpeg: string; ffprobe: string };
 try {
   ffmpeg = await toolsFor(DEFAULT_BUILD, toolsDir);
-  await fixtures(ffmpeg.ffmpeg);
+  if (!detail) await fixtures(ffmpeg.ffmpeg);
 } catch (error) {
   log(`FFmpeg setup failed: ${errorText(error)} (run bun scripts/bootstrap-ffmpeg.ts)`);
   process.exit(2);
@@ -240,11 +275,21 @@ async function main(): Promise<number> {
       probe: (path: string) => probeMedia(ffmpeg.ffprobe, path, { log }),
       log,
     });
-    const { project, folder } = projects.create("Agent bench");
-    const imported = await projects.import(project.id, [files.a, files.b, files.music]);
-    if (imported.failed.length > 0) {
-      log(`fixture import failed: ${JSON.stringify(imported.failed)}`);
-      return 2;
+    let project: Project;
+    let folder: string;
+    if (detail) {
+      folder = join(work, "projects", "detail");
+      mkdirSync(folder, { recursive: true });
+      copyFileSync(join(RUN_DIR, "reference.mp4"), join(folder, "reference.mp4"));
+      const planted = JSON.parse(readFileSync(join(RUN_DIR, "planted.json"), "utf8"));
+      project = journal.createProject(planted, folder).project;
+    } else {
+      ({ project, folder } = projects.create("Agent bench"));
+      const imported = await projects.import(project.id, [files.a, files.b, files.music]);
+      if (imported.failed.length > 0) {
+        log(`fixture import failed: ${JSON.stringify(imported.failed)}`);
+        return 2;
+      }
     }
     // createRunManager.start's own setup; the bench runs the transport itself to keep token usage.
     const { tools, policy } = buildRunSetup({
@@ -260,14 +305,29 @@ async function main(): Promise<number> {
       folder,
       log,
     });
+    let compared = false;
+    type Tool = { name: string; execute(input: { elements?: boolean }, ctx: unknown): unknown };
+    const watched = (tools as Tool[]).map((tool) =>
+      detail && tool.name === "compare_reference"
+        ? {
+            ...tool,
+            execute: (input: { elements?: boolean }, ctx: unknown) => {
+              if (input.elements) compared = true;
+              return tool.execute(input, ctx);
+            },
+          }
+        : tool,
+    );
     const transport = createAgentTransport({ claudeCode: claude, log });
     const result = await transport.run({
       system: VIDEO_AGENT_PROMPT,
-      prompt: BRIEF,
-      tools,
+      prompt: detail ? detailBrief(join(folder, "reference.mp4")) : BRIEF,
+      tools: watched,
       policy,
     });
-    const failures = check(journal.load(project.id), appDataDir, project.id, result);
+    const failures = detail
+      ? checkDetail(journal.load(project.id), result, compared, detail)
+      : check(journal.load(project.id), appDataDir, project.id, result);
     for (const failure of failures) log(`check failed: ${failure}`);
     const { usage } = result;
     console.log(`BENCH inputTokens=${usage.input}`);

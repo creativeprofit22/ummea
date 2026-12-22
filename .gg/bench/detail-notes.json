@@ -1,0 +1,27 @@
+{
+  "candidates": [
+    {
+      "name": "tools-a",
+      "command": "bun",
+      "args": [
+        "scripts/detail-notes-bench.ts"
+      ]
+    },
+    {
+      "name": "tools-only",
+      "command": "bun",
+      "args": [
+        "scripts/detail-notes-bench.ts"
+      ]
+    }
+  ],
+  "items": [
+    "planted-shot-8"
+  ],
+  "metric": "compareMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "aaRepeats": 0,
+  "onFailure": "count",
+  "seed": 1
+}
