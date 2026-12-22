@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, type Progress } from "@ummea/core";
@@ -10,6 +10,7 @@ import {
   encoderSettings,
   failureReason,
   ffmpegArgs,
+  FILTER_SCRIPT_CHARS,
   loadSettings,
   probeMedia,
   resetEncoderChoice,
@@ -383,4 +384,29 @@ describe("thread cap", () => {
       withThreadCap(plain, 2),
     );
   });
+});
+
+test("a long filter graph goes through a script file that is removed after the run", async () => {
+  const spawn = spyOn(Bun, "spawn");
+  const input = ["-f", "lavfi", "-i", "color=s=16x16:d=0.1"];
+  const output = ["-map", "[v]", "-f", "null", "-"];
+  const go = (graph: string) =>
+    runFfmpeg(tools.ffmpeg, [...input, "-filter_complex", graph, ...output], { label: "script" });
+  const argv = () => spawn.mock.calls.at(-1)![0] as unknown as string[];
+  const scriptPath = () => argv()[argv().indexOf("-filter_complex_script") + 1]!;
+  const pad = " ".repeat(FILTER_SCRIPT_CHARS);
+  try {
+    await go("[0:v]null[v]");
+    expect(argv()).toContain("-filter_complex");
+    expect(argv()).not.toContain("-filter_complex_script");
+
+    await go(`[0:v]null${pad}[v]`);
+    expect(argv()).not.toContain("-filter_complex");
+    expect(existsSync(scriptPath())).toBe(false);
+
+    await expect(go(`[0:v]bogus_filter${pad}[v]`)).rejects.toThrow(/bogus_filter/);
+    expect(existsSync(scriptPath())).toBe(false);
+  } finally {
+    spawn.mockRestore();
+  }
 });

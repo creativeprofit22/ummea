@@ -1232,3 +1232,58 @@ test("an image between two graphics tracks is covered by the top graphics only",
     near(middle, [128, 128, 128]);
   }
 }, 30_000);
+
+test("eased keys past the Windows command line limit still render a draft", async () => {
+  const keyframes: Keyframe[] = Array.from({ length: 16 }, (_, i) =>
+    (["positionXPermille", "scaleXPermille", "scaleYPermille"] as const).map((property) => ({
+      property,
+      frame: i * 2,
+      value: (property === "positionXPermille" ? 0 : 1_000) + (i % 2) * 100,
+      easing: "easeInOut",
+    })),
+  ).flat();
+  const GREY = id(4);
+  const tracks: Track[] = Array.from({ length: 6 }, (_, i) => ({
+    id: id(200 + i),
+    kind: "video",
+    items: [
+      i % 2
+        ? {
+            id: id(210 + i),
+            kind: "image",
+            range: range(0, 30),
+            assetId: GREY,
+            transform,
+            keyframes,
+          }
+        : {
+            id: id(210 + i),
+            kind: "video",
+            range: range(0, 30),
+            source: { kind: "asset", assetId: BOX },
+            sourceIn: t(0),
+            transform,
+            gainMilliDecibels: 0,
+            keyframes,
+          },
+    ],
+  }));
+  const p = boxProject(tracks);
+  p.assets.push({ id: GREY, name: "grey", path: join(fxDir, "grey.png"), media: "image" });
+  const run = spyOn(ffmpeg, "runFfmpeg");
+  const spawn = spyOn(Bun, "spawn");
+  try {
+    const out = join(fxDir, "long-graph.mp4");
+    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+    const args = run.mock.calls.at(-1)![1];
+    expect(args[args.indexOf("-filter_complex") + 1]!.length).toBeGreaterThan(32_767);
+    expect(spawn.mock.calls.some(([argv]) => String(argv).includes("-filter_complex_script"))).toBe(
+      true,
+    );
+    const info = await probeMedia(tools.ffprobe, out);
+    expect(info.video).toMatchObject({ width: 160, height: 90 });
+  } finally {
+    run.mockRestore();
+    spawn.mockRestore();
+  }
+}, 30_000);

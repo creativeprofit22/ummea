@@ -1,6 +1,7 @@
 // Runs FFmpeg/ffprobe with argument arrays only (never a shell), plus encoder choice per launch.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
+import { join } from "node:path";
 import {
   DEFAULT_BUILD,
   encoderArgs,
@@ -239,11 +240,23 @@ export function ffmpegArgs(
   return /^[1-9]\d*$/.test(threads) ? withThreadCap(full, Number(threads)) : full;
 }
 
-export function runFfmpeg(exe: string, args: string[], options: RunOptions): Promise<void> {
-  return run(exe, ffmpegArgs(args, options.logLevel ?? "error"), {
-    ...options,
-    onProgress: options.onProgress ?? (() => {}),
-  }).then(() => {});
+// Windows caps a command line at 32,767 characters; the rest of it (many -i paths) needs room too.
+export const FILTER_SCRIPT_CHARS = 8_000;
+
+export async function runFfmpeg(exe: string, args: string[], options: RunOptions): Promise<void> {
+  const argv = ffmpegArgs(args, options.logLevel ?? "error");
+  const at = argv.indexOf("-filter_complex") + 1;
+  let script: string | undefined;
+  try {
+    if (at && argv[at]!.length > FILTER_SCRIPT_CHARS) {
+      script = join(os.tmpdir(), `ummea-graph-${crypto.randomUUID()}.txt`);
+      writeFileSync(script, argv[at]!);
+      argv.splice(at - 1, 2, "-filter_complex_script", script);
+    }
+    await run(exe, argv, { ...options, onProgress: options.onProgress ?? (() => {}) });
+  } finally {
+    if (script) rmSync(script, { force: true });
+  }
 }
 
 export async function probeMedia(
