@@ -1103,6 +1103,24 @@ describe("flat-colour elements", () => {
     expect([el!.fromS, el!.toS]).toEqual([0, 1.933]);
   });
 
+  test("an overshoot followed by a slow drift still reads back-out", () => {
+    const backOut = (u: number) => 1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2;
+    // Moves right over 10 frames, then drifts on for 30, as a ring that springs back and floats.
+    const slideThenDrift = (ease: (u: number) => number) =>
+      run(
+        Array.from({ length: 40 }, (_, f) => {
+          const x = 40 + 200 * ease(Math.min(1, f / 10)) + 3 * Math.max(0, f - 10);
+          return square(Math.round(x));
+        }),
+      )[0]!.elements[0]!.easing;
+    expect(slideThenDrift(backOut)).toBe("back-out");
+    expect(slideThenDrift((u) => 1 - (1 - u) ** 2)).not.toBe("back-out");
+    // A box thrown off for one frame is not a spring-back.
+    const spiked = slide();
+    spiked[12] = square(200);
+    expect(run(spiked)[0]!.elements[0]!.easing).not.toBe("back-out");
+  });
+
   test("a ring of dots scaling up is one element with a growing box", () => {
     const frames = Array.from({ length: 20 }, (_, f) => {
       const r = 30 + 2.5 * f;

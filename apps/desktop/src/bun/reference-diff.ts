@@ -7,7 +7,8 @@ import type { Runner } from "./analyse";
 import { runFfmpeg, type Log } from "./ffmpeg";
 import type { Box, Element, Motion, ShotElements } from "./reference-elements";
 
-// Only each shot's biggest reference shapes are reported; matching reads every draft track.
+// Only each shot's biggest reference shapes are fully reported (smaller ones only for lost motion);
+// matching reads every draft track.
 const PER_SHOT = 8;
 const MAX_CHARS = 2500;
 // A match: peaks no further apart than this (permille of the frame), box areas within this factor.
@@ -155,8 +156,18 @@ function change(m: Motion): number {
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
+// A small shape's track is too rough for timing or existence; only motion ours lacks is worth a note.
+const LOST = /^(rotates|moves) in the reference|^travels |^easing: reference (overshoot|bounce)/;
+const lostMotion = (r: Element, d: Element, options: Options) =>
+  differences(r, d, options, true).filter((note) => LOST.test(note));
+
 // What differs between a matched pair, worst kind first.
-function differences(r: Element, d: Element, { fps, rate, window }: Options): string[] {
+function differences(
+  r: Element,
+  d: Element,
+  { fps, rate, window }: Options,
+  lostOnly = false,
+): string[] {
   const out: string[] = [];
   const grid = isGrid(r);
   if (grid && !sameGrid(r, d)) return ["differs, check frames"];
@@ -194,7 +205,7 @@ function differences(r: Element, d: Element, { fps, rate, window }: Options): st
   for (const { m, o } of steady) {
     const [want, got] = [change(m), change(o)];
     if (m.channel === "rotation" || !long(m, rate) || !long(o, rate)) continue;
-    if (Math.abs(want - got) < RANGE_PERMILLE) continue;
+    if (Math.abs(want - got) < RANGE_PERMILLE || (lostOnly && want < got)) continue;
     if (Math.max(want, got) < RANGE_RATIO * Math.min(want, got)) continue;
     const what = m.channel === "position" ? "travels" : "scales by";
     out.push(
@@ -221,18 +232,38 @@ export function diffElements(
   const noted: NotedShape[] = [];
   let dropped = 0;
   let chars = 0;
+  const add = (r: Element, d: Element | undefined, found: string[], shot: { count: number }) => {
+    if (!found.length) return;
+    const line = `${Math.max(r.fromS, startS).toFixed(1)} s: ${describe(r)}: ${found.join("; ")}`;
+    if (shot.count >= PER_SHOT || chars + line.length > MAX_CHARS) {
+      dropped++;
+      return;
+    }
+    shot.count++;
+    chars += line.length + 1;
+    lines.push(line);
+    noted.push({ ref: r, ...(d && { draft: d }) });
+  };
+  // Small shapes wait for every shot's big ones, so they only take leftover room and strips.
+  const later: (() => void)[] = [];
   for (const shot of reference) {
-    const refs = shot.elements
-      .filter((e) => {
-        // The draft only tracks a shape seen 3 times, so the range must hold that many samples of it.
-        const held = Math.min(e.toS, endS - 1 / options.rate) - Math.max(e.fromS, startS);
-        return held >= 1.5 / options.rate && !sliver(e);
-      })
-      .slice(0, PER_SHOT);
+    const seen = shot.elements.filter((e) => {
+      // The draft only tracks a shape seen 3 times, so the range must hold that many samples of it.
+      const held = Math.min(e.toS, endS - 1 / options.rate) - Math.max(e.fromS, startS);
+      return held >= 1.5 / options.rate && !sliver(e);
+    });
+    const refs = seen.slice(0, PER_SHOT);
     const drafts = draft.find((s) => s.shot === shot.shot)?.elements ?? [];
     const pairs = match(refs, drafts);
-    let count = 0;
-    for (const r of [...refs].sort((a, b) => a.fromS - b.fromS)) {
+    // Smaller shapes, thin outlines among them, are matched against what the big ones left over.
+    const used = new Set(pairs.values());
+    const small = match(
+      seen.slice(PER_SHOT),
+      drafts.filter((d) => !used.has(d)),
+    );
+    const byStart = (a: Element, b: Element) => a.fromS - b.fromS;
+    const taken = { count: 0 };
+    for (const r of [...refs].sort(byStart)) {
       const d = pairs.get(r);
       let found: string[];
       if (d) found = differences(r, d, options);
@@ -243,18 +274,14 @@ export function diffElements(
       )
         found = ["differs, check frames"];
       else found = ["missing from the draft"];
-      if (!found.length) continue;
-      const line = `${Math.max(r.fromS, startS).toFixed(1)} s: ${describe(r)}: ${found.join("; ")}`;
-      if (count >= PER_SHOT || chars + line.length > MAX_CHARS) {
-        dropped++;
-        continue;
-      }
-      count++;
-      chars += line.length + 1;
-      lines.push(line);
-      noted.push({ ref: r, ...(d && { draft: d }) });
+      add(r, d, found, taken);
+    }
+    for (const r of [...small.keys()].sort(byStart)) {
+      const d = small.get(r)!;
+      later.push(() => add(r, d, lostMotion(r, d, options), taken));
     }
   }
+  for (const note of later) note();
   if (dropped) lines.push(`+${dropped} more; pass a narrower range`);
   return { text: lines.join("\n"), noted };
 }

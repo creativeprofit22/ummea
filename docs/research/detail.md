@@ -145,6 +145,28 @@ Still weak: busy line art mostly reads "differs, check frames" or "missing", and
 with soft edges can report anti-alias fringes as thin shapes. Cost:
 [benchmarks/detail.md](../benchmarks/detail.md).
 
+## DETAIL-3 result (2026-12-22)
+
+Both missed notes were dumped for reference and draft (BENCH-6 fixture, 480x270 at 15 fps; ranks are
+0-based by size). Thin outlines were tracked on both sides, so thinness was not the cause.
+
+- **Spin** (navy triangle): reference tracks ranked 9 (3.13-6.33 s) and 10 (0.27-1.8 s), draft track
+  ranked 8 (0.27-6.4 s, holding at x 106, y 220). Only the biggest 8 reference shapes were compared.
+- **Overshoot** (dotted cyan ellipse): reference track ranked 12 (2.73-6.33 s), so never compared. It
+  also read `ease-out`: centre y went 57, 38, back to 48 px, then drifted to 22 px, and one curve over
+  the whole span hid the spring-back. It was not read as a dot grid (no dot count).
+- The draft splits the same ring into two tracks at 3.6 s (2.67-3.6 `linear`, 3.6-6.33 `ease-out`).
+  Only the later one is close enough to match, so the note says "ours eased", not "ours linear".
+
+Fixes: smaller shapes are matched against draft tracks the big ones left over, and noted only for lost
+rotation, travel, overshoot or bounce. A position track that passes a point and returns at least 15
+permille, at a steady box size, reads `back-out`. The size check stops a shape that gains and loses
+parts reading as a spring-back (it added one false note without it).
+
+`detail-notes-bench.ts`: 2 of 4 found before, 4 of 4 after; 2 false notes both times; same bytes on
+a second run. The clean project against the reference gives 2 element notes (`starts moving 8 frames
+early`, `easing: reference linear, ours eased`), the same before and after: left for DETAIL-4.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame

@@ -83,3 +83,47 @@ describe("element diff", () => {
     expect(note(1.9, 2)).toBe("");
   });
 });
+
+describe("small shapes", () => {
+  // Eight big squares fill the per-shot list; a ninth, small one slides or holds, and a tenth comes and goes.
+  function crowded(slides: boolean, extra: boolean) {
+    const tracker = createElementTracker({
+      width: W,
+      height: H,
+      rate: RATE,
+      durationS: 2,
+      cutsS: [],
+      colours: COLOURS,
+    });
+    const frame = new Uint8Array(W * H * 3);
+    const square = (x0: number, y0: number, side: number, colour: readonly number[]) => {
+      for (let y = y0; y < y0 + side; y++)
+        for (let x = x0; x < x0 + side; x++) frame.set(colour, (y * W + x) * 3);
+    };
+    for (let f = 0; f < 2 * RATE; f++) {
+      for (let p = 0; p < frame.length; p += 3) frame.set(GROUND, p);
+      for (let i = 0; i < 8; i++) square(10 + 75 * (i % 4), 10 + 55 * Math.floor(i / 4), 30, RED);
+      square(60 + (slides ? 4 * Math.min(f, 20) : 0), 140, 14, CYAN);
+      if (extra) square(250, 140, 14, CYAN);
+      tracker.push(frame);
+    }
+    return tracker.finish();
+  }
+
+  test("a ninth shape that lost its travel is noted, and a missing small one is not", () => {
+    const { text } = diffElements(crowded(true, true), crowded(false, false), options);
+    expect(text).toBe(
+      "0.0 s: #04b4d6 4x8% shape at 21,82%: moves in the reference, ours holds its place",
+    );
+    expect(diffElements(crowded(false, false), crowded(true, false), options).text).toBe("");
+  });
+
+  test("a later shot's big shapes are listed before an earlier shot's small one", () => {
+    const [first] = crowded(true, false);
+    const [held] = crowded(false, false);
+    const reference = [first!, { ...first!, shot: 1 }];
+    const lines = diffElements(reference, [held!], options).text.split("\n");
+    expect(lines[0]).toContain("missing from the draft");
+    expect(lines.findIndex((l) => l.includes("holds its place"))).toBe(8);
+  });
+});

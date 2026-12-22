@@ -43,6 +43,11 @@ const PER_SHOT = 8;
 // Smallest change that counts as motion, per channel: permille, permille, degrees, opacity.
 const THRESHOLD = { position: 3, size: 4, rotation: 5, opacity: 0.08 } as const;
 const MAX_KEYS = 5;
+// A spring-back returns at least this far (permille); a box jumping for one or two frames is taken out first.
+const SPRING_BACK = 15;
+const SPRING_WINDOW = 5;
+// A box that changes size by more than this on the way back has gained or lost parts instead.
+const SPRING_SIZE = 1.25;
 // Box change (permille) that counts as moving.
 const MOVE_PERMILLE = 2;
 
@@ -623,6 +628,8 @@ export function createElementTracker(options: {
     channel: Motion["channel"],
     series: { f: number; v: number[] }[],
     places: number,
+    // Box sizes beside a position series.
+    sizes?: number[][],
   ): Motion | undefined {
     const limit = THRESHOLD[channel];
     const differs = (a: number[], b: number[], by: number = limit) =>
@@ -644,21 +651,61 @@ export function createElementTracker(options: {
     const dur = to.f - from.f;
     const value = (v: number[]) =>
       v.length === 1 ? round(v[0]!, places) : ([v[0]!, v[1]!].map((n) => round(n, places)) as Box2);
+    let easing: Easing =
+      length <= limit * limit || dur === 0
+        ? "linear"
+        : fitEasing(
+            span.map((x) => x.v.reduce((n, v, i) => n + (v - from.v[i]!) * step[i]!, 0) / length),
+            span.map((x) => (x.f - from.f) / dur),
+          );
+    // A slow drift after the move hides its overshoot from the one-curve fit.
+    if (
+      sizes &&
+      easing !== "bounce" &&
+      springsBack(
+        span.map((x) => x.v),
+        sizes.slice(a, b + 1),
+      )
+    )
+      easing = "back-out";
     return {
       channel,
       fromS: time(from.f),
       toS: time(to.f),
       from: value(from.v),
       to: value(to.v),
-      // Out and back ends where it began: there is no progress to fit.
-      easing:
-        length <= limit * limit || dur === 0
-          ? "linear"
-          : fitEasing(
-              span.map((x) => x.v.reduce((n, v, i) => n + (v - from.v[i]!) * step[i]!, 0) / length),
-              span.map((x) => (x.f - from.f) / dur),
-            ),
+      // Out and back ends where it began: there is no progress to fit, so it reads linear.
+      easing,
     };
+  }
+
+  // Whether the centre passes a point on its way, then comes back and stays short of it for a while.
+  function springsBack(path: number[][], sizes: number[][]): boolean {
+    const first = path[0]!;
+    const way = path.at(-1)!.map((v, i) => v - first[i]!);
+    const length = Math.hypot(...way);
+    if (length <= THRESHOLD.position) return false;
+    const along = path.map((v) => v.reduce((n, x, i) => n + (x - first[i]!) * way[i]!, 0) / length);
+    const half = SPRING_WINDOW >> 1;
+    const median = (values: number[]) =>
+      values.map((_, i) => {
+        const near = values.slice(Math.max(0, i - half), i + half + 1).sort((a, b) => a - b);
+        return near[near.length >> 1]!;
+      });
+    const smooth = median(along);
+    const [wide, high] = [0, 1].map((k) => median(sizes.map((v) => v[k]!)));
+    const holds = (side: number[], i: number, j: number) =>
+      Math.max(side[i]!, side[j]!) <= SPRING_SIZE * Math.min(side[i]!, side[j]!);
+    let top = 0;
+    for (let i = 1; i < smooth.length; i++) {
+      const peak = smooth[top]!;
+      const v = smooth[i]!;
+      if (v > peak) top = i;
+      // It must have gone somewhere first, and still be past its start after returning.
+      else if (peak - v >= SPRING_BACK && v > THRESHOLD.position)
+        if (holds(wide!, top, i) && holds(high!, top, i)) return true;
+    }
+    return false;
   }
 
   function element(tr: Track): Element {
@@ -700,6 +747,7 @@ export function createElementTracker(options: {
           v: [(boxes[i]![0] + boxes[i]![2]) / 2, (boxes[i]![1] + boxes[i]![3]) / 2],
         })),
         0,
+        boxes.map((b) => [b[2] - b[0], b[3] - b[1]]),
       ),
       motion(
         "size",
