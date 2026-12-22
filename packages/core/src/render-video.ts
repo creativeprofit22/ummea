@@ -292,6 +292,30 @@ function unkeyedGeometryFilters(t: Transform): string[] {
 const opacityFilters = (t: Transform): string[] =>
   t.opacityPermille === 1000 ? [] : [`colorchannelmixer=aa=${permille(t.opacityPermille)}`];
 
+// Keyed opacity replaces the fixed one. Frames are grouped by 8-bit alpha level, one timed filter
+// each (none where opaque). Must follow fps, so t is exactly item frame / rate.
+function keyedOpacityFilters(
+  keys: readonly Keyframe[],
+  t: Transform,
+  length: number,
+  us: VideoContext["us"],
+): string[] {
+  const levels = new Map<number, number[]>();
+  for (const run of keyframeRuns(keys, ["opacityPermille"], t, length)) {
+    const level = Math.round((run.values[0]! * 255) / 1000);
+    if (level === 255) continue;
+    const frames = levels.get(level) ?? [];
+    for (let n = run.start; n <= run.end; n++) frames.push(n);
+    levels.set(level, frames);
+  }
+  // Half a frame either side, as for branch windows.
+  const at = (n: number) => seconds(Math.round((us(n) + us(n - 1)) / 2));
+  return [...levels].map(([level, frames]) => {
+    const on = frameRanges(frames).map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`);
+    return `colorchannelmixer=aa=${(level / 255).toFixed(6)}:enable=${quote(on.join("+"))}`;
+  });
+}
+
 export const lut3d = (path: string) => `lut3d=file=${filterPath(path)}:interp=tetrahedral`;
 
 function branchFilters(
@@ -300,6 +324,7 @@ function branchFilters(
   ctx: VideoContext,
   startUs: number,
   fit: VideoContext["fit"],
+  fade: readonly string[],
 ): string[] {
   const { W, H, rateText } = ctx;
   const [w, h] = branch.size ?? [W, H];
@@ -319,6 +344,7 @@ function branchFilters(
     ...tail,
     ...everyFrame,
     ...branch.filters,
+    ...fade,
     `setpts=PTS+${seconds(startUs)}/TB`,
   ];
 }
@@ -381,13 +407,18 @@ export function videoItemChains(
   const startUs = us(start);
   const lenUs = us(item.range.out.value) - startUs;
   const keys = item.keyframes?.length ? item.keyframes : null;
-  const branches: KeyedBranch[] = keys
-    ? keyedBranches(keys, t, ctx.W, ctx.H, item.range.out.value - start, ctx.quality)
-    : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
-  const tail = [...(keys ? [] : unkeyedGeometryFilters(t)), ...opacityFilters(t)];
+  const length = item.range.out.value - start;
+  // Opacity keys alone keep the unkeyed path: nothing moves.
+  const moves = keys?.some((k) => k.property !== "opacityPermille") ?? false;
+  const fades = keys?.some((k) => k.property === "opacityPermille") ?? false;
+  const branches: KeyedBranch[] =
+    keys && moves
+      ? keyedBranches(keys, t, ctx.W, ctx.H, length, ctx.quality)
+      : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
+  const tail = [...(moves ? [] : unkeyedGeometryFilters(t)), ...(fades ? [] : opacityFilters(t))];
+  const fade = keys && fades ? keyedOpacityFilters(keys, t, length, us) : [];
   // Cropping an inset to the delivery shape would cut its content before it is shrunk and placed.
-  const fullFrame =
-    isDefaultGeometry(t) && !(keys ?? []).some((k) => k.property !== "opacityPermille");
+  const fullFrame = isDefaultGeometry(t) && !moves;
   const fit = ctx.fit === "crop" && fullFrame ? "crop" : "pad";
   // Half a frame either side, so float times never miss a boundary frame.
   const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
@@ -407,7 +438,7 @@ export function videoItemChains(
     const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
     const window = branchWindow(branch.frames, startUs, lenUs, at);
     chains.push(
-      `[${index + b}:v:0]${branchFilters(branch, tail, ctx, startUs, fit).join(",")}[v${label}]`,
+      `[${index + b}:v:0]${branchFilters(branch, tail, ctx, startUs, fit, fade).join(",")}[v${label}]`,
     );
     chains.push(
       `[${last}][v${label}]overlay=${branch.xy}:format=auto:eof_action=pass:${window}[${out}]`,

@@ -124,16 +124,6 @@ function checkVisualKeyframes(
   ctx: ItemContext,
 ): void {
   if (!item.keyframes) return;
-  if (item.kind === "video" || item.kind === "image") {
-    item.keyframes.forEach((key, i) => {
-      if (key.property === "opacityPermille") {
-        ctx.issue(
-          "Video and image items can key position, scale and rotation; opacity stays on the transform",
-          [...itemPath, "keyframes", i, "property"],
-        );
-      }
-    });
-  }
   if (item.kind !== "graphics") {
     item.keyframes.forEach((key, i) => {
       if (isGraphicsOnly(key.property)) {

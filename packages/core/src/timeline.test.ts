@@ -530,15 +530,12 @@ describe("keyframes", () => {
     expect(projectSchema.safeParse(project).success).toBe(true);
   });
 
-  test("rejects opacity keys and keys past the end on video and image items", () => {
-    const opacity = mutate((p) => (p.sequences[0].tracks[0].items[0].keyframes = [key(0)]));
-    expect(issues(opacity)).toEqual([
-      {
-        path: [...media, 0, "keyframes", 0, "property"],
-        message:
-          "Video and image items can key position, scale and rotation; opacity stays on the transform",
-      },
-    ]);
+  test("accepts opacity keys and rejects keys past the end on video and image items", () => {
+    const opacity = mutate((p) => {
+      p.sequences[0].tracks[0].items[0].keyframes = [key(0, 0), key(30, 1_000)];
+      p.sequences[0].tracks[0].items[1].keyframes = [key(0)];
+    });
+    expect(projectSchema.safeParse(opacity).success).toBe(true);
     const late = mutate(
       (p) =>
         (p.sequences[0].tracks[0].items[1].keyframes = [

@@ -242,12 +242,9 @@ function restAt(item: PictureItem, offset: number): Transform {
   return out;
 }
 
-// render-plan only renders static opacity on video/image items, so keyed fades would be lost
-// there; only graphics items have strokes to draw on.
+// Only graphics items have strokes to draw on and the other graphics-only properties.
 function keyRenders(item: PictureItem, k: Keyframe): boolean {
-  if (item.kind === "graphics") return true;
-  if (isGraphicsOnly(k.property)) return false;
-  return item.kind === "caption" || k.property !== "opacityPermille";
+  return item.kind === "graphics" || !isGraphicsOnly(k.property);
 }
 
 // Commands giving the item an entrance and/or exit (a wipe first sets its mask), one undo step. Unset choices come from the

@@ -257,3 +257,35 @@ describe("videoItemChains, delivery fit", () => {
     expect(chain).toContain("crop=");
   });
 });
+
+describe("videoItemChains, keyed opacity", () => {
+  const fadeIn: VideoItem["keyframes"] = [
+    { property: "opacityPermille", frame: 0, value: 0, easing: "linear" },
+    { property: "opacityPermille", frame: 2, value: 1_000 },
+  ];
+  // One filter per alpha level, none once opaque; the fixed opacity is replaced, not multiplied.
+  const FADE =
+    "colorchannelmixer=aa=0.000000:enable='between(t\\,-0.016666\\,0.016667)'," +
+    "colorchannelmixer=aa=0.501961:enable='between(t\\,0.016667\\,0.050000)'";
+
+  test("opacity alone keeps the unkeyed path and fades after fps", () => {
+    const item = video({ keyframes: fadeIn, transform: { ...transform, opacityPermille: 500 } });
+    const built = videoItemChains(item, 1, ctx);
+    expect(built.inputs).toEqual([ctx.input]);
+    expect(built.chains).toEqual([
+      `[1:v:0]${HEAD},fps=30,${FADE},setpts=PTS+1.000000/TB[v1]`,
+      `[base][v1]overlay=x=0:y=0:format=auto:eof_action=pass:${SPAN}[c1]`,
+    ]);
+  });
+
+  test("with motion keys, every branch fades after perspective", () => {
+    const move = { property: "positionXPermille" as const, easing: "linear" };
+    const keys = [...fadeIn, { ...move, frame: 0, value: 0 }, { ...move, frame: 10, value: 100 }];
+    const draws = videoItemChains(video({ keyframes: keys }), 0, ctx).chains.filter((c) =>
+      c.includes(":v:0]"),
+    );
+    expect(draws.length).toBeGreaterThan(1);
+    for (const chain of draws) expect(chain).toContain(`,${FADE},setpts=PTS+1.000000/TB`);
+    expect(draws.at(-1)).toContain(`:interpolation=cubic,${FADE}`);
+  });
+});

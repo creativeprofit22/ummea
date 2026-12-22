@@ -774,6 +774,7 @@ describe("video tools", () => {
     expect(done.content).toStartWith("Done.");
     const item = () => journal.load(PROJECT).project.sequences[0]!.tracks[0]!.items[0]!;
     const keys = (item() as { keyframes?: { property: string }[] }).keyframes ?? [];
+    // slam never leaves full opacity, so it keys none.
     expect(keys.some((k) => k.property === "scaleXPermille")).toBe(true);
     expect(keys.some((k) => k.property === "opacityPermille")).toBe(false);
     const short = await call("motion_preset", {

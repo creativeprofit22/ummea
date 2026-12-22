@@ -1259,6 +1259,53 @@ test("an image between two graphics tracks is covered by the top graphics only",
   }
 }, 30_000);
 
+test("image opacity keys half-blend at the midpoint in full, range and export renders", async () => {
+  const GREY = id(4);
+  const full = {
+    ...rect(40, 0, 30),
+    layers: [
+      {
+        kind: "rect" as const,
+        box: { xPermille: 0, yPermille: 0, widthPermille: 1000, heightPermille: 1000 },
+        color: "#ff0000",
+      },
+    ],
+  };
+  const fading: Track["items"][number] = {
+    id: id(30),
+    kind: "image",
+    range: range(0, 30),
+    assetId: GREY,
+    transform,
+    keyframes: [
+      { property: "opacityPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "opacityPermille", frame: 20, value: 1_000 },
+    ],
+  };
+  const p = project([
+    { id: id(23), kind: "graphics", items: [full] },
+    { id: id(20), kind: "video", items: [fading] },
+  ]);
+  p.assets.push({ id: GREY, name: "grey", path: join(fxDir, "grey.png"), media: "image" });
+  for (const [name, quality, inFrame] of [
+    ["full", "draft", 0],
+    ["range", "draft", 5],
+    ["export", "export", 0],
+  ] as const) {
+    const outPath = join(fxDir, `fade-${name}.mp4`);
+    await render(p, SEQ, {
+      quality,
+      outPath,
+      toolsDir,
+      log,
+      ...(inFrame ? { range: { inFrame, outFrame: 30 } } : {}),
+    });
+    // Half grey (128) over red.
+    const got = await pixel(outPath, (10 - inFrame) / 30 - 0.001, 80, 45);
+    [191, 64, 64].forEach((want, i) => expect(Math.abs(got[i]! - want)).toBeLessThanOrEqual(5));
+  }
+}, 30_000);
+
 test("eased keys past the Windows command line limit still render a draft", async () => {
   const keyframes: Keyframe[] = Array.from({ length: 16 }, (_, i) =>
     (["positionXPermille", "scaleXPermille", "scaleYPermille"] as const).map((property) => ({

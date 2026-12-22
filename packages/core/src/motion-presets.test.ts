@@ -444,7 +444,7 @@ describe("motionPresetCommands", () => {
     expect(top).not.toEqual(bottom);
   });
 
-  test("a video item gets no opacity keys and still renders", () => {
+  test("a video item keeps the preset's opacity keys and renders them", () => {
     const p = project([clip(90)], "video");
     const commands = motionPresetCommands(
       p.sequences[0]!,
@@ -454,7 +454,7 @@ describe("motionPresetCommands", () => {
     );
     const next = applyCommands(p, commands).project;
     const keys = keysOf(next);
-    expect(keys.some((k) => k.property === "opacityPermille")).toBe(false);
+    expect(keys.some((k) => k.property === "opacityPermille")).toBe(true);
     expect(keys.some((k) => k.property === "rotationMilliDegrees")).toBe(true);
     const media: MediaInfo = {
       durationUs: 10_000_000,

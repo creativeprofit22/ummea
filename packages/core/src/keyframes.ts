@@ -1,4 +1,4 @@
-// Keyframe sampling for graphics and caption items. Ideas (hold before the first and after the last
+// Keyframe sampling for graphics, caption, video and image items. Ideas (hold before the first and after the last
 // key, the left key's easing drives each segment) from supa 7de30c35 motion/keyframes.ts; no import.
 import { easeBetween, easingExpression, exprNumber } from "./motion";
 import {
