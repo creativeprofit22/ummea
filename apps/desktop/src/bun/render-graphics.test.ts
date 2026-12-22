@@ -203,17 +203,17 @@ describe("texture fills", () => {
   };
 
   // The 640x360 draft against the 1920x1080 export averaged down to the draft's size.
-  const draftAgainstExport = async (png: Uint8Array) => {
+  const draftAgainstExport = async (texture: TextTexture, png?: Uint8Array) => {
     const dir = mkdtempSync(join(tmpdir(), "ummea-texture-"));
     try {
       const path = join(dir, "picture.png");
-      writeFileSync(path, png);
+      if (png) writeFileSync(path, png);
       const item = card([
         {
           kind: "rect",
           box: full,
           color: "#000000",
-          texture: { kind: "image", assetId: "picture", scalePermille: 1000 },
+          texture,
         },
       ]);
       const render = async (width: number, height: number) => {
@@ -224,7 +224,7 @@ describe("texture fills", () => {
           height,
           blur: NO_MOTION_BLUR,
           style: DEFAULT_STYLE_PRESET,
-          textures: { picture: path },
+          textures: png ? { picture: path } : {},
         });
         for await (const px of source.frames) return px.slice();
         throw new Error("no frame");
@@ -256,9 +256,24 @@ describe("texture fills", () => {
     ["an image wider than the tile cap at 1080p", 4800, 600],
   ] as const)
     test(`${name} sits the same in a 640 draft and a 1080p export`, async () => {
-      const { mean, far } = await draftAgainstExport(picture(width, height));
+      const { mean, far } = await draftAgainstExport(
+        { kind: "image", assetId: "picture", scalePermille: 1000 },
+        picture(width, height),
+      );
       expect(mean).toBeLessThan(2);
       expect(far).toBeLessThan(0.01);
+    });
+
+  // Each is past the 1024 px tile cap at 1080p. Noise keeps a looser mean: its grain is per pixel.
+  for (const [texture, meanMax, farMax] of [
+    [{ kind: "noise", seed: 3, scalePermille: 20, colors: ["#000000", "#ffffff"] }, 12, 0.15],
+    [{ kind: "halftone", scalePermille: 1000, colors: ["#ff0000", "#0000ff"] }, 2, 0.01],
+    [{ kind: "stripes", scalePermille: 1000, colors: ["#ff0000", "#0000ff"] }, 2, 0.01],
+  ] as const)
+    test(`a large ${texture.kind} fill sits the same in a 640 draft and a 1080p export`, async () => {
+      const { mean, far } = await draftAgainstExport(texture as unknown as TextTexture);
+      expect(mean).toBeLessThan(meanMax);
+      expect(far).toBeLessThan(farMax);
     });
 
   test("halftone dots sit one spacing apart from the layer box origin", async () => {
@@ -374,7 +389,7 @@ describe("texture fills", () => {
         { property: "positionXPermille", frame: 5, value: 60 },
       ],
     }));
-    const tiles = new Map<string, Canvas>();
+    const tiles = new Map<string, { canvas: Canvas; scaleX: number; scaleY: number }>();
     const tileFor = (texture: Parameters<TexturePaint>[1]) => {
       if (texture.kind === "image") throw new Error("no image textures here");
       const key = JSON.stringify(texture);
@@ -385,16 +400,16 @@ describe("texture fills", () => {
       const data = canvas.getContext("2d").createImageData(tile.width, tile.height);
       data.data.set(tile.data);
       canvas.getContext("2d").putImageData(data, 0, 0);
-      tiles.set(key, canvas);
-      return canvas;
+      const made = { canvas, scaleX: tile.scaleX, scaleY: tile.scaleY };
+      tiles.set(key, made);
+      return made;
     };
     const paint: TexturePaint = (c, texture, origin) => {
-      const canvas = tileFor(texture);
+      const { canvas, scaleX, scaleY } = tileFor(texture);
       const pattern = (c as SKRSContext2D).createPattern(canvas, "repeat");
       if (!pattern) throw new Error("pattern failed");
-      pattern.setTransform(
-        new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0),
-      );
+      const matrix = new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0);
+      pattern.setTransform(matrix.scale(scaleX, scaleY));
       return pattern;
     };
     // Without getTransform draw.ts skips the clip: the unclipped draw is the old output.

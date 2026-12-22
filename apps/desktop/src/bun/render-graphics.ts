@@ -256,7 +256,7 @@ export function graphicsFrames({
         const data = tctx.createImageData(t.width, t.height);
         data.data.set(t.data);
         tctx.putImageData(data, 0, 0);
-        tile = { canvas, scaleX: 1, scaleY: 1 };
+        tile = { canvas, scaleX: t.scaleX, scaleY: t.scaleY };
       }
       tiles.set(key, tile);
       return tile;

@@ -7,7 +7,14 @@ import type { FillTexture } from "./timeline-items";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 export type GeneratedTexture = Exclude<FillTexture, { kind: "image" }>;
-export type TextureTile = { width: number; height: number; data: Uint8ClampedArray };
+// The pattern is drawn scaled by scaleX/scaleY, which brings a capped tile back to the asked size.
+export type TextureTile = {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+  scaleX: number;
+  scaleY: number;
+};
 type Rgba = [number, number, number, number];
 
 export const TEXTURE_TILE_MAX = 1024;
@@ -25,8 +32,8 @@ const OCTAVES = [
 const GRAIN_WEIGHT = 0.1;
 
 // A texture length (permille of frame height) in whole pixels, at least 1.
-export const texturePixels = (permille: number, frameHeight: number) =>
-  Math.min(TEXTURE_TILE_MAX, Math.max(1, Math.round((permille * frameHeight) / 1000)));
+const texturePixels = (permille: number, frameHeight: number) =>
+  Math.max(1, Math.round((permille * frameHeight) / 1000));
 
 // The tile an image texture is drawn into: scalePermille of the frame high, aspect kept. Past the
 // cap both sides shrink together and the pattern is scaled back up, so it never squashes or tiles.
@@ -69,11 +76,13 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 
 function noiseTile(t: Extract<FillTexture, { kind: "noise" }>, h: number, colours: Rgba[]) {
   const cell = (t.scalePermille * h) / 1000;
-  const size = Math.min(TEXTURE_TILE_MAX, Math.max(NOISE_TILE_MIN, Math.round(cell * NOISE_CELLS)));
+  const logical = Math.max(NOISE_TILE_MIN, Math.round(cell * NOISE_CELLS));
+  const size = Math.min(TEXTURE_TILE_MAX, logical);
+  const scale = logical / size;
   const data = new Uint8ClampedArray(size * size * 4);
   // Whole lattice points per side keep each octave periodic in the tile.
   const octaves = OCTAVES.map((o, salt) => {
-    const n = Math.max(1, Math.round(size / (cell * o.cells)));
+    const n = Math.max(1, Math.round(logical / (cell * o.cells)));
     const values = new Float32Array(n * n);
     for (let k = 0; k < n * n; k++) values[k] = hash32(t.seed, k, salt + 1) / 4_294_967_296;
     return { n, values, weight: o.weight };
@@ -108,8 +117,11 @@ function noiseTile(t: Extract<FillTexture, { kind: "noise" }>, h: number, colour
       }
     }
   }
+  // A scaled-up tile has scale-sized grain, so it fades (same mean) before it looks blocky.
+  const grain = GRAIN_WEIGHT / scale;
+  const lift = (GRAIN_WEIGHT - grain) / 2;
   for (let i = 0; i < field.length; i++)
-    field[i]! += (hash32(t.seed, i, OCTAVES.length + 1) / 4_294_967_296) * GRAIN_WEIGHT;
+    field[i]! += (hash32(t.seed, i, OCTAVES.length + 1) / 4_294_967_296) * grain + lift;
   // Summed octaves bunch near the middle; stretch so the ramp's ends show. 256 levels via a lookup.
   const lut = new Uint8ClampedArray(256 * 4);
   for (let k = 0; k < 256; k++) ramp(lut, k * 4, colours, (k / 255 - 0.5) * 2.2 + 0.5);
@@ -120,11 +132,13 @@ function noiseTile(t: Extract<FillTexture, { kind: "noise" }>, h: number, colour
     data[i * 4 + 2] = lut[k + 2]!;
     data[i * 4 + 3] = lut[k + 3]!;
   }
-  return { width: size, height: size, data };
+  return { width: size, height: size, data, scaleX: scale, scaleY: scale };
 }
 
 function halftoneTile(t: Extract<FillTexture, { kind: "halftone" }>, h: number, colours: Rgba[]) {
-  const size = Math.max(2, texturePixels(t.scalePermille, h));
+  const logical = Math.max(2, texturePixels(t.scalePermille, h));
+  const size = Math.min(TEXTURE_TILE_MAX, logical);
+  const scale = logical / size;
   const radius = (size * (t.dotPermille ?? 700)) / 2000;
   const ink = colours[0]!;
   const paper = colours[1] ?? [ink[0], ink[1], ink[2], 0];
@@ -136,12 +150,13 @@ function halftoneTile(t: Extract<FillTexture, { kind: "halftone" }>, h: number, 
       const cover = Math.min(1, Math.max(0, radius - dist + 0.5));
       put(data, (y * size + x) * 4, paper, ink, cover);
     }
-  return { width: size, height: size, data };
+  return { width: size, height: size, data, scaleX: scale, scaleY: scale };
 }
 
 // One period, one pixel tall: bands across x, each pixel blended by how much of it a band covers.
 function stripesTile(t: Extract<FillTexture, { kind: "stripes" }>, h: number, colours: Rgba[]) {
-  const size = Math.max(colours.length, texturePixels(t.scalePermille, h));
+  const logical = Math.max(colours.length, texturePixels(t.scalePermille, h));
+  const size = Math.min(TEXTURE_TILE_MAX, logical);
   const band = size / colours.length;
   const data = new Uint8ClampedArray(size * 4);
   for (let x = 0; x < size; x++) {
@@ -150,7 +165,7 @@ function stripesTile(t: Extract<FillTexture, { kind: "stripes" }>, h: number, co
     const next = colours[(k + 1) % colours.length]!;
     put(data, x * 4, colours[k]!, next, Math.min(1, Math.max(0, x + 1 - edge)));
   }
-  return { width: size, height: 1, data };
+  return { width: size, height: 1, data, scaleX: logical / size, scaleY: 1 };
 }
 
 export function textureTile(

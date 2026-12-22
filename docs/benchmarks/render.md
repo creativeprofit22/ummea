@@ -1976,3 +1976,34 @@ Stopped after 10 of 10 runs.
 ```
 
 Both are a little above the BENCH-3 baseline (export 2,936 MB, draft 782 MB; a baseline, not a target), and old and new code read alike, so this change does not raise it.
+
+## RENDER: large generated textures match between draft and export (2026-12-21)
+
+Noise, halftone and stripe fills past the 1024 px tile cap are now drawn smaller and scaled back up (recipe 27). `render-memory.json` (its timeline has no textures), new code, as printed:
+
+```
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 270–283% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,954 MB | 🔴 **270–283% more memory** |
+| timeline-60s-1080x1920 | 2,954 MB | 🔴 **277% more** (draft 784 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 27 s | 59 s |
+| CPU time | 110 s | 219 s |
+| renderMs | 27 s | 58 s |
+
+Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```

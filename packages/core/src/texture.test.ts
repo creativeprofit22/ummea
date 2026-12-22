@@ -71,6 +71,31 @@ describe("textureTile", () => {
     expect(Math.max(...reds)).toBeGreaterThan(215);
   });
 
+  test("past the cap a tile stops at 1024 px and scales back to the asked length", () => {
+    for (const kind of ["halftone", "stripes"] as const) {
+      const tile = textureTile(
+        { kind, scalePermille: 1000, colors: ["#ff0000", "#00ff00"] },
+        2160,
+        palette,
+      );
+      expect(tile.width).toBe(1024);
+      expect(tile.width * tile.scaleX).toBeCloseTo(2160, 6);
+      expect(tile.scaleY).toBe(kind === "halftone" ? tile.scaleX : 1);
+    }
+    const noise = (frame: number) =>
+      textureTile(
+        { kind: "noise", seed: 7, scalePermille: 20, colors: ["#000000", "#ffffff"] },
+        frame,
+        palette,
+      );
+    // Cell 7.2 px fits; cell 21.6 px wants 2765 px of the same 128 cells.
+    expect([noise(360).width, noise(360).scaleX]).toEqual([922, 1]);
+    const large = noise(1080);
+    expect(large.width).toBe(1024);
+    expect(large.width * large.scaleX).toBeCloseTo(2765, 6);
+    expect(large.scaleY).toBe(large.scaleX);
+  });
+
   test("a stripes tile is one period split into equal bands", () => {
     const tile = textureTile(
       { kind: "stripes", scalePermille: 40, colors: ["#ff0000", "#00ff00"] },
