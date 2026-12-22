@@ -1,6 +1,6 @@
 // BENCH-6: one element compare of the planted project against its reference, no model, fresh caches
 // (so compareMs covers draft render, both measures, notes and strips). Exit 1 when the text differs
-// by a byte from the first run's saved text. Fixture: bun .gg/runs/bench-6/make-fixture.ts
+// by a byte from the first run's saved text. Fixture: bun scripts/detail-fixture.ts
 import {
   copyFileSync,
   existsSync,
@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseNotes, readTruth, RUN_DIR, score } from "./detail-score";
+import { parseNotes, readTruth, requireFixture, RUN_DIR, score } from "./detail-score";
 
 // Loaded by path, as agent-bench does: scripts/ doesn't typecheck desktop code.
 type Tool = {
@@ -30,6 +30,7 @@ const { createVideoTools } = await load<{
   createVideoTools(ctx: Record<string, unknown>): Tool[];
 }>("apps/desktop/src/bun/video-tools.ts");
 
+requireFixture();
 const project = JSON.parse(readFileSync(join(RUN_DIR, "planted.json"), "utf8"));
 const work = mkdtempSync(join(tmpdir(), "ummea-detail-notes-"));
 const journal = openJournal(":memory:");

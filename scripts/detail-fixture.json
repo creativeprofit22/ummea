@@ -1,0 +1,685 @@
+{
+  "id": "00000000-0000-4000-8000-000000008001",
+  "name": "BENCH-6 shot 8",
+  "style": {
+    "pacing": {
+      "shotMinS": 2.39,
+      "shotDefaultS": 4.21,
+      "shotMaxS": 8.3,
+      "hookFirstCutS": 2.88
+    },
+    "colour": {
+      "palette": {
+        "bg": "#1d1941",
+        "ink": "#e3e7f9",
+        "accent": "#fa495b",
+        "accent2": "#04b4d6",
+        "surface": "#444669",
+        "sub": "#b1aec5"
+      },
+      "grade": {
+        "contrast": 0.32,
+        "saturation": 0.24,
+        "temperature": -0.43,
+        "tint": 0.45
+      }
+    },
+    "motion": {
+      "entrance": "tiltIn"
+    },
+    "type": {
+      "roles": {
+        "display": "Archivo",
+        "text": "Inter"
+      }
+    }
+  },
+  "assets": [],
+  "sequences": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Main",
+      "rate": {
+        "numerator": 30,
+        "denominator": 1
+      },
+      "width": 1920,
+      "height": 1080,
+      "audioSampleRate": 48000,
+      "tracks": [
+        {
+          "id": "00000000-0000-4000-8000-000000000100",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000127",
+              "range": {
+                "in": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "rect",
+                  "box": {
+                    "xPermille": 0,
+                    "yPermille": 0,
+                    "widthPermille": 1000,
+                    "heightPermille": 1000
+                  },
+                  "color": "ink"
+                }
+              ]
+            }
+          ],
+          "kind": "graphics"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000102",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000128",
+              "range": {
+                "in": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "regularPolygon",
+                    "centre": [190, 300],
+                    "radius": 160,
+                    "sides": 5,
+                    "rotationDeg": 10
+                  },
+                  "stroke": "#f2a0ab",
+                  "strokeWidthPermille": 6.4,
+                  "dashPermille": [0, 10],
+                  "cap": "round",
+                  "fill": "#f2a0ab66"
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "drawPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "easeOut"
+                },
+                {
+                  "property": "drawPermille",
+                  "frame": 30,
+                  "value": 1000
+                },
+                {
+                  "property": "rotationMilliDegrees",
+                  "frame": 0,
+                  "value": 0
+                },
+                {
+                  "property": "rotationMilliDegrees",
+                  "frame": 194,
+                  "value": 99487
+                },
+                {
+                  "property": "positionXPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "linear"
+                },
+                {
+                  "property": "positionXPermille",
+                  "frame": 194,
+                  "value": 597
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000129",
+              "range": {
+                "in": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "ellipse",
+                    "centre": [560, 150],
+                    "rx": 30,
+                    "ry": 55
+                  },
+                  "stroke": "accent",
+                  "strokeWidthPermille": 4.800000000000001,
+                  "fill": "#fa495b88",
+                  "rotationMilliDegrees": 35000
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "drawPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "easeOut"
+                },
+                {
+                  "property": "drawPermille",
+                  "frame": 30,
+                  "value": 1000
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "linear"
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 194,
+                  "value": 448
+                },
+                {
+                  "property": "positionXPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "linear"
+                },
+                {
+                  "property": "positionXPermille",
+                  "frame": 194,
+                  "value": -224
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000130",
+              "range": {
+                "in": {
+                  "value": 71,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "ellipse",
+                    "centre": [810, 330],
+                    "rx": 120,
+                    "ry": 70
+                  },
+                  "stroke": "accent2",
+                  "strokeWidthPermille": 4.800000000000001,
+                  "dashPermille": [0, 9],
+                  "cap": "round",
+                  "rotationMilliDegrees": -28000
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "drawPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "easeOut"
+                },
+                {
+                  "property": "drawPermille",
+                  "frame": 30,
+                  "value": 1000
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 0,
+                  "value": 350,
+                  "easing": "cubicBezier(0.34,1.56,0.64,1)"
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 36,
+                  "value": -150,
+                  "easing": "linear"
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 123,
+                  "value": -300
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000131",
+              "range": {
+                "in": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "polygon",
+                    "points": [
+                      [580, 420],
+                      [800, 360],
+                      [860, 700],
+                      [680, 720]
+                    ]
+                  },
+                  "stroke": "accent2",
+                  "strokeWidthPermille": 4,
+                  "join": "round",
+                  "fill": "#04b4d666"
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "drawPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "easeOut"
+                },
+                {
+                  "property": "drawPermille",
+                  "frame": 30,
+                  "value": 1000
+                },
+                {
+                  "property": "positionXPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "linear"
+                },
+                {
+                  "property": "positionXPermille",
+                  "frame": 194,
+                  "value": -746
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "linear"
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 194,
+                  "value": -398
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000132",
+              "range": {
+                "in": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "polygon",
+                    "points": [
+                      [180, 820],
+                      [260, 780],
+                      [220, 860]
+                    ]
+                  },
+                  "stroke": "bg",
+                  "strokeWidthPermille": 4.800000000000001,
+                  "join": "round"
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "drawPermille",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "easeOut"
+                },
+                {
+                  "property": "drawPermille",
+                  "frame": 30,
+                  "value": 1000
+                },
+                {
+                  "property": "rotationMilliDegrees",
+                  "frame": 0,
+                  "value": 0
+                },
+                {
+                  "property": "rotationMilliDegrees",
+                  "frame": 194,
+                  "value": -179077
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000133",
+              "range": {
+                "in": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "arc",
+                    "centre": [470, 400],
+                    "radius": 380,
+                    "startDeg": 160,
+                    "endDeg": 210
+                  },
+                  "stroke": "accent",
+                  "strokeWidthPermille": 5.6000000000000005,
+                  "cap": "round"
+                },
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "arc",
+                    "centre": [470, 400],
+                    "radius": 380,
+                    "startDeg": 128,
+                    "endDeg": 160
+                  },
+                  "stroke": "bg",
+                  "strokeWidthPermille": 4.800000000000001,
+                  "cap": "round"
+                },
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "arc",
+                    "centre": [470, 400],
+                    "radius": 380,
+                    "startDeg": 110,
+                    "endDeg": 128
+                  },
+                  "stroke": "bg",
+                  "strokeWidthPermille": 6.4,
+                  "dashPermille": [0, 10],
+                  "cap": "round"
+                },
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "ellipse",
+                    "centre": [480, 765],
+                    "rx": 6,
+                    "ry": 6
+                  },
+                  "stroke": "bg",
+                  "strokeWidthPermille": 1.6,
+                  "fill": "bg"
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "rotationMilliDegrees",
+                  "frame": 0,
+                  "value": 0,
+                  "easing": "linear"
+                },
+                {
+                  "property": "rotationMilliDegrees",
+                  "frame": 194,
+                  "value": 49744
+                },
+                {
+                  "property": "drawPermille",
+                  "frame": 15,
+                  "value": 0,
+                  "easing": "easeOut"
+                },
+                {
+                  "property": "drawPermille",
+                  "frame": 60,
+                  "value": 1000
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000134",
+              "range": {
+                "in": {
+                  "value": 0,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "shape",
+                  "geometry": {
+                    "type": "ellipse",
+                    "centre": [450, 880],
+                    "rx": 70,
+                    "ry": 40
+                  },
+                  "stroke": "accent",
+                  "strokeWidthPermille": 4.800000000000001,
+                  "dashPermille": [0, 9],
+                  "cap": "round",
+                  "fill": "#fa495b44"
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "positionYPermille",
+                  "frame": 0,
+                  "value": 225,
+                  "easing": "linear"
+                },
+                {
+                  "property": "positionYPermille",
+                  "frame": 194,
+                  "value": -447
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000135",
+              "range": {
+                "in": {
+                  "value": 164,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                },
+                "out": {
+                  "value": 195,
+                  "rateNumerator": 30,
+                  "rateDenominator": 1
+                }
+              },
+              "kind": "graphics",
+              "transform": {
+                "positionXPermille": 0,
+                "positionYPermille": 0,
+                "scaleXPermille": 1000,
+                "scaleYPermille": 1000,
+                "rotationMilliDegrees": 0,
+                "opacityPermille": 1000
+              },
+              "layers": [
+                {
+                  "kind": "rect",
+                  "box": {
+                    "xPermille": 0,
+                    "yPermille": 0,
+                    "widthPermille": 1000,
+                    "heightPermille": 1000
+                  },
+                  "color": "accent2"
+                }
+              ],
+              "keyframes": [
+                {
+                  "property": "maskScalePermille",
+                  "frame": 0,
+                  "value": 70,
+                  "easing": "linear"
+                },
+                {
+                  "property": "maskScalePermille",
+                  "frame": 12,
+                  "value": 515,
+                  "easing": "linear"
+                },
+                {
+                  "property": "maskScalePermille",
+                  "frame": 26,
+                  "value": 2150,
+                  "easing": "linear"
+                },
+                {
+                  "property": "maskScalePermille",
+                  "frame": 30,
+                  "value": 8030,
+                  "easing": "linear"
+                }
+              ],
+              "mask": {
+                "type": "ellipse",
+                "centre": [1000, 470],
+                "rx": 200,
+                "ry": 200
+              },
+              "motionBlur": false
+            }
+          ],
+          "kind": "graphics"
+        }
+      ]
+    }
+  ],
+  "activeSequenceId": "00000000-0000-4000-8000-000000000001"
+}

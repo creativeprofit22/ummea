@@ -275,7 +275,7 @@ removed, a quad entering 1 s late, the overshoot made linear, a red ellipse remo
 asked to list every element difference with `compare_reference` `elements: true`, without editing.
 A run works when it finishes, leaves the project unedited, calls the element compare and gives a
 readable answer. Fixture and answers: git-ignored `.gg/runs/bench-6/`
-(`make-fixture.ts` builds it).
+(`bun scripts/detail-fixture.ts` builds the fixture).
 
 **Limits.** Both sides come from our own renderer, which is easier than a real reference video. One
 shot, four misses. The ellipse's answer-key start time was corrected (it enters at 0.6 s) after one

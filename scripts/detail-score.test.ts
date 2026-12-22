@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { parseAnswer, parseNotes, score, summarise, type Miss } from "./detail-score";
+import {
+  detailName,
+  parseAnswer,
+  parseNotes,
+  score,
+  succeeded,
+  summarise,
+  type Miss,
+} from "./detail-score";
 
 const misses: Miss[] = [
   { id: "late", kinds: ["late"], fromS: 0, toS: 1, path: [[66, 50]] },
@@ -13,6 +21,16 @@ describe("detail score", () => {
     ]);
     expect(parseAnswer("MISS: none")).toEqual([]);
     expect(parseAnswer("All looks fine.")).toBeNull();
+  });
+
+  test("counts an unreadable MISS line beside a good one as a false note", () => {
+    const good = "MISS: 0 | 66,50 | late";
+    const mixed = `${good}\nMISS: 0.0-1.0 | 66,50 | late`;
+    expect(score(parseAnswer(mixed)!, misses)).toEqual({ found: ["late"], falseNotes: 1 });
+    expect(score(parseAnswer("MISS: none\nMISS: 1.0 sec | 5,5 | late")!, misses).falseNotes).toBe(
+      1,
+    );
+    expect(summarise([good, mixed], misses)).toContain("different note sets: 2");
   });
 
   test("matches by kind, time and position; duplicates and strays are false", () => {
@@ -38,6 +56,12 @@ describe("detail score", () => {
     ]);
   });
 
+  test("a tool result counts as success unless it is an error", () => {
+    expect(succeeded("Elements (advice only):")).toBe(true);
+    expect(succeeded({ content: "ok" })).toBe(true);
+    expect(succeeded({ content: "no draft", isError: true })).toBe(false);
+  });
+
   test("summarises found, false notes and distinct note sets", () => {
     const out = summarise(["MISS: 0 | 66,50 | late", "MISS: 0 | 66,50 | late", "eh"], misses);
     expect(out).toContain("answers with every planted miss found: 0");
@@ -45,4 +69,11 @@ describe("detail score", () => {
     expect(out).toContain("unreadable: 1");
     expect(out).toContain("different note sets: 2");
   });
+});
+
+test("a malformed --detail flag is refused, not read as the default task", () => {
+  expect(detailName(["--check-sign-in"])).toBeUndefined();
+  expect(detailName(["--detail=a"])).toBe("a");
+  for (const args of [["--detail"], ["--detail="], ["--detail", "a"]])
+    expect(detailName(args)).toBeNull();
 });

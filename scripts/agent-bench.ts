@@ -18,7 +18,15 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseAnswer, readTruth, RUN_DIR, score } from "./detail-score";
+import {
+  detailName,
+  parseAnswer,
+  readTruth,
+  requireFixture,
+  RUN_DIR,
+  score,
+  succeeded,
+} from "./detail-score";
 
 // Loaded by path so a base checkout can be run; scripts/ doesn't typecheck desktop code.
 type Usage = {
@@ -74,7 +82,12 @@ type ClaudeCode = {
 const ROOT = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
 const checkOnly = args.includes("--check-sign-in");
-const detail = args.find((a) => a.startsWith("--detail="))?.slice("--detail=".length);
+const detail = detailName(args);
+// A mistyped flag must not fall through to the default task, which spends tokens.
+if (detail === null) {
+  console.error("usage: bun scripts/agent-bench.ts --detail=<name>");
+  process.exit(2);
+}
 const root = resolve(args.find((a) => !a.startsWith("--")) ?? ROOT);
 const load = <T>(path: string) => import(join(root, path)) as Promise<T>;
 const log = (line: string) => console.error(line);
@@ -240,7 +253,7 @@ function checkDetail(snapshot: Snapshot, result: RunResult, compared: boolean, n
   const failures: string[] = [];
   if (!result.ok) failures.push(`run did not finish: ${result.stop} ${result.error ?? ""}`.trim());
   if (snapshot.revision !== 0) failures.push("the project was edited");
-  if (!compared) failures.push("compare_reference was never called with elements");
+  if (!compared) failures.push("compare_reference with elements never succeeded");
   const answer = result.text ?? "";
   const dir = join(RUN_DIR, "answers", name);
   mkdirSync(dir, { recursive: true });
@@ -252,6 +265,13 @@ function checkDetail(snapshot: Snapshot, result: RunResult, compared: boolean, n
   console.log(`BENCH foundPlanted=${found.length}`);
   console.log(`BENCH falseNotes=${falseNotes}`);
   return failures;
+}
+
+try {
+  if (detail) requireFixture();
+} catch (error) {
+  log(errorText(error));
+  process.exit(2);
 }
 
 let ffmpeg: { ffmpeg: string; ffprobe: string };
@@ -311,9 +331,10 @@ async function main(): Promise<number> {
       detail && tool.name === "compare_reference"
         ? {
             ...tool,
-            execute: (input: { elements?: boolean }, ctx: unknown) => {
-              if (input.elements) compared = true;
-              return tool.execute(input, ctx);
+            execute: async (input: { elements?: boolean }, ctx: unknown) => {
+              const output = await tool.execute(input, ctx);
+              if (input.elements && succeeded(output)) compared = true;
+              return output;
             },
           }
         : tool,
