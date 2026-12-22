@@ -7,13 +7,14 @@
 // runs them all once and checks each agrees with cpu
 // (cuts, swatches, beats, energy).
 // --elements also measures each shot's flat-colour elements (LOOK-17) and camera moves (LOOK-18), from a second CPU decode in parallel.
+// --source <path> times that file instead of the built clip.
 // --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
 // --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "../packages/core/src/index";
 import { analyseVideo } from "../apps/desktop/src/bun/analyse";
-import { runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
+import { probeMedia, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import {
   measureReference,
   referenceArgs,
@@ -24,14 +25,18 @@ import {
 
 const ROOT = resolve(import.meta.dir, "..");
 const tmpRoot = join(ROOT, ".gg/tmp/reference-bench");
-const source = join(tmpRoot, "reference-60s-1920x1080.mp4");
-const DURATION_S = 60;
+const flag = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const given = flag("--source");
+const source = given ? resolve(given) : join(tmpRoot, "reference-60s-1920x1080.mp4");
 const log = (line: string) => console.error(line);
 
 const tools = await toolsFor(DEFAULT_BUILD, join(ROOT, ".gg/tools"));
 mkdirSync(tmpRoot, { recursive: true });
 
-if (!existsSync(source)) {
+if (!given && !existsSync(source)) {
   const size = "s=1920x1080:r=30";
   const segments: [string, number][] = [
     ["testsrc2", 7],
@@ -77,12 +82,17 @@ if (!existsSync(source)) {
   log(`fixture built in ${Math.round(performance.now() - started)} ms`);
 }
 
+// media-cache.ts is not imported: it pulls app-only types into the scripts typecheck.
+const probed = given ? await probeMedia(tools.ffprobe, source) : undefined;
+const DURATION_S = probed?.durationUs ? probed.durationUs / 1e6 : 60;
+const video = probed?.video;
+const turned = video?.rotation === 90 || video?.rotation === 270;
+const SIZE = video
+  ? { width: turned ? video.height : video.width, height: turned ? video.width : video.height }
+  : { width: 1920, height: 1080 };
+
 const DECODES = ["auto", "cpu", "cuda-shrink", "cuda-exact", "cuda-full"] as const;
 type Decode = (typeof DECODES)[number];
-const flag = (name: string) => {
-  const i = process.argv.indexOf(name);
-  return i < 0 ? undefined : process.argv[i + 1];
-};
 const decodeArg = flag("--decode") ?? "auto";
 const isDecode = (d: string): d is Decode => (DECODES as readonly string[]).includes(d);
 if (!isDecode(decodeArg))
@@ -119,7 +129,7 @@ async function measure(d: Decode, dir: string): Promise<ReferenceMeasure> {
     durationS: DURATION_S,
     tmpDir: dir,
     log,
-    ...(process.argv.includes("--elements") && { elements: { width: 1920, height: 1080 } }),
+    ...(process.argv.includes("--elements") && { elements: SIZE }),
   };
   if (d === "auto") return (await measureReference(tools.ffmpeg, source, base)).measure;
   if (d === "cuda-full")
