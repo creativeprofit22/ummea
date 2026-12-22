@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { inputPath } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { runFfmpeg, type Log } from "./ffmpeg";
-import type { Box, Element, Motion, ShotElements } from "./reference-elements";
+import {
+  progressAt,
+  type Box,
+  type Element,
+  type Motion,
+  type ShotElements,
+} from "./reference-elements";
 
 // Only each shot's biggest reference shapes are fully reported (smaller ones only for lost motion);
 // matching reads every draft track.
@@ -30,6 +36,8 @@ const RANGE_PERMILLE = 40;
 const MOTION_SAMPLES = 4;
 // Permille.
 const SLIVER = 10;
+// A start offset is real only if the earlier side had moved this far by the later start (permille or degrees).
+const SEEN = 4;
 // A fill and its outline: every box edge this close (permille).
 const SAME_EDGE = 30;
 
@@ -107,6 +115,13 @@ function swells(e: Element): boolean {
   if (!size || typeof size.from === "number" || typeof size.to === "number") return false;
   const peak = Math.hypot(e.box[2] - e.box[0], e.box[3] - e.box[1]);
   return peak > RANGE_RATIO * Math.max(Math.hypot(...size.from), Math.hypot(...size.to));
+}
+
+// A gentle ease-in creeps at first, so a pixel of render noise moves its measured start by frames.
+function seen(a: Motion, b: Motion): boolean {
+  const [first, then] = a.fromS <= b.fromS ? [a, b] : [b, a];
+  const u = (then.fromS - first.fromS) / (first.toS - first.fromS || 1);
+  return change(first) * Math.abs(progressAt(first.easing, u)) >= SEEN;
 }
 
 // Part of a shape covered or cut off changes its box's proportions.
@@ -218,7 +233,7 @@ function differences(
     return o && m.channel !== "opacity" && change(m) >= WORTH[m.channel] ? [{ m, o }] : [];
   });
   if (!offset(r.fromS, d.fromS, "appears"))
-    shared.some(({ m, o }) => offset(m.fromS, o.fromS, "starts moving"));
+    shared.some(({ m, o }) => seen(m, o) && offset(m.fromS, o.fromS, "starts moving"));
   const steady = swells(r) || swells(d) ? [] : shared;
   for (const { m, o } of steady) {
     if (m.channel === "rotation") continue;

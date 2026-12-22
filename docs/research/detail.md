@@ -167,6 +167,26 @@ parts reading as a spring-back (it added one false note without it).
 a second run. The clean project against the reference gives 2 element notes (`starts moving 8 frames
 early`, `easing: reference linear, ours eased`), the same before and after: left for DETAIL-4.
 
+## DETAIL-4 result (2026-12-22)
+
+Two filters:
+
+- A fill and its outline that come, go and sit together, with the same differences, are noted once,
+  as the fill.
+- Easing is not compared when one side's shape is covered or cut off (box proportions differ at the
+  motion's end).
+
+Checking the clean project afterwards still gave 1 false note (`starts moving 8 frames early`); the
+easing one was gone. A size change that eases in creeps at first, and a 2 pixel difference in our box
+moved its measured start from 0.33 to 0.07 s. A start offset is now noted only if the earlier side had
+moved 4 permille (or degrees) by the later start.
+
+Observed with that fix: clean project against its own reference, no element notes; planted project,
+4 of 4 found, 0 false notes, same bytes as the saved run.
+
+Known limit: easing is not compared when the draft's shape box proportions differ at the motion's end,
+so a real easing change there is not reported.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame

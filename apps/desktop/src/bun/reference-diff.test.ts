@@ -274,3 +274,40 @@ describe("one shape, one note", () => {
     );
   });
 });
+
+describe("start of a gentle motion", () => {
+  // The clean BENCH-6 shape: its size creeps away from rest, ours is measured as starting sooner.
+  const growing = (easing: Motion["easing"], fromS: number): ShotElements[] => {
+    const box: Box = [500, 300, 779, 659];
+    const size: Motion = {
+      channel: "size",
+      fromS,
+      toS: 6.467,
+      from: [279, 359],
+      to: [129, 426],
+      easing,
+    };
+    const shape: Element = {
+      colour: "#fa485a",
+      box,
+      centroid: [640, 480],
+      area: 67,
+      atS: 0,
+      fromS: 0,
+      toS: 6.467,
+      keys: [{ t: 0, box }],
+      motions: [size],
+    };
+    return [{ shot: 0, startS: 0, endS: 6.5, elements: [shape] }];
+  };
+  const text = (easing: Motion["easing"]) =>
+    diffElements(growing(easing, 0.333), growing(easing, 0.067), {
+      ...options,
+      window: { startS: 0, endS: 6.5 },
+    }).text;
+
+  test("is not noted while nothing visible has moved, but a visible early start is", () => {
+    expect(text("ease-in")).toBe("");
+    expect(text("linear")).toContain("starts moving 8 frames early");
+  });
+});

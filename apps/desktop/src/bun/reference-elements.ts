@@ -881,6 +881,10 @@ const CURVES: [Easing, (u: number) => number][] = [
   ["bounce", bounce],
 ];
 
+// How far (0 to 1) a curve has got at time u (0 to 1).
+export const progressAt = (easing: Easing, u: number): number =>
+  CURVES.find(([name]) => name === easing)![1](Math.min(1, Math.max(0, u)));
+
 // The curve that best fits progress (0 to 1) at times (0 to 1), by least squares.
 export function fitEasing(progress: number[], times: number[]): Easing {
   let best: Easing = "linear";
