@@ -45,7 +45,7 @@ const FAMILY = {
   bounce: "bounce",
 } as const;
 
-export type NotedShape = { shot: number; ref: Element; draft?: Element };
+export type NotedShape = { ref: Element; draft?: Element };
 
 type Options = {
   // Timeline frames per second, and the rate both sides were sampled at.
@@ -252,7 +252,7 @@ export function diffElements(
       count++;
       chars += line.length + 1;
       lines.push(line);
-      noted.push({ shot: shot.shot, ref: r, ...(d && { draft: d }) });
+      noted.push({ ref: r, ...(d && { draft: d }) });
     }
   }
   if (dropped) lines.push(`+${dropped} more; pass a narrower range`);
