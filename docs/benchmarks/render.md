@@ -2007,3 +2007,143 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 4 runs re-done because the machine was busy.
 ```
+
+## RENDER-14: LOOK-23 export speed
+
+[`render-stages.json`](../../.gg/bench/render-stages.json) and [`render-look23.json`](../../.gg/bench/render-look23.json) export the three saved LOOK-23 projects with `scripts/render-project-bench.ts` (the projects live in git-ignored `.gg/runs/look-23/`, so this runs on that PC only). `before` is a `git archive` copy of the old code in `.gg/tmp/render14-before`, plus the bench script and a one-pixel readback after each draw, which makes drawing count as `draw` rather than `read` (Skia draws lazily, so the LOOK-23 log lines under-report `draw`). Both configs set `aaRepeats: 0`: the noise check alone took over 90 minutes. Recorded 2026-12-22.
+
+Stage profile of the old code. The slowest stage is `blend` (motion-blur averaging) on the template and `draw` on WEBTOON (`v360`) and LoL (`v1080`). Output as printed:
+
+```text
+bench: comparing blend with draw, read, up to 10 runs, seed 1
+**No clear answer: blend is between 165% higher and 165% lower on stageMs than draw (not sure). blend is 138–614% higher on stageMs than read (sure).**
+
+🟢 = blend better · ⚪ = about even · 🔴 = blend worse · ❔ = not sure. "67% less" means blend needs 33 where the other needs 100.
+
+## ⚡ stageMs
+
+| Item | blend | vs draw | vs read |
+|---|---|---|---|
+| All items (tested) | 7.28 s | ❔ not sure (−165 to 165%) | 🔴 **138–614% higher** |
+| .gg/runs/look-23/template/project.json | 123 s | 🔴 **184% higher** (draw 43 s) | 🔴 **577% higher** (read 18 s) |
+| .gg/runs/look-23/v360/project.json | 4.63 s | 🟢 **91% lower** (11x faster) (draw 50 s) | 🔴 **411% higher** (read 906 ms) |
+| .gg/runs/look-23/v1080/project.json | 7.28 s | 🟢 **64% lower** (2.8x faster) (draw 20 s) | 🔴 **129% higher** (read 3.18 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draw | read | blend |
+|---|---|---|---|
+| Wall time | 58 s | 58 s | 58 s |
+| CPU time | 115 s | 116 s | 115 s |
+| Peak memory | 1,524 MB | 1,444 MB | 1,409 MB |
+| readMs | – | 3.18 s | – |
+| blendMs | – | – | 7.28 s |
+| drawMs | 43 s | – | – |
+
+vs draw: Stopped after 10 of 10 runs.
+vs read: Stopped after 10 of 10 runs.
+The config changed since a stopped run, so this run started fresh.
+```
+
+What changed (`apps/desktop/src/bun/render-graphics.ts`):
+
+- Blur averaging copies pixels that are equal in every sample and does the arithmetic only for those that differ.
+- A blurred frame whose moving items have particles or a shadow no longer draws them again to find the changed area; it averages the whole frame.
+
+SHA-256 of all 2,892 graphics frames of the three projects matched the unchanged code, so `RENDER_RECIPE_VERSION` stays 31.
+
+Before and after, as printed:
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**after is 3.1–45% lower on renderMs than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 51 s | 🟢 **3.1–45% lower** |
+| .gg/runs/look-23/template/project.json | 100 s | 🟢 **49% lower** (2x faster) (before 195 s) |
+| .gg/runs/look-23/v360/project.json | 51 s | 🟢 **11% lower** (1.1x faster) (before 58 s) |
+| .gg/runs/look-23/v1080/project.json | 35 s | 🟢 **17% lower** (1.2x faster) (before 42 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 58 s | 52 s |
+| CPU time | 117 s | 109 s |
+| Peak memory | 1,442 MB | 1,628 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+LOOK-23 recorded 228,226 ms (template), 59,893 ms (WEBTOON) and 46,289 ms (LoL). Peak memory on these three exports rose in the information-only reading above.
+
+Render peak memory ([`render-memory.json`](../../.gg/bench/render-memory.json)), before:
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 266–280% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,973 MB | 🔴 **266–280% more memory** |
+| timeline-60s-1080x1920 | 2,973 MB | 🔴 **275% more** (draft 793 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 22 s | 42 s |
+| CPU time | 101 s | 185 s |
+| renderMs | 21 s | 41 s |
+
+Stopped after 10 of 10 runs.
+7 runs re-done because the machine was busy.
+```
+
+After:
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 269–282% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,957 MB | 🔴 **269–282% more memory** |
+| timeline-60s-1080x1920 | 2,957 MB | 🔴 **275% more** (draft 789 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 19 s | 39 s |
+| CPU time | 99 s | 178 s |
+| renderMs | 19 s | 39 s |
+
+Stopped after 10 of 10 runs.
+```
+
+Still slow, from single direct runs (not `/bench`) with one feature removed from the old drawing code:
+
+- WEBTOON: textured cards with drop shadows are most of the drawing (draw 49,051 ms; 10,849 ms without textures, 16,352 ms without shadows). Drawing the shadow and the texture separately was about 3x faster on a card test but moved pixels by up to 5 of 255, so it was not applied. Clipping the shadow tighter moved them by up to 80.
+- LoL: dot particles are about half the drawing (draw 17,329 ms; 8,566 ms without them). No identical-output speedup was found.

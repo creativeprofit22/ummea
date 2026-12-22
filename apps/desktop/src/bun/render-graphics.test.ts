@@ -18,7 +18,7 @@ import {
 type GraphicsLayer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
 type TextTexture = Extract<GraphicsLayer, { kind: "text" }>["texture"];
 import { registerFonts } from "./render-fonts";
-import { graphicsFrames } from "./render-graphics";
+import { blurAverage, type BlurSample, graphicsFrames } from "./render-graphics";
 import {
   BLURS,
   SIZES,
@@ -429,4 +429,54 @@ describe("texture fills", () => {
     const reference = await framesOf(cards, 2, W, H, blur, true);
     fast.frames.forEach((px, f) => expect(Buffer.compare(px, reference.frames[f]!)).toBe(0));
   });
+});
+
+// Both render paths average with blurAverage, so fast-equals-reference cannot catch a bug in it.
+test("blurAverage equals the plain premultiplied average on seeded samples", () => {
+  let seed = 7;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const width = 23;
+  const height = 17;
+  const region = { x: 3, y: 2, w: 17, h: 13 };
+  for (let run = 0; run < 40; run++) {
+    const weights = Array.from({ length: 2 + random(4) }, () => 1 + random(3));
+    const n = weights.reduce((sum, w) => sum + w, 0);
+    // Sample 0 is a whole frame that is also the output, as in a blurred draw; the rest are
+    // region-sized, the last one off 4-byte alignment.
+    const frame = Uint8Array.from({ length: width * height * 4 }, () => random(256));
+    const at0 = (region.y * width + region.x) * 4;
+    const samples: BlurSample[] = weights.map((weight, k) => {
+      if (k === 0) return { px: frame, at: at0, stride: width * 4, weight };
+      const shift = k === weights.length - 1 ? 1 : 0;
+      const bytes = new Uint8Array(region.w * region.h * 4 + shift);
+      return { px: bytes.subarray(shift), at: 0, stride: region.w * 4, weight };
+    });
+    for (let y = 0; y < region.h; y++)
+      for (let x = 0; x < region.w; x++) {
+        const first = frame.subarray(at0 + (y * width + x) * 4).subarray(0, 4);
+        // Some pixels equal in every sample, some of those transparent but coloured.
+        const same = random(2) === 0;
+        if (random(4) === 0) first[3] = 0;
+        for (const s of samples.slice(1))
+          for (let c = 0; c < 4; c++)
+            s.px[(y * region.w + x) * 4 + c] = same ? first[c]! : random(256);
+      }
+    const expected = frame.slice();
+    for (let y = 0; y < region.h; y++)
+      for (let x = 0; x < region.w; x++) {
+        const sum = [0, 0, 0, 0];
+        for (const { px, at, stride, weight } of samples) {
+          const p = at + y * stride + x * 4;
+          const a = px[p + 3]! * weight;
+          for (let c = 0; c < 3; c++) sum[c]! += px[p + c]! * a;
+          sum[3]! += a;
+        }
+        const a = sum[3]!;
+        const pixel = a === 0 ? [0, 0, 0, 0] : [0, 1, 2].map((c) => Math.round(sum[c]! / a));
+        if (a !== 0) pixel.push(Math.round(a / n));
+        expected.set(pixel, at0 + (y * width + x) * 4);
+      }
+    blurAverage(frame, width, region, samples, n);
+    expect(frame).toEqual(expected);
+  }
 });

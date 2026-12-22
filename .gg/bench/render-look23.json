@@ -1,0 +1,30 @@
+{
+  "candidates": [
+    {
+      "name": "before",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric renderMs"
+      ]
+    },
+    {
+      "name": "after",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/render-project-bench.ts {item} --metric renderMs"
+      ]
+    }
+  ],
+  "items": [
+    ".gg/runs/look-23/template/project.json",
+    ".gg/runs/look-23/v360/project.json",
+    ".gg/runs/look-23/v1080/project.json"
+  ],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "aaRepeats": 0,
+  "seed": 1
+}

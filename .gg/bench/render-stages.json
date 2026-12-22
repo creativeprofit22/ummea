@@ -1,0 +1,38 @@
+{
+  "candidates": [
+    {
+      "name": "draw",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric drawMs"
+      ]
+    },
+    {
+      "name": "read",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric readMs"
+      ]
+    },
+    {
+      "name": "blend",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric blendMs"
+      ]
+    }
+  ],
+  "items": [
+    ".gg/runs/look-23/template/project.json",
+    ".gg/runs/look-23/v360/project.json",
+    ".gg/runs/look-23/v1080/project.json"
+  ],
+  "metric": "stageMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "aaRepeats": 0,
+  "seed": 1
+}

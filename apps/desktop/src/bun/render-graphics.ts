@@ -71,6 +71,11 @@ const lottieLayers = (i: OverlayItem): LottieLayer[] =>
 const hasParticles = (i: OverlayItem) =>
   i.kind === "graphics" && i.layers.some((l) => l.kind === "particles");
 
+// Drawing these a second time, for coverage, costs more than averaging the whole frame.
+const costlyToCover = (i: OverlayItem) =>
+  i.kind === "graphics" &&
+  i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow));
+
 const moving = (i: OverlayItem) =>
   !!i.keyframes?.length || timedCaption(i) || lottieLayers(i).length > 0 || hasParticles(i);
 
@@ -137,12 +142,70 @@ function drawnBox(data: Uint8Array, width: number, height: number): Rect | null 
   };
 }
 
+// One blur sample of a region: its pixel (x, y) starts at px[at + y * stride + x * 4].
+export type BlurSample = { px: Uint8Array; at: number; stride: number; weight: number };
+
+const words = (px: Uint8Array) =>
+  px.byteOffset % 4 === 0
+    ? new Uint32Array(px.buffer, px.byteOffset, px.byteLength >>> 2)
+    : new Uint32Array(px.slice().buffer);
+
+// Premultiplied integer average over r, written into out (a 4-byte aligned frame `width` pixels
+// wide), so transparent samples add no dark fringe. n is the sum of the weights. Pixels equal in
+// every sample, most of them, are copied without the arithmetic, which would return them exactly.
+export function blurAverage(
+  out: Uint8Array,
+  width: number,
+  r: Rect,
+  samples: readonly BlurSample[],
+  n: number,
+): void {
+  const to = new Uint32Array(out.buffer, out.byteOffset, out.byteLength >>> 2);
+  const count = samples.length;
+  const px = samples.map((s) => words(s.px));
+  const rows = new Int32Array(count);
+  const first = px[0]!;
+  for (let y = 0; y < r.h; y++) {
+    for (let k = 0; k < count; k++) rows[k] = (samples[k]!.at + y * samples[k]!.stride) >>> 2;
+    const row = (r.y + y) * width + r.x;
+    for (let x = 0; x < r.w; x++) {
+      const word = first[rows[0]! + x]!;
+      let k = 1;
+      while (k < count && px[k]![rows[k]! + x] === word) k++;
+      if (k === count) {
+        to[row + x] = word >>> 24 === 0 ? 0 : word;
+        continue;
+      }
+      let a = 0;
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      for (k = 0; k < count; k++) {
+        const w = px[k]![rows[k]! + x]!;
+        const wa = (w >>> 24) * samples[k]!.weight;
+        a += wa;
+        red += (w & 255) * wa;
+        green += ((w >>> 8) & 255) * wa;
+        blue += ((w >>> 16) & 255) * wa;
+      }
+      to[row + x] =
+        a === 0
+          ? 0
+          : (Math.round(red / a) |
+              (Math.round(green / a) << 8) |
+              (Math.round(blue / a) << 16) |
+              (Math.round(a / n) << 24)) >>>
+            0;
+    }
+  }
+}
+
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
 // items at the same keyframed values and caption word state reuse one buffer, so a still title is
 // drawn once, not once per frame, and a fade or highlight redraws only while it changes. With
 // motion blur, only frames whose keyed values change inside the shutter are sub-sampled; which
 // items show is still the output frame's. Samples differ only where the moving items draw, so
-// only that region is read back and averaged; elsewhere the first sample is exact. Items at the
+// only that region (or the frame) is read back and averaged; elsewhere the first sample is exact. Items at the
 // bottom of the stack that hold still are drawn once into a snapshot and copied in; still items
 // above a moving one are redrawn, as compositing them from a raster would round differently.
 export function graphicsFrames({
@@ -271,8 +334,6 @@ export function graphicsFrames({
     };
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();
-    let accA: Uint32Array | null = null;
-    let accC: Uint32Array | null = null;
     const timed = <T>(field: "drawMs" | "readMs" | "blendMs", run: () => T): T => {
       const t0 = performance.now();
       const out = run();
@@ -323,6 +384,8 @@ export function graphicsFrames({
         a = b;
       }
     };
+    // Skia draws lazily; a one-pixel read makes drawMs include the raster work, not readMs.
+    const flush = (c: SKRSContext2D) => void c.getImageData(0, 0, 1, 1);
     // getImageData gives straight alpha; canvas.data() is premultiplied, which FFmpeg's rgba
     // input would darken twice.
     const read = (r: Rect) =>
@@ -337,6 +400,7 @@ export function graphicsFrames({
       timed("drawMs", () => {
         ctx.clearRect(0, 0, width, height);
         drawItems(ctx, shown, at, frame);
+        flush(ctx);
       });
       draws++;
       return read(full);
@@ -371,7 +435,7 @@ export function graphicsFrames({
           if (key !== baseKey) {
             base ??= createCanvas(width, height);
             const bctx = base.getContext("2d");
-            // Skia draws lazily; a one-pixel read makes each timing include the raster work.
+            // Flushed, so each timing includes the raster work.
             const t0 = performance.now();
             bctx.clearRect(0, 0, width, height);
             drawItems(bctx, shown.slice(0, still), at, frame);
@@ -387,6 +451,7 @@ export function graphicsFrames({
           else drawItems(ctx, shown.slice(0, still), at, frame);
         }
         drawItems(ctx, shown.slice(still), at, frame);
+        flush(ctx);
       });
 
     let cover: Canvas | null = null;
@@ -398,6 +463,7 @@ export function graphicsFrames({
         cctx.clearRect(0, 0, width, height);
         const solid = movers.map(opaque);
         for (const at of ats) drawItems(cctx, solid, at, frame, flatPaint);
+        flush(cctx);
       });
       const data = timed("readMs", () => cover!.data());
       return timed("blendMs", () => drawnBox(data, width, height));
@@ -407,48 +473,6 @@ export function graphicsFrames({
       if ((cache.size + 1) * pixels.length > CACHE_BYTES) cache.delete(cache.keys().next().value!);
       cache.set(key, pixels);
     };
-    // Premultiplied integer average, so transparent samples add no dark fringe and identical
-    // samples return the exact input pixels. Each sample is { px, at, stride } for the r region:
-    // pixel (x, y) of r is at px[at + y * stride + x * 4]. Writes the average over r into out.
-    const average = (
-      out: Uint8Array,
-      r: Rect,
-      samples: { px: Uint8Array; at: number; stride: number; weight: number }[],
-      n: number,
-    ) =>
-      timed("blendMs", () => {
-        const size = r.w * r.h;
-        if (!accA || accA.length < size) {
-          accA = new Uint32Array(width * height);
-          accC = new Uint32Array(width * height * 3);
-        }
-        const A = accA;
-        const C = accC!;
-        A.fill(0, 0, size);
-        C.fill(0, 0, size * 3);
-        for (const { px, at, stride, weight } of samples)
-          for (let y = 0, q = 0; y < r.h; y++)
-            for (let p = at + y * stride, end = p + r.w * 4; p < end; p += 4, q++) {
-              const a = px[p + 3]! * weight;
-              if (a === 0) continue;
-              A[q]! += a;
-              C[q * 3]! += px[p]! * a;
-              C[q * 3 + 1]! += px[p + 1]! * a;
-              C[q * 3 + 2]! += px[p + 2]! * a;
-            }
-        for (let y = 0, q = 0; y < r.h; y++)
-          for (let p = ((r.y + y) * width + r.x) * 4, end = p + r.w * 4; p < end; p += 4, q++) {
-            const a = A[q]!;
-            if (a === 0) {
-              out[p] = out[p + 1] = out[p + 2] = out[p + 3] = 0;
-              continue;
-            }
-            out[p] = Math.round(C[q * 3]! / a);
-            out[p + 1] = Math.round(C[q * 3 + 1]! / a);
-            out[p + 2] = Math.round(C[q * 3 + 2]! / a);
-            out[p + 3] = Math.round(a / n);
-          }
-      });
     // Sample groups: runs of equal keys draw once, weighted by the run length.
     const groups = (subKeys: readonly string[]) => {
       const out: { s: number; weight: number }[] = [];
@@ -468,7 +492,7 @@ export function graphicsFrames({
         stride: width * 4,
         weight,
       }));
-      average(out, full, samples, subKeys.length);
+      timed("blendMs", () => blurAverage(out, width, full, samples, subKeys.length));
       return out;
     };
 
@@ -508,11 +532,14 @@ export function graphicsFrames({
       const subKeys = sampleKeys.map((k) => k.join(","));
       const runs = groups(subKeys);
       const movers = shown.filter((_, n) => sampleKeys.some((k) => k[n] !== itemKeys[n]));
-      const r = coverage(
-        movers,
-        runs.map(({ s }) => frame + offsets[s]!),
-        frame,
-      );
+      // Any box holding the movers gives the same pixels, so the full frame is as exact.
+      const r = movers.some(costlyToCover)
+        ? full
+        : coverage(
+            movers,
+            runs.map(({ s }) => frame + offsets[s]!),
+            frame,
+          );
       paint(shown, frame + offsets[0]!, frame, sampleKeys[0]!, still);
       const pixels = read(full);
       if (!r) return pixels;
@@ -523,7 +550,7 @@ export function graphicsFrames({
         paint(shown, frame + offsets[s]!, frame, sampleKeys[s]!, still);
         samples.push({ px: read(r), at: 0, stride: r.w * 4, weight });
       }
-      average(pixels, r, samples, subKeys.length);
+      timed("blendMs", () => blurAverage(pixels, width, r, samples, subKeys.length));
       return pixels;
     };
 
