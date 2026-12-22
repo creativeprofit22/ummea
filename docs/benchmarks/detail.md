@@ -104,3 +104,95 @@ after the change, as printed. Peak memory did not rise.
 | Wall time   | 4.01 s   | 9.5 s      |
 | CPU time    | 23 s     | 54 s       |
 | Peak memory | 373 MB   | 678 MB     |
+
+## One note per shape (DETAIL-4)
+
+`bench run .gg/bench/detail-diff.json`, 2026-12-22, before and after the change, as printed. Only the
+note text is filtered; no frame work changed. The first run after read 690 MB peak for `draft-side`
+against 677 MB before, so it was run again (679 MB); both are below.
+
+Before:
+
+```text
+bench: comparing draft-side with elements, up to 10 runs, seed 1
+**draft-side is 24–62% higher on referenceMs than elements (sure).**
+
+🟢 = draft-side better · ⚪ = about even · 🔴 = draft-side worse · ❔ = not sure. "67% less" means draft-side needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | draft-side | vs elements |
+|---|---|---|
+| All items (tested) | 5.97 s | 🔴 **24–62% higher** |
+| template-59s-1920x1080 | 5.97 s | 🔴 **47% higher** (elements 4.07 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | elements | draft-side |
+|---|---|---|
+| Wall time | 4.22 s | 10 s |
+| CPU time | 26 s | 60 s |
+| Peak memory | 372 MB | 677 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+After:
+
+```text
+bench: comparing draft-side with elements, up to 10 runs, seed 1
+**draft-side is 37–49% higher on referenceMs than elements (sure).**
+
+🟢 = draft-side better · ⚪ = about even · 🔴 = draft-side worse · ❔ = not sure. "67% less" means draft-side needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | draft-side | vs elements |
+|---|---|---|
+| All items (tested) | 6.06 s | 🔴 **37–49% higher** |
+| template-59s-1920x1080 | 6.06 s | 🔴 **42% higher** (elements 4.26 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | elements | draft-side |
+|---|---|---|
+| Wall time | 4.42 s | 11 s |
+| CPU time | 25 s | 58 s |
+| Peak memory | 373 MB | 690 MB |
+
+Stopped after 10 of 10 runs.
+9 runs re-done because the machine was busy.
+```
+
+After, second run:
+
+```text
+bench: comparing draft-side with elements, up to 10 runs, seed 1
+**draft-side is 13–76% higher on referenceMs than elements (sure).**
+
+🟢 = draft-side better · ⚪ = about even · 🔴 = draft-side worse · ❔ = not sure. "67% less" means draft-side needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | draft-side | vs elements |
+|---|---|---|
+| All items (tested) | 6.06 s | 🔴 **13–76% higher** |
+| template-59s-1920x1080 | 6.06 s | 🔴 **34% higher** (elements 4.52 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | elements | draft-side |
+|---|---|---|
+| Wall time | 4.71 s | 11 s |
+| CPU time | 25 s | 58 s |
+| Peak memory | 373 MB | 679 MB |
+
+Stopped after 10 of 10 runs.
+5 runs re-done because the machine was busy.
+```

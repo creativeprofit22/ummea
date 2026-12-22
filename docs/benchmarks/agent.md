@@ -370,3 +370,91 @@ quad counted twice, for fill and outline, and an easing difference on an ellipse
 changed). The agent passed the tool's four lines straight on, so the next gain has to come from the
 tracker, not from another model reading the same lines. Neither revisit trigger in
 [detail.md](../research/detail.md) was seen, so no follow-up removal or sub-agent work is proposed.
+
+## DETAIL-4: the two false notes removed (2026-12-22)
+
+Same fixture, answer key and config as BENCH-6 above. The tool now notes a fill and its outline once,
+and skips easing when the draft's shape is partly covered where the motion ends (the red ellipse).
+
+`bench run .gg/bench/detail-agent.json` (real tokens, Claude subscription), as printed:
+
+```text
+bench: comparing tools-only with tools-a, up to 10 runs, seed 1
+**No clear answer: tools-only is between 10% higher and 9.8% lower on costMicroUsd than tools-a (not sure).**
+
+🟢 = tools-only better · ⚪ = about even · 🔴 = tools-only worse · ❔ = not sure. "67% less" means tools-only needs 33 where the other needs 100.
+
+## ⚡ costMicroUsd
+
+| Item | tools-only | vs tools-a |
+|---|---|---|
+| All items (tested) | 19,300 | ❔ not sure (−10 to 9.8%) |
+| planted-shot-8 | 19,300 | ⚪ about even (tools-a 19,296) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## ✅ Runs that worked
+
+| Item | tools-a | tools-only |
+|---|---|---|
+| planted-shot-8 | ✅ 10 of 10 | ✅ 10 of 10 |
+| 🏆 Score | 10 of 10 | 10 of 10 |
+
+## 📊 Other readings (information only)
+
+| Reading | tools-a | tools-only |
+|---|---|---|
+| Wall time | 9.94 s | 9.74 s |
+| CPU time | 26 s | 26 s |
+| Peak memory | 1,170 MB | 1,171 MB |
+| foundPlanted | 4 | 4 |
+| inputTokens | 4 | 4 |
+| outputTokens | 112 | 112 |
+| cacheReadTokens | 50,749 | 50,749.5 |
+| cacheWriteTokens | 3,273 | 3,274 |
+
+Stopped after 10 of 10 runs.
+3 runs re-done because the machine was busy.
+Versions: tools-a signed in (max); tools-only signed in (max).
+```
+
+`bun scripts/detail-score.ts --summary` over the new answers only (warm-ups and re-runs included),
+as printed:
+
+```text
+tools-a
+answers: 13
+unreadable: 0
+answers with every planted miss found: 13
+found spin: 13
+found late: 13
+found overshoot: 13
+found ellipse: 13
+false notes: 0
+different note sets: 2
+
+tools-only
+answers: 12
+unreadable: 0
+answers with every planted miss found: 12
+found spin: 12
+found late: 12
+found overshoot: 12
+found ellipse: 12
+false notes: 0
+different note sets: 1
+
+all
+answers: 25
+unreadable: 0
+answers with every planted miss found: 25
+found spin: 25
+found late: 25
+found overshoot: 25
+found ellipse: 25
+false notes: 0
+different note sets: 2
+```
+
+Against BENCH-6: false notes went from 44 across 22 answers to 0 across 25. BENCH-6 found every planted
+miss in 0 of 22 answers (spin and overshoot never, fixed since in DETAIL-3); here 25 of 25 did.

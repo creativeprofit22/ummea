@@ -185,3 +185,92 @@ describe("small shapes", () => {
     expect(diffElements(drawn, shot("linear", "linear", [50, 10]), options).text).toBe("");
   });
 });
+
+describe("one shape, one note", () => {
+  type Square = { x: number; from: number; ring?: boolean };
+  // Red squares that pop in; a ring draws a cyan outline round one.
+  function popped(squares: Square[]): ShotElements[] {
+    const tracker = createElementTracker({
+      width: W,
+      height: H,
+      rate: RATE,
+      durationS: 2,
+      cutsS: [],
+      colours: COLOURS,
+    });
+    const frame = new Uint8Array(W * H * 3);
+    for (let f = 0; f < 2 * RATE; f++) {
+      for (let p = 0; p < frame.length; p += 3) frame.set(GROUND, p);
+      for (const { x, from, ring } of squares)
+        for (let y = 60; f >= from && y < 100; y++)
+          for (let i = 0; i < 40; i++) {
+            const edge = ring && (i < 3 || i >= 37 || y < 63 || y >= 97);
+            frame.set(edge ? CYAN : RED, (y * W + x + i) * 3);
+          }
+      tracker.push(frame);
+    }
+    return tracker.finish();
+  }
+  const lines = (a: Square[], b: Square[]) =>
+    diffElements(popped(a), popped(b), options).text.split("\n");
+
+  test("a filled and outlined shape entering late is noted once, as its fill", () => {
+    const at = (from: number) => [{ x: 100, from, ring: true }];
+    expect(popped(at(6))[0]!.elements).toHaveLength(2);
+    expect(lines(at(6), at(12))).toEqual([
+      expect.stringMatching(/#fa485a .*: appears 12 frames late$/),
+    ]);
+  });
+
+  test("two separate shapes that are both late are both noted", () => {
+    const at = (from: number) => [
+      { x: 40, from },
+      { x: 200, from, ring: true },
+    ];
+    expect(lines(at(6), at(12))).toHaveLength(2);
+  });
+
+  const made = (colour: string, box: Box, fromS: number): Element => ({
+    colour,
+    box,
+    centroid: [box[0], box[1]],
+    area: (box[2] - box[0]) * (box[3] - box[1]),
+    atS: fromS,
+    fromS,
+    toS: 2,
+    keys: [{ t: fromS, box }],
+  });
+  const shot = (elements: Element[]): ShotElements[] => [{ shot: 0, startS: 0, endS: 2, elements }];
+
+  test("a fill and an outline with different differences keep a note each", () => {
+    const box: Box = [300, 300, 500, 600];
+    const reference = shot([made("#fa485a", box, 0), made("#04b4d6", box, 0)]);
+    const draft = shot([made("#fa485a", box, 0.4), made("#04b4d6", box, 0.8)]);
+    expect(diffElements(reference, draft, options).text.split("\n")).toHaveLength(2);
+  });
+
+  test("a shape covered in the draft gives no easing note; a different curve still does", () => {
+    // A tall shape drifting down, 100 permille high in the reference.
+    const drifting = (easing: Motion["easing"], height: number) => {
+      const first: Box = [500, 100, 550, 200];
+      const last: Box = [480, 230, 530, 230 + height];
+      return shot([
+        {
+          ...made("#fa485a", first, 0),
+          keys: [
+            { t: 0, box: first },
+            { t: 2, box: last },
+          ],
+          motions: [
+            { channel: "position", fromS: 0, toS: 2, from: [525, 150], to: [505, 280], easing },
+          ],
+        },
+      ]);
+    };
+    const reference = drifting("linear", 100);
+    expect(diffElements(reference, drifting("ease-out", 30), options).text).toBe("");
+    expect(diffElements(reference, drifting("ease-out", 100), options).text).toContain(
+      "easing: reference linear, ours eased",
+    );
+  });
+});

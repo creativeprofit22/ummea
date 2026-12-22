@@ -30,6 +30,8 @@ const RANGE_PERMILLE = 40;
 const MOTION_SAMPLES = 4;
 // Permille.
 const SLIVER = 10;
+// A fill and its outline: every box edge this close (permille).
+const SAME_EDGE = 30;
 
 const STILL: Record<Motion["channel"], string> = {
   position: "moves in the reference, ours holds its place",
@@ -105,6 +107,23 @@ function swells(e: Element): boolean {
   if (!size || typeof size.from === "number" || typeof size.to === "number") return false;
   const peak = Math.hypot(e.box[2] - e.box[0], e.box[3] - e.box[1]);
   return peak > RANGE_RATIO * Math.max(Math.hypot(...size.from), Math.hypot(...size.to));
+}
+
+// Part of a shape covered or cut off changes its box's proportions.
+function cropped(r: Element, d: Element, t: number): boolean {
+  const [p, q] = [boxAt(r, t), boxAt(d, t)];
+  const [a, b] = [(p[2] - p[0]) * (q[3] - q[1]), (p[3] - p[1]) * (q[2] - q[0])];
+  return Math.max(a, b) > RANGE_RATIO * Math.min(a, b);
+}
+
+// Two tracks that come, go and sit together: a shape's fill and its outline.
+function coincide(a: Element, b: Element, rate: number): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= (LATE_SAMPLES + 0.5) / rate;
+  if (!near(a.fromS, b.fromS) || !near(a.toS, b.toS)) return false;
+  // Mid-way, when an outline has drawn on and neither is leaving the frame.
+  const t = (Math.max(a.fromS, b.fromS) + Math.min(a.toS, b.toS)) / 2;
+  const q = boxAt(b, t);
+  return boxAt(a, t).every((v, i) => Math.abs(v - q[i]!) <= SAME_EDGE);
 }
 
 // A grid takes its commonest dot's colour, which flips between near-equal mixes, so grids match on any.
@@ -206,6 +225,8 @@ function differences(
     const [want, got] = [FAMILY[m.easing], FAMILY[o.easing]];
     // A small shape keeps only lost overshoot or bounce, so an earlier channel must not end the search.
     if (lostOnly && ((want !== "overshoot" && want !== "bounce") || reshapes(m))) continue;
+    // Only at the end: a track still arriving differs in proportions at its start.
+    if (cropped(r, d, Math.min(m.toS, o.toS))) continue;
     if (want !== got && long(m, rate) && long(o, rate) && change(o) >= WORTH[o.channel]) {
       out.push(`easing: reference ${want}, ours ${got}`);
       break;
@@ -239,11 +260,29 @@ export function diffElements(
   const { startS, endS } = options.window;
   const lines: string[] = [];
   const noted: NotedShape[] = [];
+  // Each noted line's differences, to spot one shape reported twice.
+  const said: string[] = [];
   let dropped = 0;
   let chars = 0;
   const add = (r: Element, d: Element | undefined, found: string[], shot: { count: number }) => {
     if (!found.length) return;
-    const line = `${Math.max(r.fromS, startS).toFixed(1)} s: ${describe(r)}: ${found.join("; ")}`;
+    const why = found.join("; ");
+    const line = `${Math.max(r.fromS, startS).toFixed(1)} s: ${describe(r)}: ${why}`;
+    const note = { ref: r, ...(d && { draft: d }) };
+    const twin = noted.findIndex(
+      ({ ref, draft }, i) =>
+        said[i] === why &&
+        ref.colour !== r.colour &&
+        !isGrid(ref) &&
+        !isGrid(r) &&
+        coincide(ref, r, options.rate) &&
+        (draft && d ? coincide(draft, d, options.rate) : !draft && !d),
+    );
+    if (twin >= 0) {
+      // The fill, not its outline, names the shape.
+      if (r.area > noted[twin]!.ref.area) [lines[twin], noted[twin]] = [line, note];
+      return;
+    }
     if (shot.count >= PER_SHOT || chars + line.length > MAX_CHARS) {
       dropped++;
       return;
@@ -251,7 +290,8 @@ export function diffElements(
     shot.count++;
     chars += line.length + 1;
     lines.push(line);
-    noted.push({ ref: r, ...(d && { draft: d }) });
+    noted.push(note);
+    said.push(why);
   };
   // Small shapes wait for every shot's big ones, so they only take leftover room and strips.
   const later: (() => void)[] = [];
