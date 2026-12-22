@@ -159,7 +159,7 @@
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, shapes with textured fills, masks, particles and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets.",
+      "say": "Draws titles, shapes with textured fills, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -246,7 +246,7 @@
       "id": "render-export",
       "name": "Video Export",
       "area": "Media & Render",
-      "say": "Renders a sequence to MP4 with graphics drawn in and audio levelled.",
+      "say": "Renders a sequence to MP4 with graphics drawn in track order, clips blended or see-through, and audio levelled.",
       "files": [
         "apps/desktop/src/bun/render.ts",
         "apps/desktop/src/bun/render-shared.ts",
