@@ -63,7 +63,7 @@ plain 2.38 s; CPU time 23 s against 1.63 s. The draft side adds its own decode; 
 
 (a) the main agent calls the read tool. (b) a detail sub-agent gets a brief and returns notes.
 
-|                 | (a) tool                                  | (b) sub-agent (unverified until BENCH-6)        |
+|                 | (a) tool                                  | (b) sub-agent (never built, so unmeasured)      |
 | --------------- | ----------------------------------------- | ----------------------------------------------- |
 | Speed           | One decode and match                      | The same, plus model turns                      |
 | Reliability     | Fails loudly like other tools             | Adds turn limits, timeouts, a lossy summary     |
@@ -98,6 +98,10 @@ Patterns from GG Coder (`gg-framework-fork` at `743faf18`):
 - **Child returns:** at most 12 notes of 200 chars, 2,000 chars in all, cut with a marker.
 - **Limits:** 6 turns and a timeout; on failure the parent gets "detail check failed: reason" and
   carries on.
+
+BENCH-6 ran tools only: [benchmarks/agent.md](../benchmarks/agent.md#bench-6-the-detail-check-tools-only-2026-12-22).
+It found the late entry and the removed shape, missed the lost spin and overshoot, and saw neither
+revisit trigger. The sub-agent was not run.
 
 ## Keeping it advice
 

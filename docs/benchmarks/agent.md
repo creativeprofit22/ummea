@@ -263,3 +263,110 @@ printed:
 | promptChars | 4,881 | 4,983 |
 | toolListChars | 43,184 | 44,001 |
 ```
+
+## BENCH-6: the detail check, tools only (2026-12-22)
+
+AGENT-5 built no detail sub-agent ([detail.md](../research/detail.md)), so only the tools-only design
+ran. **The sub-agent has no numbers.**
+
+**Task.** Shot 8 of the LOOK-22 template rebuild (6.5 s of floating shapes). The reference is a clean
+export of the shot with one overshoot added; the draft has four planted misses: a triangle's spin
+removed, a quad entering 1 s late, the overshoot made linear, a red ellipse removed. The agent is
+asked to list every element difference with `compare_reference` `elements: true`, without editing.
+A run works when it finishes, leaves the project unedited, calls the element compare and gives a
+readable answer. Fixture and answers: git-ignored `.gg/runs/bench-6/`
+(`make-fixture.ts` builds it).
+
+**Limits.** Both sides come from our own renderer, which is easier than a real reference video. One
+shot, four misses. The ellipse's answer-key start time was corrected (it enters at 0.6 s) after one
+trial run and before the measured runs. `/bench` needs two candidates, so `tools-a` and `tools-only`
+are the same command.
+
+### Tool alone, no model
+
+`bench run .gg/bench/detail-notes.json`, as printed. `compareMs` covers the draft render, both
+analysis passes, notes and strips, with empty caches. A run fails if the note text differs by a byte
+from the first saved text.
+
+> **No clear answer: tools-only is between 0.5% higher and 3.6% lower on compareMs than tools-a (not sure).**
+
+| Item           | tools-only | vs tools-a                     |
+| -------------- | ---------- | ------------------------------ |
+| planted-shot-8 | 4.35 s     | ⚪ about even (tools-a 4.42 s) |
+
+| Item           | tools-a     | tools-only  |
+| -------------- | ----------- | ----------- |
+| planted-shot-8 | ✅ 10 of 10 | ✅ 10 of 10 |
+
+| Reading     | tools-a | tools-only |
+| ----------- | ------- | ---------- |
+| Wall time   | 4.68 s  | 4.59 s     |
+| CPU time    | 24 s    | 23 s       |
+| Peak memory | 916 MB  | 918 MB     |
+
+The notes themselves:
+
+```text
+0.0 s: accent2 #8ad1e8 28x36% shape at 72,54%: appears 30 frames late
+0.0 s: accent #e29bab 5x10% shape at 53,22%: easing: reference linear, ours eased
+0.1 s: ink #05b4d7 28x36% shape at 57,46%: appears 30 frames late
+0.8 s: surface #e5c8d7 9x14% shape at 45,84%: missing from the draft
+```
+
+### Agent runs
+
+`bench run .gg/bench/detail-agent.json` (real tokens, Claude subscription), as printed:
+
+> **No clear answer: tools-only is between 3.8% higher and 6.5% lower on costMicroUsd than tools-a (not sure).**
+
+| Item           | tools-only | vs tools-a                     |
+| -------------- | ---------- | ------------------------------ |
+| planted-shot-8 | 19,106     | ⚪ about even (tools-a 19,110) |
+
+| Item           | tools-a     | tools-only  |
+| -------------- | ----------- | ----------- |
+| planted-shot-8 | ✅ 10 of 10 | ✅ 10 of 10 |
+
+| Reading          | tools-a  | tools-only |
+| ---------------- | -------- | ---------- |
+| Wall time        | 9.22 s   | 9.24 s     |
+| CPU time         | 25 s     | 25 s       |
+| Peak memory      | 1,165 MB | 1,171 MB   |
+| foundPlanted     | 2        | 2          |
+| falseNotes       | 2        | 2          |
+| inputTokens      | 4        | 4          |
+| outputTokens     | 111      | 111        |
+| cacheReadTokens  | 50,749.5 | 50,749     |
+| cacheWriteTokens | 3,229    | 3,228      |
+
+The cost assumes a warm prompt cache: the trial run before the bench, with a cold one, printed
+`BENCH costMicroUsd=115764`.
+
+`bun scripts/detail-score.ts --summary` over every saved answer (warm-ups and re-runs included),
+both candidates together, as printed:
+
+```text
+answers: 22
+unreadable: 0
+answers with every planted miss found: 0
+found spin: 0
+found late: 22
+found overshoot: 0
+found ellipse: 22
+false notes: 44
+different note sets: 3
+```
+
+The three note sets name the same four shapes and kinds; only the seconds differ (0.0, 0.1 or 1.0 for
+the late quad). So the tool's text repeats byte for byte, but the model's answer does not quite.
+
+### Verdict
+
+Keep tools-only: it ran every time, and it is the only design that exists, so nothing here says it is
+faster or cheaper than a sub-agent. It is not good at finding detail yet: the late quad and the
+removed ellipse were found every time, the lost spin and the lost overshoot never (both are thin
+outlines, and the tool listed nothing for either), and each answer carried two false notes (the late
+quad counted twice, for fill and outline, and an easing difference on an ellipse that was not
+changed). The agent passed the tool's four lines straight on, so the next gain has to come from the
+tracker, not from another model reading the same lines. Neither revisit trigger in
+[detail.md](../research/detail.md) was seen, so no follow-up removal or sub-agent work is proposed.
