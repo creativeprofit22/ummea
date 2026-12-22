@@ -92,6 +92,13 @@ function grows(e: Element): boolean {
   return Math.max(a, b) > RANGE_RATIO * Math.min(a, b);
 }
 
+// A scale keeps proportions; a size change that doesn't is parts drawing on or merging, not a bounce.
+function reshapes({ channel, from, to }: Motion): boolean {
+  if (channel !== "size" || typeof from === "number" || typeof to === "number") return false;
+  const [a, b] = [from[0] * to[1], from[1] * to[0]];
+  return Math.max(a, b) > RANGE_RATIO * Math.min(a, b);
+}
+
 // Bigger mid-track than at either end: parts draw on and leave, so start to end is not its motion.
 function swells(e: Element): boolean {
   const size = e.motions?.find((m) => m.channel === "size");
@@ -197,6 +204,8 @@ function differences(
   for (const { m, o } of steady) {
     if (m.channel === "rotation") continue;
     const [want, got] = [FAMILY[m.easing], FAMILY[o.easing]];
+    // A small shape keeps only lost overshoot or bounce, so an earlier channel must not end the search.
+    if (lostOnly && ((want !== "overshoot" && want !== "bounce") || reshapes(m))) continue;
     if (want !== got && long(m, rate) && long(o, rate) && change(o) >= WORTH[o.channel]) {
       out.push(`easing: reference ${want}, ours ${got}`);
       break;

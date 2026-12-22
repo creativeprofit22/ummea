@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { diffElements } from "./reference-diff";
-import { createElementTracker, type ShotElements } from "./reference-elements";
+import {
+  createElementTracker,
+  type Box,
+  type Element,
+  type Motion,
+  type ShotElements,
+} from "./reference-elements";
 import { rgbToLab } from "./reference-colour";
 
 const [W, H, RATE] = [320, 180, 15];
@@ -125,5 +131,57 @@ describe("small shapes", () => {
     const lines = diffElements(reference, [held!], options).text.split("\n");
     expect(lines[0]).toContain("missing from the draft");
     expect(lines.findIndex((l) => l.includes("holds its place"))).toBe(8);
+  });
+
+  test("a lost overshoot is noted when an earlier channel's easing differs too", () => {
+    const shape = (
+      box: Box,
+      colour: string,
+      position: Motion["easing"],
+      size: Motion["easing"],
+      from: [number, number] = [20, 20],
+    ): Element => ({
+      colour,
+      box,
+      centroid: [box[0], box[1]],
+      area: (box[2] - box[0]) * (box[3] - box[1]),
+      atS: 0,
+      fromS: 0,
+      toS: 2,
+      keys: [{ t: 0, box }],
+      motions: [
+        {
+          channel: "position",
+          fromS: 0,
+          toS: 1,
+          from: [100, 800],
+          to: [200, 800],
+          easing: position,
+        },
+        { channel: "size", fromS: 0, toS: 1, from, to: [50, 50], easing: size },
+      ],
+    });
+    const big = Array.from({ length: 8 }, (_, i) =>
+      shape([120 * i, 100, 120 * i + 90, 300], "#fa485a", "linear", "linear"),
+    );
+    const shot = (
+      position: Motion["easing"],
+      size: Motion["easing"],
+      from?: [number, number],
+    ): ShotElements[] => [
+      {
+        shot: 0,
+        startS: 0,
+        endS: 2,
+        elements: [...big, shape([200, 800, 250, 850], "#04b4d6", position, size, from)],
+      },
+    ];
+    const { text } = diffElements(shot("ease-out", "back-out"), shot("linear", "linear"), options);
+    expect(text).toBe(
+      "0.0 s: #04b4d6 5x5% shape at 23,83%: easing: reference overshoot, ours linear",
+    );
+    // A line drawing on changes its proportions, so its "overshoot" is not a bounce.
+    const drawn = shot("ease-out", "back-out", [50, 10]);
+    expect(diffElements(drawn, shot("linear", "linear", [50, 10]), options).text).toBe("");
   });
 });
