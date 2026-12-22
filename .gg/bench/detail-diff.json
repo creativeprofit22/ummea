@@ -1,0 +1,19 @@
+{
+  "candidates": [
+    {
+      "name": "elements",
+      "command": "bash",
+      "args": ["-c", "bun scripts/reference-bench.ts --source .gg/uploads/mxs5l5v2-redvid_io_aep_001___murilo.mp4 --elements"]
+    },
+    {
+      "name": "draft-side",
+      "command": "bash",
+      "args": ["-c", "bun scripts/reference-bench.ts --source .gg/uploads/mxs5l5v2-redvid_io_aep_001___murilo.mp4 --draft"]
+    }
+  ],
+  "items": ["template-59s-1920x1080"],
+  "metric": "referenceMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

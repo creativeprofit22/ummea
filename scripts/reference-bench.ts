@@ -8,6 +8,8 @@
 // (cuts, swatches, beats, energy).
 // --elements also measures each shot's flat-colour elements (LOOK-17) and camera moves (LOOK-18), from a second CPU decode in parallel.
 // --source <path> times that file instead of the built clip.
+// --draft times only what compare_reference elements: true adds: the draft-side elements pass, the notes and
+// four strips, with the source standing in for the draft (every shape noted as missing, so all strips run).
 // --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
 // --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
@@ -16,12 +18,14 @@ import { DEFAULT_BUILD } from "../packages/core/src/index";
 import { analyseVideo } from "../apps/desktop/src/bun/analyse";
 import { probeMedia, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import {
+  measureElements,
   measureReference,
   referenceArgs,
   referenceDecode,
   sampleRate,
   type ReferenceMeasure,
 } from "../apps/desktop/src/bun/reference";
+import { diffElements, diffStrips } from "../apps/desktop/src/bun/reference-diff";
 
 const ROOT = resolve(import.meta.dir, "..");
 const tmpRoot = join(ROOT, ".gg/tmp/reference-bench");
@@ -188,7 +192,27 @@ const show = (d: Decode, m: ReferenceMeasure) => {
 const dir = mkdtempSync(join(tmpRoot, "run-"));
 try {
   const video = process.argv.find((a) => a === "--video" || a === "--video-scdet");
-  if (video) {
+  if (process.argv.includes("--draft")) {
+    const { measure: ref } = await measureReference(tools.ffmpeg, source, {
+      durationS: DURATION_S,
+      tmpDir: dir,
+      elements: SIZE,
+      log,
+    });
+    const basis = ref.elementBasis!;
+    const window = { startS: 0, endS: DURATION_S };
+    const started = performance.now();
+    await measureElements(tools.ffmpeg, source, basis, window, { tmpDir: dir, log });
+    const { noted } = diffElements(ref.elements!, [], { fps: 30, rate: basis.rate, window });
+    await diffStrips(tools.ffmpeg, source, source, noted, {
+      window,
+      frame: basis,
+      rate: basis.rate,
+      tmpDir: dir,
+      log,
+    });
+    console.log(`BENCH referenceMs=${Math.round(performance.now() - started)}`);
+  } else if (video) {
     const started = performance.now();
     const { sceneCuts } = await analyseVideo(tools.ffmpeg, source, {
       ...(video === "--video" && { durationS: DURATION_S, tmpDir: dir }),

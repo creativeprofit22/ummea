@@ -121,6 +121,24 @@ runs (`onFailure: "count"`, 10 runs): wall time, tokens, `costMicroUsd`, failure
 found (benchmark only). Check determinism by running the compare twice and comparing bytes. Tools
 only, and say so.
 
+## DETAIL-2 result (2026-12-22)
+
+`compare_reference` with `elements: true` returns the notes and up to four strips
+(`reference-diff.ts`). Checked against frames on the template rebuild (rebuilt from session logs).
+
+What the frame check changed, to drop false notes:
+
+- Matching needs overlapping boxes, at least half the shorter track's time, and areas within 3x.
+- Travel, scale and easing are skipped for shapes that build up and break apart, and for short tracks.
+- Rotation is skipped when the box grows (a line drawing on turns its long axis).
+- Dot grids match on any colour; their timing is compared only when both are the same grid.
+- Slivers on the frame edge (wipe rims) are not reported.
+- In a range, a motion that began before it is not compared.
+
+Still weak: busy line art mostly reads "differs, check frames" or "missing", and two flat colours
+with soft edges can report anti-alias fringes as thin shapes. Cost:
+[benchmarks/detail.md](../benchmarks/detail.md).
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame
