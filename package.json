@@ -12,7 +12,7 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "bun scripts/budget.ts 17000 bun test --parallel=6 --timings=scripts/test-timings.json",
+    "test": "bun scripts/budget.ts 25000 bun test --parallel=6 --timings=scripts/test-timings.json",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run test"
   },
   "devDependencies": {

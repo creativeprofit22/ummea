@@ -488,3 +488,7 @@ Test-only changes in the same pass, no assertion removed or loosened, no test sk
 - `render-ducking.test.ts` split: the two note cases moved to `render-ducking-notes.test.ts`, fixtures shared from `render-ducking-fixtures.ts`. Same renders and checks.
 
 The splits let two test workers share the two files that used to finish last.
+
+## Budget raised to 25 s (2026-12-22)
+
+The owner set the `bun run test` budget to 25 000 ms after the suite took about 21 s (1465 tests, 89 files).
