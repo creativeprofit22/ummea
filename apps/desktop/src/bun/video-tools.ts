@@ -40,6 +40,7 @@ import { probeMedia, toolsFor } from "./ffmpeg";
 import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
 import { diffStyle, lookDraft, mergeStyle } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
+import { topElements } from "./reference-elements";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
 import {
@@ -266,7 +267,10 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           fonts: BUNDLED_FONT_FAMILIES,
           notes,
           // null = camera pass skipped (no vidstabdetect), not "no moves".
-          ...(elements && { elements: measure.elements ?? [], camera: measure.camera ?? null }),
+          ...(elements && {
+            elements: topElements(measure.elements ?? []),
+            camera: measure.camera ?? null,
+          }),
         });
         return images.length ? { content, images } : content;
       }),

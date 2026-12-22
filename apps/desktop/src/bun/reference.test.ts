@@ -33,7 +33,13 @@ import {
 } from "./reference";
 import { cameraMoves, fitSimilarity, parseTrf, type Step } from "./reference-camera";
 import { beatShotTiming, gradualMidpoint, gradualWindow, isBeatStep } from "./reference-motion";
-import { createElementTracker } from "./reference-elements";
+import {
+  createElementTracker,
+  elementsInRange,
+  fitEasing,
+  topElements,
+} from "./reference-elements";
+import { readReference } from "./media-cache";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -1173,6 +1179,89 @@ describe("flat-colour elements", () => {
     const [el] = tracker.finish()[0]!.elements;
     expect(el!.colour).toBe("#e03030");
   });
+
+  test("a grid of small dots is one element with a count", () => {
+    const dots = paint([100, 80, 300, 180], (x, y) => (x - 100) % 40 < 10 && (y - 80) % 40 < 10);
+    const [el] = run(still(dots))[0]!.elements;
+    expect(run(still(dots))[0]!.elements).toHaveLength(1);
+    expect(el!.count).toBe(15);
+  });
+
+  test("a grid of mixed-colour dots is one element", () => {
+    const frame = paint([100, 80, 300, 180], (x, y) => (x - 100) % 40 < 10 && (y - 80) % 40 < 10);
+    for (let p = 0; p < W * H; p++)
+      if (frame[p * 3] === 224 && Math.floor(((p % W) - 100) / 40) % 2)
+        frame.set([240, 240, 240], p * 3);
+    const tracker = createElementTracker({
+      width: W,
+      height: H,
+      rate: RATE,
+      durationS: 5 / RATE,
+      cutsS: [],
+      colours: [...colours, colour("#f0f0f0", 240, 240, 240)],
+    });
+    for (const f of still(frame)) tracker.push(f);
+    const { elements } = tracker.finish()[0]!;
+    expect(elements.map((e) => [e.colour, e.count])).toEqual([["#e03030", 15]]);
+  });
+
+  test("a slanted hairline is one element", () => {
+    const line = paint([100, 60, 220, 180], (x, y) => Math.floor(x - 100) === Math.floor(y - 60));
+    expect(boxes(still(line))).toEqual([[208, 222, 458, 667]]);
+  });
+
+  test("a track that breaks for a few frames re-joins", () => {
+    const gone = (n: number) => [
+      ...still(square(100)),
+      ...Array.from({ length: n }, () => background),
+      ...still(square(100)),
+    ];
+    expect(run(gone(4))[0]!.elements).toHaveLength(1);
+    expect(run(gone(8))[0]!.elements).toHaveLength(2);
+  });
+
+  test("a fade-out is reported as an opacity motion", () => {
+    const frames = Array.from({ length: 15 }, (_, f) => {
+      const a = 1 - 0.4 * Math.min(1, Math.max(0, (f - 4) / 6));
+      const rgb = square(100);
+      for (let p = 0; p < W * H; p++)
+        if (rgb[p * 3] === 224)
+          rgb.set([16 + a * 208, 32 + a * 16, 64 - a * 16].map(Math.round), p * 3);
+      return rgb;
+    });
+    const fade = run(frames)[0]!.elements[0]!.motions?.find((m) => m.channel === "opacity");
+    expect(fade?.from).toBe(1);
+    expect(Math.abs((fade!.to as number) - 0.6)).toBeLessThan(0.05);
+  });
+
+  test("range keeps what is visible in it, and the compact list caps at 8 with no tracking detail", () => {
+    const frames = Array.from({ length: 30 }, (_, f) =>
+      paint([0, 0, W, H], (x, y) => {
+        const i = Math.floor((x - 20) / 45);
+        const inRow = y > 40 && y < 64 && (x - 20) % 45 < 24;
+        return (i >= 0 && i < 10 && inRow) || (f >= 20 && x > 200 && x < 260 && y > 150 && y < 210);
+      }),
+    );
+    const shots = run(frames);
+    expect(shots[0]!.elements).toHaveLength(11);
+    expect(elementsInRange(shots, 0, 1)[0]!.elements).toHaveLength(10);
+    expect(elementsInRange(shots, 5, 6)).toEqual([]);
+    const top = topElements(run(slide()));
+    expect(topElements(shots)[0]!.elements).toHaveLength(8);
+    expect(run(slide())[0]!.elements[0]!.motions?.[0]?.channel).toBe("position");
+    expect(top[0]!.elements[0]).not.toHaveProperty("motions");
+  });
+
+  test("easing fit tells overshoot and bounce apart from plain curves", () => {
+    const times = Array.from({ length: 16 }, (_, i) => i / 15);
+    const bounce = [
+      0, 0.034, 0.134, 0.303, 0.538, 0.84, 0.91, 0.79, 0.754, 0.785, 0.884, 0.985, 0.943, 0.97,
+      0.99, 1,
+    ];
+    expect(fitEasing(bounce, times)).toBe("bounce");
+    const overshoot = times.map((u) => 1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2);
+    expect(fitEasing(overshoot, times)).toBe("back-out");
+  });
 });
 
 describe("camera moves", () => {
@@ -1374,5 +1463,87 @@ describe("camera pass fallbacks", () => {
     expect(measure.elements).toEqual([]);
     expect(measure).not.toHaveProperty("camera");
     expect(lines).toContain("reference camera skipped: no vidstabdetect in this FFmpeg");
+  });
+});
+
+describe("element motion tracks from a synthetic clip", () => {
+  const W = 320;
+  const H = 180;
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "ummea-motion-"));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  // 2.4 s at 15 fps: a square sliding in with overshoot (frames 3-18), a circle with an off-centre hole
+  // turning 270 degrees (frames 6-30), and a dot appearing at frame 24.
+  function frame(f: number) {
+    const rgb = new Uint8Array(W * H * 3);
+    const u = Math.min(1, Math.max(0, (f - 3) / 15));
+    const left = 20 + 160 * (1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2);
+    const turn = (270 * Math.min(1, Math.max(0, (f - 6) / 24)) * Math.PI) / 180;
+    const hole = [80 + 17 * Math.cos(turn), 125 + 17 * Math.sin(turn)];
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const [px, py] = [x + 0.5, y + 0.5];
+        let colour = [16, 32, 64];
+        if (px >= left && px < left + 40 && py >= 30 && py < 70) colour = [224, 48, 48];
+        if (Math.hypot(px - 80, py - 125) <= 30 && Math.hypot(px - hole[0]!, py - hole[1]!) > 8)
+          colour = [48, 192, 96];
+        if (f >= 24 && Math.hypot(px - 250, py - 130) <= 8) colour = [240, 208, 32];
+        rgb.set(colour, (y * W + x) * 3);
+      }
+    return rgb;
+  }
+
+  test("finds when each element appears, its easing and the circle's rotation", async () => {
+    const tools = await resolveTools(DEFAULT_BUILD, toolsDir);
+    const raw = join(dir, "frames.rgb");
+    writeFileSync(raw, Buffer.concat(Array.from({ length: 36 }, (_, f) => frame(f))));
+    const clip = join(dir, "motion.mkv");
+    await runFfmpeg(
+      tools.ffmpeg,
+      ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "-r", "15", "-i", raw].concat([
+        "-c:v",
+        "ffv1",
+        clip,
+      ]),
+      { label: "fixture" },
+    );
+    const measure = await readReference(clip, {
+      tools,
+      cacheDir: join(dir, "cache"),
+      decode: "cpu",
+      elements: true,
+    });
+    const elements = measure.elements!.flatMap((s) => s.elements);
+    // The one element of a painted colour (blended edges may add thin shades of their own).
+    const painted = (r: number, g: number, b: number) => {
+      const lab = rgbToLab(r, g, b);
+      const off = (hex: string) => {
+        const c = rgbToLab(
+          ...([1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as Lab),
+        );
+        return Math.hypot(c[0] - lab[0], c[1] - lab[1], c[2] - lab[2]);
+      };
+      const found = elements.filter((e) => off(e.colour) < 16);
+      expect(found).toHaveLength(1);
+      return found[0]!;
+    };
+    const square = painted(224, 48, 48);
+    const circle = painted(48, 192, 96);
+    const dot = painted(240, 208, 32);
+    const appears = (e: typeof dot) => Math.round(e!.fromS * 15);
+    expect(appears(square)).toBeLessThanOrEqual(1);
+    expect(appears(circle)).toBeLessThanOrEqual(1);
+    expect(Math.abs(appears(dot) - 24)).toBeLessThanOrEqual(1);
+    const motion = (e: typeof dot, channel: string) =>
+      e!.motions?.find((m) => m.channel === channel);
+    expect(motion(square, "position")?.easing).toBe("back-out");
+    expect(motion(square, "rotation")).toBeUndefined();
+    expect(motion(circle, "position")).toBeUndefined();
+    const turn = motion(circle, "rotation")!;
+    expect(Math.abs((turn.to as number) - (turn.from as number) - 270)).toBeLessThan(10);
+    expect(turn.easing).toBe("linear");
   });
 });

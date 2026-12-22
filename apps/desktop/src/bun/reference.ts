@@ -61,7 +61,7 @@ export {
 
 // Part of the reference cache name: bump when the filter, sampling or any maths here or in reference-colour.ts,
 // reference-motion.ts, reference-camera.ts or reference-elements.ts changes.
-export const REFERENCE_VERSION = 10;
+export const REFERENCE_VERSION = 11;
 const SCENE_THRESHOLD = 0.3;
 const MAX_RATE = 4;
 const MAX_FRAMES = 1200;
