@@ -11,6 +11,8 @@ Method groundwork (colour regions, camera, licences) is in [reference-motion.md]
    now; revisit only on the BENCH-6 trigger below.
 3. **Flat motion graphics only.** Footage-heavy shots are out of scope.
 
+AGENT-5 status (2026-12-22): tools only, no sub-agent built; closed without code.
+
 ## What the current pass misses
 
 Run on the template reference and the LOOK-22 rebuild, checked against side-by-side frames.
