@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type AudioSource, compileAudio, type LoudnessMeasured } from "./render-audio";
+import {
+  type AudioSource,
+  compileAudio,
+  isSilentLoudnorm,
+  type LoudnessMeasured,
+} from "./render-audio";
 import type { Sequence } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -230,4 +235,12 @@ describe("loudnorm in the mix", () => {
       ",volume=4.00dB,alimiter=limit=0.7943:level=0:latency=1,aresample",
     );
   });
+});
+
+test("a mix is silent only when loudness and true peak both say so", () => {
+  const silent = (tp: string) => isSilentLoudnorm(`{"input_i":"-inf","input_tp":"${tp}"}`);
+  expect(silent("-inf")).toBe(true);
+  expect(silent("-96.00")).toBe(true);
+  // An audible mix under 400 ms.
+  expect(silent("-18.06")).toBe(false);
 });

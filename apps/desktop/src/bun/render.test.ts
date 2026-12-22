@@ -1132,6 +1132,32 @@ test("a range starting after frame 0 keeps graphics-only frames matching the ful
   rmSync(part);
 }, 30_000);
 
+// Single-pass loudnorm emits NaN on a 1 s silent mix (longer ones happen to survive).
+test("a range draft over silent audio keeps a silent audio track", async () => {
+  const silent = join(dir, "silent.mp4");
+  await runFfmpeg(
+    tools.ffmpeg,
+    ["-f", "lavfi", "-i", "color=c=black:s=160x90:r=30:d=1"]
+      .concat(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest"])
+      .concat(["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-y", silent]),
+    { label: "fixture silent" },
+  );
+  const p = project([clipTrack(30)]);
+  p.assets = p.assets.map((a) => (a.id === CLIP ? { ...a, path: silent } : a));
+  const outPath = join(dir, "silent-range.mp4");
+  lines.length = 0;
+  await render(p, SEQ, {
+    quality: "draft",
+    toolsDir,
+    log,
+    outPath,
+    range: { inFrame: 15, outFrame: 30 },
+  });
+  expect((await probeMedia(tools.ffprobe, outPath)).audio).toHaveLength(1);
+  expect(lines).toContain("loudness: mix is silent; skipping loudnorm, silent track kept");
+  rmSync(outPath);
+}, 30_000);
+
 describe("blend and alpha", () => {
   const GREY = id(4);
   const FX = id(5);

@@ -13,12 +13,7 @@ import {
 } from "./media";
 import type { OverlayItem } from "./draw";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
-import {
-  compileAudio,
-  type Duck,
-  type LoudnessMeasured,
-  type LoudnessTarget,
-} from "./render-audio";
+import { compileAudio, type Duck, type LoudnessResult, type LoudnessTarget } from "./render-audio";
 import { seconds } from "./render-format";
 import { lut3d, type Fit, type Focus } from "./render-video";
 import { sequenceUs } from "./time";
@@ -31,7 +26,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 27;
+export const RENDER_RECIPE_VERSION = 29;
 
 export type RenderQuality = "draft" | "export";
 
@@ -68,7 +63,7 @@ type GraphicsInput = {
 };
 
 type ArgsOptions = {
-  measured?: LoudnessMeasured | null;
+  measured?: LoudnessResult | null;
   threads?: number;
   // Sidechain key gain per duck, in `ducks` order (from the measure passes).
   keyGainsDb?: readonly number[];

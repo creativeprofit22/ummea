@@ -15,8 +15,10 @@ export type LoudnessMeasured = {
   inputThresh: string;
   targetOffset: string;
 };
+export type LoudnessResult = LoudnessMeasured | "silent";
 
 const LOUDNESS_RANGE_LU = 11;
+const SILENT_PEAK_DBTP = -70;
 // Rumble cut plus FFT denoise; no model download (supa docs/features/voice-cleanup.md).
 const VOICE_CLEANUP = "highpass=f=80,afftdn=nr=12:nf=-40";
 const OUTPUT_SAMPLE_RATE = 48_000;
@@ -56,9 +58,11 @@ export function loudnessPath(measured: LoudnessMeasured, target: LoudnessTarget)
 
 function loudnormFilter(
   target: LoudnessTarget,
-  measured?: LoudnessMeasured | null,
+  measured?: LoudnessResult | null,
   json = false,
 ): string {
+  // Single-pass loudnorm can emit NaN on silence, which the AAC encoder rejects.
+  if (measured === "silent") return "anull";
   let f = `loudnorm=I=${target.integratedLufs.toFixed(1)}:TP=${target.truePeakDbtp.toFixed(1)}:LRA=${LOUDNESS_RANGE_LU.toFixed(1)}`;
   if (measured) {
     const path = loudnessPath(measured, target);
@@ -76,17 +80,28 @@ function loudnormFilter(
 const finite = (s: unknown): s is string =>
   typeof s === "string" && Number.isFinite(Number.parseFloat(s));
 
-// Reads the JSON block loudnorm prints at the end of a measure run; null when silent or absent.
-export function parseLoudnorm(stderr: string): LoudnessMeasured | null {
+function loudnormJson(stderr: string): Record<string, unknown> | null {
   const start = stderr.lastIndexOf("{");
   const end = stderr.lastIndexOf("}");
   if (start < 0 || end < start) return null;
-  let json: Record<string, unknown>;
   try {
-    json = JSON.parse(stderr.slice(start, end + 1)) as Record<string, unknown>;
+    return JSON.parse(stderr.slice(start, end + 1)) as Record<string, unknown>;
   } catch {
     return null;
   }
+}
+
+// input_i is also "-inf" for audible audio under 400 ms (one gating block), so the peak must agree.
+export function isSilentLoudnorm(stderr: string): boolean {
+  const json = loudnormJson(stderr);
+  if (json?.input_i !== "-inf") return false;
+  return json.input_tp === "-inf" || Number(json.input_tp) <= SILENT_PEAK_DBTP;
+}
+
+// Reads the JSON block loudnorm prints at the end of a measure run; null when silent or absent.
+export function parseLoudnorm(stderr: string): LoudnessMeasured | null {
+  const json = loudnormJson(stderr);
+  if (!json) return null;
   const m = {
     inputI: json.input_i,
     inputTp: json.input_tp,
@@ -116,7 +131,7 @@ export type AudioSource = {
 type AudioOptions = {
   base: number;
   json: boolean;
-  measured?: LoudnessMeasured | null;
+  measured?: LoudnessResult | null;
   loudness: LoudnessTarget;
   dur: string;
   // Sidechain key gain per duck, in duck order; heard only by the compressor.

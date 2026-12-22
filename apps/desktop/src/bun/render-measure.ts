@@ -4,13 +4,14 @@ import os from "node:os";
 import { join } from "node:path";
 import {
   DIP_TOLERANCE_DB,
+  isSilentLoudnorm,
   loudnessPath,
   measureDucking,
   nextKeyGain,
   parseLoudnorm,
   speechLevel,
   tapWindows,
-  type LoudnessMeasured,
+  type LoudnessResult,
   type ReadonlyStylePreset,
   type RenderPlan,
 } from "@ummea/core";
@@ -24,22 +25,22 @@ const MAX_MEASURE_PASSES = 3;
 // A dip further than this short of the asked depth is reported as a note.
 const DIP_NOTE_DB = 2;
 
-// Runs a loudnorm print_format=json pass and parses its result; null when silent or unparseable.
+// Runs a loudnorm print_format=json pass and parses its result; null when unparseable.
 export async function measureLoudness(
   ffmpeg: string,
   args: string[],
   options: Omit<RunOptions, "logLevel" | "onStderr">,
-): Promise<LoudnessMeasured | null> {
+): Promise<LoudnessResult | null> {
   let tail = "";
   await runFfmpeg(ffmpeg, args, {
     ...options,
     logLevel: "info",
     onStderr: (text) => (tail = (tail + text).slice(-MEASURE_TAIL)),
   });
-  return parseLoudnorm(tail);
+  return isSilentLoudnorm(tail) ? "silent" : parseLoudnorm(tail);
 }
 export type Calibration = {
-  measured: LoudnessMeasured | null;
+  measured: LoudnessResult | null;
   keyGainsDb: number[];
   notes: string[];
 };
@@ -125,12 +126,10 @@ export async function measure(
     if (tapPath) rmSync(tapPath, { force: true });
   }
   const measured = result?.measured ?? null;
-  log(
-    measured
-      ? `loudness measured I=${measured.inputI} LUFS TP=${measured.inputTp} dBTP`
-      : "no loudnorm result; single-pass loudnorm",
-  );
-  if (measured) {
+  if (measured === "silent") log("loudness: mix is silent; skipping loudnorm, silent track kept");
+  else if (!measured) log("no loudnorm result; single-pass loudnorm");
+  else {
+    log(`loudness measured I=${measured.inputI} LUFS TP=${measured.inputTp} dBTP`);
     const path = loudnessPath(measured, style.mix);
     log(
       `loudness pass 2: ${path === "loudnorm_linear" ? "loudnorm linear" : `fixed gain (${path})`}`,

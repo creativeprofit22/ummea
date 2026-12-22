@@ -73,10 +73,10 @@ export {
   renderSize,
 } from "./render-plan";
 export type { FrameRange } from "./render-plan";
-export type { LoudnessMeasured } from "./render-audio";
+export type { LoudnessMeasured, LoudnessResult } from "./render-audio";
 export { captionSrt } from "./srt";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
-export { loudnessPath, parseLoudnorm } from "./render-audio";
+export { isSilentLoudnorm, loudnessPath, parseLoudnorm } from "./render-audio";
 export type { Grade, MotionBlur, ReadonlyStylePreset, StylePresetOverrides } from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
