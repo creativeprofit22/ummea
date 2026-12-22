@@ -28,6 +28,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
+  easingSpec,
   shapeGeometrySchema,
   type Command,
   type Project,
@@ -403,6 +404,46 @@ describe("video tools", () => {
     expect(Array.isArray(elements)).toBe(true);
     expect(Array.isArray(camera)).toBe(true);
     expect(JSON.stringify(rest)).toBe(plain.content);
+    journal.close();
+  }, 30_000);
+
+  test("draft_look reports easings a keyframe accepts", async () => {
+    const moving = join(dir, "eased.mp4");
+    const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    const slide = "overlay=x='20+200*(1-pow(1-min(t/0.8\\,1)\\,2))':y=70,format=yuv420p";
+    await runFfmpeg(
+      exe,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=320x180:r=30:d=1.2",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=white:s=40x40:r=30:d=1.2",
+        "-filter_complex",
+        slide,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-y",
+        moving,
+      ],
+      { label: "eased fixture" },
+    );
+    const { call, journal } = setup({ referenceDecode: "cpu" });
+    const asked = await call("draft_look", { path: moving, elements: true });
+    const { elements, camera } = JSON.parse(asked.content) as {
+      elements: { elements: { easing?: string }[] }[];
+      camera: { easing?: string }[];
+    };
+    const easings = [...elements.flatMap((s) => s.elements), ...camera].flatMap((e) =>
+      e.easing && e.easing !== "bounce" ? [e.easing] : [],
+    );
+    expect(easings).toContain("easeOut");
+    expect(easings.filter((e) => !easingSpec(e))).toEqual([]);
     journal.close();
   }, 30_000);
 

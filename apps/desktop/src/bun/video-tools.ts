@@ -40,7 +40,7 @@ import { probeMedia, toolsFor } from "./ffmpeg";
 import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
 import { diffStyle, lookDraft, mergeStyle } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
-import { topElements } from "./reference-elements";
+import { topElements, type Easing } from "./reference-elements";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
 import {
@@ -57,6 +57,20 @@ import {
 } from "./video-shared";
 
 const HISTORY_SHOWN = 10;
+
+// Measured easing labels as keyframe descriptors. No curve or spring matches bounce, so it stays a label.
+const EDITOR_EASING: Record<Easing, string> = {
+  linear: "linear",
+  "ease-in": "easeIn",
+  "ease-out": "easeOut",
+  "ease-in-out": "easeInOut",
+  "back-out": "cubicBezier(0.34,1.56,0.64,1)",
+  bounce: "bounce",
+};
+const editorEasing = <T extends { easing?: Easing }>(item: T) => ({
+  ...item,
+  ...(item.easing && { easing: EDITOR_EASING[item.easing] }),
+});
 
 const CRAFT_DOCS = {
   "story-and-hooks": { text: storyDoc, presets: ["pacing"] },
@@ -225,7 +239,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Read a reference video (absolute path) into a style draft: changed preset fields only, plus its contact sheet for type and caption choices. elements: true adds each shot's main shapes and camera moves (box or scale/x/y, timing, easing in permille; rotation in degrees; camera null = not measured). Advice; apply with edit_timeline setProperty project key style.",
+      "Read a reference video (absolute path) into a style draft: changed preset fields only, plus its contact sheet for type and caption choices. elements: true adds each shot's main shapes and camera moves (box or scale/x/y, timing, easing in permille; rotation in degrees; count = dots in a grid; camera null = not measured; bounce is not a keyframe easing). Advice; apply with edit_timeline setProperty project key style.",
     parameters: z.object({ path: z.string().min(1), elements: z.boolean().optional() }),
     effect: "read",
     tier: "auto",
@@ -268,8 +282,11 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           notes,
           // null = camera pass skipped (no vidstabdetect), not "no moves".
           ...(elements && {
-            elements: topElements(measure.elements ?? []),
-            camera: measure.camera ?? null,
+            elements: topElements(measure.elements ?? []).map((s) => ({
+              ...s,
+              elements: s.elements.map(editorEasing),
+            })),
+            camera: measure.camera?.map(editorEasing) ?? null,
           }),
         });
         return images.length ? { content, images } : content;

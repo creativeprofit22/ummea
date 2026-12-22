@@ -88,7 +88,7 @@ export {
   stylePresetSchema,
 } from "./style-preset";
 export { sampleKeyframes, transformAt } from "./keyframes";
-export { EASING_HELP } from "./motion";
+export { EASING_HELP, easingSpec } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";
 export { motionChoiceSchema, motionPresetCommands } from "./motion-presets";
 export { BUNDLED_FONT_FAMILIES } from "./type-scale";

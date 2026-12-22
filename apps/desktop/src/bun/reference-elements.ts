@@ -91,7 +91,7 @@ export function topElements(shots: ShotElements[], perShot = PER_SHOT): ShotElem
     ...s,
     elements: s.elements
       .slice(0, perShot)
-      .map(({ count: _count, rotation: _rotation, motions: _motions, ...e }) => e),
+      .map(({ rotation: _rotation, motions: _motions, ...e }) => e),
   }));
 }
 
@@ -722,6 +722,8 @@ export function createElementTracker(options: {
       ),
     ].filter((m): m is Motion => !!m);
     if (motions.length) out.motions = motions;
+    const easing = easingFrom(motions);
+    if (easing) out.easing = easing;
     const picks = [0, s.length - 1];
     if (startAt >= 0) {
       let endAt = boxes.length - 1;
@@ -733,13 +735,26 @@ export function createElementTracker(options: {
       for (let i = a; i <= b; i++)
         if (Math.abs(s[i]!.f - midF) < Math.abs(s[mid]!.f - midF)) mid = i;
       picks.push(a, mid, b);
-      out.easing = easingOf(s.slice(a, b + 1));
     }
     out.keys = [...new Set(picks)]
       .sort((x, y) => x - y)
       .slice(0, MAX_KEYS)
       .map((i) => ({ t: time(s[i]!.f), box: boxes[i]! }));
     return out;
+  }
+
+  // The easing of whichever changes more, centre travel or box size (in pixels).
+  function easingFrom(motions: Motion[]): Easing | undefined {
+    const change = (m: Motion) => {
+      const [from, to] = [m.from as Box2, m.to as Box2];
+      const x = ((to[0] - from[0]) * w) / 1000;
+      const y = ((to[1] - from[1]) * h) / 1000;
+      return m.channel === "position" ? Math.hypot(x, y) : Math.abs(x + y);
+    };
+    const moved = motions.find((m) => m.channel === "position");
+    const grew = motions.find((m) => m.channel === "size");
+    if (moved && grew) return (change(moved) >= change(grew) ? moved : grew).easing;
+    return (moved ?? grew)?.easing;
   }
 
   // A track that stops and restarts a few frames later at the same place and size is one element.
@@ -817,24 +832,6 @@ const CURVES: [Easing, (u: number) => number][] = [
   ["back-out", (u) => 1 + (BACK + 1) * (u - 1) ** 3 + BACK * (u - 1) ** 2],
   ["bounce", bounce],
 ];
-
-// Progress of whichever changes more over the span (centroid travel or box size), fitted to each curve by least squares.
-function easingOf(span: Sample[]): Easing {
-  const a = span[0]!;
-  const z = span.at(-1)!;
-  const size = (x: Sample) => x.box[2] - x.box[0] + x.box[3] - x.box[1];
-  const travel = (x: Sample) => Math.hypot(x.cx - a.cx, x.cy - a.cy);
-  const moved = travel(z);
-  const grew = size(z) - size(a);
-  const [q, total] =
-    moved >= Math.abs(grew) ? [travel, moved] : [(x: Sample) => size(x) - size(a), grew];
-  const dur = z.f - a.f;
-  if (total === 0 || dur === 0) return "linear";
-  return fitEasing(
-    span.map((x) => q(x) / total),
-    span.map((x) => (x.f - a.f) / dur),
-  );
-}
 
 // The curve that best fits progress (0 to 1) at times (0 to 1), by least squares.
 export function fitEasing(progress: number[], times: number[]): Easing {

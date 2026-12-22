@@ -1250,6 +1250,39 @@ describe("flat-colour elements", () => {
     expect(topElements(shots)[0]!.elements).toHaveLength(8);
     expect(run(slide())[0]!.elements[0]!.motions?.[0]?.channel).toBe("position");
     expect(top[0]!.elements[0]).not.toHaveProperty("motions");
+    const dots = paint([100, 80, 300, 180], (x, y) => (x - 100) % 40 < 10 && (y - 80) % 40 < 10);
+    expect(topElements(run(still(dots)))[0]!.elements[0]!.count).toBe(15);
+  });
+
+  test("an element's easing is the easing of the motion that changes it more", () => {
+    // Slides 300 px easing out while growing 30 px at a steady rate, then the other way round.
+    const clip = (travel: number, growth: number) =>
+      Array.from({ length: 30 }, (_, f) => {
+        const u = Math.min(1, Math.max(0, (f - 5) / 15));
+        const eased = 1 - (1 - u) ** 2;
+        const [x, side] = [Math.round(40 + travel * eased), Math.round(40 + growth * u)];
+        return paint([x, 40, x + side, 40 + side], () => true);
+      });
+    for (const [frames, channel] of [
+      [clip(300, 30), "position"],
+      [clip(20, 150), "size"],
+    ] as const) {
+      const el = run([...frames])[0]!.elements[0]!;
+      const motion = (name: string) => el.motions?.find((m) => m.channel === name);
+      expect(motion("position")).toBeDefined();
+      expect(motion("size")).toBeDefined();
+      expect(el.easing).toBe(motion(channel)!.easing);
+    }
+  });
+
+  test("a short smooth slide reports its position motion's easing", () => {
+    const frames = Array.from({ length: 30 }, (_, f) => {
+      const u = Math.min(1, Math.max(0, (f - 5) / 15));
+      return square(Math.round(40 + 30 * u * u * (3 - 2 * u)));
+    });
+    const el = run(frames)[0]!.elements[0]!;
+    expect(el.motions?.map((m) => [m.channel, m.easing])).toEqual([["position", "ease-in-out"]]);
+    expect(el.easing).toBe("ease-in-out");
   });
 
   test("easing fit tells overshoot and bounce apart from plain curves", () => {
