@@ -292,17 +292,19 @@ export const FILTER_SCRIPT_CHARS = 8_000;
 
 export async function runFfmpeg(exe: string, args: string[], options: RunOptions): Promise<void> {
   const argv = ffmpegArgs(args, options.logLevel ?? "error");
-  const at = argv.indexOf("-filter_complex") + 1;
-  let script: string | undefined;
+  const graphs = argv.flatMap((arg, i) => (arg === "-filter_complex" ? [i] : []));
+  const chars = graphs.reduce((n, i) => n + argv[i + 1]!.length, 0);
+  const scripts: string[] = [];
   try {
-    if (at && argv[at]!.length > FILTER_SCRIPT_CHARS) {
-      script = join(os.tmpdir(), `ummea-graph-${crypto.randomUUID()}.txt`);
-      writeFileSync(script, argv[at]!);
-      argv.splice(at - 1, 2, "-filter_complex_script", script);
+    for (const at of chars > FILTER_SCRIPT_CHARS ? graphs : []) {
+      const script = join(os.tmpdir(), `ummea-graph-${crypto.randomUUID()}.txt`);
+      scripts.push(script);
+      writeFileSync(script, argv[at + 1]!);
+      argv.splice(at, 2, "-filter_complex_script", script);
     }
     await run(exe, argv, { ...options, onProgress: options.onProgress ?? (() => {}) });
   } finally {
-    if (script) rmSync(script, { force: true });
+    for (const script of scripts) rmSync(script, { force: true });
   }
 }
 

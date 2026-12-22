@@ -1,10 +1,18 @@
 // Layer compositing renders: blend, alpha, track order, keyed opacity and very long graphs. Apart
 // from render.test.ts so the two run on separate test workers.
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DEFAULT_BUILD, projectSchema, type Keyframe, type Project, type Track } from "@ummea/core";
+import {
+  compileRenderPlan,
+  DEFAULT_BUILD,
+  projectSchema,
+  type Keyframe,
+  type MediaInfo,
+  type Project,
+  type Track,
+} from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
 import { render } from "./render";
@@ -91,6 +99,12 @@ beforeAll(async () => {
     runFfmpeg(tools.ffmpeg, [...args, "-y", join(fxDir, name)], { label: `fixture ${name}` });
   await Promise.all([
     fixture([...lavfi("color=c=0x808080:s=160x90"), "-frames:v", "1"], "grey.png"),
+    // 25 fps stock, resampled to the 30 fps timeline.
+    fixture(
+      [...lavfi("color=c=0x808080:s=160x90:r=25:d=1"), "-c:v", "libx264", "-pix_fmt", "yuv420p"],
+      "grey25.mp4",
+    ),
+    fixture([...lavfi("sine=frequency=440:sample_rate=48000:duration=4")], "tone.wav"),
     fixture(
       [...lavfi(halfRed), "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"],
       "alpha.mov",
@@ -338,3 +352,115 @@ test("eased keys past the Windows command line limit still render a draft", asyn
     spawn.mockRestore();
   }
 }, 30_000);
+
+for (const media of ["image", "video"] as const)
+  test(`short ${media} items at frames 88, 94 and 113 show on every one of their frames`, async () => {
+    const GREY = id(4);
+    const items = [88, 94, 113].map((start, i): Track["items"][number] => ({
+      id: id(30 + i),
+      range: range(start, start + 6),
+      transform,
+      ...(media === "image"
+        ? { kind: "image", assetId: GREY }
+        : {
+            kind: "video",
+            source: { kind: "asset", assetId: GREY },
+            sourceIn: t(3),
+            gainMilliDecibels: 0,
+          }),
+    }));
+    const p = project([{ id: id(20), kind: "video", items }]);
+    const file = media === "image" ? "grey.png" : "grey25.mp4";
+    p.assets.push({ id: GREY, name: "grey", path: join(fxDir, file), media });
+    for (const inFrame of [0, 80]) {
+      const out = join(fxDir, `short-${media}-${inFrame}.mp4`);
+      await render(p, SEQ, {
+        quality: "draft",
+        outPath: out,
+        toolsDir,
+        log,
+        ...(inFrame ? { range: { inFrame, outFrame: 119 } } : {}),
+      });
+      const shown = items.flatMap((o) => Array.from({ length: 6 }, (_, k) => o.range.in.value + k));
+      // Every frame decoded in order: seeking can land on a neighbour and hide a dropped one.
+      const raw = join(fxDir, "centre.raw");
+      await runFfmpeg(
+        tools.ffmpeg,
+        ["-i", out, "-vf", "crop=2:2:80:45,format=gray", "-f", "rawvideo", "-y", raw],
+        { label: "centre pixels" },
+      );
+      const centre = new Uint8Array(await Bun.file(raw).arrayBuffer());
+      const levels = shown.map((f) => [f, centre[(f - inFrame) * 4]! > 64]);
+      expect(levels).toEqual(shown.map((f) => [f, true]));
+    }
+  }, 60_000);
+
+// FFmpeg 7.1 (older NVENC exports) drops it, 8.1 doesn't: run 7.1 when it is already fetched.
+// On the plan's own graph, as a full render renders drafts with 8.1.
+for (const zoom of [false, true])
+  test(`a lone 25 fps ${zoom ? "zooming " : ""}clip keeps its last frame when the timeline runs on`, async () => {
+    const [CLIP, TONE] = [id(4), id(6)];
+    const keys = (["scaleXPermille", "scaleYPermille"] as const).flatMap((property): Keyframe[] => [
+      { property, frame: 0, value: 1_100, easing: "linear" },
+      { property, frame: 6, value: 1_000 },
+    ]);
+    const clip = {
+      id: id(30),
+      range: range(88, 94),
+      transform,
+      gainMilliDecibels: 0,
+      ...(zoom ? { keyframes: keys } : {}),
+    };
+    const tone = { id: id(50), range: range(0, 119), gainMilliDecibels: 0 };
+    const from = (assetId: string) => ({ source: { kind: "asset" as const, assetId } });
+    const p = project([
+      {
+        id: id(20),
+        kind: "video",
+        items: [{ ...clip, ...from(CLIP), kind: "video", sourceIn: t(3) }],
+      },
+      {
+        id: id(21),
+        kind: "audio",
+        items: [{ ...tone, ...from(TONE), kind: "audio", sourceIn: t(0) }],
+      },
+    ]);
+    const media = new Map<string, MediaInfo>();
+    for (const [assetId, name, kind] of [
+      [CLIP, "grey25.mp4", "video"],
+      [TONE, "tone.wav", "audio"],
+    ] as const) {
+      p.assets.push({ id: assetId, name, path: join(fxDir, name), media: kind });
+      media.set(assetId, await probeMedia(tools.ffprobe, join(fxDir, name)));
+    }
+    const plan = compileRenderPlan({
+      project: p,
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: join(fxDir, "unused.mp4"),
+    });
+    const older = join(toolsDir, "ffmpeg-7.1-essentials_build/bin/ffmpeg.exe");
+    const ffmpegExe = !process.env.UMMEA_FFMPEG_DIR && existsSync(older) ? older : tools.ffmpeg;
+    const raw = join(fxDir, "lone.raw");
+    const graph = `${plan.videoFilter};[vout]crop=2:2:80:45,format=gray[px]`;
+    await runFfmpeg(
+      ffmpegExe,
+      [
+        ...plan.inputs.flat(),
+        "-filter_complex",
+        graph,
+        "-map",
+        "[px]",
+        "-f",
+        "rawvideo",
+        "-y",
+        raw,
+      ],
+      { label: "lone clip" },
+    );
+    const centre = new Uint8Array(await Bun.file(raw).arrayBuffer());
+    const shown = [88, 89, 90, 91, 92, 93];
+    expect(shown.map((f) => [f, centre[f * 4]! > 64])).toEqual(shown.map((f) => [f, true]));
+  }, 30_000);

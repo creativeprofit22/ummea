@@ -26,7 +26,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 30;
+export const RENDER_RECIPE_VERSION = 31;
 
 export type RenderQuality = "draft" | "export";
 
@@ -133,7 +133,7 @@ function graphicsInput(
   const endFrame = Math.max(...items.map((o) => o.range.out.value));
   // FFmpeg re-zeroes a lone piped input's start (cancelling -itsoffset), so shift in the graph.
   const pre = [
-    ...(range ? [`setpts=PTS-STARTPTS+${offset}/TB`] : []),
+    ...(range ? [`setpts=PTS-STARTPTS+round(${offset}/TB)`] : []),
     ...(lut ? [lut3d(lut)] : []),
   ];
   const n = bands.length;
@@ -256,14 +256,16 @@ function renderArgs(p: PlanParts, { measured, threads, keyGainsDb }: ArgsOptions
   const atrim = range
     ? `;[amix]atrim=start=${seconds(us(range.inFrame))}:end=${seconds(us(range.outFrame))},asetpts=PTS-STARTPTS[arange]`
     : "";
-  const graph = a ? `${p.videoFilter};${a.filter}${atrim}` : p.videoFilter;
+  // A ranged mix gets its own graph: sharing one with a heavy video graph starves AAC (exit 234).
+  const audio = a ? `${a.filter}${atrim}` : null;
+  const joined = audio && !range ? [`${p.videoFilter};${audio}`] : [p.videoFilter, audio];
+  const graphs = joined.filter((g): g is string => !!g);
   const threadArgs = threads ? ["-filter_complex_threads", String(threads)] : [];
   return [
     ...threadArgs,
     ...p.inputs.flat(),
     ...(a?.inputs.flat() ?? []),
-    "-filter_complex",
-    graph,
+    ...graphs.flatMap((g) => ["-filter_complex", g]),
     "-map",
     "[vout]",
     ...(a ? audioMapArgs(!!range) : []),

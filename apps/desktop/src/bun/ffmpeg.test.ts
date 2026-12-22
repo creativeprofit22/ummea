@@ -407,6 +407,17 @@ test("a long filter graph goes through a script file that is removed after the r
 
     await expect(go(`[0:v]bogus_filter${pad}[v]`)).rejects.toThrow(/bogus_filter/);
     expect(existsSync(scriptPath())).toBe(false);
+
+    // Two graphs share the command line, so their total length decides.
+    const half = " ".repeat(FILTER_SCRIPT_CHARS / 2);
+    const second = ["-filter_complex", `anullsrc=d=0.1${half}[a]`, "-map", "[a]"];
+    await runFfmpeg(
+      tools.ffmpeg,
+      [...input, "-filter_complex", `[0:v]null${half}[v]`, ...second, ...output],
+      { label: "scripts" },
+    );
+    expect(argv()).not.toContain("-filter_complex");
+    expect(argv().filter((arg) => arg === "-filter_complex_script")).toHaveLength(2);
   } finally {
     spawn.mockRestore();
   }

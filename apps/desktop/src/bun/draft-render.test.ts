@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
@@ -13,6 +13,7 @@ import {
   type MotionBlur,
   NO_MOTION_BLUR,
   type OverlayItem,
+  projectSchema,
   resolveStylePreset,
   type Project,
   type ReadonlyStylePreset,
@@ -20,8 +21,10 @@ import {
   stylePresetSchema,
 } from "@ummea/core";
 import { NOT_IN_DRAFTS, createDraftRenderer, draftName } from "./draft-render";
+import { probeMedia, runFfmpeg } from "./ffmpeg";
 import type { Snapshot } from "./journal";
 import * as renderModule from "./render";
+import { resolveTools } from "./toolchain";
 
 const work = mkdtempSync(join(tmpdir(), "ummea-draft-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -356,3 +359,70 @@ test("asked frames reuse a range draft holding them all, else render the full dr
   // Once the full draft exists it wins.
   expect(basename((await draft(undefined, signal, { frames: [12] })).path)).toBe(`${base}.mp4`);
 });
+
+test("a range starting after the clip audio has ended renders", async () => {
+  const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+  const tools = await resolveTools(DEFAULT_BUILD, toolsDir);
+  const clip = join(work, "short-sound.mp4");
+  await runFfmpeg(
+    tools.ffmpeg,
+    ["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=2", "-f", "lavfi", "-i", "sine=d=0.5"].concat([
+      "-c:v",
+      "libx264",
+      "-c:a",
+      "aac",
+      "-y",
+      clip,
+    ]),
+    { label: "fixture" },
+  );
+  const at = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+  const item = {
+    id: id(30),
+    kind: "video",
+    range: { in: at(0), out: at(60) },
+    source: { kind: "asset", assetId: id(2) },
+    sourceIn: at(0),
+    transform: {
+      positionXPermille: 0,
+      positionYPermille: 0,
+      scaleXPermille: 1_000,
+      scaleYPermille: 1_000,
+      rotationMilliDegrees: 0,
+      opacityPermille: 1_000,
+    },
+    gainMilliDecibels: 0,
+  };
+  const project = projectSchema.parse({
+    id: id(99),
+    name: "P",
+    assets: [{ id: id(2), name: "clip", path: clip, media: "video" }],
+    sequences: [
+      {
+        id: id(10),
+        name: "S",
+        rate: { numerator: 30, denominator: 1 },
+        width: 160,
+        height: 90,
+        audioSampleRate: 48_000,
+        tracks: [{ id: id(20), kind: "video", items: [item] }],
+      },
+    ],
+    activeSequenceId: id(10),
+  });
+  const draft = createDraftRenderer({
+    load: () => ({ project, revision: 1 }) as Snapshot,
+    appDataDir: work,
+    projectId: "short-sound",
+    toolsDir,
+    cacheDir: join(work, "cache"),
+    log: () => {},
+  });
+  const part = await draft(undefined, new AbortController().signal, {
+    range: { inFrame: 30, outFrame: 60 },
+  });
+  const info = await probeMedia(tools.ffprobe, part.path);
+  expect(info.video).not.toBeNull();
+  expect(info.audio).toHaveLength(1);
+}, 30_000);

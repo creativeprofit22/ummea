@@ -509,10 +509,10 @@ test("encoderArgs output is unchanged by the codec/colour split", () => {
 
 const GOLDEN = [
   "color=c=black:s=540x960:r=30/1:d=2.000000[base]",
-  "[0:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,setpts=PTS+0.000000/TB[v0]",
-  "[base][v0]overlay=x=0:y=0:format=auto:eof_action=pass:enable='gte(t\\,0.000000)*lt(t\\,2.000000)'[c0]",
-  "[1:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,scale=w='max(1\\,round(iw*0.5))':h='max(1\\,round(ih*0.5))':flags=lanczos,colorchannelmixer=aa=0.8,fps=30/1,setpts=PTS+1.000000/TB[v1]",
-  "[c0][v1]overlay=x='(main_w-overlay_w)/2+main_w*0.25':y='(main_h-overlay_h)/2':format=auto:eof_action=pass:enable='gte(t\\,1.000000)*lt(t\\,2.000000)'[c1]",
+  "[0:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,tpad=stop_mode=clone:stop=3,setpts=PTS+round(0.000000/TB)[v0]",
+  "[base][v0]overlay=x=0:y=0:format=auto:eof_action=pass:enable='between(t\\,-0.016666\\,1.983334)'[c0]",
+  "[1:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,scale=w='max(1\\,round(iw*0.5))':h='max(1\\,round(ih*0.5))':flags=lanczos,colorchannelmixer=aa=0.8,fps=30/1,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v1]",
+  "[c0][v1]overlay=x='(main_w-overlay_w)/2+main_w*0.25':y='(main_h-overlay_h)/2':format=auto:eof_action=pass:enable='between(t\\,0.983334\\,1.983334)'[c1]",
   "[c1][2:v:0]overlay=x=0:y=0:format=auto:eof_action=pass[g]",
   "[g]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]",
 ];
@@ -549,7 +549,7 @@ describe("keyed video and image items", () => {
     expect(p.inputs[1]).toEqual(p.inputs[0]);
     const chains = chainsOf(p.videoFilter);
     expect(chains[1]).toBe(
-      "[0:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,30\\,89)',scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,scale=w='max(1\\,round(iw*1080/540))':h='max(1\\,round(ih*960/960))':flags=lanczos,format=rgba,pad=1080:960:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+0.000000/TB[v0]",
+      "[0:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,30\\,89)',scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,scale=w='max(1\\,round(iw*1080/540))':h='max(1\\,round(ih*960/960))':flags=lanczos,format=rgba,pad=1080:960:(ow-iw)/2:(oh-ih)/2:color=black@0,tpad=stop_mode=clone:stop=3,setpts=PTS+round(0.000000/TB)[v0]",
     );
     expect(chains[2]).toBe(
       "[base][v0]overlay=x=-270:y=0:format=auto:eof_action=pass:enable='between(t\\,0.983334\\,2.983334)'[c0b0]",
@@ -561,7 +561,7 @@ describe("keyed video and image items", () => {
       "x0='272-(0+(if(lt((in-1)\\,0)\\,1000\\,if(lt((in-1)\\,30)\\,1000+1000*(((in-1)-0)/30)\\,2000)))*0.272)'",
     );
     expect(chains[3]).toMatch(
-      /:sense=destination:eval=frame:interpolation=linear,setpts=PTS\+0\.000000\/TB\[v0k1\]$/,
+      /:sense=destination:eval=frame:interpolation=linear,tpad=stop_mode=clone:stop=3,setpts=PTS\+round\(0\.000000\/TB\)\[v0k1\]$/,
     );
     expect(chains[4]).toBe(
       "[c0b0][v0k1]overlay=x=-2:y=-2:format=auto:eof_action=pass:enable='between(t\\,-0.016666\\,0.983334)'[c0]",
@@ -604,7 +604,7 @@ describe("keyed video and image items", () => {
     const chains = chainsOf(p.videoFilter);
     expect(p.inputs).toHaveLength(3);
     expect(chains[1]).toBe(
-      "[0:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,0\\,30)+between(n\\,60\\,89)',scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+0.000000/TB[v0]",
+      "[0:v:0]setpts=PTS-STARTPTS,fps=30/1,select='between(n\\,0\\,30)+between(n\\,60\\,89)',scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black@0,tpad=stop_mode=clone:stop=3,setpts=PTS+round(0.000000/TB)[v0]",
     );
     expect(chains[3]).toContain("select='between(n\\,36\\,59)'");
     expect(chains[3]).toContain("pad=1188:2112:");
@@ -808,7 +808,7 @@ describe("transitions", () => {
     expect(chains).toContain(
       "[tp0][tp1]xfade=transition=fade:duration=0.333333:offset=1.833333[tx1]",
     );
-    expect(chains).toContain("[tx1]setpts=PTS+0.000000/TB[tv0]");
+    expect(chains).toContain("[tx1]setpts=PTS+round(0.000000/TB)[tv0]");
     expect(chains.filter((c) => c.startsWith("[base]"))).toEqual([
       "[base][tv0]overlay=x=0:y=0:format=auto:eof_action=pass[tc0]",
     ]);
@@ -820,7 +820,7 @@ describe("transitions", () => {
     expect(chains).toContain(
       "[tx1][tp2]xfade=transition=wipeleft:duration=0.233333:offset=3.866667[tx2]",
     );
-    expect(chains).toContain("[tx2]setpts=PTS+0.000000/TB[tv0]");
+    expect(chains).toContain("[tx2]setpts=PTS+round(0.000000/TB)[tv0]");
   });
 
   test("a chain that starts later is shifted to its first item", () => {
@@ -830,7 +830,9 @@ describe("transitions", () => {
       items: [clip(30, 30, 90), clip(31, 90, 150)],
       transitions: [cut(60, 30, 31, "fade", 10)],
     };
-    expect(chainsOf(planOf([late]).videoFilter)).toContain("[tx1]setpts=PTS+1.000000/TB[tv0]");
+    expect(chainsOf(planOf([late]).videoFilter)).toContain(
+      "[tx1]setpts=PTS+round(1.000000/TB)[tv0]",
+    );
   });
 
   test("clip sound crossfades over the same window with equal-power acrossfade", () => {
@@ -1123,10 +1125,16 @@ describe("frame range", () => {
     expect(p.graphics!.items.map((i) => i.id)).toEqual([id(42)]);
     expect(p.inputs.at(-1)!.slice(0, 2)).toEqual(["-f", "rawvideo"]);
     const g = p.inputs.length - 1;
-    expect(p.videoFilter).toContain(`[${g}:v:0]setpts=PTS-STARTPTS+1.500000/TB[gl]`);
+    expect(p.videoFilter).toContain(`[${g}:v:0]setpts=PTS-STARTPTS+round(1.500000/TB)[gl]`);
     expect(p.videoFilter).toEndWith(",trim=start_frame=45:end_frame=75,setpts=PTS-STARTPTS[vout]");
-    const args = p.args().join(" ");
-    expect(args).toContain(";[amix]atrim=start=1.500000:end=2.500000,asetpts=PTS-STARTPTS[arange]");
+    const argv = p.args();
+    const graphs = argv.flatMap((arg, i) => (arg === "-filter_complex" ? [argv[i + 1]!] : []));
+    expect(graphs).toHaveLength(2);
+    expect(graphs[0]).toBe(p.videoFilter);
+    expect(graphs[1]).toEndWith(
+      ";[amix]atrim=start=1.500000:end=2.500000,asetpts=PTS-STARTPTS[arange]",
+    );
+    const args = argv.join(" ");
     expect(args).toContain("-map [arange]");
     expect(args).toContain("-t 1.000000");
     expect(p.measureArgs()).toEqual(ranged(null).measureArgs());
@@ -1173,8 +1181,8 @@ describe("frame range", () => {
 describe("blend modes", () => {
   const WEBM = id(5);
   const LAYER =
-    "[1:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,setpts=PTS+0.500000/TB[v1]";
-  const WINDOW = "enable='gte(t\\,0.500000)*lt(t\\,1.500000)'";
+    "[1:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,tpad=stop_mode=clone:stop=3,setpts=PTS+round(0.500000/TB)[v1]";
+  const WINDOW = "enable='between(t\\,0.483334\\,1.483334)'";
   const layered = (item: Partial<TimelineItem>, m: ReadonlyMap<string, MediaInfo> = media) => {
     const p = project([
       { id: id(20), kind: "video", items: [clip(30, 0, 60)] },
@@ -1251,7 +1259,7 @@ describe("blend modes", () => {
     const chains = p.videoFilter.split(";");
     expect(chains).toContain("color=c=black@0:s=540x960:r=30/1:d=2.000000,format=rgba[tb1]");
     expect(chains).toContain(
-      "[bb1][bc1]blend=all_mode=addition:eof_action=pass:enable='gte(t\\,0.000000)*lt(t\\,2.000000)'[bx1]",
+      "[bb1][bc1]blend=all_mode=addition:eof_action=pass:enable='between(t\\,-0.016666\\,1.983334)'[bx1]",
     );
     expect(chains.filter((c) => c.includes("blend="))).toHaveLength(1);
   });
@@ -1298,8 +1306,8 @@ describe("track order", () => {
       "[gs0]crop=540:960:0:0[gl0]",
       "[gs1]crop=540:960:0:960[gl1]",
       "[base][gl0]overlay=x=0:y=0:format=auto:eof_action=pass[g0]",
-      "[0:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,setpts=PTS+0.000000/TB[v0]",
-      "[g0][v0]overlay=x=0:y=0:format=auto:eof_action=pass:enable='gte(t\\,0.000000)*lt(t\\,1.000000)'[c0]",
+      "[0:v:0]setpts=PTS-STARTPTS,scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=540:960:(ow-iw)/2:(oh-ih)/2:color=black@0,fps=30/1,tpad=stop_mode=clone:stop=3,setpts=PTS+round(0.000000/TB)[v0]",
+      "[g0][v0]overlay=x=0:y=0:format=auto:eof_action=pass:enable='between(t\\,-0.016666\\,0.983334)'[c0]",
       "[c0][gl1]overlay=x=0:y=0:format=auto:eof_action=pass[g1]",
       "[g1]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]",
     ]);
@@ -1332,6 +1340,8 @@ describe("track order", () => {
       outPath: "C:/o/out.mp4",
       range: { inFrame: 15, outFrame: 30 },
     });
-    expect(p.videoFilter).toContain("[1:v:0]setpts=PTS-STARTPTS+0.500000/TB,split=2[gs0][gs1]");
+    expect(p.videoFilter).toContain(
+      "[1:v:0]setpts=PTS-STARTPTS+round(0.500000/TB),split=2[gs0][gs1]",
+    );
   });
 });

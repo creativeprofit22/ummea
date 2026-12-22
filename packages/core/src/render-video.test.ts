@@ -34,7 +34,7 @@ const ctx: VideoContext = {
 };
 const HEAD =
   "setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black@0";
-const SPAN = "enable='gte(t\\,1.000000)*lt(t\\,3.000000)'";
+const SPAN = "enable='between(t\\,0.983334\\,2.983334)'";
 const CENTRED = "x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'";
 
 describe("videoItemChains, unkeyed", () => {
@@ -42,7 +42,7 @@ describe("videoItemChains, unkeyed", () => {
     expect(videoItemChains(video(), 1, ctx)).toEqual({
       inputs: [ctx.input],
       chains: [
-        `[1:v:0]${HEAD},fps=30,setpts=PTS+1.000000/TB[v1]`,
+        `[1:v:0]${HEAD},fps=30,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v1]`,
         `[base][v1]overlay=x=0:y=0:format=auto:eof_action=pass:${SPAN}[c1]`,
       ],
       last: "c1",
@@ -70,7 +70,7 @@ describe("videoItemChains, unkeyed", () => {
       },
     } as unknown as ImageItem;
     expect(videoItemChains(image, 2, ctx).chains).toEqual([
-      `[2:v:0]${HEAD},scale=w='max(1\\,round(iw*1.5))':h='max(1\\,round(ih*0.5))':flags=lanczos,rotate=angle=12.5*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0,colorchannelmixer=aa=0.8,fps=30,setpts=PTS+1.000000/TB[v2]`,
+      `[2:v:0]${HEAD},scale=w='max(1\\,round(iw*1.5))':h='max(1\\,round(ih*0.5))':flags=lanczos,rotate=angle=12.5*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0,colorchannelmixer=aa=0.8,fps=30,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v2]`,
       `[base][v2]overlay=x='(main_w-overlay_w)/2-main_w*0.25':y='(main_h-overlay_h)/2+main_h*0.1':format=auto:eof_action=pass:${SPAN}[c2]`,
     ]);
   });
@@ -82,7 +82,7 @@ describe("videoItemChains, unkeyed", () => {
       ctx,
     );
     expect(scaled.chains).toEqual([
-      `[0:v:0]${HEAD},scale=w='max(1\\,round(iw*1))':h='max(1\\,round(ih*1.2))':flags=lanczos,fps=30,setpts=PTS+1.000000/TB[v0]`,
+      `[0:v:0]${HEAD},scale=w='max(1\\,round(iw*1))':h='max(1\\,round(ih*1.2))':flags=lanczos,fps=30,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v0]`,
       `[base][v0]overlay=${CENTRED}:format=auto:eof_action=pass:${SPAN}[c0]`,
     ]);
     const rotated = videoItemChains(
@@ -91,7 +91,7 @@ describe("videoItemChains, unkeyed", () => {
       ctx,
     );
     expect(rotated.chains[0]).toBe(
-      `[0:v:0]${HEAD},rotate=angle=-90*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0,fps=30,setpts=PTS+1.000000/TB[v0]`,
+      `[0:v:0]${HEAD},rotate=angle=-90*PI/180:ow=rotw(iw):oh=roth(ih):c=black@0,fps=30,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v0]`,
     );
   });
 });
@@ -109,13 +109,13 @@ describe("videoItemChains, keyed", () => {
     expect(built.last).toBe("c4");
     const [identity, overIdentity, held, overHeld, moving, overMoving] = built.chains;
     expect(identity).toBe(
-      "[4:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,0\\,10)',scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+1.000000/TB[v4]",
+      "[4:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,0\\,10)',scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black@0,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v4]",
     );
     expect(overIdentity).toBe(
       "[c3][v4]overlay=x=0:y=0:format=auto:eof_action=pass:enable='between(t\\,0.983334\\,1.350000)'[c4b0]",
     );
     expect(held).toBe(
-      "[5:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,20\\,59)',scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,scale=w='max(1\\,round(iw*2304/1920))':h='max(1\\,round(ih*1296/1080))':flags=lanczos,format=rgba,pad=2304:1296:(ow-iw)/2:(oh-ih)/2:color=black@0,setpts=PTS+1.000000/TB[v4k1]",
+      "[5:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,20\\,59)',scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,scale=w='max(1\\,round(iw*2304/1920))':h='max(1\\,round(ih*1296/1080))':flags=lanczos,format=rgba,pad=2304:1296:(ow-iw)/2:(oh-ih)/2:color=black@0,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v4k1]",
     );
     expect(overHeld).toBe(
       "[c4b0][v4k1]overlay=x=-192:y=-108:format=auto:eof_action=pass:enable='between(t\\,1.650000\\,2.983334)'[c4b1]",
@@ -123,7 +123,9 @@ describe("videoItemChains, keyed", () => {
     expect(moving).toStartWith(
       `[6:v:0]setpts=PTS-STARTPTS,fps=30,select='between(n\\,11\\,19)',${HEAD.slice("setpts=PTS-STARTPTS,".length)},pad=1924:1084:2:2:color=black@0,format=gbrap,perspective=`,
     );
-    expect(moving).toEndWith(":interpolation=cubic,setpts=PTS+1.000000/TB[v4k2]");
+    expect(moving).toEndWith(
+      ":interpolation=cubic,tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v4k2]",
+    );
     expect(overMoving).toBe(
       "[c4b1][v4k2]overlay=x=-2:y=-2:format=auto:eof_action=pass:enable='between(t\\,1.350000\\,1.650000)'[c4]",
     );
@@ -273,7 +275,7 @@ describe("videoItemChains, keyed opacity", () => {
     const built = videoItemChains(item, 1, ctx);
     expect(built.inputs).toEqual([ctx.input]);
     expect(built.chains).toEqual([
-      `[1:v:0]${HEAD},fps=30,${FADE},setpts=PTS+1.000000/TB[v1]`,
+      `[1:v:0]${HEAD},fps=30,${FADE},tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)[v1]`,
       `[base][v1]overlay=x=0:y=0:format=auto:eof_action=pass:${SPAN}[c1]`,
     ]);
   });
@@ -285,7 +287,8 @@ describe("videoItemChains, keyed opacity", () => {
       c.includes(":v:0]"),
     );
     expect(draws.length).toBeGreaterThan(1);
-    for (const chain of draws) expect(chain).toContain(`,${FADE},setpts=PTS+1.000000/TB`);
+    for (const chain of draws)
+      expect(chain).toContain(`,${FADE},tpad=stop_mode=clone:stop=3,setpts=PTS+round(1.000000/TB)`);
     expect(draws.at(-1)).toContain(`:interpolation=cubic,${FADE}`);
   });
 });

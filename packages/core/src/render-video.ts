@@ -309,7 +309,7 @@ function keyedOpacityFilters(
     levels.set(level, frames);
   }
   // Half a frame either side, as for branch windows.
-  const at = (n: number) => seconds(Math.round((us(n) + us(n - 1)) / 2));
+  const at = (n: number) => halfFrame(us, n);
   return [...levels].map(([level, frames]) => {
     const on = frameRanges(frames).map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`);
     return `colorchannelmixer=aa=${(level / 255).toFixed(6)}:enable=${quote(on.join("+"))}`;
@@ -345,19 +345,28 @@ function branchFilters(
     ...everyFrame,
     ...branch.filters,
     ...fade,
-    `setpts=PTS+${seconds(startUs)}/TB`,
+    // FFmpeg 7.1 can end a clip up to a frame early (and times one clone on the last frame), so hold
+    // spares; the show window hides them.
+    "tpad=stop_mode=clone:stop=3",
+    shiftPts(startUs),
   ];
 }
+
+// setpts truncates, so round: 2.933333 s is tick 88 at 30 fps, not 87.
+const shiftPts = (us: number) => `setpts=PTS+round(${seconds(us)}/TB)`;
+
+// Half a frame before frame `n`, so rounded times never miss a boundary frame.
+const halfFrame = (us: VideoContext["us"], n: number) =>
+  seconds(Math.round((us(n) + us(n - 1)) / 2));
 
 // When a branch shows: its own frames, or the item's whole span.
 function branchWindow(
   frames: number[] | null,
-  startUs: number,
-  lenUs: number,
+  length: number,
   at: (frame: number) => string,
 ): string {
-  if (!frames) return `enable='gte(t\\,${seconds(startUs)})*lt(t\\,${seconds(startUs + lenUs)})'`;
-  const ranges = frameRanges(frames).map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`);
+  const spans: [number, number][] = frames ? frameRanges(frames) : [[0, length - 1]];
+  const ranges = spans.map(([a, z]) => `between(t,${at(a)},${at(z + 1)})`);
   return `enable=${quote(ranges.join("+"))}`;
 }
 
@@ -420,8 +429,7 @@ export function videoItemChains(
   // Cropping an inset to the delivery shape would cut its content before it is shrunk and placed.
   const fullFrame = isDefaultGeometry(t) && !moves;
   const fit = ctx.fit === "crop" && fullFrame ? "crop" : "pad";
-  // Half a frame either side, so float times never miss a boundary frame.
-  const at = (f: number) => seconds(Math.round((us(start + f) + us(start + f - 1)) / 2));
+  const at = (f: number) => halfFrame(us, start + f);
   const inputs: string[][] = [];
   const chains: string[] = [];
   const mode = blendOf(item);
@@ -436,7 +444,7 @@ export function videoItemChains(
     inputs.push(ctx.input);
     const label = b === 0 ? `${index}` : `${index}k${b}`;
     const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
-    const window = branchWindow(branch.frames, startUs, lenUs, at);
+    const window = branchWindow(branch.frames, length, at);
     chains.push(
       `[${index + b}:v:0]${branchFilters(branch, tail, ctx, startUs, fit, fade).join(",")}[v${label}]`,
     );
@@ -446,13 +454,7 @@ export function videoItemChains(
     last = out;
   }
   if (!mode) return { inputs, chains, last };
-  const blended = blendComposite(
-    ctx.last,
-    last,
-    mode,
-    branchWindow(null, startUs, lenUs, at),
-    `${index}`,
-  );
+  const blended = blendComposite(ctx.last, last, mode, branchWindow(null, length, at), `${index}`);
   return { inputs, chains: [...chains, ...blended.chains], last: blended.last };
 }
 
@@ -517,21 +519,20 @@ export function transitionChains(
     current = `tx${at}`;
     length += ext - d;
   }
-  const start = us(members[0]!.item.range.in.value - members[0]!.head);
-  chains.push(`[${current}]setpts=PTS+${seconds(start)}/TB[tv${index}]`);
+  const startFrame = members[0]!.item.range.in.value - members[0]!.head;
+  chains.push(`[${current}]${shiftPts(us(startFrame))}[tv${index}]`);
   // One layer, one mode: the first member's blend applies to the whole chain.
   const mode = blendOf(members[0]!.item);
   if (!mode) {
     chains.push(`[${ctx.last}][tv${index}]overlay=x=0:y=0:format=auto:eof_action=pass[tc${index}]`);
     return { inputs, chains, last: `tc${index}` };
   }
-  const startFrame = members[0]!.item.range.in.value - members[0]!.head;
   const endUs = us(startFrame + length);
   chains.push(
     `color=c=black@0:s=${W}x${H}:r=${rateText}:d=${seconds(endUs)},format=rgba[tb${index}]`,
     `[tb${index}][tv${index}]overlay=x=0:y=0:format=auto:eof_action=pass[tw${index}]`,
   );
-  const window = `enable='gte(t\\,${seconds(start)})*lt(t\\,${seconds(endUs)})'`;
+  const window = branchWindow(null, length, (f) => halfFrame(us, startFrame + f));
   const blended = blendComposite(ctx.last, `tw${index}`, mode, window, `${index}`);
   chains.push(...blended.chains);
   return { inputs, chains, last: blended.last };
