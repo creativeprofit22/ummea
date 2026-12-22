@@ -38,8 +38,9 @@ import { createStockTools } from "./stock-tools";
 import { createTraceShapeTool } from "./trace-tools";
 import { probeMedia, toolsFor } from "./ffmpeg";
 import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
-import { diffStyle, lookDraft, mergeStyle } from "./reference";
+import { diffStyle, lookDraft, measureElements, mergeStyle } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
+import { diffElements, diffStrips } from "./reference-diff";
 import { topElements, type Easing } from "./reference-elements";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
@@ -295,16 +296,17 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const compareRef = defineTool({
     name: "compare_reference",
     description:
-      "Compare the draft (or a frame range of it) with a reference video (asset id or absolute path), per reference shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), middle-frame pixel difference. Advice notes only.",
+      "Compare the draft (or a frame range of it) with a reference video (asset id or absolute path), per reference shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), middle-frame pixel difference. elements: true adds per-shape differences (missing, still, early/late, easing, travel) with strips, reference over draft. Advice notes only.",
     parameters: z.object({
       reference: z.string().min(1),
       sequenceId: uuid.optional(),
       range: z.object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() }).optional(),
+      elements: z.boolean().optional(),
     }),
     effect: "read",
     tier: "auto",
     paths: ({ reference }) => (uuid.safeParse(reference).success ? [] : [reference]),
-    execute: ({ reference, sequenceId, range }, { signal }) =>
+    execute: ({ reference, sequenceId, range, elements }, { signal }) =>
       guarded(async () => {
         const path = uuid.safeParse(reference).success
           ? pickAsset(load().project, reference).path
@@ -312,6 +314,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
         const [measure, d] = await Promise.all([
           readReference(path, {
+            ...(elements && { elements }),
             tools,
             cacheDir: ctx.cacheDir,
             signal,
@@ -344,7 +347,50 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           ...(ctx.run ? { run: ctx.run } : {}),
         });
         const span = d.range ? ` frames ${d.range.inFrame}-${d.range.outFrame}` : "";
-        return `Draft r${d.revision}${span} vs ${basename(path)}:\n${formatCompare(result)}`;
+        const content = `Draft r${d.revision}${span} vs ${basename(path)}:\n${formatCompare(result)}`;
+        if (!elements) return content;
+        const started = performance.now();
+        const basis = measure.elementBasis!;
+        const compared = window ?? {
+          startS: 0,
+          endS: Math.min(sequenceEndFrame(d.sequence) / rate, measure.durationS),
+        };
+        const options = {
+          tmpDir: ctx.cacheDir,
+          signal,
+          log: ctx.log,
+          ...(ctx.run ? { run: ctx.run } : {}),
+        };
+        const ours = await measureElements(tools.ffmpeg, d.path, basis, compared, options);
+        const diff = diffElements(measure.elements ?? [], ours, {
+          fps: rate,
+          rate: basis.rate,
+          window: compared,
+        });
+        const wanted = Math.min(4, diff.noted.length);
+        const take = budget.reserve(wanted);
+        const strips = await diffStrips(tools.ffmpeg, path, d.path, diff.noted, {
+          ...options,
+          window: compared,
+          frame: basis,
+          rate: basis.rate,
+          limit: take,
+        }).catch((error: unknown) => {
+          budget.release(take);
+          throw error;
+        });
+        ctx.log(`element diff done in ${Math.round(performance.now() - started)} ms`);
+        const lines = [content, "", "Elements (advice only):", diff.text || "no differences found"];
+        if (strips.length)
+          lines.push(
+            `Images: the first ${strips.length} lines above, reference over draft at start, middle, end.`,
+          );
+        if (take < wanted) lines.push("some strips skipped: image budget used");
+        const images: ToolImage[] = strips.map((b) => ({
+          data: b.toString("base64"),
+          mimeType: "image/jpeg",
+        }));
+        return images.length ? { content: lines.join("\n"), images } : lines.join("\n");
       }),
   });
   const soundTools = createSoundTools(ctx, { analyse, load });

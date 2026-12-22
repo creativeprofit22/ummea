@@ -39,6 +39,7 @@ import {
   REFERENCE_VERSION,
   referenceDecode,
   type Decode,
+  type ElementBasis,
   type ReferenceMeasure,
 } from "./reference";
 import type { ShotCamera } from "./reference-camera";
@@ -550,7 +551,11 @@ export async function readReference(
   const first = options.decode ?? referenceDecode();
   const elementsFile = join(dir, CACHE_FILES.referenceElements);
   const elementsHit = options.elements
-    ? await readJson<{ elements: ShotElements[]; camera?: ShotCamera[] }>(elementsFile)
+    ? await readJson<{
+        elements: ShotElements[];
+        camera?: ShotCamera[];
+        elementBasis: ElementBasis;
+      }>(elementsFile)
     : null;
   // Asked for elements and none cached: measure again with them, whatever the main file holds.
   const wantMain = !options.elements || elementsHit !== null;
@@ -580,9 +585,10 @@ export async function readReference(
               decode: first,
               ...(options.elements && size && { elements: size }),
             });
-            const { elements, camera, ...main } = result.measure;
+            const { elements, camera, elementBasis, ...main } = result.measure;
             writeJson(join(dir, referenceFile(result.decode)), main);
-            if (elements) writeJson(elementsFile, { elements, ...(camera && { camera }) });
+            if (elements)
+              writeJson(elementsFile, { elements, elementBasis, ...(camera && { camera }) });
             return result;
           },
           caller,

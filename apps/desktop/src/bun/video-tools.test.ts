@@ -386,6 +386,35 @@ describe("video tools", () => {
       range: { inFrame: 10, outFrame: 20 },
     });
     expect(ranged.content).toStartWith("Draft r1 frames 10-20 vs clip.mp4:");
+    const same = await call("compare_reference", { reference: CLIP, elements: true });
+    expect(same.isError).toBeUndefined();
+    expect(same.content).toStartWith(byAsset.content);
+    expect(same.content).toContain("Elements (advice only):");
+    // The draft against a reference it does not resemble: notes, and strips for the first four.
+    const moving = join(dir, "square.mp4");
+    const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    await runFfmpeg(
+      exe,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=black:s=320x180:r=30:d=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=red:s=40x40:r=30:d=1",
+        "-filter_complex",
+        "overlay=x='20+200*t':y=70,format=yuv420p",
+        "-y",
+        moving,
+      ],
+      { label: "square fixture" },
+    );
+    const noted = await call("compare_reference", { reference: moving, elements: true });
+    expect(noted.content).toContain("missing from the draft");
+    expect(noted.content).toContain("Images: the first 4 lines above");
+    expect(noted.images).toHaveLength(4);
     const audio = await call("compare_reference", { reference: id(77) });
     expect(audio.isError).toBe(true);
     journal.close();

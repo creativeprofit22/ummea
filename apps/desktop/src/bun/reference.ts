@@ -61,12 +61,22 @@ export {
 
 // Part of the reference cache name: bump when the filter, sampling or any maths here or in reference-colour.ts,
 // reference-motion.ts, reference-camera.ts or reference-elements.ts changes.
-export const REFERENCE_VERSION = 12;
+export const REFERENCE_VERSION = 13;
 const SCENE_THRESHOLD = 0.3;
 const MAX_RATE = 4;
 const MAX_FRAMES = 1200;
 // A cuda run with no progress for this long is treated as failed and retried on the CPU.
 const CUDA_STALL_MS = 15_000;
+
+export type ElementBasis = {
+  swatches: Swatch[];
+  accents: Swatch[];
+  cutsS: number[];
+  // Frame size and rate of the elements decode.
+  width: number;
+  height: number;
+  rate: number;
+};
 
 export type ReferenceMeasure = {
   durationS: number;
@@ -83,6 +93,8 @@ export type ReferenceMeasure = {
   energy: Energy;
   // Only when asked for (MeasureOptions.elements); shots with no elements are left out.
   elements?: ShotElements[];
+  // With elements: what they were tracked with, so a draft can be measured the same way.
+  elementBasis?: ElementBasis;
   // With elements: whole-frame moves of footage and textured shots; flat and still shots are left out.
   camera?: ShotCamera[];
 };
@@ -164,8 +176,9 @@ function elementsArgs(
   frames: string,
   size: { width: number; height: number },
   camera?: CameraPass,
+  rate = elementsRate(durationS),
 ): string[] {
-  const filter = `fps=${elementsRate(durationS).toFixed(6)},scale=${size.width}:${size.height}:flags=area,format=rgb24`;
+  const filter = `fps=${rate.toFixed(6)},scale=${size.width}:${size.height}:flags=area,format=rgb24`;
   const out = ["-f", "rawvideo", "-y", frames];
   if (!camera) return ["-i", inputPath(source), "-vf", filter, ...out];
   const graph = `[0:V:0]split=2[a][b];[a]${filter}[e];[b]${cameraFilter(durationS, camera)}[c]`;
@@ -313,6 +326,7 @@ async function measureOnce(
       energy: motionEnergy(rgb, rate, cutsS),
       ...(size && {
         elements: trackElements(elementFrames, size, durationS, cutsS, swatches, accents),
+        elementBasis: { swatches, accents, cutsS, ...size, rate: elementsRate(durationS) },
       }),
       ...(camSize &&
         typeof cam === "string" && {
@@ -374,6 +388,54 @@ async function runElements(
   return text.startsWith("VID.STAB") ? text : skip("vidstab result is not text");
 }
 
+// Elements of a draft that covers `window` of the reference, tracked with the reference's colours, cuts,
+// frame size and rate. Times and shot numbers come back in the reference's.
+export async function measureElements(
+  ffmpeg: string,
+  source: string,
+  basis: ElementBasis,
+  window: { startS: number; endS: number },
+  options: { tmpDir: string; run?: Runner; signal?: AbortSignal; log?: Log },
+): Promise<ShotElements[]> {
+  const { tmpDir, run = runFfmpeg, signal, log } = options;
+  const { startS, endS } = window;
+  const durationS = endS - startS;
+  const { width, height, rate, swatches, accents } = basis;
+  const size = { width, height };
+  const cutsS = basis.cutsS
+    .filter((c) => c > startS + 0.0005 && c < endS)
+    .map((c) => round(c - startS, 3));
+  const firstShot = basis.cutsS.filter((c) => c <= startS + 0.0005).length;
+  const work = mkdtempSync(join(tmpDir, "elements-"));
+  try {
+    const frames = join(work, "elements.rgb");
+    const args = elementsArgs(source, durationS, frames, size, undefined, rate);
+    await run(ffmpeg, ["-t", durationS.toFixed(3), ...args], {
+      label: "draft elements",
+      signal,
+      log,
+    });
+    const at = (t: number) => round(t + startS, 3);
+    return trackElements(frames, size, durationS, cutsS, swatches, accents, rate).map((s) => ({
+      shot: s.shot + firstShot,
+      startS: at(s.startS),
+      endS: at(s.endS),
+      elements: s.elements.map((e) => ({
+        ...e,
+        atS: at(e.atS),
+        fromS: at(e.fromS),
+        toS: at(e.toS),
+        keys: e.keys.map((k) => ({ ...k, t: at(k.t) })),
+        ...(e.motions && {
+          motions: e.motions.map((m) => ({ ...m, fromS: at(m.fromS), toS: at(m.toS) })),
+        }),
+      })),
+    }));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 // Streams the elements frames from disk one at a time, so a long clip never sits in memory whole.
 function trackElements(
   path: string,
@@ -382,13 +444,14 @@ function trackElements(
   cutsS: number[],
   swatches: Swatch[],
   accents: Swatch[],
+  rate = elementsRate(durationS),
 ): ShotElements[] {
   const roles = new Map<string, string>();
   for (const [role, hex] of Object.entries(draftPalette(swatches, accents)))
     if (!roles.has(hex)) roles.set(hex, role);
   const tracker = createElementTracker({
     ...size,
-    rate: elementsRate(durationS),
+    rate,
     durationS: round(durationS, 3),
     cutsS,
     colours: [...swatches, ...accents].map((s) => ({

@@ -1,0 +1,346 @@
+// Element-by-element advice notes for a draft against a reference (docs/research/detail.md, DETAIL-2).
+// Both sides are tracked with the reference's colours and cuts (measureElements); this file only compares.
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { inputPath } from "@ummea/core";
+import type { Runner } from "./analyse";
+import { runFfmpeg, type Log } from "./ffmpeg";
+import type { Box, Element, Motion, ShotElements } from "./reference-elements";
+
+// Only each shot's biggest reference shapes are reported; matching reads every draft track.
+const PER_SHOT = 8;
+const MAX_CHARS = 2500;
+// A match: peaks no further apart than this (permille of the frame), box areas within this factor.
+const MAX_DISTANCE = 150;
+const MAX_AREA_RATIO = 3;
+// Timing differences under this many samples are sampling noise.
+const LATE_SAMPLES = 2;
+// Smallest reference change worth a "still" note: permille, permille, degrees, share of opacity.
+const WORTH: Record<Motion["channel"], number> = {
+  position: 20,
+  size: 20,
+  rotation: 15,
+  opacity: 0.3,
+};
+// Travel or size change "clearly different": by this factor and this many permille.
+const RANGE_RATIO = 1.5;
+const RANGE_PERMILLE = 40;
+// An easing or travel read from fewer samples than this is a guess.
+const MOTION_SAMPLES = 4;
+// Permille.
+const SLIVER = 10;
+
+const STILL: Record<Motion["channel"], string> = {
+  position: "moves in the reference, ours holds its place",
+  size: "scales in the reference, ours keeps its size",
+  rotation: "rotates in the reference, ours doesn't",
+  opacity: "fades in the reference, ours doesn't",
+};
+const FAMILY = {
+  linear: "linear",
+  "ease-in": "eased",
+  "ease-out": "eased",
+  "ease-in-out": "eased",
+  "back-out": "overshoot",
+  bounce: "bounce",
+} as const;
+
+export type NotedShape = { shot: number; ref: Element; draft?: Element };
+
+type Options = {
+  // Timeline frames per second, and the rate both sides were sampled at.
+  fps: number;
+  rate: number;
+  // The compared span of the reference, in seconds.
+  window: { startS: number; endS: number };
+};
+
+const area = (b: Box) => (b[2] - b[0] + 1) * (b[3] - b[1] + 1);
+const centre = (b: Box): [number, number] => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+const distance = (a: Box, b: Box) => {
+  const [p, q] = [centre(a), centre(b)];
+  return Math.hypot(p[0] - q[0], p[1] - q[1]);
+};
+const touches = (a: Box, b: Box) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+const together = (a: Element, b: Element) => a.fromS <= b.toS && b.fromS <= a.toS;
+
+// The element's box at time t, between its keys.
+function boxAt(e: Element, t: number): Box {
+  const after = e.keys.findIndex((k) => k.t >= t);
+  if (after < 0) return e.keys.at(-1)?.box ?? e.box;
+  const b = e.keys[after]!;
+  const a = e.keys[after - 1];
+  if (!a) return b.box;
+  const u = (t - a.t) / (b.t - a.t || 1);
+  return a.box.map((v, i) => v + (b.box[i]! - v) * u) as Box;
+}
+
+// A dot grid gains and loses dots, so its box moving says nothing about motion.
+const isGrid = (e: Element) => (e.count ?? 0) > 0;
+const long = (m: Motion, rate: number) => m.toS - m.fromS >= (MOTION_SAMPLES - 1.5) / rate;
+// A sliver on the frame edge is the anti-aliased rim of a wipe, not a shape.
+const sliver = ({ box: [x0, y0, x1, y1] }: Element) =>
+  (x1 - x0 <= SLIVER && (x0 === 0 || x1 >= 1000 - SLIVER)) ||
+  (y1 - y0 <= SLIVER && (y0 === 0 || y1 >= 1000 - SLIVER));
+
+// A line drawing on turns its long axis without rotating; its box diagonal gives that away.
+function grows(e: Element): boolean {
+  const size = e.motions?.find((m) => m.channel === "size");
+  if (!size || typeof size.from === "number" || typeof size.to === "number") return false;
+  const [a, b] = [Math.hypot(...size.from), Math.hypot(...size.to)];
+  return Math.max(a, b) > RANGE_RATIO * Math.min(a, b);
+}
+
+// Bigger mid-track than at either end: parts draw on and leave, so start to end is not its motion.
+function swells(e: Element): boolean {
+  const size = e.motions?.find((m) => m.channel === "size");
+  if (!size || typeof size.from === "number" || typeof size.to === "number") return false;
+  const peak = Math.hypot(e.box[2] - e.box[0], e.box[3] - e.box[1]);
+  return peak > RANGE_RATIO * Math.max(Math.hypot(...size.from), Math.hypot(...size.to));
+}
+
+// A grid takes its commonest dot's colour, which flips between near-equal mixes, so grids match on any.
+const sameKind = (a: Element, b: Element) =>
+  isGrid(a) ? isGrid(b) : !isGrid(b) && a.colour === b.colour;
+
+// Grid tracks break up as dots come and go; only the same grid's appear time means anything.
+function sameGrid(a: Element, b: Element): boolean {
+  const overlap = [0, 1].map((i) =>
+    Math.max(0, Math.min(a.box[i + 2]!, b.box[i + 2]!) - Math.max(a.box[i]!, b.box[i]!)),
+  );
+  const shared = overlap[0]! * overlap[1]!;
+  const ratio = a.count! / b.count!;
+  return Math.max(ratio, 1 / ratio) <= 1.25 && shared >= (area(a.box) + area(b.box) - shared) / 2;
+}
+
+// How unlike two same-colour tracks are, or null when they can't be the same shape.
+function cost(r: Element, d: Element): number | null {
+  if (!sameKind(r, d) || !together(r, d)) return null;
+  // Two tracks that barely share any time are one shape followed by another.
+  const shared = Math.min(r.toS, d.toS) - Math.max(r.fromS, d.fromS);
+  if (shared < Math.min(r.toS - r.fromS, d.toS - d.fromS) / 2) return null;
+  const t = (Math.max(r.fromS, d.fromS) + Math.min(r.toS, d.toS)) / 2;
+  const [p, q] = [boxAt(r, t), boxAt(d, t)];
+  if (!touches(r.box, d.box) && !touches(p, q)) return null;
+  const far = Math.min(distance(r.box, d.box), distance(p, q));
+  const ratio = area(r.box) / area(d.box);
+  if (far > MAX_DISTANCE || Math.max(ratio, 1 / ratio) > MAX_AREA_RATIO) return null;
+  // Appear time only separates tracks that are otherwise alike (a shape that blinks twice).
+  return far + 100 * Math.abs(Math.log(ratio)) + 5 * Math.abs(r.fromS - d.fromS);
+}
+
+// Cheapest pairs first, each track used once.
+function match(refs: Element[], drafts: Element[]): Map<Element, Element> {
+  const pairs = refs.flatMap((r, i) =>
+    drafts.flatMap((d, j) => {
+      const c = cost(r, d);
+      return c === null ? [] : [{ r, d, c, i, j }];
+    }),
+  );
+  pairs.sort((a, b) => a.c - b.c || a.i - b.i || a.j - b.j);
+  const out = new Map<Element, Element>();
+  const used = new Set<Element>();
+  for (const { r, d } of pairs) {
+    if (out.has(r) || used.has(d)) continue;
+    out.set(r, d);
+    used.add(d);
+  }
+  return out;
+}
+
+// How far a channel travels from start to end (permille, degrees or opacity).
+function change(m: Motion): number {
+  const [a, b] = [m.from, m.to];
+  if (typeof a === "number" || typeof b === "number") return Math.abs(Number(b) - Number(a));
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+// What differs between a matched pair, worst kind first.
+function differences(r: Element, d: Element, { fps, rate, window }: Options): string[] {
+  const out: string[] = [];
+  const grid = isGrid(r);
+  if (grid && !sameGrid(r, d)) return ["differs, check frames"];
+  // A motion the range cuts into reads differently on the draft side, so only whole ones are compared.
+  const whole = (m: Motion) =>
+    (window.startS === 0 || m.fromS > window.startS) && m.toS <= window.endS;
+  const motions = grid ? [] : (r.motions ?? []).filter(whole);
+  const ours = (m: Motion) => d.motions?.find((x) => x.channel === m.channel);
+  for (const m of motions)
+    if (!ours(m) && change(m) >= WORTH[m.channel] && !(m.channel === "rotation" && grows(r)))
+      out.push(STILL[m.channel]);
+  // A start cut off by the range says nothing about timing.
+  const cut = (t: number) => window.startS > 0 && t <= window.startS + 1 / rate;
+  const offset = (rs: number, ds: number, what: string) => {
+    if (cut(rs) || cut(ds) || Math.abs(ds - rs) < (LATE_SAMPLES - 0.5) / rate) return false;
+    const frames = Math.round(Math.abs(ds - rs) * fps);
+    out.push(`${what} ${frames} frames ${ds > rs ? "late" : "early"}`);
+    return true;
+  };
+  const shared = motions.flatMap((m) => {
+    const o = ours(m);
+    return o && m.channel !== "opacity" && change(m) >= WORTH[m.channel] ? [{ m, o }] : [];
+  });
+  if (!offset(r.fromS, d.fromS, "appears"))
+    shared.some(({ m, o }) => offset(m.fromS, o.fromS, "starts moving"));
+  const steady = swells(r) || swells(d) ? [] : shared;
+  for (const { m, o } of steady) {
+    if (m.channel === "rotation") continue;
+    const [want, got] = [FAMILY[m.easing], FAMILY[o.easing]];
+    if (want !== got && long(m, rate) && long(o, rate) && change(o) >= WORTH[o.channel]) {
+      out.push(`easing: reference ${want}, ours ${got}`);
+      break;
+    }
+  }
+  for (const { m, o } of steady) {
+    const [want, got] = [change(m), change(o)];
+    if (m.channel === "rotation" || !long(m, rate) || !long(o, rate)) continue;
+    if (Math.abs(want - got) < RANGE_PERMILLE) continue;
+    if (Math.max(want, got) < RANGE_RATIO * Math.min(want, got)) continue;
+    const what = m.channel === "position" ? "travels" : "scales by";
+    out.push(
+      `${what} ${Math.round(want / 10)}% of the frame in the reference, ours ${Math.round(got / 10)}%`,
+    );
+  }
+  return out;
+}
+
+function describe(e: Element): string {
+  const [x, y] = centre(e.box).map((v) => Math.round(v / 10));
+  const [w, h] = [e.box[2] - e.box[0], e.box[3] - e.box[1]].map((v) => Math.round(v / 10));
+  const what = e.count ? `grid of ${e.count} dots` : `${w}x${h}% shape`;
+  return `${e.role ?? ""} ${e.colour} ${what} at ${x},${y}%`.trim();
+}
+
+export function diffElements(
+  reference: ShotElements[],
+  draft: ShotElements[],
+  options: Options,
+): { text: string; noted: NotedShape[] } {
+  const { startS, endS } = options.window;
+  const lines: string[] = [];
+  const noted: NotedShape[] = [];
+  let dropped = 0;
+  let chars = 0;
+  for (const shot of reference) {
+    const refs = shot.elements
+      .filter((e) => {
+        // The draft only tracks a shape seen 3 times, so the range must hold that many samples of it.
+        const held = Math.min(e.toS, endS - 1 / options.rate) - Math.max(e.fromS, startS);
+        return held >= 1.5 / options.rate && !sliver(e);
+      })
+      .slice(0, PER_SHOT);
+    const drafts = draft.find((s) => s.shot === shot.shot)?.elements ?? [];
+    const pairs = match(refs, drafts);
+    let count = 0;
+    for (const r of [...refs].sort((a, b) => a.fromS - b.fromS)) {
+      const d = pairs.get(r);
+      let found: string[];
+      if (d) found = differences(r, d, options);
+      else if (
+        drafts.some(
+          (x) => (isGrid(r) || x.colour === r.colour) && together(r, x) && touches(r.box, x.box),
+        )
+      )
+        found = ["differs, check frames"];
+      else found = ["missing from the draft"];
+      if (!found.length) continue;
+      const line = `${Math.max(r.fromS, startS).toFixed(1)} s: ${describe(r)}: ${found.join("; ")}`;
+      if (count >= PER_SHOT || chars + line.length > MAX_CHARS) {
+        dropped++;
+        continue;
+      }
+      count++;
+      chars += line.length + 1;
+      lines.push(line);
+      noted.push({ shot: shot.shot, ref: r, ...(d && { draft: d }) });
+    }
+  }
+  if (dropped) lines.push(`+${dropped} more; pass a narrower range`);
+  return { text: lines.join("\n"), noted };
+}
+
+// Strips: this many noted shapes, each a tile this wide at three times.
+const STRIPS = 4;
+const TILE_WIDTH = 240;
+// Room around the shape and the smallest crop, in permille of the frame.
+const PAD = 40;
+const MIN_CROP = 120;
+
+const even = (n: number) => Math.max(2, 2 * Math.round(n / 2));
+
+// The part of the frame holding both tracks, no narrower than 1:2 and no flatter than 2:1.
+function stripCrop({ ref, draft }: NotedShape, frame: { width: number; height: number }) {
+  const boxes = [ref, ...(draft ? [draft] : [])].flatMap((e) => [
+    e.box,
+    ...e.keys.map((k) => k.box),
+  ]);
+  const span = (lo: number, hi: number, least: number) => {
+    const size = Math.min(1000, Math.max(hi - lo + 2 * PAD, least));
+    return [Math.min(1000 - size, Math.max(0, (lo + hi - size) / 2)), size] as const;
+  };
+  const xs = [Math.min(...boxes.map((b) => b[0])), Math.max(...boxes.map((b) => b[2]))] as const;
+  const ys = [Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[3]))] as const;
+  const [, w0] = span(...xs, MIN_CROP);
+  const [, h0] = span(...ys, MIN_CROP);
+  const perX = frame.width / 1000;
+  const perY = frame.height / 1000;
+  const [x, w] = span(...xs, Math.max(MIN_CROP, (h0 * perY) / 2 / perX));
+  const [y, h] = span(...ys, Math.max(MIN_CROP, (w0 * perX) / 2 / perY));
+  return { x, y, w, h, tile: even((TILE_WIDTH * h * perY) / (w * perX)) };
+}
+
+// One JPEG per noted shape (the first few): reference row over draft row at its start, middle and end.
+export async function diffStrips(
+  ffmpeg: string,
+  reference: string,
+  draft: string,
+  noted: NotedShape[],
+  options: {
+    window: { startS: number; endS: number };
+    // The reference's elements frame, for its aspect.
+    frame: { width: number; height: number };
+    rate: number;
+    tmpDir: string;
+    run?: Runner;
+    signal?: AbortSignal;
+    log?: Log;
+    limit?: number;
+  },
+): Promise<Buffer[]> {
+  const { window, frame, rate, tmpDir, run = runFfmpeg, signal, log, limit = STRIPS } = options;
+  const shapes = noted.slice(0, Math.min(STRIPS, limit));
+  if (!shapes.length) return [];
+  const work = mkdtempSync(join(tmpDir, "strips-"));
+  try {
+    // One at a time: four at once peaked at 2.4 GB to save about a second.
+    const out: Buffer[] = [];
+    for (const [n, shape] of shapes.entries()) {
+      const from = Math.max(shape.ref.fromS, window.startS);
+      const to = Math.max(from, Math.min(shape.ref.toS, window.endS - 1 / rate));
+      const times = [from, (from + to) / 2, to];
+      const inputs = [
+        ...times.map((t) => [t, reference] as const),
+        // The draft file starts at the window's start.
+        ...times.map((t) => [t - window.startS, draft] as const),
+      ].flatMap(([t, path]) => ["-ss", t.toFixed(3), "-i", inputPath(path)]);
+      const c = stripCrop(shape, frame);
+      const part = (v: number) => (v / 1000).toFixed(4);
+      const tiles = [0, 1, 2, 3, 4, 5].map(
+        (i) =>
+          `[${i}:V:0]crop=w=iw*${part(c.w)}:h=ih*${part(c.h)}:x=iw*${part(c.x)}:y=ih*${part(c.y)},` +
+          `scale=${TILE_WIDTH}:${c.tile},setsar=1,pad=iw+4:ih+4:2:2:gray[v${i}]`,
+      );
+      const graph = `${tiles.join(";")};[v0][v1][v2]hstack=3[a];[v3][v4][v5]hstack=3[b];[a][b]vstack`;
+      const file = join(work, `${n}.jpg`);
+      await run(
+        ffmpeg,
+        [...inputs, "-filter_complex", graph, "-frames:v", "1", "-q:v", "3", "-y", file],
+        { label: "element strip", signal, log },
+      );
+      out.push(readFileSync(file));
+    }
+    return out;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}

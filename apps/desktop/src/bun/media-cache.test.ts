@@ -501,12 +501,16 @@ test("readReference with elements measures them once, caches them apart and leav
   expect(JSON.parse(readFileSync(join(cache, CACHE_FILES.referenceElements), "utf8"))).toEqual({
     elements: [],
     camera: [],
+    // What a draft is measured with, so both sides are tracked alike.
+    elementBasis: withElements.elementBasis,
   });
+  expect(withElements.elementBasis).toMatchObject({ width: 480, height: 270, cutsS: [] });
 
   runs.length = 0;
   expect(await readReference(source, { ...opts, elements: true })).toEqual(withElements);
   const plain = await readReference(source, opts);
   expect(plain).not.toHaveProperty("elements");
   expect(plain).not.toHaveProperty("camera");
+  expect(plain).not.toHaveProperty("elementBasis");
   expect(runs).toEqual([]);
 });
