@@ -1,6 +1,7 @@
 // Reference measure → style preset draft, plus the diff and merge used to layer it over a project's style.
 import type { ReadonlyStylePreset, StylePresetOverrides } from "@ummea/core";
 import type { ReferenceMeasure } from "./reference";
+import type { ShotElements } from "./reference-elements";
 import { byAccentTie, round, VIVID_CHROMA, type Swatch } from "./reference-colour";
 
 // Reference → preset draft. Neutral points and scales are ummea taste defaults, not standards.
@@ -50,6 +51,47 @@ export function draftPalette(swatches: Swatch[], accents: Swatch[]): Record<stri
   return out;
 }
 
+export type MotionTiming = { moveSeconds?: number; gapSeconds?: number };
+// Fewer readings than this say nothing; longer spans are holds or drifts, not one move or one stagger.
+const MOVE_SAMPLES = 5;
+const GAP_SAMPLES = 4;
+const MOVE_MAX_S = 2;
+const GAP_MAX_S = 1;
+
+const medianOf = (values: number[], least: number) => {
+  if (values.length < least) return undefined;
+  values.sort((a, b) => a - b);
+  return round(values[values.length >> 1]!, 2);
+};
+
+// Typical length of one element's move or growth, and time between element starts inside a shot.
+export function motionTiming(shots: ShotElements[]): MotionTiming {
+  const moves = shots.flatMap((s) =>
+    s.elements.flatMap((e) =>
+      (e.motions ?? [])
+        .filter((m) => m.channel === "position" || m.channel === "size")
+        .map((m) => m.toS - m.fromS)
+        .filter((d) => d > 0 && d <= MOVE_MAX_S),
+    ),
+  );
+  const gaps = shots.flatMap((s) => {
+    // Elements already there when the shot opens didn't start in it.
+    const starts = [...new Set(s.elements.map((e) => e.fromS))]
+      .filter((t) => t > s.startS + 0.001)
+      .sort((a, b) => a - b);
+    return starts
+      .slice(1)
+      .map((t, i) => t - starts[i]!)
+      .filter((d) => d <= GAP_MAX_S);
+  });
+  const moveSeconds = medianOf(moves, MOVE_SAMPLES);
+  const gapSeconds = medianOf(gaps, GAP_SAMPLES);
+  return {
+    ...(moveSeconds !== undefined && { moveSeconds }),
+    ...(gapSeconds !== undefined && { gapSeconds }),
+  };
+}
+
 // Preset fields a reference suggests, before diffing against the current preset.
 export function lookDraft(measure: ReferenceMeasure): {
   style: StylePresetOverrides;
@@ -82,6 +124,13 @@ export function lookDraft(measure: ReferenceMeasure): {
   if (missing.length > 0) notes.push(`palette keeps current ${missing.join(", ")}`);
   const entrance = { high: "slam", medium: "pop", calm: "tiltIn" } as const;
   style.motion = { entrance: entrance[measure.energy.level] };
+  if (measure.timing && Object.keys(measure.timing).length > 0) style.motionFeel = measure.timing;
+  const { strokeWidthPermille, grain } = measure.surface ?? {};
+  if (strokeWidthPermille !== undefined) style.shape = { strokeWidthPermille };
+  if (grain) {
+    style.texture = { kind: "noise", colors: ["bg", "surface"] };
+    notes.push("background grain seen; only its presence is measured, not the kind of texture");
+  }
   if (measure.beatsS.length > 0) {
     const { p10, median, p90 } = measure.beatS;
     const n = measure.beatsS.length;

@@ -50,6 +50,22 @@ const SPRING_WINDOW = 5;
 const SPRING_SIZE = 1.25;
 // Box change (permille) that counts as moving.
 const MOVE_PERMILLE = 2;
+// A stroke: 2 x area / perimeter from 1.5 px (under that is an anti-aliased edge) to this share of the short
+// side, long against both that width and the frame, so letters don't count.
+const STROKE_MIN_PX = 1.5;
+const STROKE_MAX = 0.02;
+const STROKE_LONG = 12;
+const STROKE_REACH = 0.2;
+const STROKE_SAMPLES = 15;
+// Grain: every this-many frames, background blocks whose mean second difference in luma (0-255) is in
+// range. Gradients read about 0 and compression noise under GRAIN_MIN.
+const GRAIN_EVERY = 8;
+const GRAIN_BLOCK = 8;
+const GRAIN_MIN = 3;
+const GRAIN_MAX = 40;
+const GRAIN_BLOCKS = 20;
+const GRAIN_FRAMES = 4;
+const GRAIN_SHARE = 0.7;
 
 export type Easing = "linear" | "ease-in" | "ease-out" | "ease-in-out" | "back-out" | "bounce";
 export type Box = [number, number, number, number];
@@ -84,6 +100,8 @@ export type Element = {
 };
 export type ShotElements = { shot: number; startS: number; endS: number; elements: Element[] };
 export type ElementColour = { hex: string; lab: Lab; role?: string };
+// Present only when measured: typical stroke width, and fine grain on the background.
+export type SurfaceReading = { strokeWidthPermille?: number; grain?: true };
 
 const round = (n: number, places: number) => {
   const f = 10 ** places;
@@ -156,6 +174,8 @@ type Region = {
   sxx: number;
   syy: number;
   sxy: number;
+  // Outline length in pixel edges.
+  edge: number;
   // Labelling roots of the connected parts; one root = one connected shape.
   roots: number[];
   count?: number;
@@ -197,6 +217,10 @@ export function createElementTracker(options: {
   const runRow = new Int32Array(px);
   const runParent = new Int32Array(px);
   const runColour = new Uint8Array(px);
+  // Pixel edges each run shares with its own colour in the row above.
+  const runShared = new Int32Array(px);
+  const strokes: { shot: number; px: number }[] = [];
+  const grains: { shot: number; grainy: boolean }[] = [];
   const coverage = new Float64Array(colours.length);
   const rgbOf = colours.map((c) =>
     [1, 3, 5].map((i) => Number.parseInt(c.hex.slice(i, i + 2), 16)),
@@ -236,11 +260,13 @@ export function createElementTracker(options: {
         runColour[n] = c;
         runParent[n] = n;
         runRow[n] = y;
+        runShared[n] = 0;
         coverage[c]! += x - s;
         // Runs above that touch this one (8-connected, so a slanted hairline stays whole) join its set.
         while (above < row && runEnd[above]! < s) above++;
         for (let a = above; a < row && runStart[a]! <= x; a++) {
           if (runColour[a] !== c) continue;
+          runShared[n]! += Math.max(0, Math.min(runEnd[a]!, x) - Math.max(runStart[a]!, s));
           const ra = root(runParent, a);
           const rn = root(runParent, n);
           if (ra < rn) runParent[rn] = ra;
@@ -266,6 +292,7 @@ export function createElementTracker(options: {
       const g = byRoot.get(r);
       const sx = ((s + e - 1) * len) / 2;
       const sxx = squares(e - 1) - squares(s - 1);
+      const edge = 2 + 2 * len - 2 * runShared[k]!;
       if (!g) {
         byRoot.set(r, {
           colour: runColour[k]!,
@@ -279,11 +306,13 @@ export function createElementTracker(options: {
           sxx,
           syy: y * y * len,
           sxy: y * sx,
+          edge,
           roots: [r],
         });
         continue;
       }
       g.area += len;
+      g.edge += edge;
       g.sx += sx;
       g.sy += y * len;
       g.sxx += sxx;
@@ -316,6 +345,7 @@ export function createElementTracker(options: {
 
   function absorb(g: Region, r: Region) {
     g.area += r.area;
+    g.edge += r.edge;
     g.sx += r.sx;
     g.sy += r.sy;
     g.sxx += r.sxx;
@@ -395,12 +425,65 @@ export function createElementTracker(options: {
     return { grids, rest: list.filter((r) => !taken.has(r)) };
   }
 
+  function sampleStrokes(list: Region[]) {
+    const short = Math.min(w, h);
+    for (const g of list) {
+      const width = (2 * g.area) / g.edge;
+      if (width < STROKE_MIN_PX || width > STROKE_MAX * short) continue;
+      const length = g.area / width;
+      if (length < STROKE_LONG * width || length < STROKE_REACH * short) continue;
+      strokes.push({ shot, px: width });
+    }
+  }
+
+  // Whether most of the frame's all-background blocks carry fine grain; too few blocks say nothing.
+  function sampleGrain(rgb: Uint8Array, ground: number) {
+    const luma = (at: number) => (2 * rgb[at * 3]! + 5 * rgb[at * 3 + 1]! + rgb[at * 3 + 2]!) / 8;
+    const isGround = (at: number) =>
+      table[
+        ((rgb[at * 3]! >> 3) << 10) | ((rgb[at * 3 + 1]! >> 3) << 5) | (rgb[at * 3 + 2]! >> 3)
+      ] === ground;
+    let blocks = 0;
+    let grainy = 0;
+    for (let by = 0; by + GRAIN_BLOCK <= h; by += GRAIN_BLOCK)
+      block: for (let bx = 0; bx + GRAIN_BLOCK <= w; bx += GRAIN_BLOCK) {
+        let sum = 0;
+        for (let y = by; y < by + GRAIN_BLOCK; y++)
+          for (let x = bx; x < bx + GRAIN_BLOCK; x++) {
+            const at = y * w + x;
+            if (!isGround(at)) continue block;
+            if (x === bx || x === bx + GRAIN_BLOCK - 1) continue;
+            sum += Math.abs(2 * luma(at) - luma(at - 1) - luma(at + 1));
+          }
+        const mean = sum / (GRAIN_BLOCK * (GRAIN_BLOCK - 2));
+        blocks++;
+        if (mean >= GRAIN_MIN && mean <= GRAIN_MAX) grainy++;
+      }
+    if (blocks >= GRAIN_BLOCKS) grains.push({ shot, grainy: grainy >= GRAIN_SHARE * blocks });
+  }
+
+  // Readings over the shots `keep` accepts (flat graphics; footage edges and texture would mislead).
+  function surface(keep: (shot: number) => boolean = () => true): SurfaceReading {
+    const widths = strokes.filter((s) => keep(s.shot)).map((s) => s.px);
+    widths.sort((a, b) => a - b);
+    const seenGrain = grains.filter((g) => keep(g.shot));
+    const grainy = seenGrain.filter((g) => g.grainy).length;
+    return {
+      ...(widths.length >= STROKE_SAMPLES && {
+        strokeWidthPermille: round((widths[widths.length >> 1]! * 1000) / h, 1),
+      }),
+      ...(seenGrain.length >= GRAIN_FRAMES &&
+        grainy >= GRAIN_SHARE * seenGrain.length && { grain: true as const }),
+    };
+  }
+
   // Elements of one frame, largest first; raster order breaks ties.
   function regions(rgb: Uint8Array): { list: Region[]; ground: number; runs: number } {
     coverage.fill(0);
     const runs = labelRuns(rgb);
     const ground = groundColour();
     const found = collectRegions(runs).filter((g) => isElementRegion(g, ground));
+    sampleStrokes(found);
     const { grids, rest } = dotGrids(found);
     // Stable sort, so raster order breaks area ties.
     const capped = rest.sort((a, b) => b.area - a.area).slice(0, MAX_REGIONS);
@@ -527,6 +610,7 @@ export function createElementTracker(options: {
     if (now !== shot) [open, shot] = [[], now];
     open = open.filter((tr) => tr.samples.at(-1)!.f >= f - 1 - MAX_MISSED);
     const { list, ground, runs } = regions(rgb);
+    if (f % GRAIN_EVERY === 0) sampleGrain(rgb, ground);
     const alpha = opacities(rgb, list, ground, runs);
     const found = list.map((g, i) => {
       const sample: Sample = {
@@ -854,7 +938,7 @@ export function createElementTracker(options: {
     return out;
   }
 
-  return { size: { width: w, height: h }, frameBytes: px * 3, push, finish };
+  return { size: { width: w, height: h }, frameBytes: px * 3, push, finish, surface };
 }
 
 type Box2 = [number, number];

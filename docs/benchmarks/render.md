@@ -2244,3 +2244,13 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## STYLE-2: stroke and grain measuring in the reference elements pass (2026-12-22)
+
+`bench run .gg/bench/reference.json` before and after; the headline readings as printed.
+
+| Reading                              | before | after  |
+| ------------------------------------ | ------ | ------ |
+| referenceMs, reference-elements      | 5.4 s  | 5.33 s |
+| referenceMs, reference (no elements) | 2.71 s | 2.7 s  |
+| Peak memory, reference-elements      | 375 MB | 375 MB |

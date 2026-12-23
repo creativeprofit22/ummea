@@ -1,3 +1,4 @@
+import { motionTiming } from "./reference-look";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +39,7 @@ import {
   elementsInRange,
   fitEasing,
   topElements,
+  type ShotElements,
 } from "./reference-elements";
 import { readReference } from "./media-cache";
 import { resolveTools, type Tools } from "./toolchain";
@@ -864,6 +866,21 @@ describe("lookDraft", () => {
     ).toMatchObject({ accent: "#ff3030", accent2: "#00c0ff" });
   });
 
+  test("measured stroke, grain and timing fill the new groups; unmeasured ones stay out", () => {
+    const { style, notes } = lookDraft({
+      ...measure,
+      surface: { strokeWidthPermille: 7.4, grain: true },
+      timing: { moveSeconds: 0.4 },
+    });
+    expect(style.shape).toEqual({ strokeWidthPermille: 7.4 });
+    expect(style.texture?.kind).toBe("noise");
+    expect(style.motionFeel).toEqual({ moveSeconds: 0.4 });
+    expect(notes.join(" ")).toContain("grain");
+    expect(() => resolveStylePreset(style)).not.toThrow();
+    const bare = lookDraft({ ...measure, surface: {}, timing: {} }).style;
+    expect([bare.shape, bare.texture, bare.motionFeel]).toEqual([undefined, undefined, undefined]);
+  });
+
   test("few shots and few colours leave fields unchanged, with a note", () => {
     const { style, notes } = lookDraft({
       ...measure,
@@ -1143,6 +1160,69 @@ describe("flat-colour elements", () => {
     expect(Math.abs(el.keys.at(-1)!.box[0] - 306)).toBeLessThanOrEqual(4);
     expect(Math.abs(el.keys.at(-1)!.box[2] - 694)).toBeLessThanOrEqual(4);
     expect(el.centroid).toEqual([500, 500]);
+  });
+
+  const repeat = (frame: Uint8Array, n = 40) => Array.from({ length: n }, () => frame);
+  const surfaceOf = (frames: Uint8Array[], keep?: (shot: number) => boolean) => {
+    const tracker = createElementTracker({
+      width: W,
+      height: H,
+      rate: RATE,
+      durationS: frames.length / RATE,
+      cutsS: [],
+      colours,
+    });
+    for (const f of frames) tracker.push(f);
+    tracker.finish();
+    return tracker.surface(keep);
+  };
+  // Fixed-seed luma noise on every pixel.
+  const grainy = (rgb: Uint8Array) => {
+    let seed = 1;
+    const out = rgb.slice();
+    for (let p = 0; p < W * H; p++) {
+      seed = (seed * 48271) % 2147483647;
+      const d = (seed % 13) - 6;
+      for (let c = 0; c < 3; c++) out[p * 3 + c] = Math.min(255, Math.max(0, out[p * 3 + c]! + d));
+    }
+    return out;
+  };
+
+  test("long thin lines give a stroke width; blocks and letter-sized marks don't", () => {
+    const lines = paint([40, 60, 440, 64]);
+    for (let y = 150; y < 154; y++)
+      for (let x = 40; x < 440; x++) lines.set([224, 48, 48], (y * W + x) * 3);
+    const reading = surfaceOf(repeat(lines));
+    expect(reading.strokeWidthPermille).toBeGreaterThan(13);
+    expect(reading.strokeWidthPermille).toBeLessThan(16);
+    expect(reading.grain).toBeUndefined();
+    expect(surfaceOf(repeat(square(100)))).toEqual({});
+    expect(surfaceOf(repeat(paint([100, 100, 104, 130])))).toEqual({});
+    expect(surfaceOf(repeat(lines), () => false)).toEqual({});
+  });
+
+  test("grain on the background is read; flat and smooth-gradient ones aren't", () => {
+    expect(surfaceOf(repeat(grainy(square(100))))).toEqual({ grain: true });
+    expect(surfaceOf(repeat(background))).toEqual({});
+    const smooth = background.slice();
+    for (let p = 0; p < W * H; p++) smooth[p * 3 + 2] = 48 + Math.round(((p % W) * 32) / W);
+    expect(surfaceOf(repeat(smooth))).toEqual({});
+  });
+
+  test("motion timing needs enough moves and starts", () => {
+    const element = (fromS: number) =>
+      ({
+        fromS,
+        motions: [{ channel: "position", fromS, toS: fromS + 0.4 }],
+      }) as unknown as ShotElements["elements"][number];
+    const shot = (starts: number[]) => [
+      { shot: 0, startS: 0, endS: 5, elements: starts.map(element) },
+    ];
+    expect(motionTiming(shot([0.2, 0.4, 0.6, 0.8, 1]))).toEqual({
+      moveSeconds: 0.4,
+      gapSeconds: 0.2,
+    });
+    expect(motionTiming(shot([0.2, 0.4]))).toEqual({});
   });
 
   test("a hard cut starts new elements", () => {

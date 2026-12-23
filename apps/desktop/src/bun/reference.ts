@@ -7,7 +7,12 @@ import { filterPath, inputPath } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 import { cameraMoves, fitSimilarity, parseTrf, type ShotCamera } from "./reference-camera";
-import { createElementTracker, elementsSize, type ShotElements } from "./reference-elements";
+import {
+  createElementTracker,
+  elementsSize,
+  type ShotElements,
+  type SurfaceReading,
+} from "./reference-elements";
 import {
   accentSwatches,
   gradeHints,
@@ -18,7 +23,7 @@ import {
   type GradeHints,
   type Swatch,
 } from "./reference-colour";
-import { draftPalette } from "./reference-look";
+import { draftPalette, motionTiming, type MotionTiming } from "./reference-look";
 import {
   beatSpacing,
   FRAME_BYTES,
@@ -61,7 +66,7 @@ export {
 
 // Part of the reference cache name: bump when the filter, sampling or any maths here or in reference-colour.ts,
 // reference-motion.ts, reference-camera.ts or reference-elements.ts changes.
-export const REFERENCE_VERSION = 14;
+export const REFERENCE_VERSION = 15;
 const SCENE_THRESHOLD = 0.3;
 const MAX_RATE = 4;
 const MAX_FRAMES = 1200;
@@ -95,6 +100,9 @@ export type ReferenceMeasure = {
   elements?: ShotElements[];
   // With elements: what they were tracked with, so a draft can be measured the same way.
   elementBasis?: ElementBasis;
+  // With elements: stroke width, grain and motion timing of the flat shots, where measurable.
+  surface?: SurfaceReading;
+  timing?: MotionTiming;
   // With elements: whole-frame moves of footage and textured shots; flat and still shots are left out.
   camera?: ShotCamera[];
 };
@@ -313,6 +321,9 @@ async function measureOnce(
     const pixels = samplePixels(rgb);
     const swatches = kmeansLab(pixels);
     const accents = accentSwatches(pixels, swatches);
+    const flat = size ? flatShots(rgb, rate, cutsS, [...swatches, ...accents]) : [];
+    const tracked = size && trackElements(elementFrames, size, durationS, cutsS, swatches, accents);
+    const isFlat = (shot: number) => flat[shot] === true;
     return {
       durationS: round(durationS, 3),
       cutsS,
@@ -324,10 +335,13 @@ async function measureOnce(
       accents,
       grade: gradeHints(pixels),
       energy: motionEnergy(rgb, rate, cutsS),
-      ...(size && {
-        elements: trackElements(elementFrames, size, durationS, cutsS, swatches, accents),
-        elementBasis: { swatches, accents, cutsS, ...size, rate: elementsRate(durationS) },
-      }),
+      ...(size &&
+        tracked && {
+          elements: tracked.elements,
+          surface: tracked.surface(isFlat),
+          timing: motionTiming(tracked.elements.filter((s) => isFlat(s.shot))),
+          elementBasis: { swatches, accents, cutsS, ...size, rate: elementsRate(durationS) },
+        }),
       ...(camSize &&
         typeof cam === "string" && {
           camera: cameraMoves({
@@ -338,7 +352,7 @@ async function measureOnce(
             ...camSize,
             cutsS,
             durationS: round(durationS, 3),
-            flat: flatShots(rgb, rate, cutsS, [...swatches, ...accents]),
+            flat,
           }),
         }),
     };
@@ -416,7 +430,8 @@ export async function measureElements(
       log,
     });
     const at = (t: number) => round(t + startS, 3);
-    return trackElements(frames, size, durationS, cutsS, swatches, accents, rate).map((s) => ({
+    const { elements } = trackElements(frames, size, durationS, cutsS, swatches, accents, rate);
+    return elements.map((s) => ({
       shot: s.shot + firstShot,
       startS: at(s.startS),
       endS: at(s.endS),
@@ -445,7 +460,7 @@ function trackElements(
   swatches: Swatch[],
   accents: Swatch[],
   rate = elementsRate(durationS),
-): ShotElements[] {
+): { elements: ShotElements[]; surface: (keep: (shot: number) => boolean) => SurfaceReading } {
   const roles = new Map<string, string>();
   for (const [role, hex] of Object.entries(draftPalette(swatches, accents)))
     if (!roles.has(hex)) roles.set(hex, role);
@@ -468,5 +483,5 @@ function trackElements(
   } finally {
     closeSync(fd);
   }
-  return tracker.finish();
+  return { elements: tracker.finish(), surface: tracker.surface };
 }
