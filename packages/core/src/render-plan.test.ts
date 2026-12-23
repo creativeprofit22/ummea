@@ -1246,11 +1246,13 @@ describe("blend modes", () => {
     expect(p.inputs[0]).not.toContain("-c:v");
   });
 
-  test("a transition chain blends once, by its first item's mode", () => {
+  test("a transition chain blends once, as a whole", () => {
     const chain: Track = {
       id: id(21),
       kind: "video",
-      items: [{ ...clip(31, 0, 30), blend: "add" } as TimelineItem, clip(32, 30, 60)],
+      items: [clip(31, 0, 30), clip(32, 30, 60)].map(
+        (item) => ({ ...item, blend: "add" }) as TimelineItem,
+      ),
       transitions: [
         { id: id(60), fromItemId: id(31), toItemId: id(32), kind: "fade", durationFrames: 10 },
       ],

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CommandError } from "./commands";
-import { applyCommands, type Command, type Project } from "./index";
+import { applyCommands, projectSchema, type Command, type Project } from "./index";
 
 const applyCommand = (p: Project, c: Command) => applyCommands(p, [c]);
 
@@ -979,4 +979,48 @@ test("removeAsset refuses an image a layer texture uses", () => {
     },
   ]).project;
   expect(() => applyCommand(start, { type: "removeAsset", assetId: PAPER })).toThrow(GFX);
+});
+
+describe("blend across a transition", () => {
+  const fade: Command = {
+    type: "addTransition",
+    sequenceId: SEQ,
+    trackId: V1,
+    transition: {
+      id: id(60),
+      fromItemId: CLIP,
+      toItemId: SECOND,
+      kind: "fade",
+      durationFrames: 10,
+    },
+  };
+  const blend = (item: string, value: string): Command => ({
+    type: "setProperty",
+    target: "item",
+    id: item,
+    key: "blend",
+    value,
+  });
+  // The second clip needs source before its in point for the transition.
+  const handled = () => {
+    const p = project();
+    (p.sequences[0]!.tracks[0]!.items[1] as { sourceIn: unknown }).sourceIn = t(30);
+    return p;
+  };
+
+  test("rejects a new mismatch but takes one batch for the whole chain", () => {
+    const joined = applyCommands(handled(), [fade]).project;
+    expect(() => applyCommands(joined, [blend(SECOND, "add")])).toThrow(`Items ${CLIP}`);
+    expect(() => applyCommands(handled(), [blend(CLIP, "add"), fade])).toThrow(SECOND);
+    applyCommands(joined, [blend(CLIP, "add"), blend(SECOND, "add")]);
+    applyCommands(joined, [blend(SECOND, "normal")]);
+  });
+
+  test("an old saved mismatch still loads, takes other edits and replays", () => {
+    const old = applyCommands(handled(), [blend(CLIP, "add"), fade], { replay: true }).project;
+    expect(projectSchema.safeParse(old).success).toBe(true);
+    applyCommands(old, [{ type: "removeItem", sequenceId: SEQ, itemId: SONG }]);
+    const fixed = applyCommands(old, [blend(SECOND, "add")]);
+    applyCommands(fixed.project, fixed.inverse, { replay: true });
+  });
 });

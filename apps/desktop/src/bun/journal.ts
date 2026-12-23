@@ -242,7 +242,7 @@ export function openJournal(path: string): Journal {
       )
       .all(projectId, fromSeq);
     for (const row of rows) {
-      project = applyCommands(project, commands(row.inverse, row.seq)).project;
+      project = applyCommands(project, commands(row.inverse, row.seq), { replay: true }).project;
       markUndone.run(fromSeq, row.seq);
     }
     return project;
@@ -364,7 +364,9 @@ export function openJournal(path: string): Journal {
             .all(projectId, group);
           let project = base.project;
           for (const row of rows) {
-            project = applyCommands(project, commands(row.forward, row.seq)).project;
+            project = applyCommands(project, commands(row.forward, row.seq), {
+              replay: true,
+            }).project;
             markRedone.run(row.seq);
           }
           return save(projectId, project, base.revision + 1);

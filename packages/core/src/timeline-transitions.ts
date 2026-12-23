@@ -136,6 +136,29 @@ function checkHandles(
   if (have !== null && have < tail) ctx.issue(shortfall(tail, have, "after", from.id), ctx.path);
 }
 
+const blendName = (item: TimelineItem) =>
+  item.kind === "video" || item.kind === "image" ? (item.blend ?? "normal") : "normal";
+
+// Transitions joining items of different blend modes: a chain renders with its first item's mode only.
+// Not part of checkTransitions, which runs on load: old saves may already hold a mismatch.
+export function blendMismatches(sequences: readonly Sequence[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const track of sequences.flatMap((s) => s.tracks)) {
+    if (!hasTransitions(track) || !track.transitions) continue;
+    const items = new Map(track.items.map((item) => [item.id, item]));
+    for (const tr of track.transitions) {
+      const from = items.get(tr.fromItemId);
+      const to = items.get(tr.toItemId);
+      if (!from || !to || blendName(from) === blendName(to)) continue;
+      found.set(
+        `${tr.id} ${blendName(from)} ${blendName(to)}`,
+        `Items ${from.id} (blend ${blendName(from)}) and ${to.id} (blend ${blendName(to)}) are joined by a transition, so they need the same blend: set it on every clip in the chain, in one batch of commands`,
+      );
+    }
+  }
+  return found;
+}
+
 export function checkTransitions(track: Track, trackPath: Path, ctx: TransitionCheckContext): void {
   if (!hasTransitions(track)) return;
   const { issue } = ctx;
