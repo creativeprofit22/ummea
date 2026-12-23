@@ -75,7 +75,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
       pattern: z.enum(MOTION_PATTERN_NAMES).optional(),
       seconds: z.number().positive().max(600).optional(),
       easing: z.string().min(1).max(200).optional(),
-      gapSeconds: seconds,
+      gapSeconds: seconds.describe("max (1-overlap)*seconds; fits items"),
       overlap: z.number().min(0).max(1).optional(),
       delaySeconds: seconds,
       scalePermille: z.int().min(1).max(10_000).describe("start size; drift: end size").optional(),
