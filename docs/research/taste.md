@@ -94,3 +94,16 @@ Taken from this for ummea: give each shape a meaning, show it through how it mov
 - A cursor or selection box that drives the scene (13 9–34 s, Giant Ant; 20 does it but is sound-only).
 - Coloured light leaking in from the edges of footage (04 16–21 s).
 - Split screen: a drawing beside its rendered version (11 18–22 s).
+
+## Engine and asset gaps (TASTE-3, style "relay")
+
+Found while building `docs/craft/styles/relay.md`; checked against the layer schema (`packages/core/src/timeline-items.ts`) and stills. None is worked around silently: each recipe shows the plain substitute.
+
+| Gap                                                                                                                                     | Source wants                                | Recipe does instead                              |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------ |
+| No gradient fill: a layer takes one colour; only an image texture could carry a gradient, and that needs a project asset.               | the dot's fading trail (08 5 s, 7 s)        | a flat white lane                                |
+| No counting numbers: a text layer's words are fixed.                                                                                    | totals that roll up (08 31–34 s, 51–53 s)   | the value `build`s in whole                      |
+| One size per text layer, and no way to place a second layer after the measured end of the first.                                        | "46HR", "359HR" with a tiny unit (08 15 s)  | the unit on its own line, or at the value's size |
+| Shape layers cast no shadow (only `rect` and `text` do), so a shape that morphs has none.                                               | soft depth on the bending tape (08 32 s)    | a thin grey line                                 |
+| No circular crop or mask on an image item (masks are for graphics layers, which have no image layer; an image texture tiles, not fits). | the round athlete photo by the heading (08) | heading text only                                |
+| `morph` matches two outlines by distance along them, not point to point, so a long band morphing into a short one twists.               | the band pulling into a corner (08 25–27 s) | two bands moved by position keys                 |

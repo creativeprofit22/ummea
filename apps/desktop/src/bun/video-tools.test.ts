@@ -577,6 +577,9 @@ describe("video tools", () => {
     const art = await call("read_craft_doc", { name: "art-direction" });
     expect(art.content).toContain("# Art direction");
     expect(art.content).toContain("Style preset colour: {");
+    const relay = await call("read_craft_doc", { name: "style-relay" });
+    expect(relay.content).toContain("# Style: relay");
+    expect(relay.content).toContain("Style preset shape: {");
   }, 30_000);
 
   test("broken input is an error that says what to do next", async () => {

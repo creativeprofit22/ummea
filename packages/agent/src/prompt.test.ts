@@ -41,6 +41,7 @@ describe("video agent prompt", () => {
       "captions",
       "motion-and-graphics",
       "art-direction",
+      "style-relay",
     ])
       expect(section("Craft")).toContain(doc);
   });
