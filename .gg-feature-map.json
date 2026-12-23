@@ -55,7 +55,7 @@
       "id": "agent-runs",
       "name": "Video Agent",
       "area": "Video Agent",
-      "say": "Runs the AI editor on your project with taste guides on pacing, captions, motion, sound and story, lets undoable edits run straight away, streams what it does, and can restore the project to before the run.",
+      "say": "Runs the AI editor on your project with taste guides on art direction, pacing, captions, motion, sound and story, lets undoable edits run straight away, streams what it does, and can restore the project to before the run.",
       "files": [
         "packages/agent/src/run.ts",
         "apps/desktop/src/bun/agent-runs.ts",
@@ -159,7 +159,7 @@
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, shapes with textured fills, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets.",
+      "say": "Draws titles, shapes with textured fills, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets, plus ready-made movement patterns for items or groups.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -175,7 +175,9 @@
         "packages/core/src/particles.ts",
         "packages/core/src/texture.ts",
         "packages/core/src/motion.fixtures.json",
-        "apps/desktop/assets/fonts/"
+        "apps/desktop/assets/fonts/",
+        "packages/core/src/motion-vocabulary.ts",
+        "packages/core/src/motion-vocabulary.fixtures.json"
       ],
       "links": ["timeline-edits", "render-export", "style-presets"]
     },
@@ -183,13 +185,20 @@
       "id": "style-presets",
       "name": "Style Presets",
       "area": "Editing",
-      "say": "Sets default looks for type sizes, fonts, colour and motion that you can always override.",
+      "say": "Offers named looks that set type, colour, motion feel, shapes, texture and density, all of which you can override.",
       "files": [
         "packages/core/src/style-preset.ts",
         "packages/core/src/type-scale.ts",
         "packages/core/src/looks/"
       ],
-      "links": ["motion-graphics", "draft-renders", "captions", "colour-grade"]
+      "links": [
+        "motion-graphics",
+        "draft-renders",
+        "captions",
+        "colour-grade",
+        "agent-runs",
+        "reference-look"
+      ]
     },
     {
       "id": "captions",
@@ -317,7 +326,7 @@
       "id": "reference-look",
       "name": "Reference Look",
       "area": "Media & Render",
-      "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements and motion energy so a style can follow it.",
+      "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements and motion energy and drafts a style from it.",
       "files": [
         "apps/desktop/src/bun/reference.ts",
         "apps/desktop/src/bun/reference-colour.ts",
@@ -332,8 +341,12 @@
       "id": "reference-compare",
       "name": "Draft vs Reference",
       "area": "Media & Render",
-      "say": "Compares a draft with a reference video shot by shot and notes where motion timing or energy differs, as advice only.",
-      "files": ["apps/desktop/src/bun/reference-compare.ts", "scripts/compare-reference.ts"],
+      "say": "Compares a draft with a reference video, shot by shot and element by element, and notes where motion differs, as advice only.",
+      "files": [
+        "apps/desktop/src/bun/reference-compare.ts",
+        "apps/desktop/src/bun/reference-diff.ts",
+        "scripts/compare-reference.ts"
+      ],
       "links": ["reference-look", "draft-renders", "agent-tools"]
     },
     {
@@ -450,6 +463,13 @@
     "apps/desktop/src/bun/render-ducking-fixtures.ts",
     "apps/desktop/src/bun/render-graphics-fuzz.ts",
     "scripts/draft-range-bench.ts",
-    "scripts/test-env.ts"
+    "scripts/test-env.ts",
+    "scripts/detail-fixture.ts",
+    "scripts/detail-fixture.json",
+    "scripts/detail-notes-bench.ts",
+    "scripts/detail-score.ts",
+    "scripts/look-stills.ts",
+    "scripts/render-project-bench.ts",
+    "scripts/test-timings.json"
   ]
 }
