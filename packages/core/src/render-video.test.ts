@@ -292,3 +292,49 @@ describe("videoItemChains, keyed opacity", () => {
     expect(draws.at(-1)).toContain(`:interpolation=cubic,${FADE}`);
   });
 });
+
+describe("videoItemChains, blend", () => {
+  const canvas = "color=c=black@0:s=1920x1080:r=30:d=3.000000,format=rgba[bk2]";
+
+  test("normal blend draws like no blend", () => {
+    expect(videoItemChains(video({ blend: "normal" }), 2, ctx)).toEqual(
+      videoItemChains(video(), 2, ctx),
+    );
+  });
+
+  test("a blended item draws on a blank canvas, then mixes it into the base", () => {
+    for (const [blend, mode] of [
+      ["screen", "screen"],
+      ["add", "addition"],
+      ["multiply", "multiply"],
+    ] as const) {
+      const built = videoItemChains(video({ blend }), 2, ctx);
+      expect(built.inputs).toEqual([ctx.input]);
+      expect(built.last).toBe("bo2");
+      expect(built.chains[0]).toBe(canvas);
+      expect(built.chains[2]).toStartWith("[bk2][v2]overlay=x=0:y=0:");
+      expect(built.chains[3]).toBe("[base]format=gbrp,split[bm2][bb2]");
+      expect(built.chains[4]).toBe("[c2]format=gbrap,split[bl2][bs2]");
+      expect(built.chains[7]).toBe(`[bb2][bc2]blend=all_mode=${mode}:eof_action=pass:${SPAN}[bx2]`);
+      expect(built.chains).toHaveLength(10);
+    }
+  });
+
+  test("a drifting blended item keeps its branches on the canvas and still crops", () => {
+    const drift = {
+      startFrame: 0,
+      endFrame: 60,
+      easing: "linear",
+      scalePermille: 1_100,
+      xPermille: 0,
+      yPermille: 0,
+      pivotXPermille: 0,
+      pivotYPermille: 0,
+    };
+    const built = videoItemChains(video({ drift, blend: "screen" }), 2, { ...ctx, fit: "crop" });
+    expect(built.chains[0]).toBe(canvas);
+    expect(built.chains[1]).toContain("crop=");
+    expect(built.chains[1]).toContain("perspective=");
+    expect(built.chains[2]).toStartWith("[bk2][v2]overlay=x=-2:y=-2:");
+  });
+});

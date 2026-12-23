@@ -409,6 +409,78 @@ function blendComposite(
   };
 }
 
+type Keying = { keys: Keyframe[] | null; keyedMoves: boolean; moves: boolean; fades: boolean };
+
+const isOpacityKey = (k: Keyframe) => k.property === "opacityPermille";
+
+// Opacity keys alone keep the unkeyed path: nothing moves.
+function keyingOf(item: VideoItem | ImageItem): Keying {
+  const keys = item.keyframes?.length ? item.keyframes : null;
+  const keyedMoves = keys?.some((k) => !isOpacityKey(k)) ?? false;
+  const fades = keys?.some(isOpacityKey) ?? false;
+  return { keys, keyedMoves, moves: !!item.drift || keyedMoves, fades };
+}
+
+function itemBranches(
+  item: VideoItem | ImageItem,
+  { keys, moves }: Keying,
+  length: number,
+  ctx: VideoContext,
+): KeyedBranch[] {
+  const t = item.transform;
+  if (!moves) return [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
+  return keyedBranches(keys ?? [], t, ctx.W, ctx.H, length, ctx.quality, item.drift);
+}
+
+// Geometry and fixed opacity, for whatever the branches and keyed fade don't already carry.
+const tailFilters = (t: Transform, { moves, fades }: Keying): string[] => [
+  ...(moves ? [] : unkeyedGeometryFilters(t)),
+  ...(fades ? [] : opacityFilters(t)),
+];
+
+function fadeFilters(
+  t: Transform,
+  { keys, fades }: Keying,
+  length: number,
+  us: VideoContext["us"],
+): string[] {
+  if (!keys || !fades) return [];
+  return keyedOpacityFilters(keys, t, length, us);
+}
+
+// Cropping an inset to the delivery shape would cut its content before it is shrunk and placed.
+// Drift alone still fills the frame: it zooms and pans the cropped picture.
+function layerFit(t: Transform, keyedMoves: boolean, fit: VideoContext["fit"]): Fit {
+  const fullFrame = isDefaultGeometry(t) && !keyedMoves;
+  return fit === "crop" && fullFrame ? "crop" : "pad";
+}
+
+// A transparent canvas lasting until `endUs`.
+const blankCanvas = (ctx: VideoContext, endUs: number, label: string) =>
+  `color=c=black@0:s=${ctx.W}x${ctx.H}:r=${ctx.rateText}:d=${seconds(endUs)},format=rgba[${label}]`;
+
+// Draws each branch over the one before, starting on `base`; each reads its own input.
+function overlayBranches(
+  branches: readonly KeyedBranch[],
+  index: number,
+  base: string,
+  draw: (branch: KeyedBranch) => string[],
+  window: (branch: KeyedBranch) => string,
+): { chains: string[]; last: string } {
+  const chains: string[] = [];
+  let last = base;
+  for (const [b, branch] of branches.entries()) {
+    const label = b === 0 ? `${index}` : `${index}k${b}`;
+    const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
+    chains.push(
+      `[${index + b}:v:0]${draw(branch).join(",")}[v${label}]`,
+      `[${last}][v${label}]overlay=${branch.xy}:format=auto:eof_action=pass:${window(branch)}[${out}]`,
+    );
+    last = out;
+  }
+  return { chains, last };
+}
+
 // One video/image item as overlay chains on `ctx.last`; each extra branch re-reads `ctx.input`.
 // A blended item draws its branches onto a transparent canvas first, then blends that canvas in.
 export function videoItemChains(
@@ -420,49 +492,28 @@ export function videoItemChains(
   const t = item.transform;
   const start = item.range.in.value;
   const startUs = us(start);
-  const lenUs = us(item.range.out.value) - startUs;
-  const keys = item.keyframes?.length ? item.keyframes : null;
   const length = item.range.out.value - start;
-  // Opacity keys alone keep the unkeyed path: nothing moves.
-  const keyedMoves = keys?.some((k) => k.property !== "opacityPermille") ?? false;
-  const moves = !!item.drift || keyedMoves;
-  const fades = keys?.some((k) => k.property === "opacityPermille") ?? false;
-  const branches: KeyedBranch[] = moves
-    ? keyedBranches(keys ?? [], t, ctx.W, ctx.H, length, ctx.quality, item.drift)
-    : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
-  const tail = [...(moves ? [] : unkeyedGeometryFilters(t)), ...(fades ? [] : opacityFilters(t))];
-  const fade = keys && fades ? keyedOpacityFilters(keys, t, length, us) : [];
-  // Cropping an inset to the delivery shape would cut its content before it is shrunk and placed.
-  // Drift alone still fills the frame: it zooms and pans the cropped picture.
-  const fullFrame = isDefaultGeometry(t) && !keyedMoves;
-  const fit = ctx.fit === "crop" && fullFrame ? "crop" : "pad";
+  const keying = keyingOf(item);
+  const branches = itemBranches(item, keying, length, ctx);
+  const tail = tailFilters(t, keying);
+  const fade = fadeFilters(t, keying, length, us);
+  const fit = layerFit(t, keying.keyedMoves, ctx.fit);
   const at = (f: number) => halfFrame(us, start + f);
-  const inputs: string[][] = [];
-  const chains: string[] = [];
   const mode = blendOf(item);
-  let last = ctx.last;
-  if (mode) {
-    last = `bk${index}`;
-    chains.push(
-      `color=c=black@0:s=${ctx.W}x${ctx.H}:r=${ctx.rateText}:d=${seconds(startUs + lenUs)},format=rgba[${last}]`,
-    );
-  }
-  for (const [b, branch] of branches.entries()) {
-    inputs.push(ctx.input);
-    const label = b === 0 ? `${index}` : `${index}k${b}`;
-    const out = b === branches.length - 1 ? `c${index}` : `c${index}b${b}`;
-    const window = branchWindow(branch.frames, length, at);
-    chains.push(
-      `[${index + b}:v:0]${branchFilters(branch, tail, ctx, startUs, fit, fade).join(",")}[v${label}]`,
-    );
-    chains.push(
-      `[${last}][v${label}]overlay=${branch.xy}:format=auto:eof_action=pass:${window}[${out}]`,
-    );
-    last = out;
-  }
-  if (!mode) return { inputs, chains, last };
-  const blended = blendComposite(ctx.last, last, mode, branchWindow(null, length, at), `${index}`);
-  return { inputs, chains: [...chains, ...blended.chains], last: blended.last };
+  const base = mode ? `bk${index}` : ctx.last;
+  const drawn = overlayBranches(
+    branches,
+    index,
+    base,
+    (branch) => branchFilters(branch, tail, ctx, startUs, fit, fade),
+    (branch) => branchWindow(branch.frames, length, at),
+  );
+  const inputs = branches.map(() => ctx.input);
+  if (!mode) return { inputs, ...drawn };
+  const canvas = blankCanvas(ctx, us(item.range.out.value), base);
+  const window = branchWindow(null, length, at);
+  const blended = blendComposite(ctx.last, drawn.last, mode, window, `${index}`);
+  return { inputs, chains: [canvas, ...drawn.chains, ...blended.chains], last: blended.last };
 }
 
 // One item of a transition chain: `head`/`tail` frames of source beyond its range, the transition
@@ -486,7 +537,7 @@ export function transitionChains(
   index: number,
   ctx: VideoContext,
 ): { inputs: string[][]; chains: string[]; last: string } {
-  const { W, H, rateText, us } = ctx;
+  const { rateText, us } = ctx;
   const [num, den] = rateText.split("/");
   const conform = `format=gbrap,settb=${den}/${num},setsar=1`;
   const inputs: string[][] = [];
@@ -509,9 +560,7 @@ export function transitionChains(
       ...(item.drift ? { drift: shiftDrift(item.drift, head) } : {}),
     };
     const input = itemInput(item.kind, m.path, m.sourceInUs, extUs, m.decoder);
-    chains.push(
-      `color=c=black@0:s=${W}x${H}:r=${rateText}:d=${seconds(extUs)},format=rgba[tk${at}]`,
-    );
+    chains.push(blankCanvas(ctx, extUs, `tk${at}`));
     const built = videoItemChains(stretched, at, { ...ctx, input, last: `tk${at}` });
     inputs.push(...built.inputs);
     chains.push(...built.chains, `[${built.last}]${conform}[tp${at}]`);
@@ -537,7 +586,7 @@ export function transitionChains(
   }
   const endUs = us(startFrame + length);
   chains.push(
-    `color=c=black@0:s=${W}x${H}:r=${rateText}:d=${seconds(endUs)},format=rgba[tb${index}]`,
+    blankCanvas(ctx, endUs, `tb${index}`),
     `[tb${index}][tv${index}]overlay=x=0:y=0:format=auto:eof_action=pass[tw${index}]`,
   );
   const window = branchWindow(null, length, (f) => halfFrame(us, startFrame + f));
