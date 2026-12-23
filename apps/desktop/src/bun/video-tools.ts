@@ -136,7 +136,7 @@ const REFERENCE_ERRORS: Record<string, string> = {
   duration_unknown: "has no readable duration. Re-encode it or pass another file.",
 };
 
-async function measureReference(
+async function readToolReference(
   ctx: VideoToolsContext,
   path: string,
   elements: boolean | undefined,
@@ -411,7 +411,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     execute: ({ path, elements }, { signal }) =>
       guarded(async () => {
         const [measure, sheetResult] = await Promise.all([
-          measureReference(ctx, path, elements, signal),
+          readToolReference(ctx, path, elements, signal),
           analyse(path, ["contactSheet"], signal),
         ]);
         const { project } = load();
@@ -451,7 +451,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const path = isAssetId(reference) ? pickAsset(load().project, reference).path : reference;
         const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
         const [measure, d] = await Promise.all([
-          measureReference(ctx, path, elements, signal),
+          readToolReference(ctx, path, elements, signal),
           draft(sequenceId, signal, { range }),
         ]);
         const window = rangeWindow(d, measure.durationS);
