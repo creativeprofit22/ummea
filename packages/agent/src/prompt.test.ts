@@ -45,6 +45,10 @@ describe("video agent prompt", () => {
       expect(section("Craft")).toContain(doc);
   });
 
+  it("hints that art-direction covers motion and transitions", () => {
+    expect(section("Craft")).toMatch(/art-direction \([^)]*motion, transitions[^)]*\)/);
+  });
+
   it("drops proposals, specialists, helpers and autonomous runs", () => {
     expect(VIDEO_AGENT_PROMPT).not.toMatch(
       /propos(e|al)_|Proposals panel|specialist|helper|autonomous|presetReason/i,
