@@ -32,7 +32,7 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 ## Looks
 
 - **Default** build layers from the style's `shape` (stroke width, rect `radiusPermille`, dash, tilt, shadow), `texture` (none means flat fills) and `density.elementsPerShot`. **Override when** the brief or content needs otherwise.
-- **Default** `motion_preset` already follows `motionFeel`'s timing; open a shot with its `open` pattern and change shots by its `change`. **Override when** a beat needs a different move.
+- **Default** `motion_preset` `pattern` calls follow `motionFeel`'s timing (`entrance`/`exit` presets keep their own); open a shot with its `open` pattern and change shots by its `change`. **Override when** a beat needs a different move.
 - One look per item; neighbouring items don't share one, unless the brief wants one look throughout.
 - Keep the look in a style layer and the story (layout, timing) in the scene, so a shot can be redrawn in another style by swapping the look.
 - Clip glow, bleed and texture to the shape they belong to.
