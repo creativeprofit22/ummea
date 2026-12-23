@@ -21,8 +21,8 @@ export type RenderOptions = {
   onSpawn?: (pid: number) => void;
   // Unset: drafts get none, exports get the style's blur.
   motionBlur?: MotionBlur;
-  // Grade LUTs (<cacheDir>/luts) and stretched sound (<cacheDir>/stretch) are cached here;
-  // required when the grade is not neutral or an item is pitch-shifted or time-stretched.
+  // Caches in <cacheDir>: grade LUTs (luts/), film grain plates (grain/), stretched sound (stretch/);
+  // required for a non-neutral grade, grain above 0, or pitch-shifted or time-stretched items.
   cacheDir?: string;
   // Export at a delivery aspect instead of the sequence size.
   frame?: DeliveryFrame;
