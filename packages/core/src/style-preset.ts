@@ -1,9 +1,14 @@
 import { z } from "zod";
 import { captionLookSchema, DEFAULT_CAPTION_LOOK } from "./caption-style";
+import { EASING_HELP, parseEasing } from "./motion";
 import { motionChoiceSchema } from "./motion-presets";
 import { fontFamilySchema } from "./type-scale";
 import { lookNameSchema, unknownLookMessage, type LookName } from "./timeline";
+import { colorSchema, layerShadowSchema } from "./timeline-items";
+import brutalist from "./looks/brutalist.json";
+import collage from "./looks/collage.json";
 import editorial from "./looks/editorial.json";
+import gallery from "./looks/gallery.json";
 import playful from "./looks/playful.json";
 import punch from "./looks/punch.json";
 import tech from "./looks/tech.json";
@@ -13,6 +18,7 @@ import warm from "./looks/warm.json";
 const seconds = z.number().nonnegative();
 const positiveSeconds = z.number().positive();
 const frames = z.int().nonnegative();
+const share = z.number().min(0).max(1);
 const charsPerSecond = z.number().positive();
 
 const pacingSchema = z
@@ -127,8 +133,6 @@ const gradeSchema = z
 
 const colourSchema = z.object({ palette: paletteSchema, grade: gradeSchema }).strict();
 
-const share = z.number().min(0).max(1);
-
 const layoutSchema = z
   .object({
     // Shares of the frame height measured from the top.
@@ -141,6 +145,57 @@ const layoutSchema = z
   })
   .strict();
 
+// How things move; unset fields keep each motion pattern's own default (motion-vocabulary.ts).
+const motionFeelSchema = z
+  .object({
+    moveSeconds: positiveSeconds.optional(),
+    gapSeconds: seconds.optional(),
+    overlap: share.optional(),
+    easing: z
+      .string()
+      .max(200)
+      .refine((e) => parseEasing(e) !== undefined, { message: `Unknown easing; ${EASING_HELP}` })
+      .optional(),
+    // Share of a drift spent holding still at its end.
+    holdShare: share.optional(),
+    // The pattern a shot opens with, and how one shot changes into the next.
+    open: z.enum(["snap", "drawBuild", "build", "settle"]).optional(),
+    change: z.enum(["wipe", "morph", "cut"]).optional(),
+  })
+  .strict();
+
+const dashLength = z.number().min(0).max(1_000);
+
+// Written into layers at edit time; bounds match the layer fields in timeline-items.ts.
+const shapeStyleSchema = z
+  .object({
+    strokeWidthPermille: z.number().positive().max(200),
+    cornerRadiusPermille: z.number().min(0).max(2_000),
+    dashPermille: z.tuple([dashLength, dashLength]).nullable(),
+    tiltMilliDegrees: z.int().min(-360_000).max(360_000),
+    shadow: layerShadowSchema.nullable(),
+  })
+  .strict();
+
+// The fill texture to give layers. No image kind: that needs a project asset.
+const textureStyleSchema = z
+  .object({
+    kind: z.enum(["none", "noise", "halftone", "stripes"]),
+    scalePermille: z.number().min(1).max(1_000),
+    angleDeg: z.number().min(-360).max(360),
+    colors: z.array(colorSchema).min(1).max(4),
+    dotPermille: z.int().min(50).max(1_000).optional(),
+  })
+  .strict()
+  .refine((t) => (t.kind !== "noise" && t.kind !== "stripes") || t.colors.length >= 2, {
+    message: "noise and stripes textures need 2 to 4 colors",
+  })
+  .refine((t) => t.kind !== "halftone" || t.colors.length <= 2, {
+    message: "a halftone texture takes 1 or 2 colors: [dots, paper]",
+  });
+
+const densitySchema = z.object({ elementsPerShot: z.int().positive().max(100) }).strict();
+
 export const stylePresetSchema = z
   .object({
     pacing: pacingSchema,
@@ -152,6 +207,10 @@ export const stylePresetSchema = z
     type: typeSchema,
     colour: colourSchema,
     layout: layoutSchema,
+    motionFeel: motionFeelSchema,
+    shape: shapeStyleSchema,
+    texture: textureStyleSchema,
+    density: densitySchema,
   })
   .strict();
 
@@ -160,6 +219,10 @@ export type TypeStyle = StylePreset["type"];
 export type Palette = StylePreset["colour"]["palette"];
 export type Grade = StylePreset["colour"]["grade"];
 export type Layout = StylePreset["layout"];
+export type MotionFeel = StylePreset["motionFeel"];
+export type ShapeStyle = StylePreset["shape"];
+export type TextureStyle = StylePreset["texture"];
+export type DensityStyle = StylePreset["density"];
 type Nested = "type" | "colour" | "layout";
 export type StylePresetOverrides = {
   [K in Exclude<keyof StylePreset, Nested>]?: Partial<StylePreset[K]>;
@@ -267,6 +330,16 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
     align: "left",
     maxTextWidth: 0.9,
   }),
+  motionFeel: Object.freeze({}),
+  shape: Object.freeze({
+    strokeWidthPermille: 4,
+    cornerRadiusPermille: 0,
+    dashPermille: null,
+    tiltMilliDegrees: 0,
+    shadow: null,
+  }),
+  texture: Object.freeze({ kind: "none", scalePermille: 4, angleDeg: 0, colors: ["ink", "bg"] }),
+  density: Object.freeze({ elementsPerShot: 3 }),
 });
 
 // Drops undefined entries so "not set" keeps the base value instead of failing the parse.
@@ -317,6 +390,10 @@ function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset
       ...defined(overrides.layout),
       captionBand: { ...base.layout.captionBand, ...defined(overrides.layout?.captionBand) },
     },
+    motionFeel: { ...base.motionFeel, ...defined(overrides.motionFeel) },
+    shape: { ...base.shape, ...defined(overrides.shape) },
+    texture: { ...base.texture, ...defined(overrides.texture) },
+    density: { ...base.density, ...defined(overrides.density) },
   });
 }
 
@@ -327,6 +404,9 @@ export const LOOKS: Readonly<Record<LookName, StylePresetOverrides>> = Object.fr
   tech,
   warm,
   playful,
+  gallery,
+  collage,
+  brutalist,
 } as Record<LookName, StylePresetOverrides>);
 
 export function lookPreset(name: string): StylePreset {

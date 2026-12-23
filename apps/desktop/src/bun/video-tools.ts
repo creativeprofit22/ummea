@@ -79,7 +79,10 @@ const CRAFT_DOCS = {
   "shot-design": { text: shotDoc, presets: [] },
   "sound-and-music": { text: soundDoc, presets: ["mix"] },
   captions: { text: captionsDoc, presets: ["caption", "captionLook"] },
-  "motion-and-graphics": { text: motionDoc, presets: ["motion"] },
+  "motion-and-graphics": {
+    text: motionDoc,
+    presets: ["motion", "motionFeel", "shape", "texture", "density"],
+  },
 } as const satisfies Record<
   string,
   { text: string; presets: readonly (keyof ReadonlyStylePreset)[] }
@@ -240,7 +243,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Read a reference video (absolute path) into a style draft: changed preset fields only, plus its contact sheet for type and caption choices. elements: true adds each shot's main shapes and camera moves (box or scale/x/y, timing, easing in permille; rotation in degrees; count = dots in a grid; camera null = not measured; bounce is not a keyframe easing). Advice; apply with edit_timeline setProperty project key style.",
+      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
     parameters: z.object({ path: z.string().min(1), elements: z.boolean().optional() }),
     effect: "read",
     tier: "auto",

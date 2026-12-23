@@ -1,0 +1,66 @@
+{
+  "type": {
+    "roles": {
+      "display": "Bricolage Grotesque",
+      "text": "Bricolage Grotesque",
+      "accent": "Fraunces",
+      "mono": "JetBrains Mono"
+    },
+    "ratio": 1.5,
+    "displayLineHeight": 0.95,
+    "displayTrackingPercent": -2,
+    "smallTrackingPercent": 2
+  },
+  "colour": {
+    "palette": {
+      "bg": "#d9c4a0",
+      "surface": "#fbf5e8",
+      "ink": "#221c18",
+      "sub": "#43372d",
+      "accent": "#d9431f",
+      "accent2": "#1f5f8b"
+    },
+    "grade": { "contrast": 0.05, "temperature": 0.08 }
+  },
+  "layout": { "align": "left", "maxTextWidth": 0.86 },
+  "captionLook": {
+    "role": "display",
+    "step": 1.5,
+    "weight": 800,
+    "case": "none",
+    "trackingPercent": -1,
+    "fill": "ink",
+    "outlineWidth": 0,
+    "box": "line",
+    "boxFill": "surface",
+    "boxOpacity": 1,
+    "highlight": "colour",
+    "upcoming": "show",
+    "wordEasing": "bouncy",
+    "wordInFrames": 6
+  },
+  "motion": { "entrance": "pop", "exit": "none" },
+  "motionFeel": {
+    "moveSeconds": 0.5,
+    "gapSeconds": 0.08,
+    "overlap": 0.6,
+    "easing": "bouncy",
+    "holdShare": 0.1,
+    "open": "build",
+    "change": "cut"
+  },
+  "shape": {
+    "strokeWidthPermille": 7,
+    "cornerRadiusPermille": 6,
+    "dashPermille": [22, 16],
+    "tiltMilliDegrees": 3500,
+    "shadow": {
+      "color": "#221c1859",
+      "blurPermille": 0,
+      "offsetXPermille": 12,
+      "offsetYPermille": 14
+    }
+  },
+  "texture": { "kind": "noise", "scalePermille": 2, "colors": ["#cdb48a", "#e3d2b0"] },
+  "density": { "elementsPerShot": 7 }
+}

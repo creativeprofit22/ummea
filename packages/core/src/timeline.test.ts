@@ -1015,7 +1015,7 @@ describe("project look", () => {
     const result = projectSchema.safeParse({ ...validProject(), look: "neon" });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toBe(
-      'unknown look "neon"; looks: punch, editorial, tech, warm, playful',
+      'unknown look "neon"; looks: punch, editorial, tech, warm, playful, gallery, collage, brutalist',
     );
   });
 

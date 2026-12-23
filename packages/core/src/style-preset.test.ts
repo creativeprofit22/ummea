@@ -253,6 +253,8 @@ describe("caption look", () => {
   });
 });
 
+const FIRST_LOOKS: readonly string[] = ["punch", "editorial", "tech", "warm", "playful"];
+
 describe("looks", () => {
   test("every look file is listed and resolves through the strict schema", () => {
     const files = readdirSync(join(import.meta.dir, "looks")).map((f) => f.replace(/\.json$/, ""));
@@ -260,14 +262,23 @@ describe("looks", () => {
     for (const name of LOOK_NAMES) {
       const look = lookPreset(name);
       expect(stylePresetSchema.parse(look)).toEqual(look);
-      // Each look sets every group the look.md table names.
-      expect(Object.keys(LOOKS[name]).sort()).toEqual([
-        "captionLook",
-        "colour",
-        "layout",
-        "motion",
-        "type",
-      ]);
+      // Each look sets every group the look.md table names; the STYLE-2 ones set the new four too.
+      const first = ["captionLook", "colour", "layout", "motion", "type"];
+      const added = ["density", "motionFeel", "shape", "texture"];
+      const groups = FIRST_LOOKS.includes(name) ? first : [...first, ...added];
+      expect(Object.keys(LOOKS[name]).sort()).toEqual(groups.sort());
+    }
+  });
+
+  test("the first five looks take the default new groups", () => {
+    for (const name of FIRST_LOOKS) {
+      const { motionFeel, shape, texture, density } = lookPreset(name);
+      expect({ motionFeel, shape, texture, density }).toEqual({
+        motionFeel: {},
+        shape: DEFAULT_STYLE_PRESET.shape,
+        texture: DEFAULT_STYLE_PRESET.texture,
+        density: DEFAULT_STYLE_PRESET.density,
+      });
     }
   });
 
@@ -328,9 +339,41 @@ describe("looks", () => {
 
   test("an unknown look is a clear error", () => {
     expect(() => lookPreset("neon")).toThrow(
-      'unknown look "neon"; looks: punch, editorial, tech, warm, playful',
+      'unknown look "neon"; looks: punch, editorial, tech, warm, playful, gallery, collage, brutalist',
     );
     expect(() => projectStyle({ look: "neon" })).toThrow('unknown look "neon"');
+  });
+});
+
+describe("STYLE-2 groups", () => {
+  test("merge per field through the layers", () => {
+    const p = resolveStylePreset([
+      { shape: { strokeWidthPermille: 9, dashPermille: [10, 6] }, motionFeel: { overlap: 0.2 } },
+      {
+        shape: { dashPermille: null },
+        motionFeel: { moveSeconds: 1.2, overlap: undefined },
+        texture: { kind: "noise" },
+        density: { elementsPerShot: 7 },
+      },
+    ]);
+    expect(p.shape).toEqual({
+      ...DEFAULT_STYLE_PRESET.shape,
+      strokeWidthPermille: 9,
+      dashPermille: null,
+    });
+    expect(p.motionFeel).toEqual({ moveSeconds: 1.2, overlap: 0.2 });
+    expect(p.texture).toEqual({ ...DEFAULT_STYLE_PRESET.texture, kind: "noise" });
+    expect(p.density.elementsPerShot).toBe(7);
+  });
+
+  test("broken values and unknown keys are rejected", () => {
+    expect(() => resolveStylePreset({ shape: { strokeWidthPermille: 0 } })).toThrow();
+    expect(() => resolveStylePreset({ motionFeel: { easing: "wobbly" } })).toThrow(/easing/);
+    expect(() => resolveStylePreset({ texture: { kind: "stripes", colors: ["ink"] } })).toThrow(
+      /2 to 4 colors/,
+    );
+    const typo = { density: { elements: 2 } } as unknown as StylePresetOverrides;
+    expect(() => resolveStylePreset(typo)).toThrow();
   });
 });
 

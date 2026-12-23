@@ -77,7 +77,16 @@ export type { LoudnessMeasured, LoudnessResult } from "./render-audio";
 export { captionSrt } from "./srt";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
 export { isSilentLoudnorm, loudnessPath, parseLoudnorm } from "./render-audio";
-export type { Grade, MotionBlur, ReadonlyStylePreset, StylePresetOverrides } from "./style-preset";
+export type {
+  DensityStyle,
+  Grade,
+  MotionBlur,
+  MotionFeel,
+  ReadonlyStylePreset,
+  ShapeStyle,
+  StylePresetOverrides,
+  TextureStyle,
+} from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
   NO_MOTION_BLUR,

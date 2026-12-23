@@ -46,9 +46,18 @@ const DRAFT_RECIPE = [
   STRETCH_RECIPE_VERSION,
 ] as const;
 
-// Style groups a draft never reads: pacing and caption are baked into timeline commands, and only
-// exports read motion (drafts render without blur). Every other group, including new ones, is keyed.
-export const NOT_IN_DRAFTS: readonly string[] = ["pacing", "caption", "motion"];
+// Style groups a draft never reads: pacing, caption, motionFeel, shape, texture and density are
+// baked into timeline commands and items, and only exports read motion (drafts render without blur).
+// Every other group, including new ones, is keyed.
+export const NOT_IN_DRAFTS: readonly string[] = [
+  "pacing",
+  "caption",
+  "motion",
+  "motionFeel",
+  "shape",
+  "texture",
+  "density",
+];
 
 // Sorted keys, so two equal styles built in a different order share a draft.
 function canonical(_key: string, value: unknown) {

@@ -95,7 +95,16 @@ const sequenceSchema = z
   .strict();
 
 // Data lives in looks/<name>.json (style-preset.ts); names live here so the project can validate them.
-export const LOOK_NAMES = ["punch", "editorial", "tech", "warm", "playful"] as const;
+export const LOOK_NAMES = [
+  "punch",
+  "editorial",
+  "tech",
+  "warm",
+  "playful",
+  "gallery",
+  "collage",
+  "brutalist",
+] as const;
 export type LookName = (typeof LOOK_NAMES)[number];
 export const unknownLookMessage = (name: unknown) =>
   `unknown look ${JSON.stringify(name)}; looks: ${LOOK_NAMES.join(", ")}`;

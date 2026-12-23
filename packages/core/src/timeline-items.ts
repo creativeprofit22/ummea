@@ -12,7 +12,7 @@ export const ITEM_GAIN_DB_MIN = -96;
 export const ITEM_GAIN_DB_MAX = 24;
 export const name = z.string().trim().min(1).max(200);
 // A regex, not a refine, so the palette names stay visible to the agent in the tool schema.
-const colorSchema = z
+export const colorSchema = z
   .string()
   .regex(
     new RegExp(`^(?:#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|${PALETTE_COLOURS.join("|")})$`),
@@ -247,7 +247,7 @@ const boxSchema = z
   .strict();
 
 // Blur and offsets are permille of frame height, so draft and full renders match.
-const layerShadowSchema = z
+export const layerShadowSchema = z
   .object({
     color: colorSchema,
     blurPermille: z.number().min(0).max(200),
@@ -411,6 +411,8 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       kind: z.literal("rect"),
       box: boxSchema,
       color: colorSchema,
+      // Corner radius, permille of frame height.
+      radiusPermille: z.number().min(0).max(2_000).optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: layerShadowSchema.optional(),
       texture: fillTextureSchema.optional(),

@@ -949,6 +949,29 @@ describe("bleed, layer rotation and shadow", () => {
   });
 });
 
+describe("rounded rect corners", () => {
+  const card = (radiusPermille?: number): GraphicsItem => ({
+    ...item,
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 250, yPermille: 250, widthPermille: 500, heightPermille: 500 },
+        color: "#ff0000",
+        ...(radiusPermille === undefined ? {} : { radiusPermille }),
+      },
+    ],
+  });
+
+  test("a radius cuts the corners; 0 draws the same pixels as none", () => {
+    const square = renderAt([card()], undefined, 128, 72);
+    const round = renderAt([card(200)], undefined, 128, 72);
+    expect(pixel(square, 33, 19, 128)).toEqual([255, 0, 0, 255]);
+    expect(pixel(round, 33, 19, 128)[3]).toBe(0);
+    expect(pixel(round, 64, 36, 128)).toEqual([255, 0, 0, 255]);
+    expect(Buffer.compare(square, renderAt([card(0)], undefined, 128, 72))).toBe(0);
+  });
+});
+
 describe("shape masks", () => {
   const S = 200;
   const white: GraphicsItem = {

@@ -1,5 +1,6 @@
 // Named motion patterns learned from the replicas (docs/research/style-system.md): how things move,
-// with no colour or type. Every number is a default the caller may override.
+// with no colour or type. Every number is a default; the style's motionFeel replaces it and a call
+// argument replaces both.
 import { CommandError, type Command } from "./commands";
 import { EASING_HELP, parseEasing } from "./motion";
 import type { MotionPresetData } from "./motion-preset-data";
@@ -214,7 +215,9 @@ export function motionPatternCommands(
     if (overrides[key as keyof MotionPatternOverrides] !== undefined && !takers.includes(pattern))
       fail(`${key} applies to ${takers.join(", ")}, not ${pattern}. Drop it.`);
   }
-  const easing = overrides.easing ?? d.easing;
+  const feel = style.motionFeel;
+  // A drift is a hold, not an entrance: an overshooting easing would bounce the zoom back.
+  const easing = overrides.easing ?? (pattern === "drift" ? undefined : feel.easing) ?? d.easing;
   if (parseEasing(easing) === undefined) fail(`Unknown easing "${easing}". Use ${EASING_HELP}.`);
   if (itemIds.length === 0) fail("Give at least one item id.");
   if (new Set(itemIds).size !== itemIds.length) fail("Item ids repeat; list each item once.");
@@ -225,7 +228,12 @@ export function motionPatternCommands(
   const fps = rate.numerator / rate.denominator;
   const frames = (seconds: number) => Math.round(seconds * fps);
   const delay = frames(overrides.delaySeconds ?? 0);
-  const chosen = overrides.seconds ?? d.seconds;
+  // moveSeconds is a build's length; other patterns scale with it, so a snap stays quick.
+  const paced =
+    d.seconds === "item" || feel.moveSeconds === undefined
+      ? d.seconds
+      : (d.seconds * feel.moveSeconds) / MOTION_PATTERNS.build.seconds;
+  const chosen = overrides.seconds ?? paced;
   const lengthOf = (item: PictureItem) => item.range.out.value - item.range.in.value;
   const first = items[0]!.range.in.value;
   // How long after its own start an item must wait for its turn.
@@ -234,10 +242,16 @@ export function motionPatternCommands(
   // drift filling the item needs room for its two keys.
   const spanOf = chosen === "item" ? 2 : Math.max(1, framesFor(chosen, rate));
   const moveSeconds = chosen === "item" ? (lengthOf(items[0]!) - 1) / fps : chosen;
-  const overlap = overrides.overlap ?? d.overlap;
+  const overlap = overrides.overlap ?? feel.overlap ?? d.overlap;
+  const driftMoveShare = feel.holdShare === undefined ? DRIFT_MOVE_SHARE : 1 - feel.holdShare;
   let step = Math.max(
     0,
-    frames(Math.min(overrides.gapSeconds ?? d.gapSeconds, (1 - overlap) * moveSeconds)),
+    frames(
+      Math.min(
+        overrides.gapSeconds ?? feel.gapSeconds ?? d.gapSeconds,
+        (1 - overlap) * moveSeconds,
+      ),
+    ),
   );
   // Shrink the step until the last move still fits its item.
   items.forEach((item, i) => {
@@ -268,7 +282,7 @@ export function motionPatternCommands(
     if (pattern === "drift") {
       const drift = driftOf(item, box, frame, restAt(item, start), {
         startFrame: start,
-        endFrame: start + Math.max(1, Math.round(span * DRIFT_MOVE_SHARE)),
+        endFrame: start + Math.max(1, Math.round(span * driftMoveShare)),
         easing,
         scalePermille: overrides.scalePermille ?? d.scalePermille!,
       });

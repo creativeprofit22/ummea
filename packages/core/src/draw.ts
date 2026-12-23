@@ -176,11 +176,13 @@ function drawLayer(
       ? paint(ctx, layer.texture, { x: box.x, y: box.y })
       : captionColour(layer.color, palette);
   if (layer.kind === "rect") {
+    const radius = ((layer.radiusPermille ?? 0) * height) / 1000;
     if (layer.shadow && layer.texture && paint) {
-      const split = paint.opaque?.(layer.texture) && castShadowApart(ctx, box, width, height);
+      const split =
+        paint.opaque?.(layer.texture) && castShadowApart(ctx, box, radius, width, height);
       if (!split) clipShadowedFill(ctx, box);
     }
-    ctx.fillRect(box.x, box.y, box.w, box.h);
+    fillBox(ctx, box, radius);
   } else if (styled || !needsSave(layer))
     drawText(ctx, layer, box, width, height, font, type, layout, palette);
   else {
@@ -355,10 +357,26 @@ function pivotAndShadow(
   }
 }
 
+function fillBox(ctx: Canvas2D, box: Box, radius: number) {
+  if (radius <= 0) {
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    return;
+  }
+  ctx.beginPath();
+  ctx.roundRect(box.x, box.y, box.w, box.h, radius);
+  ctx.fill();
+}
+
 // Skia draws a shadowed pattern fill through image-filter layers, about 3x the cost of a flat
 // one. An opaque texture casts a flat rect's shadow, so that rect is drawn off canvas with its
 // shadow offset back, and the caller's fill then draws unshadowed. False when ctx can't move.
-function castShadowApart(ctx: Canvas2D, box: Box, width: number, height: number): boolean {
+function castShadowApart(
+  ctx: Canvas2D,
+  box: Box,
+  radius: number,
+  width: number,
+  height: number,
+): boolean {
   const m = ctx.getTransform?.();
   if (!m || !ctx.setTransform) return false;
   const right =
@@ -371,7 +389,7 @@ function castShadowApart(ctx: Canvas2D, box: Box, width: number, height: number)
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e - away, m.f);
   ctx.shadowOffsetX += away;
   ctx.fillStyle = "#808080";
-  ctx.fillRect(box.x, box.y, box.w, box.h);
+  fillBox(ctx, box, radius);
   ctx.restore();
   ctx.shadowColor = "#00000000";
   return true;

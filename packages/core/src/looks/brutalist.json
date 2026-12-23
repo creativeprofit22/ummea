@@ -1,0 +1,63 @@
+{
+  "type": {
+    "roles": {
+      "display": "Anton",
+      "text": "Archivo",
+      "accent": "Anton",
+      "mono": "JetBrains Mono"
+    },
+    "ratio": 1.9,
+    "displayLineHeight": 0.92,
+    "displayTrackingPercent": 0,
+    "smallTrackingPercent": 4
+  },
+  "colour": {
+    "palette": {
+      "bg": "#e9e7e0",
+      "surface": "#ffffff",
+      "ink": "#000000",
+      "sub": "#3a3a3a",
+      "accent": "#ff2a00",
+      "accent2": "#0a2bff"
+    },
+    "grade": { "contrast": 0.22, "saturation": 0.05 }
+  },
+  "layout": { "align": "left", "maxTextWidth": 0.94 },
+  "captionLook": {
+    "role": "display",
+    "step": 1.25,
+    "weight": 400,
+    "case": "upper",
+    "trackingPercent": 0,
+    "fill": "bg",
+    "outlineWidth": 0,
+    "box": "line",
+    "boxFill": "ink",
+    "boxOpacity": 1,
+    "highlight": "colour",
+    "activeFill": "accent",
+    "upcoming": "hide",
+    "position": "middle",
+    "wordEasing": "snappy",
+    "wordInFrames": 2
+  },
+  "motion": { "entrance": "slam", "exit": "none" },
+  "motionFeel": {
+    "moveSeconds": 0.35,
+    "gapSeconds": 0.07,
+    "overlap": 0.3,
+    "easing": "snappy",
+    "holdShare": 0,
+    "open": "snap",
+    "change": "cut"
+  },
+  "shape": {
+    "strokeWidthPermille": 16,
+    "cornerRadiusPermille": 0,
+    "dashPermille": null,
+    "tiltMilliDegrees": 0,
+    "shadow": null
+  },
+  "texture": { "kind": "none" },
+  "density": { "elementsPerShot": 4 }
+}

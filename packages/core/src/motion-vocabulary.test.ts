@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   applyCommands,
   DEFAULT_STYLE_PRESET,
+  resolveStylePreset,
   MOTION_PATTERN_NAMES,
   motionPatternCommands,
   motionPresetCommands,
@@ -115,6 +116,46 @@ const summary = (list: Command[]) =>
     const keys = s.value as { property: string; frame: number; value: number }[];
     return keys.map((k) => `${k.property}:${k.frame}=${k.value}`).join(" ");
   });
+
+describe("style motionFeel", () => {
+  const run = (motionFeel: object, pattern: MotionPatternName, o: MotionPatternOverrides = {}) =>
+    motionPatternCommands(
+      project().sequences[0]!,
+      IDS,
+      pattern,
+      o,
+      resolveStylePreset({ motionFeel }),
+    );
+
+  test("unset leaves every pattern's commands as they were", () => {
+    for (const pattern of ["build", "snap", "settle", "drift"] as const)
+      expect(run({}, pattern)).toEqual(commands(project(), pattern, {}, IDS));
+  });
+
+  test("replaces pattern defaults, and a call argument replaces it", () => {
+    const feel = { moveSeconds: 1.34, gapSeconds: 0.2, overlap: 0.1, easing: "linear" };
+    // Twice the build length, so a snap doubles too.
+    expect(run(feel, "snap")).toEqual(
+      commands(
+        project(),
+        "snap",
+        { seconds: 0.54, gapSeconds: 0.2, overlap: 0.1, easing: "linear" },
+        IDS,
+      ),
+    );
+    const own = { seconds: 0.4, gapSeconds: 0, overlap: 0.5, easing: "easeIn" };
+    expect(run(feel, "build", own)).toEqual(commands(project(), "build", own, IDS));
+  });
+
+  test("holdShare sets how long a drift moves; easing leaves drift alone", () => {
+    const end = (list: Command[]) =>
+      list.flatMap((c) =>
+        c.type === "setProperty" && c.key === "drift" ? [c.value as { endFrame: number }] : [],
+      )[0]!.endFrame;
+    expect(end(run({ holdShare: 0.5 }, "drift"))).toBeLessThan(end(run({}, "drift")));
+    expect(run({ easing: "bouncy" }, "drift")).toEqual(run({}, "drift"));
+  });
+});
 
 describe("motion patterns", () => {
   test("every pattern matches its fixture, the same on every run", () => {

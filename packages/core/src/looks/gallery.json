@@ -1,0 +1,58 @@
+{
+  "type": {
+    "roles": {
+      "display": "Instrument Serif",
+      "text": "Instrument Serif",
+      "accent": "Instrument Serif",
+      "mono": "JetBrains Mono"
+    },
+    "ratio": 1.618,
+    "displayLineHeight": 1,
+    "displayTrackingPercent": -1.5,
+    "smallTrackingPercent": 10
+  },
+  "colour": {
+    "palette": {
+      "bg": "#eef0ee",
+      "surface": "#ffffff",
+      "ink": "#121413",
+      "sub": "#4f5754",
+      "accent": "#1f4d3f",
+      "accent2": "#a98a52"
+    },
+    "grade": { "contrast": -0.04, "saturation": -0.2 }
+  },
+  "layout": { "align": "centre", "maxTextWidth": 0.7 },
+  "captionLook": {
+    "role": "text",
+    "step": 1.25,
+    "weight": 400,
+    "case": "none",
+    "trackingPercent": 0,
+    "outlineWidth": 0,
+    "box": "none",
+    "highlight": "none",
+    "upcoming": "show",
+    "wordEasing": "gentle",
+    "wordInFrames": 12
+  },
+  "motion": { "entrance": "none", "exit": "none" },
+  "motionFeel": {
+    "moveSeconds": 1.4,
+    "gapSeconds": 0.3,
+    "overlap": 0.4,
+    "easing": "gentle",
+    "holdShare": 0.45,
+    "open": "build",
+    "change": "wipe"
+  },
+  "shape": {
+    "strokeWidthPermille": 1.8,
+    "cornerRadiusPermille": 0,
+    "dashPermille": null,
+    "tiltMilliDegrees": 0,
+    "shadow": null
+  },
+  "texture": { "kind": "none" },
+  "density": { "elementsPerShot": 2 }
+}
