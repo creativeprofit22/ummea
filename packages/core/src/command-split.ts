@@ -38,55 +38,84 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
 const SLICED_KEYS = ["keyframes", "drift", "fades", "words", "text"] as const;
 
+type Sliceable = Exclude<TimelineItem, { kind: "midi" }>;
+type Caption = Extract<TimelineItem, { kind: "caption" }>;
+
+function assertSliceable(item: TimelineItem): asserts item is Sliceable {
+  if (item.kind !== "midi") return;
+  throw new CommandError(
+    "invalid_command",
+    `MIDI item ${item.id} can't be split or cut; move or remove it instead`,
+  );
+}
+
+function sliceSourceIn(next: Sliceable, item: Sliceable, from: number): void {
+  if (!isPlayable(next)) return;
+  next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + sourceFrames(item, from) };
+}
+
+function sliceMotion(next: Sliceable, from: number, to: number): void {
+  if (next.kind === "audio") return;
+  if (next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
+  if (next.drift) next.drift = shiftDrift(next.drift, -from);
+}
+
+// Each kept word keeps its line, so the text (and the SRT) holds exactly this piece's words.
+function wordsWithin(caption: Caption, from: number, to: number) {
+  const { breaks } = captionDisplay(caption);
+  const lineOf = breaks.flatMap((count, line) => Array<number>(count).fill(line));
+  return caption
+    .words!.map((word, i) => ({ word, line: lineOf[i]! }))
+    .filter(({ word }) => word.endFrame > from && word.startFrame < to);
+}
+
+function joinWords(kept: ReturnType<typeof wordsWithin>): string {
+  return kept
+    .map(({ word, line }, i) => {
+      if (i === 0) return word.text;
+      return (kept[i - 1]!.line === line ? " " : "\n") + word.text;
+    })
+    .join("");
+}
+
+function sliceCaption(next: Sliceable, item: Sliceable, from: number, to: number): void {
+  if (item.kind !== "caption" || next.kind !== "caption" || !item.words?.length) return;
+  const kept = wordsWithin(item, from, to);
+  if (kept.length === 0) {
+    // Nothing spoken here: draw falls back to the text, so keep it whole.
+    delete next.words;
+    return;
+  }
+  next.words = kept.map(({ word }) => ({
+    ...word,
+    startFrame: Math.max(word.startFrame, from) - from,
+    endFrame: Math.min(word.endFrame, to) - from,
+  }));
+  next.text = joinWords(kept);
+}
+
+// A fade survives only on the piece that keeps that end of the item.
+function sliceFades(next: Sliceable, from: number, to: number, length: number): void {
+  if (next.kind !== "audio" || !next.fades) return;
+  const inFrames = from === 0 ? Math.min(next.fades.inFrames, to - from) : 0;
+  const outFrames = to === length ? Math.min(next.fades.outFrames, to - from) : 0;
+  if (inFrames === 0 && outFrames === 0) delete next.fades;
+  else next.fades = { inFrames, outFrames };
+}
+
 // The part of an item between two offsets from its start, as if it had been trimmed there.
 export function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
-  if (item.kind === "midi") {
-    throw new CommandError(
-      "invalid_command",
-      `MIDI item ${item.id} can't be split or cut; move or remove it instead`,
-    );
-  }
+  assertSliceable(item);
   const next = structuredClone(item);
   const start = item.range.in.value;
-  const length = item.range.out.value - start;
   next.range = {
     in: { ...item.range.in, value: start + from },
     out: { ...item.range.out, value: start + to },
   };
-  if (isPlayable(next)) {
-    next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + sourceFrames(item, from) };
-  }
-  if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
-  if (next.kind !== "audio" && next.drift) next.drift = shiftDrift(next.drift, -from);
-  if (item.kind === "caption" && next.kind === "caption" && item.words?.length) {
-    // Each kept word keeps its line, so the text (and the SRT) holds exactly this piece's words.
-    const { breaks } = captionDisplay(item);
-    const lineOf = breaks.flatMap((count, line) => Array<number>(count).fill(line));
-    const kept = item.words
-      .map((w, i) => ({ w, line: lineOf[i]! }))
-      .filter(({ w }) => w.endFrame > from && w.startFrame < to);
-    if (kept.length === 0) {
-      // Nothing spoken here: draw falls back to the text, so keep it whole.
-      delete next.words;
-    } else {
-      next.words = kept.map(({ w }) => ({
-        ...w,
-        startFrame: Math.max(w.startFrame, from) - from,
-        endFrame: Math.min(w.endFrame, to) - from,
-      }));
-      next.text = kept
-        .map(
-          ({ w }, i) => (i && kept[i - 1]!.line !== kept[i]!.line ? "\n" : i ? " " : "") + w.text,
-        )
-        .join("");
-    }
-  }
-  if (next.kind === "audio" && next.fades) {
-    const inFrames = from === 0 ? Math.min(next.fades.inFrames, to - from) : 0;
-    const outFrames = to === length ? Math.min(next.fades.outFrames, to - from) : 0;
-    if (inFrames === 0 && outFrames === 0) delete next.fades;
-    else next.fades = { inFrames, outFrames };
-  }
+  sliceSourceIn(next, item, from);
+  sliceMotion(next, from, to);
+  sliceCaption(next, item, from, to);
+  sliceFades(next, from, to, item.range.out.value - start);
   return next;
 }
 
