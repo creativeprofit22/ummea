@@ -135,62 +135,94 @@ export function lottieFrame(
   return Math.round(Math.max(0, f) * 1000) / 1000;
 }
 
-function drawLayer(
-  ctx: Canvas2D,
-  layer: GraphicsLayer,
-  width: number,
-  height: number,
-  font: string,
-  type: TypeStyle,
-  layout: LayoutStyle,
-  draw: number,
-  palette: Palette,
-  relFrame: number,
-  seconds: number,
-  lottie: LottieDrawer | undefined,
-  morph: number,
-  view: View | undefined,
-  paint: TexturePaint | undefined,
-): void {
+// What every layer of one item is drawn with.
+interface LayerScene {
+  width: number;
+  height: number;
+  font: string;
+  type: TypeStyle;
+  layout: LayoutStyle;
+  palette: Palette;
+  relFrame: number;
+  seconds: number;
+  lottie: LottieDrawer | undefined;
+  morph: number;
+  view: View | undefined;
+  paint: TexturePaint | undefined;
+}
+
+type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
+type RectLayer = Extract<GraphicsLayer, { kind: "rect" }>;
+
+// draw is the layer's own stroke progress, 0..1000.
+function drawLayer(ctx: Canvas2D, layer: GraphicsLayer, scene: LayerScene, draw: number): void {
+  const { width, height, palette } = scene;
   if (layer.kind === "shape") {
+    const { morph, view, paint } = scene;
     drawShape(ctx, layer, width, height, draw, palette, morph, view, paint);
     return;
   }
   if (layer.kind === "particles") {
-    drawParticles(ctx, layer, seconds, width, height, palette);
+    drawParticles(ctx, layer, scene.seconds, width, height, palette);
     return;
   }
   const box = layerBox(layer, width, height);
-  if (layer.kind === "lottie") {
-    lottie?.(ctx, layer, { x: box.x, y: box.y, width: box.w, height: box.h }, relFrame);
-    return;
-  }
+  if (layer.kind === "lottie") drawLottie(ctx, layer, box, scene);
+  else drawFilledLayer(ctx, layer, box, scene);
+}
+
+function drawLottie(ctx: Canvas2D, layer: LottieLayer, box: Box, scene: LayerScene): void {
+  scene.lottie?.(ctx, layer, { x: box.x, y: box.y, width: box.w, height: box.h }, scene.relFrame);
+}
+
+// A rect or text: its rotation and shadow, then its fill, then its own marks.
+function drawFilledLayer(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: LayerScene): void {
   const styled = !!layer.rotationMilliDegrees || layer.shadow !== undefined;
   if (styled) {
     ctx.save();
-    pivotAndShadow(ctx, layer, box, height, palette);
+    pivotAndShadow(ctx, layer, box, scene.height, scene.palette);
   }
-  // Only fills take the texture: a text outline keeps its own strokeStyle.
-  ctx.fillStyle =
-    layer.texture && paint
-      ? paint(ctx, layer.texture, { x: box.x, y: box.y })
-      : captionColour(layer.color, palette);
-  if (layer.kind === "rect") {
-    const radius = ((layer.radiusPermille ?? 0) * height) / 1000;
-    if (layer.shadow && layer.texture && paint) {
-      const split =
-        paint.opaque?.(layer.texture) && castShadowApart(ctx, box, radius, width, height);
-      if (!split) clipShadowedFill(ctx, box);
-    }
-    fillBox(ctx, box, radius);
-  } else if (styled || !needsSave(layer))
-    drawText(ctx, layer, box, width, height, font, type, layout, palette);
-  else {
-    ctx.save();
-    drawText(ctx, layer, box, width, height, font, type, layout, palette);
-    ctx.restore();
-  }
+  ctx.fillStyle = layerFill(ctx, layer, box, scene);
+  if (layer.kind === "rect") drawRect(ctx, layer, box, scene);
+  else drawTextLayer(ctx, layer, box, scene, !styled && needsSave(layer));
   if (styled) ctx.restore();
+}
+
+// Only fills take the texture: a text outline keeps its own strokeStyle.
+function layerFill(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: LayerScene): unknown {
+  if (layer.texture && scene.paint) return scene.paint(ctx, layer.texture, { x: box.x, y: box.y });
+  return captionColour(layer.color, scene.palette);
+}
+
+function drawRect(ctx: Canvas2D, layer: RectLayer, box: Box, scene: LayerScene): void {
+  const radius = ((layer.radiusPermille ?? 0) * scene.height) / 1000;
+  boundTextureShadow(ctx, layer, box, radius, scene);
+  fillBox(ctx, box, radius);
+}
+
+// A shadowed texture is costly to draw: cast the shadow from a flat rect, or else clip it.
+function boundTextureShadow(
+  ctx: Canvas2D,
+  layer: RectLayer,
+  box: Box,
+  radius: number,
+  { paint, width, height }: LayerScene,
+): void {
+  if (!layer.shadow || !layer.texture || !paint) return;
+  if (paint.opaque?.(layer.texture) && castShadowApart(ctx, box, radius, width, height)) return;
+  clipShadowedFill(ctx, box);
+}
+
+function drawTextLayer(
+  ctx: Canvas2D,
+  layer: TextLayer,
+  box: Box,
+  { width, height, font, type, layout, palette }: LayerScene,
+  isolate: boolean,
+): void {
+  if (isolate) ctx.save();
+  drawText(ctx, layer, box, width, height, font, type, layout, palette);
+  if (isolate) ctx.restore();
 }
 
 const OPACITY_STEPS = 32;
@@ -512,29 +544,27 @@ export function drawGraphicsItems(
       const seconds = (relFrame * item.range.in.rateDenominator) / item.range.in.rateNumerator;
       const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
       const view = itemView(item, t, width, height, morph);
+      const scene: LayerScene = {
+        width,
+        height,
+        font,
+        type,
+        layout,
+        palette,
+        relFrame,
+        seconds,
+        lottie,
+        morph,
+        view,
+        paint: texture,
+      };
       let shapeIndex = 0;
       for (const layer of item.layers) {
         const own =
           layer.kind === "shape"
             ? strokeDraw(draw, shapeIndex++, shapeCount, item.drawStaggerPermille)
             : draw;
-        drawLayer(
-          ctx,
-          layer,
-          width,
-          height,
-          font,
-          type,
-          layout,
-          own,
-          palette,
-          relFrame,
-          seconds,
-          lottie,
-          morph,
-          view,
-          texture,
-        );
+        drawLayer(ctx, layer, scene, own);
       }
     }
     ctx.restore();
