@@ -19,6 +19,7 @@ import {
   NO_MOTION_BLUR,
   projectSchema,
   sampleKeyframes,
+  transformAt,
   type Keyframe,
   type MotionBlur,
   type OverlayItem,
@@ -375,6 +376,79 @@ describe("render", () => {
       const got = edges[i]!;
       for (const edge of ["left", "right", "top", "bottom"] as const)
         expect(Math.abs(got[edge] - want[edge])).toBeLessThanOrEqual(1);
+    }
+    rmSync(out);
+  }, 30_000);
+
+  test("an exported drift lands within 1 px of the preview through the exit", async () => {
+    // Keys leave rest from frame 30: the exit the drift has to carry.
+    const keyframes: Keyframe[] = (["scaleXPermille", "scaleYPermille"] as const).flatMap(
+      (property) => [
+        { property, frame: 30, value: 1_000, easing: "linear" },
+        { property, frame: 39, value: 1_500 },
+      ],
+    );
+    const item = {
+      id: id(30),
+      kind: "video" as const,
+      range: range(0, 40),
+      source: { kind: "asset" as const, assetId: id(3) },
+      sourceIn: t(0),
+      transform,
+      gainMilliDecibels: 0,
+      keyframes,
+      drift: {
+        startFrame: 0,
+        endFrame: 20,
+        easing: "easeInOut",
+        scalePermille: 1_500,
+        xPermille: 50,
+        yPermille: 0,
+        pivotXPermille: 0,
+        pivotYPermille: 0,
+      },
+    };
+    const p = project([{ id: id(20), kind: "video", items: [item] }]);
+    p.assets.push({ id: id(3), name: "box", path: boxClip, media: "video" });
+    const out = join(dir, "drift.mp4");
+    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+    // Mid-ramp, holding, and two exit frames.
+    const frames = [10, 25, 33, 39];
+    const edges = await boxEdges(out, frames);
+    for (const [i, frame] of frames.entries()) {
+      const at = transformAt(item, frame);
+      const s = at.scaleXPermille / 1000;
+      const cx = 80 + (at.positionXPermille / 1000) * 160;
+      expect(Math.abs(edges[i]!.left - (cx - 20 * s))).toBeLessThanOrEqual(1);
+      expect(Math.abs(edges[i]!.right - (cx + 20 * s))).toBeLessThanOrEqual(1);
+    }
+    rmSync(out);
+  }, 30_000);
+
+  test("a drifting full-frame layer still fills a 9:16 crop", async () => {
+    const drift = {
+      startFrame: 0,
+      endFrame: 10,
+      easing: "linear",
+      scalePermille: 1_200,
+      xPermille: 0,
+      yPermille: 0,
+      pivotXPermille: 0,
+      pivotYPermille: 0,
+    };
+    const item = { ...clipTrack(20).items[0]!, drift } as Track["items"][number];
+    const p = project([{ id: id(20), kind: "video", items: [item] }]);
+    const out = join(dir, "drift-crop.mp4");
+    const frame = { aspect: "9:16" as const, fit: "crop" as const };
+    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log, frame });
+    const { video } = await probeMedia(tools.ffprobe, out);
+    const { width, height } = video!;
+    // Held (frame 0), moving and drifted: letterbox bars would be black near the top and bottom.
+    for (const at of [0, 0.17, 0.5]) {
+      for (const y of [2, height - 3]) {
+        const rgb = await pixel(out, at, Math.floor(width / 2), y);
+        expect(Math.max(...rgb)).toBeGreaterThan(40);
+      }
     }
     rmSync(out);
   }, 30_000);

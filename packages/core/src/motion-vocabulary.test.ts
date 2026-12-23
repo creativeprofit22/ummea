@@ -13,6 +13,7 @@ import {
 } from "./index";
 import fixtures from "./motion-vocabulary.fixtures.json";
 import { MOTION_PRESET_NAMES } from "./motion-preset-data";
+import { motionPresetFrames } from "./motion-preset-pose";
 import type { TimelineItem } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -127,7 +128,10 @@ describe("motion patterns", () => {
   test("every pattern applies to a group and gives a valid timeline", () => {
     for (const name of MOTION_PATTERN_NAMES) {
       const done = apply(project(), name);
-      for (const itemId of IDS) expect(itemOf(done, itemId).keyframes?.length).toBeGreaterThan(0);
+      for (const itemId of IDS) {
+        const { keyframes, drift } = itemOf(done, itemId);
+        expect(name === "drift" ? drift : keyframes?.length).toBeTruthy();
+      }
     }
   });
 
@@ -190,10 +194,8 @@ describe("motion patterns", () => {
     expect(at(done, 77).scaleXPermille).toBe(1060);
     expect(at(done, 89)).toEqual(at(done, 77));
     expect(at(done, 76).scaleXPermille).toBeLessThan(1060);
-    const scaleKeys = itemOf(done, IDS[0]!).keyframes!.filter(
-      (k) => k.property === "scaleXPermille" && k.frame >= 30,
-    );
-    expect(scaleKeys.map((k) => k.frame)).toEqual([30, 77]);
+    expect(itemOf(done, IDS[0]!).keyframes).toEqual(itemOf(built, IDS[0]!).keyframes);
+    expect(itemOf(done, IDS[0]!).drift).toMatchObject({ startFrame: 30, endFrame: 77 });
   });
 
   test("a re-run with an earlier start replaces the old hidden wait", () => {
@@ -225,49 +227,155 @@ describe("motion patterns", () => {
     expect(at(alone, 89).scaleXPermille).toBe(1060);
   });
 
-  test("drift run again equals a single run, however long, delayed or followed by an exit", () => {
-    const once = (p: Project, o: MotionPatternOverrides) => apply(p, "drift", o, [IDS[0]!]);
-    const frames = (p: Project, length: number) =>
-      Array.from({ length }, (_, f) => at(p, f).scaleXPermille);
-    const exit = applyCommands(
-      project(),
-      motionPresetCommands(
-        project().sequences[0]!,
-        IDS[0]!,
-        { entrance: "tiltIn", exit: "tiltIn" },
-        DEFAULT_STYLE_PRESET,
-      ),
+  const CHOICES = [...MOTION_PRESET_NAMES, "none"] as const;
+  const preset = (p: Project, entrance: (typeof CHOICES)[number], exit: (typeof CHOICES)[number]) =>
+    applyCommands(
+      p,
+      motionPresetCommands(p.sequences[0]!, IDS[0]!, { entrance, exit }, DEFAULT_STYLE_PRESET),
     ).project;
-    const cases: [Project, number, MotionPatternOverrides][] = [
-      [project([0], 900), 900, {}],
-      [project([0], 150), 150, { scalePermille: 1010 }],
-      [project(), 90, { delaySeconds: 0.5 }],
-      [project(), 90, { delaySeconds: 1 }],
-      [exit, 90, {}],
-    ];
-    for (const [p, length, o] of cases)
-      expect(frames(once(once(p, o), o), length)).toEqual(frames(once(p, o), length));
-  });
+  const framesOf = (p: Project, length: number) => Array.from({ length }, (_, f) => at(p, f));
 
-  test("drift leaves the moving frames of every entrance and exit preset alone", () => {
-    const changed: string[] = [];
-    for (const name of MOTION_PRESET_NAMES) {
-      const p = project();
-      const choice = { entrance: name, exit: name };
-      const list = motionPresetCommands(p.sequences[0]!, IDS[0]!, choice, DEFAULT_STYLE_PRESET);
-      const keyed = applyCommands(p, list).project;
-      const done = apply(keyed, "drift", {}, [IDS[0]!]);
-      const still = itemOf(p, IDS[0]!).transform!;
-      for (const property of new Set(itemOf(keyed, IDS[0]!).keyframes!.map((k) => k.property))) {
-        for (let f = 0; f < 90; f++) {
-          const was = at(keyed, f)[property];
-          // drift may add size and place wherever the preset sits at rest.
-          if (/^(position|scale)/.test(property) && was === still[property]) continue;
-          if (at(done, f)[property] !== was) changed.push(`${name}@${f} ${property}`);
+  test("drift keeps its size and place into every exit, and leaves entrance and exit alone", () => {
+    const broken = new Set<string>();
+    // 30 frames is the tightest that holds the two longest presets.
+    // Every pair at 45 frames; the longest and bounciest again on a 900-frame item.
+    for (const [length, choices] of [
+      [45, CHOICES],
+      [900, ["cursorDrag", "slam", "pop", "none"]],
+    ] as const) {
+      for (const entrance of choices) {
+        for (const exit of choices) {
+          // Pairs too long for the item are refused before drift is involved.
+          const frames = [entrance, exit].map((n) =>
+            n === "none" ? -1 : motionPresetFrames(n, { numerator: 30, denominator: 1 }),
+          );
+          if (frames[0]! >= 0 && frames[1]! >= 0 && frames[0]! + frames[1]! > length - 1) continue;
+          // As are two wipes with different mask shapes.
+          if (entrance !== exit && entrance.endsWith("Wipe") && exit.endsWith("Wipe")) continue;
+          const keyed = preset(project([0], length), entrance, exit);
+          for (const delaySeconds of [0, 0.5]) {
+            const done = apply(keyed, "drift", { delaySeconds }, [IDS[0]!]);
+            const { startFrame, endFrame } = itemOf(done, IDS[0]!).drift!;
+            const name = `${length} ${entrance}/${exit} +${delaySeconds}`;
+            const was = framesOf(keyed, length);
+            const now = framesOf(done, length);
+            for (let f = 0; f < length; f++) {
+              // How much drift this frame has, against the same pose without it.
+              const grow = now[f]!.scaleXPermille / was[f]!.scaleXPermille;
+              if (f <= startFrame && JSON.stringify(now[f]) !== JSON.stringify(was[f]))
+                broken.add(`${name}: changed before the start`);
+              if (f >= endFrame && Math.abs(grow - 1.06) > 1e-9) broken.add(`${name}: zoom-back`);
+              if (grow < 1 - 1e-9 || grow > 1.06 + 1e-9) broken.add(`${name}: out of range`);
+            }
+            const twice = apply(done, "drift", { delaySeconds }, [IDS[0]!]);
+            if (JSON.stringify(framesOf(twice, length)) !== JSON.stringify(now))
+              broken.add(`${name}: run twice differs`);
+          }
         }
       }
     }
-    expect(changed).toEqual([]);
+    expect([...broken]).toEqual([]);
+  });
+
+  test("drift waits for each entrance to land", () => {
+    for (const name of MOTION_PRESET_NAMES) {
+      const keyed = preset(project(), name, "none");
+      const done = apply(keyed, "drift", {}, [IDS[0]!]);
+      const landed = itemOf(done, IDS[0]!).drift!.startFrame;
+      for (let f = 0; f < 90; f++) {
+        const { positionXPermille: x, positionYPermille: y, scaleXPermille: s } = at(keyed, f);
+        if (x !== 0 || y !== 0 || s !== 1000) expect(f).toBeLessThan(landed);
+      }
+    }
+  });
+
+  test("one undo removes the whole drift", () => {
+    const keyed = preset(project(), "pop", "pop");
+    const done = applyCommands(keyed, commands(keyed, "drift"));
+    expect(applyCommands(done.project, done.inverse).project).toEqual(keyed);
+  });
+
+  test("motion added after a drift does not count the drift twice", () => {
+    const drifted = apply(project(), "drift", {}, [IDS[0]!]);
+    for (const [entrance, exit] of [
+      ["pop", "pop"],
+      ["none", "pop"],
+    ] as const) {
+      const done = preset(drifted, entrance, exit);
+      // Frame 75: past the ramp, before the exit.
+      expect(at(done, 75).scaleXPermille).toBe(1060);
+      if (entrance === "none") expect(at(done, 0).scaleXPermille).toBe(1000);
+    }
+    const built = apply(drifted, "build", {}, [IDS[0]!]);
+    expect(at(built, 89).scaleXPermille).toBe(1060);
+  });
+
+  test("drift zooms a turned, stretched, off-centre graphic about its own centre", () => {
+    const offCentre = applyCommands(project(), [
+      {
+        type: "setProperty",
+        target: "item",
+        id: IDS[0]!,
+        key: "layers",
+        value: [
+          {
+            kind: "rect",
+            box: { xPermille: 600, yPermille: 700, widthPermille: 200, heightPermille: 200 },
+            color: "#ff0000",
+          },
+        ],
+      },
+      {
+        type: "setProperty",
+        target: "item",
+        id: IDS[0]!,
+        key: "transform",
+        value: {
+          ...itemOf(project(), IDS[0]!).transform,
+          scaleXPermille: 2_000,
+          rotationMilliDegrees: 90_000,
+        },
+      },
+    ]).project;
+    const done = apply(offCentre, "drift", { scalePermille: 2000 }, [IDS[0]!]);
+    // The box centre (200, 300 px from the middle) drawn: scaled, then turned a quarter.
+    const centre = (p: Project) => {
+      const v = at(p, 89);
+      return [
+        v.positionXPermille - (300 * v.scaleYPermille) / 1000,
+        v.positionYPermille + (200 * v.scaleXPermille) / 1000,
+      ];
+    };
+    const [x, y] = centre(done);
+    const [wasX, wasY] = centre(offCentre);
+    // Only the pan (2% of the box) moves it.
+    expect(Math.abs(x! - wasX!)).toBeLessThanOrEqual(10);
+    expect(Math.abs(y! - wasY!)).toBeLessThanOrEqual(10);
+  });
+
+  test("drift replaces one saved as keys by the earlier version", () => {
+    const old = applyCommands(project(), [
+      {
+        type: "setProperty",
+        target: "item",
+        id: IDS[0]!,
+        key: "keyframes",
+        value: [
+          { property: "scaleXPermille", frame: 0, value: 1000, easing: "linear" },
+          { property: "scaleXPermille", frame: 71, value: 1060, easing: "linear " },
+        ],
+      },
+    ]).project;
+    expect(at(apply(old, "drift", {}, [IDS[0]!]), 89).scaleXPermille).toBe(1060);
+  });
+
+  test("a split keeps the drift running across the cut", () => {
+    const done = apply(project(), "drift", {}, [IDS[0]!]);
+    const split = applyCommands(done, [
+      { type: "splitItem", sequenceId: SEQ, itemId: IDS[0]!, frame: 40, newItemId: id(70) },
+    ]).project;
+    const tail = itemOf(split, id(70));
+    for (const f of [40, 60, 89]) expect(transformAt(tail, f)).toEqual(at(done, f));
   });
 
   test("wipe masks crisply, morph drives morphPermille, drawBuild staggers strokes", () => {

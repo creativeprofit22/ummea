@@ -7,6 +7,7 @@ import {
   type Transform,
   type TransformProperty,
 } from "./timeline";
+import type { Drift } from "./timeline-items";
 
 const DEFAULT_KEYFRAME_EASING = "easeInOut";
 export const IDENTITY_TRANSFORM: Required<Transform> = {
@@ -50,7 +51,34 @@ export function sampleKeyframes(
   return left?.value;
 }
 
+const DRIFTED: ReadonlySet<TransformProperty> = new Set([
+  "positionXPermille",
+  "positionYPermille",
+  "scaleXPermille",
+  "scaleYPermille",
+]);
+export const driftMoves = (drift: Drift | undefined, property: TransformProperty): boolean =>
+  drift !== undefined && DRIFTED.has(property);
+
+// The drift composed onto a transform at an item offset.
+function withDrift(t: Transform, d: Drift, offset: number): Transform {
+  if (offset <= d.startFrame) return t;
+  const done = (offset - d.startFrame) / (d.endFrame - d.startFrame);
+  const r = done >= 1 ? 1 : easeBetween(0, 1, done, d.easing);
+  const grow = (d.scalePermille / 1000 - 1) * r;
+  return {
+    ...t,
+    positionXPermille:
+      t.positionXPermille + d.xPermille * r - (grow * t.scaleXPermille * d.pivotXPermille) / 1000,
+    positionYPermille:
+      t.positionYPermille + d.yPermille * r - (grow * t.scaleYPermille * d.pivotYPermille) / 1000,
+    scaleXPermille: t.scaleXPermille * (1 + grow),
+    scaleYPermille: t.scaleYPermille * (1 + grow),
+  };
+}
+
 type Keyed = {
+  drift?: Drift | undefined;
   range: { in: { value: number } };
   transform?: Transform | undefined;
   keyframes?: readonly Keyframe[] | undefined;
@@ -60,14 +88,14 @@ type Keyed = {
 // Plain floats, unrounded, so motion stays subpixel smooth.
 export function transformAt(item: Keyed, frame: number): Transform {
   const base = item.transform ?? IDENTITY_TRANSFORM;
-  if (!item.keyframes?.length) return base;
+  if (!item.keyframes?.length && !item.drift) return base;
   const offset = frame - item.range.in.value;
   const out = { ...base };
   for (const property of TRANSFORM_PROPERTIES) {
-    const value = sampleKeyframes(item.keyframes, property, offset);
+    const value = sampleKeyframes(item.keyframes ?? [], property, offset);
     if (value !== undefined) out[property] = value;
   }
-  return out;
+  return item.drift ? withDrift(out, item.drift, offset) : out;
 }
 
 // The same sampling as an FFmpeg expression of `n` (the item-relative frame): hold, eased segments,
@@ -75,6 +103,33 @@ export function transformAt(item: Keyed, frame: number): Transform {
 // segment stores start (6), change (7), progress (8) and easing index (5), so each easing's maths
 // appears once; registers 0-8 are used, 9 is left free.
 export function keyframeExpression(
+  keys: readonly Keyframe[],
+  property: TransformProperty,
+  base: number,
+  n: string,
+  drift?: Drift,
+): string {
+  const keyed = keyedExpression(keys, property, base, n);
+  if (!drift || !driftMoves(drift, property)) return keyed;
+  const { startFrame: from, endFrame: to } = drift;
+  const eased = easingExpression(drift.easing, `(${n}-${exprNumber(from)})/${to - from}`);
+  if (eased === undefined) throw new Error(`Unknown easing "${drift.easing}"`);
+  const r = `if(lte(${n},${from}),0,if(gte(${n},${to}),1,${eased}))`;
+  const grow = drift.scalePermille / 1000 - 1;
+  if (property.startsWith("scale")) return `(${keyed})*(1+${exprNumber(grow)}*${r})`;
+  const x = property === "positionXPermille";
+  const pan = x ? drift.xPermille : drift.yPermille;
+  const pivot = x ? drift.pivotXPermille : drift.pivotYPermille;
+  const scale = x ? "scaleXPermille" : "scaleYPermille";
+  // The pivot term needs the scale under the drift; full-frame layers have none.
+  const about = pivot
+    ? `-${exprNumber((grow * pivot) / 1000)}*(${keyedExpression(keys, scale, 1000, n)})`
+    : "";
+  return `(${keyed})+(${exprNumber(pan)}${about})*${r}`;
+}
+
+// The keys alone. A property without keys is `base`.
+function keyedExpression(
   keys: readonly Keyframe[],
   property: TransformProperty,
   base: number,
@@ -121,6 +176,7 @@ export function keyframeRuns(
   properties: readonly TransformProperty[],
   base: Transform,
   length: number,
+  drift?: Drift,
 ): KeyframeRun[] {
   const tracks = properties.map((property) => ({
     own: ownKeys(keys, property),
@@ -129,7 +185,7 @@ export function keyframeRuns(
   }));
   const runs: KeyframeRun[] = [];
   for (let n = 0; n < length; n++) {
-    const values = tracks.map((track) => {
+    let values = tracks.map((track) => {
       const { own } = track;
       if (own.length === 0) return track.base;
       while (track.at + 1 < own.length && own[track.at + 1]!.frame <= n) track.at++;
@@ -138,6 +194,12 @@ export function keyframeRuns(
       const right = own[track.at + 1];
       return right ? segmentValue(left, right, n) : left.value;
     });
+    if (drift) {
+      const pose = { ...base };
+      properties.forEach((property, i) => (pose[property] = values[i]!));
+      const moved = withDrift(pose, drift, n);
+      values = properties.map((property, i) => moved[property] ?? values[i]!);
+    }
     const prev = runs.at(-1);
     if (prev && prev.values.every((v, i) => v === values[i])) prev.end = n;
     else runs.push({ start: n, end: n, values });

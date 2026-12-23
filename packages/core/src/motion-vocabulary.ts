@@ -3,21 +3,20 @@
 import { CommandError, type Command } from "./commands";
 import { EASING_HELP, parseEasing } from "./motion";
 import type { MotionPresetData } from "./motion-preset-data";
-import { framesFor, presetDataKeyframes, REST_POSE, toTransform } from "./motion-preset-pose";
+import { framesFor, presetDataKeyframes, type PixelBox } from "./motion-preset-pose";
 import {
-  DRIFT_HOLD_EASING,
   findPictureItem,
   mergeKeys,
   pictureBox,
   restAt,
-  restStretch,
   wipeCommands,
-  withoutDrift,
   withoutHeldEntrance,
   type PictureItem,
 } from "./motion-presets";
 import type { ReadonlyStylePreset } from "./style-preset";
-import { TRANSFORM_PROPERTIES, type Keyframe, type Sequence } from "./timeline";
+import { transformAt } from "./keyframes";
+import type { Sequence, Transform } from "./timeline";
+import type { Drift } from "./timeline-items";
 
 type MotionPattern = {
   readonly source: string;
@@ -173,6 +172,58 @@ function panOf(itemId: string): { x: number; y: number } {
   return { x: Math.cos(angle) * DRIFT_PAN, y: Math.sin(angle) * DRIFT_PAN };
 }
 
+// The first frame of the longest run with size and place at rest (the later one on a tie): where
+// drift starts, so an entrance's moving frames stay as they are.
+function restStart(item: PictureItem): number {
+  const start = item.range.in.value;
+  const plain = { ...item, drift: undefined };
+  const still = transformAt({ ...plain, keyframes: [] }, 0);
+  const keys = [
+    "positionXPermille",
+    "positionYPermille",
+    "scaleXPermille",
+    "scaleYPermille",
+  ] as const;
+  let best = { from: 0, to: -1 };
+  let from: number | undefined;
+  for (let frame = 0; frame < item.range.out.value - start; frame++) {
+    const now = transformAt(plain, start + frame);
+    if (!keys.every((p) => Math.round(now[p]) === Math.round(still[p]))) {
+      from = undefined;
+      continue;
+    }
+    from ??= frame;
+    if (frame - from >= best.to - best.from) best = { from, to: frame };
+  }
+  return best.from;
+}
+
+// The drift over `box`, zooming about its centre.
+function driftOf(
+  item: PictureItem,
+  box: PixelBox,
+  frame: { width: number; height: number },
+  rest: Transform,
+  d: Pick<Drift, "startFrame" | "endFrame" | "easing" | "scalePermille">,
+): Drift {
+  const { width: W, height: H } = frame;
+  const pan = panOf(item.id);
+  const angle = (rest.rotationMilliDegrees / 180_000) * Math.PI;
+  const sx = rest.scaleXPermille / 1000;
+  const sy = rest.scaleYPermille / 1000;
+  // Scale then turn, as drawn; dividing by the scale again because sampling multiplies it back.
+  const cx = (box.x + box.width / 2 - W / 2) * sx;
+  const cy = (box.y + box.height / 2 - H / 2) * sy;
+  const permille = (px: number, size: number) => Math.round((px / size) * 1000) || 0;
+  return {
+    ...d,
+    xPermille: permille((pan.x * box.width * rest.scaleXPermille) / 1000, W),
+    yPermille: permille((pan.y * box.height * rest.scaleYPermille) / 1000, H),
+    pivotXPermille: permille((Math.cos(angle) * cx - Math.sin(angle) * cy) / sx, W),
+    pivotYPermille: permille((Math.sin(angle) * cx + Math.cos(angle) * cy) / sy, H),
+  };
+}
+
 // Commands applying one pattern to the items, in the order given, as one undo step. Items start
 // `gapSeconds` apart (less when the overlap or an item's length asks for it); keys outside each
 // item's move stay.
@@ -224,67 +275,55 @@ export function motionPatternCommands(
   return items.flatMap((original, i) => {
     // Entrances hide until their turn; drift and morph stay visible.
     const hidden = pattern !== "drift" && pattern !== "morph";
-    const item = hidden
-      ? withoutHeldEntrance(original)
-      : pattern === "drift"
-        ? withoutDrift(original)
-        : original;
+    const item = hidden ? withoutHeldEntrance(original) : original;
     const length = lengthOf(item);
-    // drift stays between an existing entrance and exit instead of overwriting them.
-    const rest = pattern === "drift" ? restStretch(item) : undefined;
-    const start = Math.max(rest?.from ?? 0, waitOf(item, i, step));
-    const room = rest ? rest.to + 1 : length;
-    const span = chosen === "item" ? Math.max(spanOf, room - 1 - start) : spanOf;
+    // drift starts once the entrance has landed.
+    const landed = pattern === "drift" ? restStart(item) : 0;
+    const start = Math.max(landed, waitOf(item, i, step));
+    const span = chosen === "item" ? Math.max(spanOf, length - 1 - start) : spanOf;
     const end = start + span;
-    if (end > room - 1)
+    if (end > length - 1)
       fail(
-        `The ${pattern} move on item ${item.id} needs ${end + 1} frames; ${room < length ? "its exit starts after" : "the item has"} ${room}. Lengthen the item, or lower seconds or delaySeconds.`,
+        `The ${pattern} move on item ${item.id} needs ${end + 1} frames; the item has ${length}. Lengthen the item, or lower seconds or delaySeconds.`,
       );
     const box = pictureBox(item, frame.width, frame.height, style);
     const set = (key: string, value: unknown): Command =>
       ({ type: "setProperty", target: "item", id: item.id, key, value }) as Command;
     const commands: Command[] = [];
-    let keys: Keyframe[];
     if (pattern === "drift") {
-      const rest = restAt(item, start);
-      const pan = panOf(item.id);
-      const scale = (overrides.scalePermille ?? d.scalePermille!) / 1_000;
-      const to = toTransform({ ...REST_POSE, scale, x: pan.x, y: pan.y }, { box, frame, rest });
-      // Before `end`: mergeKeys would give a key there the old easing and lose the marker.
-      const hold = start + Math.min(span - 1, Math.max(1, Math.round(span * DRIFT_MOVE_SHARE)));
-      keys = TRANSFORM_PROPERTIES.flatMap((property) => {
-        const from = rest[property];
-        const value = to[property];
-        if (from === undefined || value === undefined || from === value) return [];
-        return [
-          { property, frame: start, value: from, easing },
-          { property, frame: hold, value, easing: DRIFT_HOLD_EASING },
-        ];
+      const drift = driftOf(item, box, frame, restAt(item, start), {
+        startFrame: start,
+        endFrame: start + Math.max(1, Math.round(span * DRIFT_MOVE_SHARE)),
+        easing,
+        scalePermille: overrides.scalePermille ?? d.scalePermille!,
       });
-    } else {
-      if (pattern === "wipe") {
-        const wipe = `${overrides.shape ?? "circle"}Wipe` as const;
-        const windows = { inFrames: end, exitStart: length };
-        commands.push(...wipeCommands(item, wipe, "none", windows, box, frame));
-        if (item.kind === "graphics" && item.motionBlur !== false)
-          commands.push(set("motionBlur", false));
-      }
-      if (pattern === "drawBuild" && item.kind === "graphics") {
-        const stagger = overrides.stagger ?? STROKE_STAGGER;
-        if (item.drawStaggerPermille !== stagger)
-          commands.push(set("drawStaggerPermille", stagger));
-      }
-      keys = presetDataKeyframes(entranceData(pattern, span / fps, easing, overrides), {
-        direction: "in",
-        box,
-        frame,
-        rate,
-        length,
-        rest: restAt(item, end),
-        start,
-        hidden,
-      });
+      // Drifts saved as keys (marked by this easing) would otherwise stack under the new one.
+      const keys = item.keyframes?.filter((k) => k.easing !== "linear ");
+      if (keys && keys.length !== item.keyframes!.length) commands.push(set("keyframes", keys));
+      commands.push(set("drift", drift));
+      return commands;
     }
+    if (pattern === "wipe") {
+      const wipe = `${overrides.shape ?? "circle"}Wipe` as const;
+      const windows = { inFrames: end, exitStart: length };
+      commands.push(...wipeCommands(item, wipe, "none", windows, box, frame));
+      if (item.kind === "graphics" && item.motionBlur !== false)
+        commands.push(set("motionBlur", false));
+    }
+    if (pattern === "drawBuild" && item.kind === "graphics") {
+      const stagger = overrides.stagger ?? STROKE_STAGGER;
+      if (item.drawStaggerPermille !== stagger) commands.push(set("drawStaggerPermille", stagger));
+    }
+    const keys = presetDataKeyframes(entranceData(pattern, span / fps, easing, overrides), {
+      direction: "in",
+      box,
+      frame,
+      rate,
+      length,
+      rest: restAt(item, end),
+      start,
+      hidden,
+    });
     const merged = mergeKeys(item.keyframes ?? [], keys, [], end, length, hidden ? 0 : start);
     commands.push(set("keyframes", merged));
     return commands;

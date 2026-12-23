@@ -78,7 +78,11 @@ const costlyToCover = (i: OverlayItem) =>
   i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow));
 
 const moving = (i: OverlayItem) =>
-  !!i.keyframes?.length || timedCaption(i) || lottieLayers(i).length > 0 || hasParticles(i);
+  !!i.keyframes?.length ||
+  !!i.drift ||
+  timedCaption(i) ||
+  lottieLayers(i).length > 0 ||
+  hasParticles(i);
 
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 type LottieAt = (layer: LottieLayer, relFrame: number) => number;
@@ -91,9 +95,10 @@ const itemKey = (
   look: Readonly<CaptionLook>,
   lottieAt: LottieAt,
 ) => {
-  let key = i.keyframes?.length
-    ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
-    : i.id;
+  let key =
+    i.keyframes?.length || i.drift
+      ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
+      : i.id;
   if (timedCaption(i))
     key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
   for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;

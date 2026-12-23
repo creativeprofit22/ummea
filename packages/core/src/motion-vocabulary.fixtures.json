@@ -13,7 +13,7 @@
     "scaleXPermille:0=1270 scaleXPermille:1=1249 scaleXPermille:3=1209 scaleXPermille:4=1190 scaleXPermille:5=1172 scaleXPermille:7=1138 scaleXPermille:8=1122 scaleXPermille:10=1092 scaleXPermille:11=1078 scaleXPermille:12=1065 scaleXPermille:13=1053 scaleXPermille:14=1042 scaleXPermille:15=1032 scaleXPermille:16=1023 scaleXPermille:17=1015 scaleXPermille:18=1009 scaleXPermille:19=1004 scaleXPermille:20=1001 scaleXPermille:21=1000 scaleYPermille:0=1270 scaleYPermille:1=1249 scaleYPermille:3=1209 scaleYPermille:4=1190 scaleYPermille:5=1172 scaleYPermille:7=1138 scaleYPermille:8=1122 scaleYPermille:10=1092 scaleYPermille:11=1078 scaleYPermille:12=1065 scaleYPermille:13=1053 scaleYPermille:14=1042 scaleYPermille:15=1032 scaleYPermille:16=1023 scaleYPermille:17=1015 scaleYPermille:18=1009 scaleYPermille:19=1004 scaleYPermille:20=1001 scaleYPermille:21=1000"
   ],
   "drift": [
-    "positionXPermille:0=0 positionXPermille:71=3 positionYPermille:0=0 positionYPermille:71=3 scaleXPermille:0=1000 scaleXPermille:71=1060 scaleYPermille:0=1000 scaleYPermille:71=1060"
+    "drift {\"startFrame\":0,\"endFrame\":71,\"easing\":\"linear\",\"scalePermille\":1060,\"xPermille\":3,\"yPermille\":3,\"pivotXPermille\":0,\"pivotYPermille\":0}"
   ],
   "wipe": [
     "mask {\"type\":\"ellipse\",\"centre\":[500,500],\"rx\":159,\"ry\":159}",

@@ -65,7 +65,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
   const motionPreset = journaledTool(target, {
     name: "motion_preset",
     description:
-      'Key motion on video, image, graphics or caption items as one undo step. entrance/exit: one itemId; unset uses the style preset, "none" skips (drawOn: stroked shapes; wipes: graphics). pattern: itemIds start staggered in order (drawBuild: strokes; wipe: graphics; morph: morphTo shapes; drift fills the item).',
+      'Key motion on video, image, graphics or caption items as one undo step. entrance/exit: one itemId; unset uses the style preset, "none" skips (drawOn: stroked shapes; wipes: graphics). pattern: itemIds start staggered in order (drawBuild: strokes; wipe: graphics; morph: morphTo shapes; drift fills the item; remove it with setProperty drift, no value).',
     parameters: z.object({
       sequenceId: uuid,
       itemId: uuid.optional(),

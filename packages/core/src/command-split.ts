@@ -4,7 +4,7 @@ import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
 import { sampleKeyframes } from "./keyframes";
-import { isPlayable } from "./timeline-items";
+import { isPlayable, shiftDrift } from "./timeline-items";
 import {
   sourceFrames,
   type Keyframe,
@@ -36,7 +36,7 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
 }
 
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
-const SLICED_KEYS = ["keyframes", "fades", "words", "text"] as const;
+const SLICED_KEYS = ["keyframes", "drift", "fades", "words", "text"] as const;
 
 // The part of an item between two offsets from its start, as if it had been trimmed there.
 export function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
@@ -57,6 +57,7 @@ export function sliceItem(item: TimelineItem, from: number, to: number): Timelin
     next.sourceIn = { ...next.sourceIn, value: next.sourceIn.value + sourceFrames(item, from) };
   }
   if (next.kind !== "audio" && next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
+  if (next.kind !== "audio" && next.drift) next.drift = shiftDrift(next.drift, -from);
   if (item.kind === "caption" && next.kind === "caption" && item.words?.length) {
     // Each kept word keeps its line, so the text (and the SRT) holds exactly this piece's words.
     const { breaks } = captionDisplay(item);

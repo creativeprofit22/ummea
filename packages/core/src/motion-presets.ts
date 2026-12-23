@@ -238,7 +238,8 @@ export function wipeCommands(
 
 // The item's transform at an offset, rounded to whole units so preset keys land on it.
 export function restAt(item: PictureItem, offset: number): Transform {
-  const t = transformAt(item, item.range.in.value + offset);
+  // drift is its own layer: sampled here, it would be keyed and then applied a second time.
+  const t = transformAt({ ...item, drift: undefined }, item.range.in.value + offset);
   const out = { ...t };
   for (const p of TRANSFORM_PROPERTIES) {
     const v = t[p];
@@ -250,7 +251,7 @@ export function restAt(item: PictureItem, offset: number): Transform {
 // Per property keyed away from rest at frame 0: the first frame it is back on rest.
 function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> {
   const landings = new Map<Keyframe["property"], number>();
-  const still = transformAt({ ...item, keyframes: [] }, 0);
+  const still = transformAt({ ...item, keyframes: [], drift: undefined }, 0);
   for (const property of TRANSFORM_PROPERTIES) {
     const base = still[property] ?? IDENTITY_TRANSFORM[property];
     const own = (item.keyframes ?? []).filter((k) => k.property === property);
@@ -262,46 +263,6 @@ function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> 
     if (landed) landings.set(property, landed.frame);
   }
   return landings;
-}
-
-// Plain linear (spaces are ignored) that marks drift's hold key, so a re-run can tell its own keys
-// from a preset's: rounded values alone can't.
-export const DRIFT_HOLD_EASING = "linear ";
-
-export function withoutDrift(item: PictureItem): PictureItem {
-  const keyframes = item.keyframes?.filter((k) => k.easing !== DRIFT_HOLD_EASING);
-  return keyframes ? { ...item, keyframes } : item;
-}
-
-// The longest run of frames with size and place at rest (the later one on a tie): where drift fits
-// between an entrance and an exit. A bouncy preset only crosses rest for a frame or so.
-export function restStretch(item: PictureItem): { from: number; to: number } | undefined {
-  const start = item.range.in.value;
-  const length = item.range.out.value - start;
-  const still = transformAt({ ...item, keyframes: [] }, 0);
-  const moving = TRANSFORM_PROPERTIES.filter((p) => /^(position|scale)/.test(p));
-  let best: { from: number; to: number } | undefined;
-  let from: number | undefined;
-  for (let frame = 0; frame < length; frame++) {
-    const now = transformAt(item, start + frame);
-    const rests = moving.every((p) => Math.round(now[p] ?? 0) === Math.round(still[p] ?? 0));
-    if (!rests) {
-      from = undefined;
-      continue;
-    }
-    from ??= frame;
-    if (!best || frame - from >= best.to - best.from) best = { from, to: frame };
-  }
-  if (!best) return undefined;
-  // Stop short of the key the next move leaves rest from, or drift would replace it.
-  const { from: first, to } = best;
-  const anchors = moving.flatMap((property) => {
-    const own = (item.keyframes ?? []).filter((k) => k.property === property);
-    if (!own.some((k) => k.frame > to)) return [];
-    const anchor = own.filter((k) => k.frame <= to).at(-1);
-    return anchor && anchor.frame > first ? [anchor.frame - 1] : [];
-  });
-  return { from: first, to: Math.min(to, ...anchors) };
 }
 
 // A delayed pattern hides its item from frame 0. A new entrance replaces that whole move, or the

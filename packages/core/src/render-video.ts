@@ -1,5 +1,6 @@
 // Video and image items as FFmpeg overlay chains, including keyed (animated) transforms.
-import { IDENTITY_TRANSFORM, keyframeExpression, keyframeRuns } from "./keyframes";
+import { driftMoves, IDENTITY_TRANSFORM, keyframeExpression, keyframeRuns } from "./keyframes";
+import { shiftDrift, type Drift } from "./timeline-items";
 import { between, filterPath, frameRanges, permille, quote, seconds } from "./render-format";
 import type { RenderQuality } from "./render-plan";
 import type {
@@ -66,10 +67,11 @@ function splitRuns(
   W: number,
   H: number,
   length: number,
+  drift: Drift | undefined,
 ): { moving: number[]; held: Map<string, HeldPose> } {
   const moving: number[] = [];
   const held = new Map<string, HeldPose>();
-  for (const run of keyframeRuns(keys, GEOMETRY, t, length)) {
+  for (const run of keyframeRuns(keys, GEOMETRY, t, length, drift)) {
     const frames = Array.from({ length: run.end - run.start + 1 }, (_, i) => run.start + i);
     if (!holdsAsResize(frames.length, run.values, W, H)) {
       moving.push(...frames);
@@ -150,11 +152,13 @@ function perspectiveCorners(
   W: number,
   H: number,
   n: string,
+  drift: Drift | undefined,
 ): string {
   const P = KEYED_PAD;
   const value = (property: TransformProperty) =>
-    keyframeExpression(keys, property, t[property] ?? IDENTITY_TRANSFORM[property], n);
-  const keyed = (property: TransformProperty) => keys.some((k) => k.property === property);
+    keyframeExpression(keys, property, t[property] ?? IDENTITY_TRANSFORM[property], n, drift);
+  const keyed = (property: TransformProperty) =>
+    driftMoves(drift, property) || keys.some((k) => k.property === property);
   const term = (property: TransformProperty, factor: number, add = 0): string =>
     keyed(property)
       ? `${add}+(${value(property)})*${factor / 1000}`
@@ -211,14 +215,15 @@ function keyedBranches(
   H: number,
   length: number,
   quality: RenderQuality,
+  drift: Drift | undefined,
 ): KeyedBranch[] {
-  const runs = splitRuns(keys, t, W, H, length);
+  const runs = splitRuns(keys, t, W, H, length, drift);
   const { poses, moving } = keptPoses(runs.held, runs.moving);
   const split = poses.length + (moving.length > 0 ? 1 : 0) > 1;
   const whole = (frames: number[]) => (split ? frames : null);
   const branches = poses.map((pose) => heldBranch(pose.values, whole(pose.frames), W, H));
   if (moving.length === 0) return branches;
-  const corners = perspectiveCorners(keys, t, W, H, movingFrameIndex(moving, split));
+  const corners = perspectiveCorners(keys, t, W, H, movingFrameIndex(moving, split), drift);
   return [...branches, movingBranch(corners, whole(moving), W, H, quality)];
 }
 
@@ -247,7 +252,8 @@ export type VideoContext = {
   // Grade LUT file applied to every branch, or null for no grade.
   lut: string | null;
   // Unset or "pad" letterboxes each layer; "crop" fills the frame, keeping `focus` in view, but
-  // only for full-frame layers: a scaled, moved or rotated layer is letterboxed whole.
+  // only for full-frame layers (drift included): a scaled, moved, rotated or keyed-to-move layer is
+  // letterboxed whole.
   fit?: Fit;
   focus?: Focus;
 };
@@ -418,16 +424,17 @@ export function videoItemChains(
   const keys = item.keyframes?.length ? item.keyframes : null;
   const length = item.range.out.value - start;
   // Opacity keys alone keep the unkeyed path: nothing moves.
-  const moves = keys?.some((k) => k.property !== "opacityPermille") ?? false;
+  const keyedMoves = keys?.some((k) => k.property !== "opacityPermille") ?? false;
+  const moves = !!item.drift || keyedMoves;
   const fades = keys?.some((k) => k.property === "opacityPermille") ?? false;
-  const branches: KeyedBranch[] =
-    keys && moves
-      ? keyedBranches(keys, t, ctx.W, ctx.H, length, ctx.quality)
-      : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
+  const branches: KeyedBranch[] = moves
+    ? keyedBranches(keys ?? [], t, ctx.W, ctx.H, length, ctx.quality, item.drift)
+    : [{ frames: null, zoom: null, size: null, filters: [], xy: unkeyedXy(t) }];
   const tail = [...(moves ? [] : unkeyedGeometryFilters(t)), ...(fades ? [] : opacityFilters(t))];
   const fade = keys && fades ? keyedOpacityFilters(keys, t, length, us) : [];
   // Cropping an inset to the delivery shape would cut its content before it is shrunk and placed.
-  const fullFrame = isDefaultGeometry(t) && !moves;
+  // Drift alone still fills the frame: it zooms and pans the cropped picture.
+  const fullFrame = isDefaultGeometry(t) && !keyedMoves;
   const fit = ctx.fit === "crop" && fullFrame ? "crop" : "pad";
   const at = (f: number) => halfFrame(us, start + f);
   const inputs: string[][] = [];
@@ -499,6 +506,7 @@ export function transitionChains(
       ...(item.keyframes
         ? { keyframes: item.keyframes.map((k) => ({ ...k, frame: k.frame + head })) }
         : {}),
+      ...(item.drift ? { drift: shiftDrift(item.drift, head) } : {}),
     };
     const input = itemInput(item.kind, m.path, m.sourceInUs, extUs, m.decoder);
     chains.push(

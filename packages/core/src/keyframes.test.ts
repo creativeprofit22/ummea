@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sampleKeyframes, transformAt, type Keyframe } from "./index";
-import { IDENTITY_TRANSFORM, keyframeExpression } from "./keyframes";
+import { IDENTITY_TRANSFORM, keyframeExpression, keyframeRuns } from "./keyframes";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const fade = (easing?: string): Keyframe[] => [
@@ -155,4 +155,54 @@ test("3D rotation keys interpolate and default to flat", () => {
   expect(mid.rotationXMilliDegrees).toBe(-30_000);
   expect(mid.rotationZMilliDegrees).toBe(0);
   expect(transformAt({ range, transform: base, keyframes }, 20).rotationYMilliDegrees).toBe(90_000);
+});
+
+test("drift: the export expression and held-pose runs match the preview sampler", () => {
+  const drift = {
+    startFrame: -3,
+    endFrame: 17,
+    easing: "linear",
+    scalePermille: 1_200,
+    xPermille: 20,
+    yPermille: -10,
+    pivotXPermille: 100,
+    pivotYPermille: -200,
+  };
+  const keys: Keyframe[] = [
+    { property: "scaleXPermille", frame: 4, value: 800, easing: "linear" },
+    { property: "scaleXPermille", frame: 12, value: 1_000 },
+    { property: "positionXPermille", frame: 4, value: 50, easing: "linear" },
+    { property: "positionXPermille", frame: 12, value: 0 },
+  ];
+  const item = { range: { in: { value: 0 } }, keyframes: keys, drift };
+  const properties = [
+    "positionXPermille",
+    "positionYPermille",
+    "scaleXPermille",
+    "scaleYPermille",
+  ] as const;
+  const runs = keyframeRuns(keys, properties, IDENTITY_TRANSFORM, 25, drift);
+  for (const property of properties) {
+    const source = keyframeExpression(
+      keys,
+      property,
+      IDENTITY_TRANSFORM[property],
+      "n",
+      drift,
+    ).replaceAll("if(", "iff(");
+    const run = new Function("n", "iff", "lt", "lte", "gte", `return ${source}`);
+    for (let n = 0; n < 25; n++) {
+      const want = transformAt(item, n)[property];
+      const got = run(
+        n,
+        (c: boolean, a: number, b: number) => (c ? a : b),
+        (a: number, b: number) => a < b,
+        (a: number, b: number) => a <= b,
+        (a: number, b: number) => a >= b,
+      ) as number;
+      expect(got).toBeCloseTo(want, 3);
+      const held = runs.find((r) => n >= r.start && n <= r.end)!;
+      expect(held.values[properties.indexOf(property)]).toBeCloseTo(want, 6);
+    }
+  }
 });

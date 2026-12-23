@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { captionLookOverrideSchema, PALETTE_COLOURS } from "./caption-style";
-import { EASING_HELP } from "./motion";
+import { EASING_HELP, parseEasing } from "./motion";
 import { GLASS_SHARDS_MAX, liveParticleMax, PARTICLE_LIVE_MAX, SMOKE_LIVE_MAX } from "./particles";
 import { frameRangeSchema, nonNegativeInt, rationalTimeSchema } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
@@ -116,6 +116,38 @@ const keyframeSchema = z
 
 const keyframesField = z.array(keyframeSchema).max(1000).optional();
 
+// A slow zoom and pan laid over the keyframes, never written into them: it ramps from startFrame to
+// endFrame (item offsets; a split can put the start before 0) and then holds, exit included.
+const driftSchema = z
+  .object({
+    startFrame: int,
+    endFrame: int,
+    easing: z
+      .string()
+      .max(200)
+      .refine((e) => parseEasing(e) !== undefined, { message: "Unknown drift easing" }),
+    scalePermille: int.positive().max(10_000),
+    xPermille: int,
+    yPermille: int,
+    // The zoom's centre, from the frame centre.
+    pivotXPermille: int,
+    pivotYPermille: int,
+  })
+  .strict()
+  .refine((d) => d.endFrame > d.startFrame, { message: "Drift endFrame must be after startFrame" });
+// Written by motion_preset only, so tool schemas carry no shape for it (their size is a budget).
+const driftField = (
+  z.unknown().refine((v) => driftSchema.safeParse(v).success, {
+    message: "Invalid drift; apply it with motion_preset pattern drift",
+  }) as z.ZodType<z.infer<typeof driftSchema>>
+).optional();
+export type Drift = z.infer<typeof driftSchema>;
+export const shiftDrift = (d: Drift, frames: number): Drift => ({
+  ...d,
+  startFrame: d.startFrame + frames,
+  endFrame: d.endFrame + frames,
+});
+
 const itemGainMilliDecibelsSchema = int.min(ITEM_GAIN_DB_MIN * 1000).max(ITEM_GAIN_DB_MAX * 1000);
 
 const itemSourceSchema = z.discriminatedUnion("kind", [
@@ -138,6 +170,7 @@ const videoItemSchema = z
     transform: transformSchema,
     gainMilliDecibels: itemGainMilliDecibelsSchema,
     keyframes: keyframesField,
+    drift: driftField,
     blend: blendField,
     // Built-in FFmpeg denoise on the item's sound (talking-head voice).
     voiceCleanup: z.boolean().optional(),
@@ -171,6 +204,7 @@ const imageItemSchema = z
     assetId: z.uuid(),
     transform: transformSchema,
     keyframes: keyframesField,
+    drift: driftField,
     blend: blendField,
   })
   .strict();
@@ -194,6 +228,7 @@ const captionItemSchema = z
     text: z.string().min(1).max(10_000),
     language: z.string().min(2).max(35).optional(),
     keyframes: keyframesField,
+    drift: driftField,
     words: z.array(captionWordSchema).max(10_000).optional(),
     // Per-item overrides of the style preset's captionLook.
     look: captionLookOverrideSchema.optional(),
@@ -467,6 +502,7 @@ const graphicsItemSchema = z
     transform: transformSchema,
     layers: z.array(graphicsLayerSchema),
     keyframes: keyframesField,
+    drift: driftField,
     // Clips every layer to this shape, scaled about its centre by transform.maskScalePermille.
     mask: maskGeometrySchema.optional(),
     // Shows only what lies outside the mask.
