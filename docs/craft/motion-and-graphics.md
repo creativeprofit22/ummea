@@ -16,6 +16,19 @@ Defaults, not rules. The user's choice wins.
 - **Override when** a style asks for it: linocut and anime looks often hold on twos and swap blur for drawn speed marks; landings still hit their exact frame.
 - **Hard-edged wipes:** exports blur fast moves by default (8 samples, 180° shutter), so push and circle wipes and flat sliding plates get soft edges. For a crisp wipe or hard-edged plate set that graphics item's `motionBlur` to false (edit_timeline setProperty, target item, key `motionBlur`): it draws once per frame while other items keep their blur. To turn blur off everywhere set the project style `motion.blurSamples` to 1 (target project, key `style`, merged with any existing overrides); an item's `motionBlur: true` then still blurs that item. `blurStart: "frame"` only sharpens landing frames, not the move.
 
+## Lessons from the replicas
+
+Measured on three reference videos (`docs/research/style-system.md`): starting points, not rules. `motion_preset` patterns (`build`, `drawBuild`, `snap`, `settle`, `drift`, `wipe`, `morph`) carry these numbers.
+
+- **Keep things moving between beats.** **Default** something moves about half the time (measured 42–55% of frames); `drift` a still item after its entrance and hold the last 20%.
+- **Override when** the shot is for reading, or stillness is the point.
+- **Ease over several frames.** **Default** a move lasts 0.67 s (range 0.27–0.97 s; longer shots use longer moves).
+- **Override when** it is a hard cut, a one-frame hit or a stepped, hand-made look (easing `steps(n)`).
+- **Size from measurement.** **Default** take sizes from the reference or the frame (`draft_look`, `compare_reference`); without one, a size change of 0.65–1.33x over a shot.
+- **Override when** the size itself is the joke or the hit.
+- **Build in sequence.** **Default** next item starts 0.13 s after the last (range 0.07–0.23 s), with about two thirds of the last move still to run. For a word build, make one item per word and use `build`.
+- **Override when** the items are one thing and should land together (`gapSeconds` 0).
+
 ## Looks
 
 - One look per item; neighbouring items don't share one, unless the brief wants one look throughout.

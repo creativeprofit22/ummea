@@ -458,3 +458,23 @@ different note sets: 2
 
 Against BENCH-6: false notes went from 44 across 22 answers to 0 across 25. BENCH-6 found every planted
 miss in 0 of 22 answers (spin and overshoot never, fixed since in DETAIL-3); here 25 of 25 did.
+
+## STYLE-1: motion patterns (2026-12-22)
+
+`motion_preset` gained patterns and item groups, and the prompt a longer Motion line. The tool list
+went from 44,398 to 45,193 characters, so the ceiling in `video-tools.test.ts` rose from 44,500 to
+45,500. `bench run .gg/bench/agent-request.json` with `UMMEA_BASE_DIR` set to a copy of ca30057,
+output as printed:
+
+```text
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 50,453 | 🔴 **1.9% higher** |
+| video-agent-request | 50,453 | ⚪ about even (base 49,522) |
+
+| Reading | base | yours |
+|---|---|---|
+| tools | 22 | 22 |
+| promptChars | 5,124 | 5,260 |
+| toolListChars | 44,398 | 45,193 |
+```

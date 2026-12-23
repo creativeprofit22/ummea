@@ -5,7 +5,7 @@
 // Advice and defaults only: callers may pick any preset or "none".
 import { CommandError, type Command } from "./commands";
 import { captionBox, captionLookFor, layerBounds } from "./draw";
-import { transformAt } from "./keyframes";
+import { transformAt, IDENTITY_TRANSFORM } from "./keyframes";
 import {
   MOTION_PRESETS,
   type MotionPresetChoice,
@@ -45,7 +45,7 @@ export {
 } from "./motion-preset-pose";
 
 // The box the preset moves: the graphics layers' bounds, the caption band, or the whole frame.
-function pictureBox(
+export function pictureBox(
   item: TimelineItem,
   W: number,
   H: number,
@@ -67,12 +67,14 @@ const presetMask = (name: MotionPresetChoice) =>
   name === "none" ? undefined : (MOTION_PRESETS[name] as MotionPresetData).mask;
 
 // Per property: entrance keys, then existing keys outside the touched windows, then exit keys.
-function mergeKeys(
+export function mergeKeys(
   existing: readonly Keyframe[],
   enter: readonly Keyframe[],
   leave: readonly Keyframe[],
   inFrames: number,
   exitStart: number,
+  // Where the entrance window starts; keys before it stay.
+  enterFrom = 0,
 ): Keyframe[] {
   const enterTouched = new Set(enter.map((k) => k.property));
   const leaveTouched = new Set(leave.map((k) => k.property));
@@ -94,7 +96,7 @@ function mergeKeys(
     }
     for (const k of existing) {
       if (k.property !== property) continue;
-      if (enterTouched.has(property) && k.frame <= inFrames) continue;
+      if (enterTouched.has(property) && k.frame >= enterFrom && k.frame <= inFrames) continue;
       if (leaveTouched.has(property) && k.frame >= exitStart) continue;
       own.push(k);
     }
@@ -104,12 +106,15 @@ function mergeKeys(
       if (own.at(-1)?.frame === k.frame) continue;
       own.push(k);
     }
-    keys.push(...own);
+    keys.push(...own.sort((a, b) => a.frame - b.frame));
   }
   return keys;
 }
 
-type PictureItem = Extract<TimelineItem, { kind: "video" | "image" | "graphics" | "caption" }>;
+export type PictureItem = Extract<
+  TimelineItem,
+  { kind: "video" | "image" | "graphics" | "caption" }
+>;
 const PICTURE_KINDS: ReadonlySet<TimelineItem["kind"]> = new Set([
   "video",
   "image",
@@ -123,7 +128,7 @@ type PresetChoices = {
   stagger?: number | undefined;
 };
 
-function findPictureItem(sequence: Sequence, itemId: string): PictureItem {
+export function findPictureItem(sequence: Sequence, itemId: string): PictureItem {
   const item = sequence.tracks.flatMap((t) => t.items).find((i) => i.id === itemId);
   if (!item) throw new CommandError("unknown_item", `Item ${itemId} does not exist`);
   if (!PICTURE_KINDS.has(item.kind)) {
@@ -183,7 +188,7 @@ function presetWindows(
 }
 
 // The mask (and maskInvert reset) a wipe needs, before its keys are set.
-function wipeCommands(
+export function wipeCommands(
   item: PictureItem,
   entrance: MotionPresetChoice,
   exit: MotionPresetChoice,
@@ -232,7 +237,7 @@ function wipeCommands(
 }
 
 // The item's transform at an offset, rounded to whole units so preset keys land on it.
-function restAt(item: PictureItem, offset: number): Transform {
+export function restAt(item: PictureItem, offset: number): Transform {
   const t = transformAt(item, item.range.in.value + offset);
   const out = { ...t };
   for (const p of TRANSFORM_PROPERTIES) {
@@ -240,6 +245,44 @@ function restAt(item: PictureItem, offset: number): Transform {
     if (v !== undefined) out[p] = Math.round(v);
   }
   return out;
+}
+
+// Per property keyed away from rest at frame 0: the first frame it is back on rest.
+export function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> {
+  const landings = new Map<Keyframe["property"], number>();
+  const still = transformAt({ ...item, keyframes: [] }, 0);
+  for (const property of TRANSFORM_PROPERTIES) {
+    const base = still[property] ?? IDENTITY_TRANSFORM[property];
+    const own = (item.keyframes ?? []).filter((k) => k.property === property);
+    if (own[0]?.frame !== 0 || own[0].value === base) continue;
+    const landed = own.find((k) => k.value === base);
+    if (landed) landings.set(property, landed.frame);
+  }
+  return landings;
+}
+
+// A delayed pattern hides its item from frame 0. A new entrance replaces that whole move, or the
+// old hold would keep the item hidden past its new start.
+export function withoutHeldEntrance(item: PictureItem): PictureItem {
+  const [first, held] = item.keyframes?.filter((k) => k.property === "opacityPermille") ?? [];
+  // Two zero keys: a wait, not a fade-in from 0.
+  if (first?.frame !== 0 || first.value !== 0 || held?.value !== 0) return item;
+  const landings = entranceLandings(item);
+  const shown = landings.get("opacityPermille") ?? -1;
+  // Opacity can reveal in one frame, then sit flat until the old move ends: that tail goes too.
+  const opacity = item.keyframes!.filter(
+    (k) => k.property === "opacityPermille" && k.frame > shown,
+  );
+  const still = item.keyframes!.find(
+    (k) => k.property === "opacityPermille" && k.frame === shown,
+  )?.value;
+  const changes = opacity.find((k) => k.value !== still)?.frame ?? Infinity;
+  const keyframes = item.keyframes!.filter((k) =>
+    k.property === "opacityPermille" && k.value === still && k.frame < changes
+      ? false
+      : k.frame > (landings.get(k.property) ?? -1),
+  );
+  return { ...item, keyframes };
 }
 
 // Only graphics items have strokes to draw on and the other graphics-only properties.
@@ -257,7 +300,7 @@ export function motionPresetCommands(
   // The whole preset, so the box always matches what render draws (no hand-picked groups).
   style: ReadonlyStylePreset,
 ): Command[] {
-  const item = findPictureItem(sequence, itemId);
+  let item = findPictureItem(sequence, itemId);
   const frame = { width: sequence.width, height: sequence.height };
   const box = pictureBox(item, frame.width, frame.height, style);
   // drawOn only trims shape strokes: asked for explicitly elsewhere it fails loudly; from the style
@@ -266,6 +309,7 @@ export function motionPresetCommands(
   assertChoicesFit(item, choice, drawable);
   const entrance = pickChoice(choice.entrance, style.motion.entrance, item, drawable);
   const exit = pickChoice(choice.exit, style.motion.exit, item, drawable);
+  if (entrance !== "none") item = withoutHeldEntrance(item);
   const length = item.range.out.value - item.range.in.value;
   const windows = presetWindows(entrance, exit, sequence.rate, length);
   const commands = wipeCommands(item, entrance, exit, windows, box, frame);

@@ -12,7 +12,7 @@ import {
 import type { FrameRate } from "./time";
 import { TRANSFORM_PROPERTIES, type Keyframe, type MaskGeometry, type Transform } from "./timeline";
 
-const REST: Readonly<Record<PresetProp, number>> = {
+export const REST_POSE: Readonly<Record<PresetProp, number>> = {
   x: 0,
   y: 0,
   scale: 1,
@@ -20,11 +20,13 @@ const REST: Readonly<Record<PresetProp, number>> = {
   opacity: 1,
   draw: 1,
   mask: 1,
+  // 0 = start shape; multiplies nothing, so it stays 0 unless a track drives it.
+  morph: 0,
 };
 
 // diffusion's keyframeTrack: hold outside the keys, left key's easing (linear when unset).
 function sampleTrack(keys: readonly PresetKey[] | undefined, prop: PresetProp, t: number): number {
-  if (!keys?.length) return REST[prop];
+  if (!keys?.length) return REST_POSE[prop];
   const first = keys[0]!;
   const last = keys.at(-1)!;
   if (keys.length === 1 || t <= first[0]) return first[1];
@@ -40,9 +42,8 @@ function sampleTrack(keys: readonly PresetKey[] | undefined, prop: PresetProp, t
 
 type MotionPresetPose = Record<PresetProp, number>;
 
-// The preset in diffusion units at `seconds` from its start.
-export function motionPresetPose(name: MotionPresetName, seconds: number): MotionPresetPose {
-  const tracks: MotionPresetData["tracks"] = MOTION_PRESETS[name].tracks;
+// Preset data in diffusion units at `seconds` from its start.
+function poseOf(tracks: MotionPresetData["tracks"], seconds: number): MotionPresetPose {
   return {
     x: sampleTrack(tracks.x, "x", seconds),
     y: sampleTrack(tracks.y, "y", seconds),
@@ -51,12 +52,19 @@ export function motionPresetPose(name: MotionPresetName, seconds: number): Motio
     opacity: sampleTrack(tracks.opacity, "opacity", seconds),
     draw: sampleTrack(tracks.draw, "draw", seconds),
     mask: sampleTrack(tracks.mask, "mask", seconds),
+    morph: sampleTrack(tracks.morph, "morph", seconds),
   };
 }
 
+export const motionPresetPose = (name: MotionPresetName, seconds: number): MotionPresetPose =>
+  poseOf(MOTION_PRESETS[name].tracks, seconds);
+
+export const framesFor = (duration: number, rate: FrameRate): number =>
+  Math.ceil((duration * rate.numerator) / rate.denominator - 1e-9);
+
 // Frames from the first key to the rest pose (the last key lands on this frame).
 export function motionPresetFrames(name: MotionPresetName, rate: FrameRate): number {
-  return Math.ceil((MOTION_PRESETS[name].duration * rate.numerator) / rate.denominator - 1e-9);
+  return framesFor(MOTION_PRESETS[name].duration, rate);
 }
 
 export type PixelBox = { x: number; y: number; width: number; height: number };
@@ -72,7 +80,10 @@ type MotionPresetOptions = {
 // One preset pose as an ummea transform: the box keeps its own centre as pivot although ummea
 // transforms pivot on the frame centre. Scale and rotation are rounded first and the position
 // is solved from the rounded values, so rounding leaves at most half a permille of drift.
-function toTransform(pose: MotionPresetPose, o: MotionPresetOptions): Transform {
+export function toTransform(
+  pose: MotionPresetPose,
+  o: Pick<MotionPresetOptions, "box" | "frame" | "rest">,
+): Transform {
   const { rest, box } = o;
   const { width: W, height: H } = o.frame;
   const rad = (milli: number) => (milli / 180_000) * Math.PI;
@@ -126,28 +137,33 @@ function prune(keys: Keyframe[]): Keyframe[] {
   return out;
 }
 
-// Keyframes (item-relative frames, linear between frames) for one entrance or exit. The entrance
-// runs from frame 0 and lands exactly on rest; the exit is the entrance backwards, leaving rest
-// and ending on the item's last frame. Properties that never leave rest get no keys.
-export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOptions): Keyframe[] {
-  const span = motionPresetFrames(name, o.rate);
-  if (span > o.length - 1) {
-    throw new CommandError(
-      "invalid_command",
-      `The ${name} ${o.direction === "in" ? "entrance" : "exit"} needs ${span + 1} frames; the item has ${o.length}. Lengthen the item or pick a shorter preset.`,
-    );
-  }
-  const start = o.direction === "in" ? 0 : o.length - 1 - span;
+// Preset data sampled once per frame over `span` frames, starting at item frame `start`
+// (backwards for an exit). `hold` also keys frame 0, so a delayed start waits in its first pose.
+export function presetDataKeyframes(
+  data: MotionPresetData,
+  o: MotionPresetOptions & { start: number; hidden?: boolean },
+): Keyframe[] {
+  const span = framesFor(data.duration, o.rate);
   const samples: { frame: number; t: Transform }[] = [];
   for (let i = 0; i <= span; i++) {
     const back = o.direction === "in" ? i : span - i;
     const seconds = (back * o.rate.denominator) / o.rate.numerator;
-    samples.push({ frame: start + i, t: toTransform(motionPresetPose(name, seconds), o) });
+    const pose = poseOf(data.tracks, seconds);
+    const t = toTransform(pose, o);
+    // morph is absolute, not a multiple of rest, and only keyed when a track drives it.
+    if (data.tracks.morph) t.morphPermille = Math.round(pose.morph * 1000);
+    samples.push({ frame: o.start + i, t });
+  }
+  if (o.hidden && o.start > 0) {
+    const first = samples[0]!;
+    const unseen = { ...first.t, opacityPermille: 0 };
+    samples.unshift({ frame: 0, t: unseen });
+    if (o.start > 1) samples.splice(1, 0, { frame: o.start - 1, t: unseen });
   }
   const keys: Keyframe[] = [];
   for (const property of TRANSFORM_PROPERTIES) {
     const rest = o.rest[property] ?? IDENTITY_TRANSFORM[property];
-    // Poses leave some properties (morphPermille) unset: those stay at rest, unkeyed.
+    // Poses leave some properties unset: those stay at rest, unkeyed.
     if (samples.every((s) => (s.t[property] ?? rest) === rest)) continue;
     const own = samples.map((s): Keyframe => ({
       property,
@@ -160,12 +176,27 @@ export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOpt
   return keys;
 }
 
+// Keyframes (item-relative frames, linear between frames) for one entrance or exit. The entrance
+// runs from frame 0 and lands exactly on rest; the exit is the entrance backwards, leaving rest
+// and ending on the item's last frame. Properties that never leave rest get no keys.
+export function motionPresetKeyframes(name: MotionPresetName, o: MotionPresetOptions): Keyframe[] {
+  const span = motionPresetFrames(name, o.rate);
+  if (span > o.length - 1) {
+    throw new CommandError(
+      "invalid_command",
+      `The ${name} ${o.direction === "in" ? "entrance" : "exit"} needs ${span + 1} frames; the item has ${o.length}. Lengthen the item or pick a shorter preset.`,
+    );
+  }
+  const start = o.direction === "in" ? 0 : o.length - 1 - span;
+  return presetDataKeyframes(MOTION_PRESETS[name], { ...o, start });
+}
+
 // A mask covering the box with a margin of 1% of frame height (at least a pixel at a tenth-size
 // draft, so the clip's soft edge never touches the layers') plus rounding, in mask units (points in
 // permille of width/height, lengths in permille of height). Throws when the shape won't fit them.
 export function wipeMask(
-  name: MotionPresetName,
-  kind: "circle" | "chevron",
+  name: string,
+  kind: NonNullable<MotionPresetData["mask"]>,
   box: PixelBox,
   W: number,
   H: number,
@@ -185,6 +216,11 @@ export function wipeMask(
     );
     const r = Math.ceil(((far + H / 100) / H) * 1000);
     mask = { type: "ellipse", centre, rx: r, ry: r };
+  } else if (kind === "rect") {
+    const [mx, my] = [H / 100 + W / 1000, H / 100 + H / 1000];
+    const [l, r] = [box.x - mx, box.x + box.width + mx];
+    const [t, b] = [box.y - my, box.y + box.height + my];
+    mask = { type: "polygon", points: [pt(l, t), pt(r, t), pt(r, b), pt(l, b)] };
   } else {
     // A right-pointing chevron notched at the back; the notch tip touches the box's left edge.
     const [mx, my] = [H / 100 + W / 1000, H / 100 + H / 1000];

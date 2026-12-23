@@ -5,7 +5,7 @@
 // Advice and defaults only: callers may pick any preset or "none".
 import { z } from "zod";
 
-export type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity" | "draw" | "mask";
+export type PresetProp = "x" | "y" | "scale" | "rotation" | "opacity" | "draw" | "mask" | "morph";
 // [time s, value, easing into the next key]
 export type PresetKey = readonly [number, number, string?];
 export type MotionPresetData = {
@@ -13,7 +13,7 @@ export type MotionPresetData = {
   readonly duration: number;
   readonly tracks: Readonly<Partial<Record<PresetProp, readonly PresetKey[]>>>;
   // The mask shape the item gets, sized to cover its box at full mask scale.
-  readonly mask?: "circle" | "chevron";
+  readonly mask?: "circle" | "chevron" | "rect";
 };
 
 export const MOTION_PRESETS = {
@@ -194,6 +194,17 @@ export const MOTION_PRESETS = {
     source: "ummea",
     duration: 0.6,
     mask: "chevron",
+    tracks: {
+      mask: [
+        [0, 0, "easeInOut"],
+        [0.6, 1],
+      ],
+    },
+  },
+  rectWipe: {
+    source: "ummea",
+    duration: 0.6,
+    mask: "rect",
     tracks: {
       mask: [
         [0, 0, "easeInOut"],

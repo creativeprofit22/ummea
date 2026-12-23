@@ -143,6 +143,33 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("motion_preset pattern staggers a group, and one undo removes it", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const both = [id(30), id(32)];
+    const r = await call("motionPreset", { sequenceId: SEQ, itemIds: both, pattern: "snap" });
+    expect(r.content).toStartWith("Done.");
+    for (const itemId of both) expect(item(itemId).keyframes).toBeDefined();
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    for (const itemId of both) expect(item(itemId).keyframes).toBeUndefined();
+    journal.close();
+  });
+
+  test("motion_preset rejects mixed arguments and changes nothing", async () => {
+    const { call, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const revision = journal.load(PROJECT).revision;
+    const run = async (args: object) =>
+      (await call("motionPreset", { sequenceId: SEQ, ...args })).content;
+    expect(await run({})).toContain("exactly one of itemId or itemIds");
+    expect(await run({ itemId: id(30), itemIds: [id(30)] })).toContain("exactly one of");
+    expect(await run({ itemId: id(30), pattern: "snap", entrance: "pop" })).toContain("not both");
+    expect(await run({ itemId: id(30), seconds: 1 })).toContain("seconds needs a pattern");
+    expect(await run({ itemIds: [id(30)] })).toContain("itemIds needs a pattern");
+    expect(journal.load(PROJECT).revision).toBe(revision);
+    journal.close();
+  });
+
   test("motion_preset stagger is bounded to whole permille", () => {
     const { tools, journal } = setup();
     const parse = (stagger: number) =>

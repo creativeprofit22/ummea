@@ -142,3 +142,5 @@ export {
   beatGrid,
   planToneScore,
 } from "./tone-score";
+export type { MotionPatternName, MotionPatternOverrides } from "./motion-vocabulary";
+export { MOTION_PATTERNS, MOTION_PATTERN_NAMES, motionPatternCommands } from "./motion-vocabulary";

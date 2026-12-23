@@ -6,6 +6,8 @@ import {
   PUNCH_IN,
   commandSchema,
   motionChoiceSchema,
+  MOTION_PATTERN_NAMES,
+  motionPatternCommands,
   motionPresetCommands,
   punchInCommands,
   resolveSequence,
@@ -59,26 +61,54 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
   });
 
   const motionChoice = motionChoiceSchema.optional();
+  const seconds = z.number().min(0).max(600).optional();
   const motionPreset = journaledTool(target, {
     name: "motion_preset",
     description:
-      'Key a named entrance and/or exit on a video, image, graphics or caption item, sized to its box, as one undo step. Unset uses the style preset; "none" skips one (drawOn: graphics items with stroked shapes; circleWipe, chevronWipe: graphics items, set a mask).',
+      'Key motion on video, image, graphics or caption items as one undo step. entrance/exit: one itemId; unset uses the style preset, "none" skips (drawOn: stroked shapes; wipes: graphics). pattern: itemIds start staggered in order (drawBuild: strokes; wipe: graphics; morph: morphTo shapes; drift fills the item).',
     parameters: z.object({
       sequenceId: uuid,
-      itemId: uuid,
+      itemId: uuid.optional(),
+      itemIds: z.array(uuid).min(1).max(50).optional(),
       entrance: motionChoice,
       exit: motionChoice,
+      pattern: z.enum(MOTION_PATTERN_NAMES).optional(),
+      seconds: z.number().positive().max(600).optional(),
+      easing: z.string().min(1).max(200).optional(),
+      gapSeconds: seconds,
+      overlap: z.number().min(0).max(1).optional(),
+      delaySeconds: seconds,
+      scalePermille: z.int().min(1).max(10_000).describe("start size; drift: end size").optional(),
+      turnDegrees: z.number().min(-3600).max(3600).optional(),
+      shape: z.enum(["circle", "chevron", "rect"]).optional(),
       stagger: z
         .int()
         .min(0)
         .max(1000)
-        .describe("drawOn: next stroke starts once the last drew this permille")
+        .describe("drawOn, drawBuild: next stroke starts once the last drew this permille")
         .optional(),
     }),
-    toCommands: ({ sequenceId, itemId, entrance, exit, stagger }, project) => {
+    toCommands: (args, project) => {
+      const { sequenceId, itemId, itemIds, entrance, exit, pattern, stagger, ...rest } = args;
       const sequence = resolveSequence(project, sequenceId);
-      if (!sequence.tracks.some((t) => t.items.some((i) => i.id === itemId)))
-        throw new Error(notFound("item", `${itemId} in sequence ${sequenceId}`));
+      if ((itemId === undefined) === (itemIds === undefined))
+        throw new Error("Give exactly one of itemId or itemIds.");
+      const ids = itemIds ?? [itemId!];
+      for (const id of ids) {
+        if (!sequence.tracks.some((t) => t.items.some((i) => i.id === id)))
+          throw new Error(notFound("item", `${id} in sequence ${sequenceId}`));
+      }
+      if (pattern !== undefined) {
+        if (entrance !== undefined || exit !== undefined)
+          throw new Error(
+            "Use pattern or entrance/exit, not both. Make a second call for the exit.",
+          );
+        const overrides = { ...rest, stagger };
+        return motionPatternCommands(sequence, ids, pattern, overrides, styleOf(project));
+      }
+      const extra = Object.entries(rest).find(([, v]) => v !== undefined);
+      if (extra) throw new Error(`${extra[0]} needs a pattern. Set pattern or drop it.`);
+      if (itemId === undefined) throw new Error("itemIds needs a pattern. Use itemId.");
       const choice = { entrance, exit, stagger };
       return motionPresetCommands(sequence, itemId, choice, styleOf(project));
     },

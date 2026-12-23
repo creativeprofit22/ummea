@@ -1,0 +1,26 @@
+{
+  "build": [
+    "scaleXPermille:0=800 scaleXPermille:1=816 scaleXPermille:2=831 scaleXPermille:4=859 scaleXPermille:7=898 scaleXPermille:8=910 scaleXPermille:10=932 scaleXPermille:12=952 scaleXPermille:13=961 scaleXPermille:14=969 scaleXPermille:16=983 scaleXPermille:17=989 scaleXPermille:19=997 scaleXPermille:20=999 scaleXPermille:21=1000 scaleYPermille:0=800 scaleYPermille:1=816 scaleYPermille:2=831 scaleYPermille:4=859 scaleYPermille:7=898 scaleYPermille:8=910 scaleYPermille:10=932 scaleYPermille:12=952 scaleYPermille:13=961 scaleYPermille:14=969 scaleYPermille:16=983 scaleYPermille:17=989 scaleYPermille:19=997 scaleYPermille:20=999 scaleYPermille:21=1000 opacityPermille:0=0 opacityPermille:1=78 opacityPermille:2=153 opacityPermille:3=225 opacityPermille:4=295 opacityPermille:5=362 opacityPermille:6=426 opacityPermille:7=488 opacityPermille:8=548 opacityPermille:9=605 opacityPermille:10=659 opacityPermille:11=710 opacityPermille:12=758 opacityPermille:13=803 opacityPermille:14=844 opacityPermille:15=881 opacityPermille:16=914 opacityPermille:17=943 opacityPermille:18=967 opacityPermille:19=984 opacityPermille:20=996 opacityPermille:21=1000"
+  ],
+  "drawBuild": [
+    "drawStaggerPermille 300",
+    "drawPermille:0=0 drawPermille:1=1 drawPermille:2=4 drawPermille:3=9 drawPermille:4=16 drawPermille:5=24 drawPermille:6=36 drawPermille:7=49 drawPermille:8=64 drawPermille:9=82 drawPermille:10=101 drawPermille:11=123 drawPermille:12=147 drawPermille:13=174 drawPermille:14=202 drawPermille:15=232 drawPermille:16=264 drawPermille:17=297 drawPermille:18=332 drawPermille:19=368 drawPermille:20=405 drawPermille:25=595 drawPermille:26=632 drawPermille:27=668 drawPermille:28=703 drawPermille:29=736 drawPermille:30=768 drawPermille:31=798 drawPermille:32=826 drawPermille:33=853 drawPermille:34=877 drawPermille:35=899 drawPermille:36=918 drawPermille:37=936 drawPermille:38=951 drawPermille:39=964 drawPermille:40=976 drawPermille:41=984 drawPermille:42=991 drawPermille:43=996 drawPermille:44=999 drawPermille:45=1000"
+  ],
+  "snap": [
+    "scaleXPermille:0=1500 scaleXPermille:1=1411 scaleXPermille:2=1330 scaleXPermille:3=1256 scaleXPermille:4=1189 scaleXPermille:5=1129 scaleXPermille:6=1078 scaleXPermille:7=1038 scaleXPermille:8=1010 scaleXPermille:9=1000 scaleYPermille:0=1500 scaleYPermille:1=1411 scaleYPermille:2=1330 scaleYPermille:3=1256 scaleYPermille:4=1189 scaleYPermille:5=1129 scaleYPermille:6=1078 scaleYPermille:7=1038 scaleYPermille:8=1010 scaleYPermille:9=1000 rotationMilliDegrees:0=180000 rotationMilliDegrees:1=148040 rotationMilliDegrees:2=118852 rotationMilliDegrees:3=92097 rotationMilliDegrees:4=67863 rotationMilliDegrees:5=46400 rotationMilliDegrees:6=28110 rotationMilliDegrees:7=13590 rotationMilliDegrees:8=3744 rotationMilliDegrees:9=0"
+  ],
+  "settle": [
+    "scaleXPermille:0=1270 scaleXPermille:1=1249 scaleXPermille:3=1209 scaleXPermille:4=1190 scaleXPermille:5=1172 scaleXPermille:7=1138 scaleXPermille:8=1122 scaleXPermille:10=1092 scaleXPermille:11=1078 scaleXPermille:12=1065 scaleXPermille:13=1053 scaleXPermille:14=1042 scaleXPermille:15=1032 scaleXPermille:16=1023 scaleXPermille:17=1015 scaleXPermille:18=1009 scaleXPermille:19=1004 scaleXPermille:20=1001 scaleXPermille:21=1000 scaleYPermille:0=1270 scaleYPermille:1=1249 scaleYPermille:3=1209 scaleYPermille:4=1190 scaleYPermille:5=1172 scaleYPermille:7=1138 scaleYPermille:8=1122 scaleYPermille:10=1092 scaleYPermille:11=1078 scaleYPermille:12=1065 scaleYPermille:13=1053 scaleYPermille:14=1042 scaleYPermille:15=1032 scaleYPermille:16=1023 scaleYPermille:17=1015 scaleYPermille:18=1009 scaleYPermille:19=1004 scaleYPermille:20=1001 scaleYPermille:21=1000"
+  ],
+  "drift": [
+    "positionXPermille:0=0 positionXPermille:71=3 positionYPermille:0=0 positionYPermille:71=3 scaleXPermille:0=1000 scaleXPermille:71=1060 scaleYPermille:0=1000 scaleYPermille:71=1060"
+  ],
+  "wipe": [
+    "mask {\"type\":\"ellipse\",\"centre\":[500,500],\"rx\":159,\"ry\":159}",
+    "motionBlur false",
+    "maskScalePermille:0=0 maskScalePermille:1=14 maskScalePermille:2=56 maskScalePermille:3=129 maskScalePermille:4=232 maskScalePermille:5=359 maskScalePermille:7=641 maskScalePermille:8=768 maskScalePermille:9=871 maskScalePermille:10=944 maskScalePermille:11=986 maskScalePermille:12=1000"
+  ],
+  "morph": [
+    "morphPermille:0=0 morphPermille:1=199 morphPermille:2=378 morphPermille:3=541 morphPermille:4=685 morphPermille:5=808 morphPermille:6=907 morphPermille:7=974 morphPermille:8=1000"
+  ]
+}
