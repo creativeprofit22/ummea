@@ -283,7 +283,10 @@ describe("looks", () => {
       brutalist: "189167ca8fd737f2",
     };
     for (const [name, hash] of Object.entries(pinned)) {
-      const json = JSON.stringify(lookPreset(name));
+      // Groups added since the pins must be at their default, so the pins stay.
+      const { grain, ...style } = lookPreset(name);
+      expect(grain).toEqual(DEFAULT_STYLE_PRESET.grain);
+      const json = JSON.stringify(style);
       expect({ name, hash: createHash("sha256").update(json).digest("hex").slice(0, 16) }).toEqual({
         name,
         hash,

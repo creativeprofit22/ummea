@@ -70,6 +70,7 @@ export {
   RenderPlanError,
   audioStretchJob,
   compileRenderPlan,
+  planSize,
   renderSize,
 } from "./render-plan";
 export type { FrameRange } from "./render-plan";
@@ -80,6 +81,7 @@ export { isSilentLoudnorm, loudnessPath, parseLoudnorm } from "./render-audio";
 export type {
   DensityStyle,
   Grade,
+  GrainStyle,
   MotionBlur,
   MotionFeel,
   ReadonlyStylePreset,
@@ -96,6 +98,8 @@ export {
   resolveStylePreset,
   stylePresetSchema,
 } from "./style-preset";
+export type { GrainPlate } from "./grain";
+export { grainPlate, grainPlateSize } from "./grain";
 export { sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP, easingSpec } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";

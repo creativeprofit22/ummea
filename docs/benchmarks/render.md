@@ -2286,3 +2286,35 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 2 runs re-done because the machine was busy.
 ```
+
+## FX-7: film grain (2026-12-23)
+
+`bench run .gg/bench/render-grain.json`: the 60 s 1080x1920 timeline with and without `--grain`
+(amount 0.25 over the whole 60 s). Output as printed:
+
+```
+**No clear answer: grain is between 22% higher and 6.8% lower on renderMs than plain (not sure).**
+
+🟢 = grain better · ⚪ = about even · 🔴 = grain worse · ❔ = not sure. "67% less" means grain needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | grain | vs plain |
+|---|---|---|
+| All items (tested) | 40 s | ❔ not sure (−22 to 6.8%) |
+| draft | 23 s | ⚪ about even (plain 23 s) |
+| export | 57 s | 🔴 **21% higher** (plain 47 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | plain | grain |
+|---|---|---|
+| Wall time | 36 s | 40 s |
+| CPU time | 153 s | 164 s |
+| Peak memory | 1,862 MB | 1,896 MB |
+
+Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```

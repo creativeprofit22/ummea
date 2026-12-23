@@ -5,7 +5,8 @@
 // word-timed karaoke cues (two lifted keywords) over frames 600-900; --aspect 9:16 makes the source and
 // sequence 1920x1080 and exports at that aspect, cropped around the centre; --loudness prints the
 // output's integrated loudness and true peak; --lottie adds the test Lottie, looping in a full-width
-// square over the whole 60 s; --tint colourises both video items. Prints BENCH renderMs=.
+// square over the whole 60 s; --tint colourises both video items; --grain adds film grain at 0.25.
+// Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -35,11 +36,12 @@ if (quality !== "draft" && quality !== "export") throw new Error("--quality draf
 const motionBlur = process.argv.includes("--blur")
   ? motionBlurFrom(DEFAULT_STYLE_PRESET.motion)
   : NO_MOTION_BLUR;
-const style = process.argv.includes("--grade")
-  ? resolveStylePreset({
-      colour: { grade: { exposure: 0.3, contrast: 0.15, saturation: 0.1, temperature: 0.2 } },
-    })
-  : DEFAULT_STYLE_PRESET;
+const style = resolveStylePreset({
+  ...(process.argv.includes("--grade")
+    ? { colour: { grade: { exposure: 0.3, contrast: 0.15, saturation: 0.1, temperature: 0.2 } } }
+    : {}),
+  ...(process.argv.includes("--grain") ? { grain: { amount: 0.25 } } : {}),
+});
 const captions = process.argv.includes("--captions");
 const lottie = process.argv.includes("--lottie");
 const tint = process.argv.includes("--tint") ? "#ff7a1a" : null;

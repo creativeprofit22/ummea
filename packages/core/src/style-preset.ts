@@ -197,6 +197,16 @@ const textureStyleSchema = z
 
 const densitySchema = z.object({ elementsPerShot: z.int().positive().max(100) }).strict();
 
+// Moving film grain over the whole frame (grain.ts); amount 0 is off.
+const grainSchema = z
+  .object({
+    amount: share,
+    // Grain cell as a share of the frame's short side.
+    sizePermille: z.number().positive().max(1_000),
+    seed: z.int(),
+  })
+  .strict();
+
 export const stylePresetSchema = z
   .object({
     pacing: pacingSchema,
@@ -212,6 +222,7 @@ export const stylePresetSchema = z
     shape: shapeStyleSchema,
     texture: textureStyleSchema,
     density: densitySchema,
+    grain: grainSchema,
   })
   .strict();
 
@@ -224,6 +235,7 @@ export type MotionFeel = StylePreset["motionFeel"];
 export type ShapeStyle = StylePreset["shape"];
 export type TextureStyle = StylePreset["texture"];
 export type DensityStyle = StylePreset["density"];
+export type GrainStyle = StylePreset["grain"];
 type Nested = "type" | "colour" | "layout";
 export type StylePresetOverrides = {
   [K in Exclude<keyof StylePreset, Nested>]?: Partial<StylePreset[K]>;
@@ -341,6 +353,7 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
   }),
   texture: Object.freeze({ kind: "none", scalePermille: 4, angleDeg: 0, colors: ["ink", "bg"] }),
   density: Object.freeze({ elementsPerShot: 3 }),
+  grain: Object.freeze({ amount: 0, sizePermille: 1.5, seed: 1 }),
 });
 
 // Drops undefined entries so "not set" keeps the base value instead of failing the parse.
@@ -395,6 +408,7 @@ function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset
     shape: { ...base.shape, ...defined(overrides.shape) },
     texture: { ...base.texture, ...defined(overrides.texture) },
     density: { ...base.density, ...defined(overrides.density) },
+    grain: { ...base.grain, ...defined(overrides.grain) },
   });
 }
 

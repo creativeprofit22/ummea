@@ -12,6 +12,7 @@ import {
   type MediaInfo,
 } from "./media";
 import type { OverlayItem } from "./draw";
+import { grainCrop } from "./grain";
 import { DEFAULT_STYLE_PRESET, type Palette } from "./style-preset";
 import { compileAudio, type Duck, type LoudnessResult, type LoudnessTarget } from "./render-audio";
 import { seconds } from "./render-format";
@@ -26,7 +27,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 34;
+export const RENDER_RECIPE_VERSION = 35;
 
 export type RenderQuality = "draft" | "export";
 
@@ -94,6 +95,8 @@ type CompileOptions = {
   loudness?: LoudnessTarget;
   // A non-neutral grade as a .cube file; graphics true also grades graphics and captions.
   grade?: { lutPath: string; graphics: boolean } | null;
+  // The grain plate (grain.ts) as a raw yuv420p file; null or unset renders without grain.
+  grain?: GrainInput | null;
   // Colours for item tints given as palette names.
   palette?: Readonly<Palette>;
   // Prepared stretch output by item id: a WAV of the job's played length, read from 0.
@@ -102,6 +105,8 @@ type CompileOptions = {
   // Render only these sequence frames; audio is still mixed whole so loudness matches the full draft.
   range?: FrameRange | null;
 };
+
+type GrainInput = { platePath: string; width: number; height: number; seed: number };
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
@@ -115,6 +120,16 @@ export function renderSize(
   if (quality === "export" || short <= DRAFT_SHORT_SIDE) return { width, height };
   const scale = DRAFT_SHORT_SIDE / short;
   return { width: even(width * scale), height: even(height * scale) };
+}
+
+// The frame size a render of this sequence comes out at.
+export function planSize(
+  sequence: { width: number; height: number },
+  frame: DeliveryFrame | null,
+  quality: RenderQuality,
+): { width: number; height: number } {
+  const base = frame ? ASPECT_PRESETS[frame.aspect] : sequence;
+  return renderSize(base.width, base.height, quality);
 }
 
 // The rawvideo stdin input the graphics are drawn into: one band per layer, stacked top to bottom
@@ -321,9 +336,39 @@ type VideoOptions = {
   range: FrameRange | null;
   rangeIn: string;
   pix: string;
+  grain: GrainInput | null;
+  rate: { numerator: number; denominator: number };
 };
 
-// Adds the graphics layers (when anything is drawn) and the final colour/trim chain.
+// Film grain over the finished picture: the looped plate is cropped at a new offset each frame and
+// overlaid on luma, strongest in the midtones. Both sides are stamped by frame number so they pair
+// up exactly, and it runs before the range trim so a range gets the full render's grain.
+function grainChains(last: string, index: number, o: VideoOptions, grain: GrainInput) {
+  const stamp = `settb=${o.rate.denominator}/${o.rate.numerator},setpts=N`;
+  const tags = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+  const repack = o.pix === "yuv420p" ? "" : `,format=${o.pix}`;
+  return {
+    input: [
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "yuv420p",
+      "-s",
+      `${grain.width}x${grain.height}`,
+      "-r",
+      o.rateText,
+      "-i",
+      grain.platePath,
+    ],
+    chains: [
+      `[${last}]${colorFilter("yuv420p")},${stamp}[gbase]`,
+      `[${index}:v:0]loop=loop=-1:size=1,${stamp},${grainCrop(o.W, o.H, grain.seed)},${tags}[gplate]`,
+    ],
+    tail: `[gbase][gplate]blend=c0_mode=overlay:shortest=1${repack}`,
+  };
+}
+
+// Adds the graphics layers (when anything is drawn) and the final colour, grain and trim chain.
 function buildVideo(
   collected: ReturnType<typeof collectItems>,
   o: VideoOptions,
@@ -350,10 +395,14 @@ function buildVideo(
   const trim = o.range
     ? `,trim=start_frame=${o.range.inFrame}:end_frame=${o.range.outFrame},setpts=PTS-STARTPTS`
     : "";
-  return {
-    graphics,
-    videoFilter: [...chains, `[${last}]${colorFilter(o.pix)}${trim}[vout]`].join(";"),
-  };
+  let tail = `[${last}]${colorFilter(o.pix)}`;
+  if (o.grain) {
+    const g = grainChains(last, inputs.length, o, o.grain);
+    inputs.push(g.input);
+    chains = [...chains, ...g.chains];
+    tail = g.tail;
+  }
+  return { graphics, videoFilter: [...chains, `${tail}${trim}[vout]`].join(";") };
 }
 
 export function compileRenderPlan(options: CompileOptions): RenderPlan {
@@ -370,8 +419,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const range = options.range ?? null;
   checkRange(range, durationFrames);
   const frame = options.frame ?? null;
-  const base = frame ? ASPECT_PRESETS[frame.aspect] : sequence;
-  const { width: W, height: H } = renderSize(base.width, base.height, quality);
+  const { width: W, height: H } = planSize(sequence, frame, quality);
 
   const lut = options.grade?.lutPath ?? null;
   const palette = options.palette ?? DEFAULT_STYLE_PRESET.colour.palette;
@@ -388,6 +436,8 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     range,
     rangeIn: range ? seconds(us(range.inFrame)) : "",
     pix: encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder),
+    grain: options.grain ?? null,
+    rate,
   });
 
   const audioOptions = { base: inputs.length, json: false, loudness, dur };

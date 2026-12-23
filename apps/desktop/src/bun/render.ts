@@ -9,6 +9,7 @@ import {
   itemAssetId,
   motionBlurFrom,
   NO_MOTION_BLUR,
+  planSize,
   projectStyle,
   RenderPlanError,
   type Encoder,
@@ -30,6 +31,7 @@ import {
 } from "./ffmpeg";
 import { registerFonts } from "./render-fonts";
 import { gradeLut } from "./render-grade";
+import { grainFile } from "./render-grain";
 import { graphicsFrames, stackedFrames } from "./render-graphics";
 import { type Calibration, measure } from "./render-measure";
 import { ms, type RenderOptions, STALL_MS } from "./render-shared";
@@ -217,6 +219,16 @@ export async function render(
       tools = choice.tools;
     }
     const media = await probeAll(project, sequenceId, tools.ffprobe, options);
+    const sequence = project.sequences.find((s) => s.id === sequenceId);
+    // An unknown sequence is left for compileRenderPlan to report.
+    const grain =
+      sequence &&
+      grainFile(
+        style.grain,
+        planSize(sequence, options.frame ?? null, quality),
+        options.cacheDir,
+        log,
+      );
     const planWith = (enc: Encoder, stretched?: ReadonlyMap<string, string>) =>
       compileRenderPlan({
         project,
@@ -227,6 +239,7 @@ export async function render(
         outPath: options.outPath,
         loudness: style.mix,
         grade,
+        grain: grain ?? null,
         palette: style.colour.palette,
         ...(stretched ? { stretched } : {}),
         ...(options.frame ? { frame: options.frame } : {}),

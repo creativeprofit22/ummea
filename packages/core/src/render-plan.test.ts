@@ -1347,3 +1347,45 @@ describe("track order", () => {
     );
   });
 });
+
+describe("film grain", () => {
+  const grain = { platePath: "plate.yuv", width: 2_176, height: 1_336, seed: 1 };
+  const compile = (options: Partial<Parameters<typeof compileRenderPlan>[0]> = {}) =>
+    compileRenderPlan({
+      project: project([
+        { id: id(20), kind: "video", items: [clip(30, 0, 60)] },
+        { id: id(23), kind: "graphics", items: [graphic] },
+      ]),
+      sequenceId: SEQ,
+      media,
+      quality: "export",
+      encoder: "libx264",
+      outPath: "out.mp4",
+      ...options,
+    });
+
+  test("no grain leaves the graph unchanged", () => {
+    const plain = compile();
+    const off = compile({ grain: null });
+    expect(off.videoFilter).toBe(plain.videoFilter);
+    expect(off.inputs).toEqual(plain.inputs);
+    expect(off.videoFilter).not.toContain("blend=");
+  });
+
+  test("grain adds the looped plate after the graphics, before the range trim", () => {
+    const plain = compile();
+    const plan = compile({ grain, range: { inFrame: 10, outFrame: 20 } });
+    expect(plan.inputs).toHaveLength(plain.inputs.length + 1);
+    expect(plan.inputs.at(-1)).toContain("plate.yuv");
+    expect(plan.videoFilter).toContain(`[${plan.inputs.length - 1}:v:0]loop=loop=-1:size=1`);
+    expect(plan.videoFilter).toContain("crop=1080:1920:x='mod(n*97+");
+    expect(plan.videoFilter).toMatch(
+      /\[gbase\]\[gplate\]blend=c0_mode=overlay:shortest=1,trim=start_frame=10:end_frame=20,setpts=PTS-STARTPTS\[vout\]/,
+    );
+  });
+
+  test("an nv12 encoder blends in yuv420p and repacks", () => {
+    const plan = compile({ grain, encoder: "h264_mf" });
+    expect(plan.videoFilter).toContain("blend=c0_mode=overlay:shortest=1,format=nv12[vout]");
+  });
+});

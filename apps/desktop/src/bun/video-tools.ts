@@ -88,7 +88,7 @@ const CRAFT_DOCS = {
   captions: { text: captionsDoc, presets: ["caption", "captionLook"] },
   "motion-and-graphics": {
     text: motionDoc,
-    presets: ["motion", "motionFeel", "shape", "texture", "density"],
+    presets: ["motion", "motionFeel", "shape", "texture", "density", "grain"],
   },
 } as const satisfies Record<
   string,

@@ -649,3 +649,95 @@ describe("per-item motion blur", () => {
     expect(widths.optIn!.wipe).toBeLessThanOrEqual(2);
   });
 });
+
+describe("film grain", () => {
+  const style = resolveStylePreset({ grain: { amount: 0.6 } });
+  let root: string;
+  let bands: string;
+  const run = async (name: string, s = style, span?: { inFrame: number; outFrame: number }) => {
+    const p = project([clipTrack(10)]);
+    const outPath = join(root, name);
+    await render(
+      { ...p, assets: p.assets.map((a) => (a.id === CLIP ? { ...a, path: bands } : a)) },
+      SEQ,
+      {
+        quality: "draft",
+        outPath,
+        toolsDir,
+        log,
+        style: s,
+        cacheDir: join(root, "cache"),
+        ...(span ? { range: span } : {}),
+      },
+    );
+    // Luma planes only, one per frame.
+    const luma = await decodeRaw(
+      ["-v", "error", "-i", outPath, "-vf", "extractplanes=y", "-f", "rawvideo"].concat([
+        "-pix_fmt",
+        "gray",
+        "-",
+      ]),
+    );
+    return Array.from({ length: luma.length / (160 * 90) }, (_, n) =>
+      luma.subarray(n * 160 * 90, (n + 1) * 160 * 90),
+    );
+  };
+  const apart = (a: Uint8Array, b: Uint8Array) =>
+    a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
+  // Mean of the middle of each of the three flat bands.
+  const means = (frame: Uint8Array) =>
+    [0, 1, 2].map((band) => {
+      let sum = 0;
+      for (let y = 0; y < 90; y++)
+        for (let x = 0; x < 40; x++) sum += frame[y * 160 + band * 53 + 7 + x]!;
+      return sum / (90 * 40);
+    });
+  let plain: Uint8Array[];
+  let first: Uint8Array[];
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "ummea-grain-"));
+    bands = join(root, "bands.mp4");
+    // Dark, mid and light grey, side by side.
+    const graph =
+      "color=c=0x303030:s=160x90:r=30:d=1,drawbox=x=53:w=54:h=90:color=0x808080:t=fill," +
+      "drawbox=x=107:w=53:h=90:color=0xd0d0d0:t=fill";
+    await runFfmpeg(
+      tools.ffmpeg,
+      ["-f", "lavfi", "-i", graph, "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p"].concat([
+        "-y",
+        bands,
+      ]),
+      { label: "fixture bands" },
+    );
+    plain = await run("plain.mp4", DEFAULT_STYLE_PRESET);
+    first = await run("grain-1.mp4");
+  }, 60_000);
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  test("two renders decode identically and the plate is reused", async () => {
+    const second = await run("grain-2.mp4");
+    expect(second).toHaveLength(10);
+    expect(second.map((f) => Buffer.from(f).toString("base64"))).toEqual(
+      first.map((f) => Buffer.from(f).toString("base64")),
+    );
+    expect(lines.some((l) => /^grain plate [0-9a-f]{16} reused$/.test(l))).toBe(true);
+  }, 60_000);
+
+  test("grain moves every frame and keeps each tone's brightness", () => {
+    expect(apart(plain[0]!, plain[1]!)).toBeLessThan(0.5);
+    for (let n = 1; n < first.length; n++)
+      expect(apart(first[n]!, first[n - 1]!)).toBeGreaterThan(4);
+    const want = means(plain[0]!);
+    means(first[0]!).forEach((got, band) =>
+      expect(Math.abs(got - want[band]!)).toBeLessThanOrEqual(1.5),
+    );
+  });
+
+  test("a range render gets the same grain as the full render", async () => {
+    const part = await run("range.mp4", style, { inFrame: 4, outFrame: 7 });
+    expect(part).toHaveLength(3);
+    expect(apart(part[0]!, first[4]!)).toBeLessThan(apart(part[0]!, first[3]!) / 3);
+    expect(apart(part[0]!, first[4]!)).toBeLessThan(apart(part[0]!, first[5]!) / 3);
+  }, 60_000);
+});

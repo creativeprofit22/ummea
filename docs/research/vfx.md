@@ -20,7 +20,8 @@ stills. AI video is excluded. Checked at 02d595c; licences read 2026-12-23.
   (`reference-replication.md`). Light ice or paint on black uses screen; dark paint on white uses
   multiply. A solid chunk over a bright shot needs a real cutout, and ummea has no background
   removal yet.
-- **Grain does not exist yet** as a whole-frame, moving effect; only still noise fills do.
+- **Grain is built** (FX-7): the style setting `grain`, a seeded plate drawn in code and shifted
+  every frame by FFmpeg (`packages/core/src/grain.ts`). Off by default.
 - **Liquid was not in this trial.** LOOK-22 layered a Pixabay splash with screen.
 - kie.ai cost: LOOK-23 paid $0.025 per draft and $0.043 to $0.049 per final. kie.ai's terms for
   output ownership were not read.
