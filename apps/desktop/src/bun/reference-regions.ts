@@ -69,6 +69,98 @@ export const root = (parent: Int32Array, i: number) => {
 // Squares of 0 to n summed; 0 for n = -1.
 const squares = (n: number) => (n * (n + 1) * (2 * n + 1)) / 6;
 
+function absorb(g: Region, r: Region) {
+  g.area += r.area;
+  g.edge += r.edge;
+  g.sx += r.sx;
+  g.sy += r.sy;
+  g.sxx += r.sxx;
+  g.syy += r.syy;
+  g.sxy += r.sxy;
+  g.x0 = Math.min(g.x0, r.x0);
+  g.y0 = Math.min(g.y0, r.y0);
+  g.x1 = Math.max(g.x1, r.x1);
+  g.y1 = Math.max(g.y1, r.y1);
+  g.roots.push(...r.roots);
+}
+
+const alike = (a: number, b: number) => Math.abs(a - b) <= Math.max(2, 0.35 * Math.max(a, b));
+
+const sameSize = (a: Region, b: Region) =>
+  alike(a.x1 - a.x0, b.x1 - b.x0) && alike(a.y1 - a.y0, b.y1 - b.y0);
+
+// Pairs of same-size dots within reach, and each dot's distance to its nearest such neighbour.
+function dotPairs(dots: Region[], reach: number) {
+  const order = dots
+    .map((_, i) => i)
+    .sort((i, j) => dots[i]!.x0 + dots[i]!.x1 - dots[j]!.x0 - dots[j]!.x1);
+  const pairs: [number, number, number][] = [];
+  const near = new Float64Array(dots.length).fill(Infinity);
+  for (let m = 0; m < order.length; m++) {
+    const i = order[m]!;
+    const a = dots[i]!;
+    for (let n = m + 1; n < order.length; n++) {
+      const j = order[n]!;
+      const b = dots[j]!;
+      const dx = (b.x0 + b.x1 - a.x0 - a.x1) / 2;
+      if (dx > reach) break;
+      const dy = (b.y0 + b.y1 - a.y0 - a.y1) / 2;
+      if (Math.abs(dy) > reach || !sameSize(a, b)) continue;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > reach) continue;
+      pairs.push([i, j, d]);
+      near[i] = Math.min(near[i]!, d);
+      near[j] = Math.min(near[j]!, d);
+    }
+  }
+  return { pairs, near };
+}
+
+// Joins dots whose spacing is even; returns the joined sets in the order of their first dot.
+function dotClusters(dots: Region[], pitch: number): Region[][] {
+  // Only dots within reach in x and y are compared; a link is never longer than 1.75 pitches.
+  const { pairs, near } = dotPairs(dots, 1.75 * pitch);
+  const parent = Int32Array.from(dots, (_, i) => i);
+  for (const [i, j, d] of pairs) {
+    const lo = Math.min(near[i]!, near[j]!);
+    const hi = Math.max(near[i]!, near[j]!);
+    // 1.75 takes in the other axis of an uneven grid.
+    if (hi <= pitch && hi <= 1.25 * lo && d <= 1.75 * lo) parent[root(parent, j)] = root(parent, i);
+  }
+  const clusters = new Map<number, Region[]>();
+  dots.forEach((d, i) => {
+    const k = root(parent, i);
+    const c = clusters.get(k);
+    if (c) c.push(d);
+    else clusters.set(k, [d]);
+  });
+  return [...clusters.values()];
+}
+
+// The lower colour index wins a tie.
+function commonestColour(dots: Region[]): number {
+  const uses = (colour: number) => dots.filter((d) => d.colour === colour).length;
+  return dots
+    .map((d) => d.colour)
+    .reduce((a, b) => (uses(b) > uses(a) || (uses(b) === uses(a) && b < a) ? b : a));
+}
+
+function mergeDots(dots: Region[]): Region {
+  const grid = { ...dots[0]!, roots: [...dots[0]!.roots], count: dots.length };
+  for (const d of dots.slice(1)) absorb(grid, d);
+  grid.colour = commonestColour(dots);
+  return grid;
+}
+
+// Takes evenly spaced small dots out of the list, one group per grid. `side` is the frame's long side.
+function dotGrids(list: Region[], side: number): { grids: Region[]; rest: Region[] } {
+  const limit = DOT_SIDE * side;
+  const dots = list.filter((r) => r.x1 - r.x0 <= limit && r.y1 - r.y0 <= limit).slice(0, DOT_LIMIT);
+  const clusters = dotClusters(dots, DOT_PITCH * side).filter((c) => c.length >= DOT_MIN);
+  const taken = new Set(clusters.flat());
+  return { grids: clusters.map(mergeDots), rest: list.filter((r) => !taken.has(r)) };
+}
+
 // Owns the run buffers of one frame; `runs` is read by the shape readings after find().
 export function createRegionFinder(options: {
   width: number;
@@ -194,88 +286,6 @@ export function createRegionFinder(options: {
     );
   }
 
-  function absorb(g: Region, r: Region) {
-    g.area += r.area;
-    g.edge += r.edge;
-    g.sx += r.sx;
-    g.sy += r.sy;
-    g.sxx += r.sxx;
-    g.syy += r.syy;
-    g.sxy += r.sxy;
-    g.x0 = Math.min(g.x0, r.x0);
-    g.y0 = Math.min(g.y0, r.y0);
-    g.x1 = Math.max(g.x1, r.x1);
-    g.y1 = Math.max(g.y1, r.y1);
-    g.roots.push(...r.roots);
-  }
-
-  // Takes evenly spaced small same-colour dots out of the list, one group per grid.
-  function dotGrids(list: Region[]): { grids: Region[]; rest: Region[] } {
-    const limit = DOT_SIDE * side;
-    const pitch = DOT_PITCH * side;
-    const dots = list
-      .filter((r) => r.x1 - r.x0 <= limit && r.y1 - r.y0 <= limit)
-      .slice(0, DOT_LIMIT);
-    const grids: Region[] = [];
-    const taken = new Set<Region>();
-    if (dots.length >= DOT_MIN) {
-      const alike = (a: number, b: number) => Math.abs(a - b) <= Math.max(2, 0.35 * Math.max(a, b));
-      const same = (a: Region, b: Region) =>
-        alike(a.x1 - a.x0, b.x1 - b.x0) && alike(a.y1 - a.y0, b.y1 - b.y0);
-      // Only dots within reach in x and y are compared; a link is never longer than 1.75 pitches.
-      const reach = 1.75 * pitch;
-      const order = dots
-        .map((_, i) => i)
-        .sort((i, j) => dots[i]!.x0 + dots[i]!.x1 - dots[j]!.x0 - dots[j]!.x1);
-      const pairs: [number, number, number][] = [];
-      const near = new Float64Array(dots.length).fill(Infinity);
-      for (let m = 0; m < order.length; m++) {
-        const i = order[m]!;
-        const a = dots[i]!;
-        for (let n = m + 1; n < order.length; n++) {
-          const j = order[n]!;
-          const b = dots[j]!;
-          const dx = (b.x0 + b.x1 - a.x0 - a.x1) / 2;
-          if (dx > reach) break;
-          const dy = (b.y0 + b.y1 - a.y0 - a.y1) / 2;
-          if (dy > reach || dy < -reach || !same(a, b)) continue;
-          const d = Math.sqrt(dx * dx + dy * dy);
-          if (d > reach) continue;
-          pairs.push([i, j, d]);
-          if (d < near[i]!) near[i] = d;
-          if (d < near[j]!) near[j] = d;
-        }
-      }
-      const parent = Int32Array.from(dots, (_, i) => i);
-      for (const [i, j, d] of pairs) {
-        const lo = Math.min(near[i]!, near[j]!);
-        const hi = Math.max(near[i]!, near[j]!);
-        // 1.75 takes in the other axis of an uneven grid.
-        if (hi <= pitch && hi <= 1.25 * lo && d <= 1.75 * lo)
-          parent[root(parent, j)] = root(parent, i);
-      }
-      const clusters = new Map<number, Region[]>();
-      dots.forEach((d, i) => {
-        const k = root(parent, i);
-        const c = clusters.get(k);
-        if (c) c.push(d);
-        else clusters.set(k, [d]);
-      });
-      for (const c of clusters.values()) {
-        if (c.length < DOT_MIN) continue;
-        const grid = { ...c[0]!, roots: [...c[0]!.roots], count: c.length };
-        for (const d of c.slice(1)) absorb(grid, d);
-        const uses = (colour: number) => c.filter((d) => d.colour === colour).length;
-        grid.colour = c
-          .map((d) => d.colour)
-          .reduce((a, b) => (uses(b) > uses(a) || (uses(b) === uses(a) && b < a) ? b : a));
-        for (const d of c) taken.add(d);
-        grids.push(grid);
-      }
-    }
-    return { grids, rest: list.filter((r) => !taken.has(r)) };
-  }
-
   // Same-colour regions within the gap become one group; kept in the order of their largest region.
   function groups(list: Region[]): Region[] {
     const parent = Int32Array.from(list, (_, i) => i);
@@ -309,7 +319,7 @@ export function createRegionFinder(options: {
     const count = labelRuns(rgb);
     const ground = groundColour();
     const found = collectRegions(count).filter((g) => isElementRegion(g, ground));
-    const { grids, rest } = dotGrids(found);
+    const { grids, rest } = dotGrids(found, side);
     // Stable sort, so raster order breaks area ties.
     const capped = rest.sort((a, b) => b.area - a.area).slice(0, MAX_REGIONS);
     const list = [...groups(capped), ...grids.filter((g) => g.area >= minArea)];
