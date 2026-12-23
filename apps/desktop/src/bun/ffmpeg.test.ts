@@ -458,3 +458,53 @@ test.if(process.platform === "win32")("inputs past the command line limit still 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test.each(["onSpawn", "onProgress", "onStderr"] as const)(
+  "a throwing %s fails the run and leaves no FFmpeg behind",
+  async (name) => {
+    let pid = 0;
+    const boom = () => {
+      throw new Error("callback broke");
+    };
+    const options = {
+      label: name,
+      logLevel: "info" as const,
+      onSpawn: (spawned: number) => {
+        pid = spawned;
+        if (name === "onSpawn") boom();
+      },
+      ...(name === "onSpawn" ? {} : { [name]: boom }),
+    };
+    const args = ["-re", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30", "-t", "60"];
+    const error = await runFfmpeg(tools.ffmpeg, [...args, "-f", "null", "-"], options).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(FfmpegError);
+    expect((error as Error).message).toBe(`ffmpeg ${name} callback failed: callback broke`);
+    expect(() => process.kill(pid, 0)).toThrow();
+  },
+);
+
+test.if(process.platform === "win32")(
+  "a short graph moves to a script when the inputs have filled the command line",
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "ummea-full-"));
+    try {
+      // Sibling folders, so shortening to the common folder still leaves long paths.
+      const images = ["a", "b"].map((letter) => {
+        const folder = join(root, letter.repeat(100));
+        mkdirSync(folder);
+        writeFileSync(join(folder, "i.ppm"), `P6 2 2 255 ${"a".repeat(12)}`);
+        return join(folder, "i.ppm");
+      });
+      const inputs = Array.from({ length: 230 }, (_, i) => ["-i", images[i % 2]!]).flat();
+      const graph = `[0:v]null${" ".repeat(FILTER_SCRIPT_CHARS - 1_000)}[v]`;
+      const out = join(root, "o.ppm");
+      const args = [...inputs, "-filter_complex", graph, "-map", "[v]", "-frames:v", "1"];
+      await runFfmpeg(tools.ffmpeg, [...args, "-y", out], { label: "full argv" });
+      expect(existsSync(out)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

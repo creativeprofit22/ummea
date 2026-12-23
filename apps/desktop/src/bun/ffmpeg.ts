@@ -189,7 +189,20 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   }
   const kill = () => proc.kill();
   signal?.addEventListener("abort", kill, { once: true });
-  options.onSpawn?.(proc.pid);
+  // A throwing caller callback must end the run like any other failure, never orphan FFmpeg.
+  let callbackError: Error | undefined;
+  const guard = <T>(callback: (value: T) => void) => {
+    return (value: T) => {
+      if (callbackError) return;
+      try {
+        callback(value);
+      } catch (error) {
+        callbackError = error instanceof Error ? error : new Error(String(error));
+        kill();
+      }
+    };
+  };
+  if (options.onSpawn) guard(options.onSpawn)(proc.pid);
   // An abort raised inside onSpawn may fire before the listener could react.
   if (signal?.aborted) kill();
   let stalled = false;
@@ -205,22 +218,23 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   armStall();
   let pending = "";
   let stdout = "";
+  const progress = onProgress && guard(onProgress);
   const out = collect(
     proc.stdout,
-    onProgress
+    progress
       ? (text) => {
           const parsed = parseProgress(pending + text);
           pending = parsed.rest;
           for (const event of parsed.events) {
             armStall();
-            onProgress(event);
+            progress(event);
           }
         }
       : (text) => (stdout += text),
   );
   const fed = input ? feed(proc.stdin as import("bun").FileSink, input) : null;
   const [stderr, , code, inputError] = await Promise.all([
-    collect(proc.stderr, options.onStderr, true),
+    collect(proc.stderr, options.onStderr && guard(options.onStderr), true),
     out,
     proc.exited,
     fed,
@@ -234,6 +248,11 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   if (signal?.aborted) {
     log?.(`${tag} cancelled after ${elapsed(started)} ms`);
     throw new FfmpegError("cancelled", `${tag} cancelled`, stderr);
+  }
+  if (callbackError) {
+    const reason = `callback failed: ${callbackError.message}`;
+    log?.(`${tag} failed in ${elapsed(started)} ms: ${reason}`);
+    throw new FfmpegError("failed", `${tag} ${reason}`, stderr, "input");
   }
   if (inputError) {
     log?.(`${tag} failed in ${elapsed(started)} ms: input failed: ${inputError.message}`);
@@ -294,9 +313,12 @@ export async function runFfmpeg(exe: string, args: string[], options: RunOptions
   const argv = ffmpegArgs(args, options.logLevel ?? "error");
   const graphs = argv.flatMap((arg, i) => (arg === "-filter_complex" ? [i] : []));
   const chars = graphs.reduce((n, i) => n + argv[i + 1]!.length, 0);
+  // Short graphs still move out when everything else has filled the Windows command line.
+  const full =
+    process.platform === "win32" && commandLength([exe, ...argv]) > WINDOWS_COMMAND_CHARS;
   const scripts: string[] = [];
   try {
-    for (const at of chars > FILTER_SCRIPT_CHARS ? graphs : []) {
+    for (const at of full || chars > FILTER_SCRIPT_CHARS ? graphs : []) {
       const script = join(os.tmpdir(), `ummea-graph-${crypto.randomUUID()}.txt`);
       scripts.push(script);
       writeFileSync(script, argv[at + 1]!);
