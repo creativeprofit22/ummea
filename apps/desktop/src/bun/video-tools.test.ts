@@ -1460,8 +1460,9 @@ describe("video tools", () => {
     // for FX-2's particle layers (40,161 measured), to 42,500 for FX-3's texture fills (42,139
     // measured), to 43,000 for STOCK-1's asset source (42,539 measured), to 43,500 for STOCK-2's
     // search_stock and fetch_stock (43,184 measured), to 44,500 for GEN-2's generate_image and kie
-    // asset source (44,001 measured), to 45,500 for STYLE-1's motion patterns (45,193 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(45_500);
+    // asset source (44,001 measured), to 45,500 for STYLE-1's motion patterns (45,193 measured), to 46,000 for FX-6's item tint (45,615
+    // measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(46_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

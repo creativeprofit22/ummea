@@ -1024,3 +1024,37 @@ describe("blend across a transition", () => {
     applyCommands(fixed.project, fixed.inverse, { replay: true });
   });
 });
+
+describe("item tint", () => {
+  const tint = (item: string, value: string): Command => ({
+    type: "setProperty",
+    target: "item",
+    id: item,
+    key: "tint",
+    value,
+  });
+  const image = id(61);
+  const withImage = () =>
+    applyCommand(project(), {
+      type: "addItem",
+      sequenceId: SEQ,
+      trackId: V2,
+      index: 0,
+      item: { id: image, kind: "image", range: range(0, 30), assetId: LOGO, transform },
+    }).project;
+
+  test("sets on video and image items and undoes to no tint", () => {
+    const start = withImage();
+    const set = applyCommands(start, [tint(CLIP, "#ff000080"), tint(image, "accent")]);
+    const [first] = set.project.sequences[0]!.tracks[0]!.items;
+    expect(first).toMatchObject({ tint: "#ff000080" });
+    expect(set.project.sequences[0]!.tracks[1]!.items[0]).toMatchObject({ tint: "accent" });
+    expect(applyCommands(set.project, set.inverse).project).toEqual(start);
+  });
+
+  test("rejects audio items and bad colours", () => {
+    expect(() => applyCommand(project(), tint(SONG, "#ff0000"))).toThrow(CommandError);
+    for (const bad of ["red", "#fff", "#ff00000"])
+      expect(() => applyCommand(project(), tint(CLIP, bad))).toThrow(CommandError);
+  });
+});

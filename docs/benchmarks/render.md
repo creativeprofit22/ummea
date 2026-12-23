@@ -2254,3 +2254,35 @@ Stopped after 10 of 10 runs.
 | referenceMs, reference-elements      | 5.4 s  | 5.33 s |
 | referenceMs, reference (no elements) | 2.71 s | 2.7 s  |
 | Peak memory, reference-elements      | 375 MB | 375 MB |
+
+## FX-6: item tint (2026-12-23)
+
+`bench run .gg/bench/render-tint.json`: the 60 s 1080x1920 timeline with and without `--tint` (both
+video items tinted for the whole 60 s, so the worst case). Output as printed:
+
+```
+**No clear answer: tinted is between 17% higher and 1.7% lower on renderMs than plain (not sure).**
+
+🟢 = tinted better · ⚪ = about even · 🔴 = tinted worse · ❔ = not sure. "67% less" means tinted needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | tinted | vs plain |
+|---|---|---|
+| All items (tested) | 38 s | ❔ not sure (−17 to 1.7%) |
+| draft | 24 s | ⚪ about even (plain 22 s) |
+| export | 52 s | ⚪ about even (plain 46 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | plain | tinted |
+|---|---|---|
+| Wall time | 35 s | 38 s |
+| CPU time | 150 s | 169 s |
+| Peak memory | 1,868 MB | 1,895 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_STYLE_PRESET } from "./style-preset";
 import type { MediaInfo } from "./media";
 import { collectItems } from "./render-collect";
 import { bandLabel, type FrameRange } from "./render-walk";
@@ -105,6 +106,7 @@ const collect = (
     us: (f: number) => Math.round((f * 1_000_000) / 30),
     dur: "3.000000",
     lut: null,
+    palette: DEFAULT_STYLE_PRESET.colour.palette,
   };
   return collectItems(sequence, project, info, ctx, new Map(), frames);
 };

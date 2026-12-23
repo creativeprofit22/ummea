@@ -5,7 +5,7 @@
 // word-timed karaoke cues (two lifted keywords) over frames 600-900; --aspect 9:16 makes the source and
 // sequence 1920x1080 and exports at that aspect, cropped around the centre; --loudness prints the
 // output's integrated loudness and true peak; --lottie adds the test Lottie, looping in a full-width
-// square over the whole 60 s. Prints BENCH renderMs=.
+// square over the whole 60 s; --tint colourises both video items. Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -42,6 +42,7 @@ const style = process.argv.includes("--grade")
   : DEFAULT_STYLE_PRESET;
 const captions = process.argv.includes("--captions");
 const lottie = process.argv.includes("--lottie");
+const tint = process.argv.includes("--tint") ? "#ff7a1a" : null;
 const aspect = process.argv.includes("--aspect")
   ? (process.argv[process.argv.indexOf("--aspect") + 1] as Aspect)
   : null;
@@ -155,6 +156,7 @@ const unkeyed: Project = {
             sourceIn: t(half * HALF),
             transform,
             gainMilliDecibels: 0,
+            ...(tint ? { tint } : {}),
           })),
         },
         { id: id(21), kind: "audio", items: [audio(31, id(2))] },
@@ -302,7 +304,7 @@ await fixtures(tools.ffmpeg);
 if (quality === "export")
   await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
 const aspectTag = aspect ? `-${aspect.replace(":", "x")}` : "";
-const tags = `${captions ? "-captions" : ""}${lottie ? "-lottie" : ""}${aspectTag}`;
+const tags = `${captions ? "-captions" : ""}${lottie ? "-lottie" : ""}${tint ? "-tint" : ""}${aspectTag}`;
 const outPath = join(dir, `out-${quality}${tags}.mp4`);
 const result = await render(project, id(10), {
   quality,

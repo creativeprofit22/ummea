@@ -38,6 +38,14 @@ Defaults, not rules. The user's choice wins.
 - Generate first when that clearly fits better, such as a shot no stock source would have.
 - Don't settle for a placeholder or skip the moment because one place had nothing; try the next.
 
+## Filmed elements
+
+- Smoke, fire and liquid come from a stock clip shot on black. View it first: the colour is baked in, and a clip listed as "fire" can be a blue energy ring.
+- Blend: `screen` by default; `add` only for sparks and glows on dark shots; never `normal` (the clip's black box covers the frame); `multiply` only for dark paint or ink on white.
+- `tint` recolours that item alone, keeping its brightness: black stays black, white becomes the tint, alpha sets the strength. The result is one hue and dark tints look dim, so leave a good flame untinted.
+- On mid-tone frames `screen` mixes the colour underneath back in, so a tint looks muted (orange smoke over blue turns dusty pink). Tints read truest over dark.
+- **Bright frames** wash the element out, and on white it vanishes under `screen` or `add`, tinted or not. Put it over a dark area, darken what is behind it, or pick another source.
+
 ## Approved shots
 
 - Say what can change at assembly (crop, reframe, retime, a cut to black) versus what needs a re-render, and show the user before touching an approved shot.

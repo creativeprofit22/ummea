@@ -1,8 +1,10 @@
 // Video and image items as FFmpeg overlay chains, including keyed (animated) transforms.
+import { captionColour } from "./caption-style";
 import { driftMoves, IDENTITY_TRANSFORM, keyframeExpression, keyframeRuns } from "./keyframes";
 import { shiftDrift, type Drift } from "./timeline-items";
 import { between, filterPath, frameRanges, permille, quote, seconds } from "./render-format";
 import type { RenderQuality } from "./render-plan";
+import type { Palette } from "./style-preset";
 import type {
   ImageItem,
   Keyframe,
@@ -251,6 +253,8 @@ export type VideoContext = {
   last: string;
   // Grade LUT file applied to every branch, or null for no grade.
   lut: string | null;
+  // Resolves palette names in item tints.
+  palette: Readonly<Palette>;
   // Unset or "pad" letterboxes each layer; "crop" fills the frame, keeping `focus` in view, but
   // only for full-frame layers (drift included): a scaled, moved, rotated or keyed-to-move layer is
   // letterboxed whole.
@@ -324,6 +328,24 @@ function keyedOpacityFilters(
 
 export const lut3d = (path: string) => `lut3d=file=${filterPath(path)}:interp=tetrahedral`;
 
+// Rec. 709 luma weights: a tint keeps each pixel's brightness.
+const LUMA = [0.2126, 0.7152, 0.0722] as const;
+
+// Colourise: black stays black (screen still drops it), white becomes the tint; alpha untouched.
+function tintFilters(item: VideoItem | ImageItem, palette: Readonly<Palette>): string[] {
+  if (!item.tint) return [];
+  const hex = captionColour(item.tint, palette).slice(1);
+  const byte = (at: number) => parseInt(hex.slice(at * 2, at * 2 + 2), 16) / 255;
+  const strength = hex.length === 8 ? byte(3) : 1;
+  const terms = ["r", "g", "b"].flatMap((out, o) =>
+    ["r", "g", "b"].map((from, i) => {
+      const keep = o === i ? 1 - strength : 0;
+      return `${out}${from}=${(keep + strength * byte(o) * LUMA[i]!).toFixed(6)}`;
+    }),
+  );
+  return [`colorchannelmixer=${terms.join(":")}`];
+}
+
 function branchFilters(
   branch: KeyedBranch,
   tail: readonly string[],
@@ -331,6 +353,7 @@ function branchFilters(
   startUs: number,
   fit: VideoContext["fit"],
   fade: readonly string[],
+  tint: readonly string[],
 ): string[] {
   const { W, H, rateText } = ctx;
   const [w, h] = branch.size ?? [W, H];
@@ -345,6 +368,7 @@ function branchFilters(
     ...fitFilters(W, H, fit, ctx.focus),
     ...(branch.zoom ? [branch.zoom] : []),
     "format=rgba",
+    ...tint,
     ...(ctx.lut ? [lut3d(ctx.lut)] : []),
     `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black@0`,
     ...tail,
@@ -496,6 +520,7 @@ export function videoItemChains(
   const keying = keyingOf(item);
   const branches = itemBranches(item, keying, length, ctx);
   const tail = tailFilters(t, keying);
+  const tint = tintFilters(item, ctx.palette);
   const fade = fadeFilters(t, keying, length, us);
   const fit = layerFit(t, keying.keyedMoves, ctx.fit);
   const at = (f: number) => halfFrame(us, start + f);
@@ -505,7 +530,7 @@ export function videoItemChains(
     branches,
     index,
     base,
-    (branch) => branchFilters(branch, tail, ctx, startUs, fit, fade),
+    (branch) => branchFilters(branch, tail, ctx, startUs, fit, fade, tint),
     (branch) => branchWindow(branch.frames, length, at),
   );
   const inputs = branches.map(() => ctx.input);

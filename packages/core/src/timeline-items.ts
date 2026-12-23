@@ -161,6 +161,8 @@ const itemBase = { id: z.uuid(), range: frameRangeSchema };
 // How a visual item mixes with the layers below; absent = normal (plain overlay).
 const BLEND_MODES = ["normal", "screen", "add", "multiply"] as const;
 const blendField = z.enum(BLEND_MODES).optional();
+// Colourises the item's own pixels: luma kept, hue from the colour; alpha is the strength.
+const tintField = colorSchema.optional();
 
 const videoItemSchema = z
   .object({
@@ -173,6 +175,7 @@ const videoItemSchema = z
     keyframes: keyframesField,
     drift: driftField,
     blend: blendField,
+    tint: tintField,
     // Built-in FFmpeg denoise on the item's sound (talking-head voice).
     voiceCleanup: z.boolean().optional(),
   })
@@ -207,6 +210,7 @@ const imageItemSchema = z
     keyframes: keyframesField,
     drift: driftField,
     blend: blendField,
+    tint: tintField,
   })
   .strict();
 

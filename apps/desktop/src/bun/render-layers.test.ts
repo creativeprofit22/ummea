@@ -69,10 +69,13 @@ const rect = (n: number, a: number, b: number, color: string): Track["items"][nu
   ],
 });
 
-async function pixel(path: string, at: number, x: number, y: number): Promise<number[]> {
+const pixel = (path: string, at: number, x: number, y: number) =>
+  rgb(path, at, `crop=1:1:${x}:${y},`);
+
+async function rgb(path: string, at: number, crop = ""): Promise<number[]> {
   const args = ["-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1"].concat([
     "-vf",
-    `crop=1:1:${x}:${y},format=rgb24`,
+    `${crop}format=rgb24`,
     "-f",
     "rawvideo",
     "-",
@@ -156,6 +159,7 @@ describe("blend and alpha", () => {
   async function over(
     fx: string,
     layer: Partial<Extract<Track["items"][number], { kind: "video" }>>,
+    quality: "draft" | "export" = "draft",
   ) {
     const p = project([
       {
@@ -185,8 +189,8 @@ describe("blend and alpha", () => {
       { id: FX, name: "fx", path: fx, media: "video" },
     );
     expect(projectSchema.safeParse(p).success).toBe(true);
-    const out = join(fxDir, `out-${Bun.hash(fx + JSON.stringify(layer))}.mp4`);
-    await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+    const out = join(fxDir, `out-${Bun.hash(fx + quality + JSON.stringify(layer))}.mp4`);
+    await render(p, SEQ, { quality, outPath: out, toolsDir, log });
     return out;
   }
   const near = (got: number[], want: number[], within: number) =>
@@ -197,6 +201,34 @@ describe("blend and alpha", () => {
     const [box, black] = await Promise.all([pixel(out, 0.5, 80, 45), pixel(out, 0.5, 10, 10)]);
     for (const v of box) expect(v).toBeGreaterThanOrEqual(250);
     near(black, [128, 128, 128], 3);
+  }, 30_000);
+
+  for (const quality of ["draft", "export"] as const)
+    test(`tint recolours a screened element and nothing around it (${quality})`, async () => {
+      const [plain, tinted] = await Promise.all([
+        over(boxClip, { blend: "screen" }, quality),
+        over(boxClip, { blend: "screen", tint: "#ff0000" }, quality),
+      ]);
+      near(await pixel(tinted, 0.5, 80, 45), [255, 128, 128], 6);
+      // The box is x 60-99, y 35-54. Skip the 16 px encoder blocks it touches: they share noise.
+      const [before, after] = await Promise.all([rgb(plain, 0.5), rgb(tinted, 0.5)]);
+      let worst = 0;
+      for (let i = 0; i < before.length; i++) {
+        const x = Math.floor(i / 3) % 160;
+        const y = Math.floor(i / 3 / 160);
+        if (x >= 48 && x < 112 && y >= 32 && y < 64) continue;
+        worst = Math.max(worst, Math.abs(before[i]! - after[i]!));
+      }
+      expect(before).toHaveLength(160 * 90 * 3);
+      expect(worst).toBeLessThanOrEqual(2);
+    }, 30_000);
+
+  test("tint recolours only the opaque part of an alpha clip", async () => {
+    const out = await over(join(fxDir, "alpha.mov"), { tint: "#0000ff" });
+    const [clear, solid] = await Promise.all([pixel(out, 0.5, 20, 45), pixel(out, 0.5, 140, 45)]);
+    near(clear, [128, 128, 128], 3);
+    // Red's brightness (0.2126) in blue.
+    near(solid, [0, 0, 54], 8);
   }, 30_000);
 
   for (const name of ["alpha.mov", "alpha.webm"])

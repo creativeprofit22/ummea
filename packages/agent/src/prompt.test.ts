@@ -69,6 +69,11 @@ describe("video agent prompt", () => {
     expect(VIDEO_AGENT_PROMPT).toContain("setProperty blend");
   });
 
+  it("names the tint property and where filmed-element advice lives", () => {
+    expect(section("Work order")).toContain("setProperty tint");
+    expect(section("Craft")).toMatch(/shot-design \([^)]*filmed smoke, fire, liquid\)/);
+  });
+
   it("names the export tool when finishing", () => {
     expect(section("Finishing")).toContain("export_video");
   });

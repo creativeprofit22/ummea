@@ -65,6 +65,7 @@ mid, bright yellow and white frames. Differences are out of 255.
 - **Tinting:** grey smoke takes on the colour under it, and no item setting can recolour it. A
   multiply layer on top darkens the whole frame (65 average change). Rendering the tint over black
   first and then screening that file works on dark frames, but barely shows on bright ones.
+  Since FX-6, video and image items have a `tint` that recolours only the item.
 - **Colour is baked in:** clip 212968, listed as "fire" in LOOK-22, is a blue, purple and orange
   energy ring. View a clip before using it.
 

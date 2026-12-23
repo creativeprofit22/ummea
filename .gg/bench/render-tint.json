@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "plain", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality {item}"] },
+    { "name": "tinted", "command": "bash", "args": ["-c", "bun scripts/render-bench.ts --quality {item} --tint"] }
+  ],
+  "items": ["draft", "export"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

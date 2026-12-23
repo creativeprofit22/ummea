@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { videoItemChains, type VideoContext } from "./render-video";
+import { DEFAULT_STYLE_PRESET } from "./style-preset";
+import {
+  transitionChains,
+  videoItemChains,
+  type ChainMember,
+  type VideoContext,
+} from "./render-video";
 import type { ImageItem, Transform, VideoItem } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -28,6 +34,7 @@ const ctx: VideoContext = {
   rateText: "30",
   quality: "export",
   lut: null,
+  palette: DEFAULT_STYLE_PRESET.colour.palette,
   us: (f) => Math.round((f * 1_000_000) / 30),
   input: ["-i", "clip.mp4"],
   last: "base",
@@ -336,5 +343,54 @@ describe("videoItemChains, blend", () => {
     expect(built.chains[1]).toContain("crop=");
     expect(built.chains[1]).toContain("perspective=");
     expect(built.chains[2]).toStartWith("[bk2][v2]overlay=x=-2:y=-2:");
+  });
+});
+
+describe("videoItemChains, tint", () => {
+  const RED =
+    "colorchannelmixer=rr=0.212600:rg=0.715200:rb=0.072200:gr=0.000000:gg=0.000000:gb=0.000000:br=0.000000:bg=0.000000:bb=0.000000";
+  const draw = (tint: string, extra: Partial<VideoContext> = {}) =>
+    videoItemChains(video({ tint }), 1, { ...ctx, ...extra }).chains[0]!;
+
+  test("colourises the item's pixels before the grade", () => {
+    const chain = draw("#ff0000", { lut: "grade.cube" });
+    expect(chain).toContain(`,format=rgba,${RED},lut3d=`);
+    expect(draw("#ff0000ff", { lut: "grade.cube" })).toBe(chain);
+  });
+
+  test("alpha is the strength", () => {
+    expect(draw("#ff000080")).toContain(
+      "colorchannelmixer=rr=0.604756:rg=0.359002:rb=0.036242:gr=0.000000:gg=0.498039:gb=0.000000:br=0.000000:bg=0.000000:bb=0.498039",
+    );
+  });
+
+  test("a palette name resolves through the palette", () => {
+    const palette = { ...ctx.palette, accent: "#ff0000" };
+    expect(draw("accent", { palette })).toBe(draw("#ff0000", { palette }));
+  });
+
+  test("no tint adds nothing", () => {
+    expect(videoItemChains(video(), 1, ctx).chains[0]).not.toContain("colorchannelmixer");
+  });
+
+  test("joined items keep their own tint", () => {
+    const member = (n: number, tint: string, into: ChainMember["into"]): ChainMember => ({
+      item: video({ id: id(n), tint }),
+      path: "clip.mp4",
+      sourceInUs: 0,
+      head: into ? 5 : 0,
+      tail: into ? 0 : 5,
+      into,
+    });
+    const fade = { id: id(9), fromItemId: id(1), toItemId: id(3), kind: "fade" as const };
+    const { chains } = transitionChains(
+      [member(1, "#ff0000", null), member(3, "#00ff00", { ...fade, durationFrames: 10 })],
+      1,
+      ctx,
+    );
+    const drawn = chains.filter((c) => c.includes("colorchannelmixer"));
+    expect(drawn).toHaveLength(2);
+    expect(drawn[0]).toContain(RED);
+    expect(drawn[1]).toContain("gr=0.212600:gg=0.715200:gb=0.072200");
   });
 });

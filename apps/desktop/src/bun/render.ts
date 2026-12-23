@@ -227,6 +227,7 @@ export async function render(
         outPath: options.outPath,
         loudness: style.mix,
         grade,
+        palette: style.colour.palette,
         ...(stretched ? { stretched } : {}),
         ...(options.frame ? { frame: options.frame } : {}),
         ...(options.range ? { range: options.range } : {}),

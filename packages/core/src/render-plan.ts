@@ -12,7 +12,7 @@ import {
   type MediaInfo,
 } from "./media";
 import type { OverlayItem } from "./draw";
-import { DEFAULT_STYLE_PRESET } from "./style-preset";
+import { DEFAULT_STYLE_PRESET, type Palette } from "./style-preset";
 import { compileAudio, type Duck, type LoudnessResult, type LoudnessTarget } from "./render-audio";
 import { seconds } from "./render-format";
 import { lut3d, type Fit, type Focus } from "./render-video";
@@ -26,7 +26,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 33;
+export const RENDER_RECIPE_VERSION = 34;
 
 export type RenderQuality = "draft" | "export";
 
@@ -94,6 +94,8 @@ type CompileOptions = {
   loudness?: LoudnessTarget;
   // A non-neutral grade as a .cube file; graphics true also grades graphics and captions.
   grade?: { lutPath: string; graphics: boolean } | null;
+  // Colours for item tints given as palette names.
+  palette?: Readonly<Palette>;
   // Prepared stretch output by item id: a WAV of the job's played length, read from 0.
   stretched?: ReadonlyMap<string, string>;
   frame?: DeliveryFrame | null;
@@ -372,7 +374,8 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
   const { width: W, height: H } = renderSize(base.width, base.height, quality);
 
   const lut = options.grade?.lutPath ?? null;
-  const ctx = { W, H, rateText, quality, us, dur, lut, ...frameFit(frame) };
+  const palette = options.palette ?? DEFAULT_STYLE_PRESET.colour.palette;
+  const ctx = { W, H, rateText, quality, us, dur, lut, palette, ...frameFit(frame) };
   const stretched = options.stretched ?? new Map<string, string>();
   const collected = collectItems(sequence, project, media, ctx, stretched, range);
   const { inputs, audioSources } = collected;
