@@ -311,3 +311,99 @@ describe("start of a gentle motion", () => {
     expect(text("linear")).toContain("starts moving 8 frames early");
   });
 });
+
+describe("what differs in a matched pair", () => {
+  const box: Box = [400, 400, 600, 600];
+  const motion = (channel: Motion["channel"], over: Partial<Motion> = {}): Motion => {
+    const ends = {
+      position: { from: [100, 500], to: [400, 500] },
+      size: { from: [100, 100], to: [300, 300] },
+      rotation: { from: 0, to: 90 },
+      opacity: { from: 0, to: 1 },
+    } as const;
+    return { channel, fromS: 0, toS: 1, easing: "linear", ...ends[channel], ...over } as Motion;
+  };
+  const shape = (motions: Motion[], over: Partial<Element> = {}): ShotElements[] => [
+    {
+      shot: 0,
+      startS: 0,
+      endS: 2,
+      elements: [
+        {
+          colour: "#fa485a",
+          box,
+          centroid: [500, 500],
+          area: 400,
+          atS: 0,
+          fromS: 0,
+          toS: 2,
+          keys: [{ t: 0, box }],
+          motions,
+          ...over,
+        },
+      ],
+    },
+  ];
+  const why = (reference: ShotElements[], draft: ShotElements[]) =>
+    diffElements(reference, draft, options).text.split("% shape at 50,50%: ")[1] ?? "";
+
+  test("each motion ours lacks is named, in the reference's order", () => {
+    const all = [
+      motion("position"),
+      // Too little growth to read as a line drawing on, which would hide the rotation.
+      motion("size", { from: [200, 200], to: [250, 250] }),
+      motion("rotation"),
+      motion("opacity"),
+    ];
+    expect(why(shape(all), shape([]))).toBe(
+      "moves in the reference, ours holds its place; scales in the reference, ours keeps its size; " +
+        "rotates in the reference, ours doesn't; fades in the reference, ours doesn't",
+    );
+  });
+
+  test("a line drawing on is not called rotating", () => {
+    const drawn = [motion("size", { from: [50, 50], to: [300, 300] }), motion("rotation")];
+    expect(why(shape(drawn), shape([]))).toBe("scales in the reference, ours keeps its size");
+  });
+
+  test("only the first motion that starts off time is noted, after appearing on time", () => {
+    const at = (fromS: number) =>
+      shape([motion("position", { fromS, toS: 1.5 }), motion("size", { fromS, toS: 1.5 })]);
+    expect(why(at(0.2), at(0.6))).toBe("starts moving 12 frames late");
+  });
+
+  test("a different travel or scale is given in percent of the frame", () => {
+    const reference = shape([motion("position"), motion("size")]);
+    const draft = shape([
+      motion("position", { to: [200, 500] }),
+      motion("size", { to: [500, 500] }),
+    ]);
+    expect(why(reference, draft)).toBe(
+      "travels 30% of the frame in the reference, ours 10%; " +
+        "scales by 28% of the frame in the reference, ours 57%",
+    );
+  });
+
+  test("only the first differing easing is noted, and rotation's never is", () => {
+    const all = (easing: Motion["easing"]) =>
+      shape((["rotation", "position", "size"] as const).map((c) => motion(c, { easing })));
+    expect(why(all("linear"), all("bounce"))).toBe("easing: reference linear, ours bounce");
+    const spin = (easing: Motion["easing"]) => shape([motion("rotation", { easing })]);
+    expect(why(spin("linear"), spin("bounce"))).toBe("");
+  });
+
+  test("a shape that swells mid-track gets no easing or travel note", () => {
+    const small = (to: [number, number], easing: Motion["easing"]) =>
+      shape([motion("position", { to, easing }), motion("size", { from: [20, 20], to: [30, 30] })]);
+    expect(why(small([400, 500], "linear"), small([200, 500], "bounce"))).toBe("");
+  });
+
+  test("a dot grid is compared by appear time only, and another grid just differs", () => {
+    const grid = (count: number, fromS = 0) =>
+      shape([motion("position")], { count, fromS, keys: [{ t: fromS, box }] });
+    const text = (draft: ShotElements[]) => diffElements(grid(20), draft, options).text;
+    expect(text(grid(20))).toBe("");
+    expect(text(grid(20, 0.4))).toEndWith("grid of 20 dots at 50,50%: appears 12 frames late");
+    expect(text(grid(40))).toEndWith(": differs, check frames");
+  });
+});

@@ -202,60 +202,107 @@ const LOST = /^(rotates|moves) in the reference|^travels |^easing: reference (ov
 const lostMotion = (r: Element, d: Element, options: Options) =>
   differences(r, d, options, true).filter((note) => LOST.test(note));
 
-// What differs between a matched pair, worst kind first.
-function differences(
-  r: Element,
-  d: Element,
-  { fps, rate, window }: Options,
-  lostOnly = false,
-): string[] {
-  const out: string[] = [];
-  const grid = isGrid(r);
-  if (grid && !sameGrid(r, d)) return ["differs, check frames"];
-  // A motion the range cuts into reads differently on the draft side, so only whole ones are compared.
-  const whole = (m: Motion) =>
-    (window.startS === 0 || m.fromS > window.startS) && m.toS <= window.endS;
-  const motions = grid ? [] : (r.motions ?? []).filter(whole);
-  const ours = (m: Motion) => d.motions?.find((x) => x.channel === m.channel);
-  for (const m of motions)
-    if (!ours(m) && change(m) >= WORTH[m.channel] && !(m.channel === "rotation" && grows(r)))
-      out.push(STILL[m.channel]);
+type Window = Options["window"];
+type Pair = { m: Motion; o: Motion };
+
+const ours = (d: Element, m: Motion) => d.motions?.find((x) => x.channel === m.channel);
+
+// A motion the range cuts into reads differently on the draft side, so only whole ones are compared.
+const whole = (m: Motion, { startS, endS }: Window) =>
+  (startS === 0 || m.fromS > startS) && m.toS <= endS;
+
+// Reference motions ours has no sign of.
+function stillNotes(r: Element, d: Element, motions: Motion[]): string[] {
+  const lacks = (m: Motion) =>
+    !ours(d, m) && change(m) >= WORTH[m.channel] && !(m.channel === "rotation" && grows(r));
+  return motions.filter(lacks).map((m) => STILL[m.channel]);
+}
+
+function offsetNote(rs: number, ds: number, what: string, options: Options): string | null {
+  const { fps, rate, window } = options;
   // A start cut off by the range says nothing about timing.
   const cut = (t: number) => window.startS > 0 && t <= window.startS + 1 / rate;
-  const offset = (rs: number, ds: number, what: string) => {
-    if (cut(rs) || cut(ds) || Math.abs(ds - rs) < (LATE_SAMPLES - 0.5) / rate) return false;
-    const frames = Math.round(Math.abs(ds - rs) * fps);
-    out.push(`${what} ${frames} frames ${ds > rs ? "late" : "early"}`);
-    return true;
-  };
-  const shared = motions.flatMap((m) => {
-    const o = ours(m);
+  if (cut(rs) || cut(ds) || Math.abs(ds - rs) < (LATE_SAMPLES - 0.5) / rate) return null;
+  const frames = Math.round(Math.abs(ds - rs) * fps);
+  return `${what} ${frames} frames ${ds > rs ? "late" : "early"}`;
+}
+
+// A late appearance explains late motion, so at most one timing note is given.
+function timingNotes(r: Element, d: Element, pairs: Pair[], options: Options): string[] {
+  const appears = offsetNote(r.fromS, d.fromS, "appears", options);
+  if (appears) return [appears];
+  for (const { m, o } of pairs) {
+    const starts = seen(m, o) && offsetNote(m.fromS, o.fromS, "starts moving", options);
+    if (starts) return [starts];
+  }
+  return [];
+}
+
+// Motions both sides have, big enough in the reference to compare.
+const sharedMotions = (d: Element, motions: Motion[]): Pair[] =>
+  motions.flatMap((m) => {
+    const o = ours(d, m);
     return o && m.channel !== "opacity" && change(m) >= WORTH[m.channel] ? [{ m, o }] : [];
   });
-  if (!offset(r.fromS, d.fromS, "appears"))
-    shared.some(({ m, o }) => seen(m, o) && offset(m.fromS, o.fromS, "starts moving"));
-  const steady = swells(r) || swells(d) ? [] : shared;
-  for (const { m, o } of steady) {
-    if (m.channel === "rotation") continue;
-    const [want, got] = [FAMILY[m.easing], FAMILY[o.easing]];
-    // A small shape keeps only lost overshoot or bounce, so an earlier channel must not end the search.
-    if (lostOnly && ((want !== "overshoot" && want !== "bounce") || reshapes(m))) continue;
-    // Only at the end: a track still arriving differs in proportions at its start.
-    if (cropped(r, d, Math.min(m.toS, o.toS))) continue;
-    if (want !== got && long(m, rate) && long(o, rate) && change(o) >= WORTH[o.channel]) {
-      out.push(`easing: reference ${want}, ours ${got}`);
-      break;
-    }
+
+const bothLong = ({ m, o }: Pair, rate: number) => long(m, rate) && long(o, rate);
+
+function easingDiffers(r: Element, d: Element, pair: Pair, rate: number, lostOnly: boolean) {
+  const { m, o } = pair;
+  if (m.channel === "rotation") return false;
+  const [want, got] = [FAMILY[m.easing], FAMILY[o.easing]];
+  // A small shape keeps only lost overshoot or bounce, so an earlier channel must not end the search.
+  if (lostOnly && ((want !== "overshoot" && want !== "bounce") || reshapes(m))) return false;
+  // Only at the end: a track still arriving differs in proportions at its start.
+  if (cropped(r, d, Math.min(m.toS, o.toS))) return false;
+  return want !== got && bothLong(pair, rate) && change(o) >= WORTH[o.channel];
+}
+
+function easingNotes(
+  r: Element,
+  d: Element,
+  pairs: Pair[],
+  rate: number,
+  lostOnly: boolean,
+): string[] {
+  const found = pairs.find((pair) => easingDiffers(r, d, pair, rate, lostOnly));
+  return found
+    ? [`easing: reference ${FAMILY[found.m.easing]}, ours ${FAMILY[found.o.easing]}`]
+    : [];
+}
+
+// Rotation has no range note.
+const RANGE_VERB: Partial<Record<Motion["channel"], string>> = {
+  position: "travels",
+  size: "scales by",
+};
+
+function rangeNote(pair: Pair, rate: number, lostOnly: boolean): string | null {
+  const verb = RANGE_VERB[pair.m.channel];
+  if (!verb || !bothLong(pair, rate)) return null;
+  const [want, got] = [change(pair.m), change(pair.o)];
+  if (Math.abs(want - got) < RANGE_PERMILLE || (lostOnly && want < got)) return null;
+  if (Math.max(want, got) < RANGE_RATIO * Math.min(want, got)) return null;
+  return `${verb} ${Math.round(want / 10)}% of the frame in the reference, ours ${Math.round(got / 10)}%`;
+}
+
+// What differs between a matched pair, worst kind first.
+function differences(r: Element, d: Element, options: Options, lostOnly = false): string[] {
+  if (isGrid(r)) {
+    if (!sameGrid(r, d)) return ["differs, check frames"];
+    // A grid's box moving says nothing about motion, so only its appear time is compared.
+    return timingNotes(r, d, [], options);
   }
-  for (const { m, o } of steady) {
-    const [want, got] = [change(m), change(o)];
-    if (m.channel === "rotation" || !long(m, rate) || !long(o, rate)) continue;
-    if (Math.abs(want - got) < RANGE_PERMILLE || (lostOnly && want < got)) continue;
-    if (Math.max(want, got) < RANGE_RATIO * Math.min(want, got)) continue;
-    const what = m.channel === "position" ? "travels" : "scales by";
-    out.push(
-      `${what} ${Math.round(want / 10)}% of the frame in the reference, ours ${Math.round(got / 10)}%`,
-    );
+  const { rate, window } = options;
+  const motions = (r.motions ?? []).filter((m) => whole(m, window));
+  const shared = sharedMotions(d, motions);
+  const out = [...stillNotes(r, d, motions), ...timingNotes(r, d, shared, options)];
+  // A shape that swells mid-track has no start-to-end motion to compare.
+  if (swells(r) || swells(d)) return out;
+  out.push(...easingNotes(r, d, shared, rate, lostOnly));
+  for (const pair of shared) {
+    const note = rangeNote(pair, rate, lostOnly);
+    if (note) out.push(note);
   }
   return out;
 }
