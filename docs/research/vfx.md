@@ -62,7 +62,7 @@ mid, bright yellow and white frames. Differences are out of 255.
 - **Bright frames:** the element washes out and loses its colour. Add clips 11% (smoke) and 21% of
   the frame to white at full strength.
 - **White frames:** screen and add make the element vanish completely.
-- **Tinting:** grey smoke takes on the colour under it, and no item setting can recolour it. A
+- **Tinting:** grey smoke takes on the colour under it, and no item setting could recolour it. A
   multiply layer on top darkens the whole frame (65 average change). Rendering the tint over black
   first and then screening that file works on dark frames, but barely shows on bright ones.
   Since FX-6, video and image items have a `tint` that recolours only the item.
@@ -98,7 +98,6 @@ Flat shapes, cubes and lattices stay in code (`project-3d.ts`).
 
 ## Proposed follow-up phases (not built)
 
-1. Tint for video and image items, plus craft-doc advice on choosing and blending filmed elements.
-2. Moving film grain drawn by code.
-3. Trial generated ice and spray paint stills against the LOOK-23 frames, including cutouts.
-4. Blender still and clip rendering, when a video first needs a turning object.
+1. Moving film grain drawn by code.
+2. Trial generated ice and spray paint stills against the LOOK-23 frames, including cutouts.
+3. Blender still and clip rendering, when a video first needs a turning object.
