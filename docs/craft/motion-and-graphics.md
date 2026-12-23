@@ -22,7 +22,7 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 
 - **Keep things moving between beats.** **Default** something moves about half the time (measured 42–55% of frames); `drift` a still item after its entrance and hold the last 20%.
 - **Override when** the shot is for reading, or stillness is the point.
-- **Ease over several frames.** **Default** a pattern move lasts 0.67 s (range 0.27–0.97 s; longer shots use longer moves). The kept studio clips mostly move faster, about 0.4 s (`art-direction`).
+- **Ease over several frames.** **Default** a `build` or `settle` move lasts 0.67 s (`snap` 0.27, `wipe` 0.4, `morph` 0.25, `drawBuild` 1.5, `drift` the whole item); typical moves in the three references ran 0.27–0.97 s, longer in longer shots. The kept studio clips mostly move faster, about 0.4 s (`art-direction`).
 - **Override when** it is a hard cut, a one-frame hit or a stepped, hand-made look (easing `steps(n)`).
 - **Size from measurement.** **Default** take sizes from the reference or the frame (`draft_look`, `compare_reference`); without one, a size change of 0.65–1.33x over a shot.
 - **Override when** the size itself is the joke or the hit.
