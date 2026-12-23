@@ -289,6 +289,31 @@ describe("motion patterns", () => {
     }
   });
 
+  test("an entrance added after a drift moves the drift past it, in one undo", () => {
+    const drifted = apply(project(), "drift", {}, [IDS[0]!]);
+    const entrances = [
+      (p: Project) => preset(p, "pop", "none"),
+      (p: Project) => apply(p, "build", {}, [IDS[0]!]),
+    ];
+    for (const enter of entrances) {
+      const first = apply(enter(project()), "drift", {}, [IDS[0]!]);
+      const later = enter(drifted);
+      const landed = itemOf(first, IDS[0]!).drift!.startFrame;
+      expect(itemOf(later, IDS[0]!).drift!.startFrame).toBe(landed);
+      expect(framesOf(later, landed + 1)).toEqual(framesOf(first, landed + 1));
+    }
+    const done = applyCommands(
+      drifted,
+      motionPresetCommands(
+        drifted.sequences[0]!,
+        IDS[0]!,
+        { entrance: "pop", exit: "none" },
+        DEFAULT_STYLE_PRESET,
+      ),
+    );
+    expect(applyCommands(done.project, done.inverse).project).toEqual(drifted);
+  });
+
   test("one undo removes the whole drift", () => {
     const keyed = preset(project(), "pop", "pop");
     const done = applyCommands(keyed, commands(keyed, "drift"));
@@ -367,6 +392,31 @@ describe("motion patterns", () => {
       },
     ]).project;
     expect(at(apply(old, "drift", {}, [IDS[0]!]), 89).scaleXPermille).toBe(1060);
+  });
+
+  test("drift refuses to stack on an exit built over one saved as keys", () => {
+    const scale = (frame: number, value: number, easing = "linear") => ({
+      property: "scaleXPermille",
+      frame,
+      value,
+      easing,
+    });
+    const saved = (...later: ReturnType<typeof scale>[]) =>
+      applyCommands(project(), [
+        {
+          type: "setProperty",
+          target: "item",
+          id: IDS[0]!,
+          key: "keyframes",
+          value: [scale(0, 1000), scale(71, 1060, "linear "), ...later],
+        } as Command,
+      ]).project;
+    expect(() => apply(saved(scale(80, 1060), scale(89, 500)), "drift", {}, [IDS[0]!])).toThrow(
+      "apply the exit again",
+    );
+    // An exit that was there before the drift starts on the undrifted size, so nothing stacks.
+    const before = apply(saved(scale(80, 1000), scale(89, 500)), "drift", {}, [IDS[0]!]);
+    expect(at(before, 80).scaleXPermille).toBeLessThanOrEqual(1060);
   });
 
   test("a split keeps the drift running across the cut", () => {

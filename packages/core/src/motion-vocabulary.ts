@@ -5,16 +5,17 @@ import { EASING_HELP, parseEasing } from "./motion";
 import type { MotionPresetData } from "./motion-preset-data";
 import { framesFor, presetDataKeyframes, type PixelBox } from "./motion-preset-pose";
 import {
+  driftAfter,
   findPictureItem,
   mergeKeys,
   pictureBox,
   restAt,
+  restStart,
+  type PictureItem,
   wipeCommands,
   withoutHeldEntrance,
-  type PictureItem,
 } from "./motion-presets";
 import type { ReadonlyStylePreset } from "./style-preset";
-import { transformAt } from "./keyframes";
 import type { Sequence, Transform } from "./timeline";
 import type { Drift } from "./timeline-items";
 
@@ -172,32 +173,6 @@ function panOf(itemId: string): { x: number; y: number } {
   return { x: Math.cos(angle) * DRIFT_PAN, y: Math.sin(angle) * DRIFT_PAN };
 }
 
-// The first frame of the longest run with size and place at rest (the later one on a tie): where
-// drift starts, so an entrance's moving frames stay as they are.
-function restStart(item: PictureItem): number {
-  const start = item.range.in.value;
-  const plain = { ...item, drift: undefined };
-  const still = transformAt({ ...plain, keyframes: [] }, 0);
-  const keys = [
-    "positionXPermille",
-    "positionYPermille",
-    "scaleXPermille",
-    "scaleYPermille",
-  ] as const;
-  let best = { from: 0, to: -1 };
-  let from: number | undefined;
-  for (let frame = 0; frame < item.range.out.value - start; frame++) {
-    const now = transformAt(plain, start + frame);
-    if (!keys.every((p) => Math.round(now[p]) === Math.round(still[p]))) {
-      from = undefined;
-      continue;
-    }
-    from ??= frame;
-    if (frame - from >= best.to - best.from) best = { from, to: frame };
-  }
-  return best.from;
-}
-
 // The drift over `box`, zooming about its centre.
 function driftOf(
   item: PictureItem,
@@ -299,6 +274,20 @@ export function motionPatternCommands(
       });
       // Drifts saved as keys (marked by this easing) would otherwise stack under the new one.
       const keys = item.keyframes?.filter((k) => k.easing !== "linear ");
+      // Keys added since (an exit) start on the drifted pose, which would then drift twice.
+      const baked = keys?.find((k) =>
+        item.keyframes!.some(
+          (old) =>
+            old.easing === "linear " &&
+            old.property === k.property &&
+            old.value === k.value &&
+            old.frame < k.frame,
+        ),
+      );
+      if (baked)
+        fail(
+          `Item ${item.id} has keys from frame ${baked.frame} built on an earlier drift, which would apply twice. Remove its position and scale keys from that frame (or undo the exit), run drift, then apply the exit again.`,
+        );
       if (keys && keys.length !== item.keyframes!.length) commands.push(set("keyframes", keys));
       commands.push(set("drift", drift));
       return commands;
@@ -325,7 +314,7 @@ export function motionPatternCommands(
       hidden,
     });
     const merged = mergeKeys(item.keyframes ?? [], keys, [], end, length, hidden ? 0 : start);
-    commands.push(set("keyframes", merged));
+    commands.push(set("keyframes", merged), ...driftAfter(item, merged));
     return commands;
   });
 }

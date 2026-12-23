@@ -294,6 +294,42 @@ function keyRenders(item: PictureItem, k: Keyframe): boolean {
   return item.kind === "graphics" || !isGraphicsOnly(k.property);
 }
 
+// The first frame of the longest run with size and place at rest (the later one on a tie): where
+// drift starts, so an entrance's moving frames stay as they are.
+export function restStart(item: PictureItem): number {
+  const start = item.range.in.value;
+  const plain = { ...item, drift: undefined };
+  const still = transformAt({ ...plain, keyframes: [] }, 0);
+  const keys = [
+    "positionXPermille",
+    "positionYPermille",
+    "scaleXPermille",
+    "scaleYPermille",
+  ] as const;
+  let best = { from: 0, to: -1 };
+  let from: number | undefined;
+  for (let frame = 0; frame < item.range.out.value - start; frame++) {
+    const now = transformAt(plain, start + frame);
+    if (!keys.every((p) => Math.round(now[p]) === Math.round(still[p]))) {
+      from = undefined;
+      continue;
+    }
+    from ??= frame;
+    if (frame - from >= best.to - best.from) best = { from, to: frame };
+  }
+  return best.from;
+}
+
+// An existing drift moves to start after new entrance keys land, never earlier than it did.
+export function driftAfter(item: PictureItem, keyframes: Keyframe[]): Command[] {
+  const { drift } = item;
+  if (!drift) return [];
+  const startFrame = Math.max(drift.startFrame, restStart({ ...item, keyframes }));
+  if (startFrame === drift.startFrame) return [];
+  const value = { ...drift, startFrame, endFrame: Math.max(drift.endFrame, startFrame + 1) };
+  return [{ type: "setProperty", target: "item", id: item.id, key: "drift", value }];
+}
+
 // Commands giving the item an entrance and/or exit (a wipe first sets its mask), one undo step. Unset choices come from the
 // style preset; "none" skips one. Existing keys outside the entrance/exit windows stay, and each
 // preset settles onto the existing animation at its window edge.
@@ -352,5 +388,6 @@ export function motionPresetCommands(
     key: "keyframes",
     value: keys,
   });
+  if (entrance !== "none") commands.push(...driftAfter(item, keys));
   return commands;
 }
