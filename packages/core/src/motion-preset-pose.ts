@@ -12,7 +12,7 @@ import {
 import type { FrameRate } from "./time";
 import { TRANSFORM_PROPERTIES, type Keyframe, type MaskGeometry, type Transform } from "./timeline";
 
-export const REST_POSE: Readonly<Record<PresetProp, number>> = {
+const REST_POSE: Readonly<Record<PresetProp, number>> = {
   x: 0,
   y: 0,
   scale: 1,
@@ -83,7 +83,7 @@ const clampPermille = (value: number) => Math.min(1000, Math.max(0, Math.round(v
 // One preset pose as an ummea transform: the box keeps its own centre as pivot although ummea
 // transforms pivot on the frame centre. Scale and rotation are rounded first and the position
 // is solved from the rounded values, so rounding leaves at most half a permille of drift.
-export function toTransform(
+function toTransform(
   pose: MotionPresetPose,
   o: Pick<MotionPresetOptions, "box" | "frame" | "rest">,
 ): Transform {

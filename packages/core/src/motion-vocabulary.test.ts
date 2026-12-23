@@ -536,4 +536,37 @@ describe("motion patterns", () => {
       `The build move on item ${IDS[0]} needs 1300 keyframes; an item holds 1000. Lower seconds`,
     );
   });
+
+  test("refuses an empty list and a wipe on a non-graphics item", () => {
+    const p = project();
+    expect(() => commands(p, "build", {}, [])).toThrow("Give at least one item id");
+    const captioned = applyCommands(p, [
+      {
+        type: "addTrack",
+        sequenceId: SEQ,
+        index: 3,
+        track: { id: id(50), kind: "caption", items: [] },
+      },
+      {
+        type: "addItem",
+        sequenceId: SEQ,
+        trackId: id(50),
+        index: 0,
+        item: { id: id(51), kind: "caption", range: { in: t(0), out: t(90) }, text: "hi" },
+      },
+    ]).project;
+    expect(() => commands(captioned, "wipe", {}, [id(51)])).toThrow("wipe masks graphics layers");
+  });
+
+  test("a second run sets no stagger or motion blur it already has", () => {
+    for (const [name, key] of [
+      ["drawBuild", "drawStaggerPermille"],
+      ["wipe", "motionBlur"],
+    ] as const) {
+      const keys = (p: Project) =>
+        commands(p, name).map((c) => (c.type === "setProperty" ? c.key : c.type));
+      expect(keys(project())).toContain(key);
+      expect(keys(apply(project(), name, {}, [IDS[0]!]))).not.toContain(key);
+    }
+  });
 });

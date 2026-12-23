@@ -137,6 +137,12 @@ function assertFits(pattern: MotionPatternName, item: PictureItem): void {
     fail(`morph needs a shape layer with morphTo; item ${item.id} has none. Set morphTo first.`);
 }
 
+const REVEAL_TRACKS: Partial<Record<MotionPatternName, "draw" | "mask" | "morph">> = {
+  drawBuild: "draw",
+  wipe: "mask",
+  morph: "morph",
+};
+
 // The start pose of an entrance, as one-segment preset data.
 function entranceData(
   pattern: MotionPatternName,
@@ -151,9 +157,8 @@ function entranceData(
       [seconds, to],
     ] as const;
   const base = { source: d.source, duration: seconds };
-  if (pattern === "drawBuild") return { ...base, tracks: { draw: track(0, 1) } };
-  if (pattern === "wipe") return { ...base, tracks: { mask: track(0, 1) } };
-  if (pattern === "morph") return { ...base, tracks: { morph: track(0, 1) } };
+  const reveal = REVEAL_TRACKS[pattern];
+  if (reveal) return { ...base, tracks: { [reveal]: track(0, 1) } };
   const scale = (o.scalePermille ?? d.scalePermille ?? 1_000) / 1_000;
   const turn = o.turnDegrees ?? d.turnDegrees ?? 0;
   return {
@@ -200,6 +205,221 @@ function driftOf(
   };
 }
 
+function assertTakes(pattern: MotionPatternName, overrides: MotionPatternOverrides): void {
+  for (const [key, takers] of Object.entries(TAKES)) {
+    if (overrides[key as keyof MotionPatternOverrides] !== undefined && !takers.includes(pattern))
+      fail(`${key} applies to ${takers.join(", ")}, not ${pattern}. Drop it.`);
+  }
+}
+
+function easingFor(
+  pattern: MotionPatternName,
+  overrides: MotionPatternOverrides,
+  feel: ReadonlyStylePreset["motionFeel"],
+): string {
+  // A drift is a hold, not an entrance: an overshooting easing would bounce the zoom back.
+  const styled = pattern === "drift" ? undefined : feel.easing;
+  const easing = overrides.easing ?? styled ?? MOTION_PATTERNS[pattern].easing;
+  if (parseEasing(easing) === undefined) fail(`Unknown easing "${easing}". Use ${EASING_HELP}.`);
+  return easing;
+}
+
+function itemsFor(
+  sequence: Sequence,
+  itemIds: readonly string[],
+  pattern: MotionPatternName,
+): PictureItem[] {
+  if (itemIds.length === 0) fail("Give at least one item id.");
+  if (new Set(itemIds).size !== itemIds.length) fail("Item ids repeat; list each item once.");
+  const items = itemIds.map((id) => findPictureItem(sequence, id));
+  for (const item of items) assertFits(pattern, item);
+  return items;
+}
+
+const lengthOf = (item: PictureItem) => item.range.out.value - item.range.in.value;
+
+// The move's length before it is turned into frames; "item" fills the rest of the item.
+function moveLength(
+  pattern: MotionPatternName,
+  overrides: MotionPatternOverrides,
+  feel: ReadonlyStylePreset["motionFeel"],
+): number | "item" {
+  if (overrides.seconds !== undefined) return overrides.seconds;
+  const d: MotionPattern = MOTION_PATTERNS[pattern];
+  if (d.seconds === "item" || feel.moveSeconds === undefined) return d.seconds;
+  // moveSeconds is a build's length; other patterns scale with it, so a snap stays quick.
+  return (d.seconds * feel.moveSeconds) / MOTION_PATTERNS.build.seconds;
+}
+
+type Timing = {
+  readonly chosen: number | "item";
+  // Frames: the move, the wait before the first item, and between item starts.
+  readonly spanOf: number;
+  readonly delay: number;
+  readonly step: number;
+};
+
+function timingOf(
+  rate: Sequence["rate"],
+  items: readonly PictureItem[],
+  pattern: MotionPatternName,
+  overrides: MotionPatternOverrides,
+  feel: ReadonlyStylePreset["motionFeel"],
+): Timing {
+  const d: MotionPattern = MOTION_PATTERNS[pattern];
+  const fps = rate.numerator / rate.denominator;
+  const frames = (seconds: number) => Math.round(seconds * fps);
+  const delay = frames(overrides.delaySeconds ?? 0);
+  const chosen = moveLength(pattern, overrides, feel);
+  // drift filling the item needs room for its two keys.
+  const spanOf = chosen === "item" ? 2 : Math.max(1, framesFor(chosen, rate));
+  const moveSeconds = chosen === "item" ? (lengthOf(items[0]!) - 1) / fps : chosen;
+  const overlap = overrides.overlap ?? feel.overlap ?? d.overlap;
+  const gap = overrides.gapSeconds ?? feel.gapSeconds ?? d.gapSeconds;
+  const wanted = Math.max(0, frames(Math.min(gap, (1 - overlap) * moveSeconds)));
+  return { chosen, spanOf, delay, step: fitStep(items, wanted, spanOf + delay) };
+}
+
+// Shrink the step until the last move still fits its item.
+function fitStep(items: readonly PictureItem[], wanted: number, needed: number): number {
+  const first = items[0]!.range.in.value;
+  return items.reduce((step, item, i) => {
+    if (i === 0) return step;
+    const room = lengthOf(item) - 1 - needed + item.range.in.value - first;
+    return Math.max(0, Math.min(step, Math.floor(room / i)));
+  }, wanted);
+}
+
+type Run = Timing & {
+  readonly pattern: MotionPatternName;
+  readonly overrides: MotionPatternOverrides;
+  readonly style: ReadonlyStylePreset;
+  readonly easing: string;
+  readonly rate: Sequence["rate"];
+  readonly frame: { readonly width: number; readonly height: number };
+  // Timeline frame the first item starts on.
+  readonly first: number;
+};
+
+// One item's move, in frames from the item's start.
+type Move = {
+  readonly item: PictureItem;
+  readonly box: PixelBox;
+  readonly start: number;
+  readonly span: number;
+  readonly end: number;
+};
+
+// Entrances hide until their turn; drift and morph stay visible.
+const hides = (pattern: MotionPatternName) => pattern !== "drift" && pattern !== "morph";
+
+function moveOf(run: Run, original: PictureItem, index: number): Move {
+  const { pattern, chosen, spanOf, frame } = run;
+  const item = hides(pattern) ? withoutHeldEntrance(original) : original;
+  const length = lengthOf(item);
+  // drift starts once the entrance has landed.
+  const landed = pattern === "drift" ? restStart(item) : 0;
+  // How long after its own start the item must wait for its turn.
+  const wait = run.delay + Math.max(0, run.first + index * run.step - item.range.in.value);
+  const start = Math.max(landed, wait);
+  const span = chosen === "item" ? Math.max(spanOf, length - 1 - start) : spanOf;
+  const end = start + span;
+  if (end > length - 1)
+    fail(
+      `The ${pattern} move on item ${item.id} needs ${end + 1} frames; the item has ${length}. Lengthen the item, or lower seconds or delaySeconds.`,
+    );
+  const box = pictureBox(item, frame.width, frame.height, run.style);
+  return { item, box, start, span, end };
+}
+
+function setItem(item: PictureItem, key: string, value: unknown): Command {
+  return { type: "setProperty", target: "item", id: item.id, key, value } as Command;
+}
+
+// The item's keys without any drift saved as keys (marked by this easing), which would otherwise
+// stack under the new one.
+function withoutKeyedDrift(item: PictureItem): PictureItem["keyframes"] {
+  const all = item.keyframes;
+  const keys = all?.filter((k) => k.easing !== "linear ");
+  // Keys added since (an exit) start on the drifted pose, which would then drift twice.
+  const baked = keys?.find((k) =>
+    all!.some(
+      (old) =>
+        old.easing === "linear " &&
+        old.property === k.property &&
+        old.value === k.value &&
+        old.frame < k.frame,
+    ),
+  );
+  if (baked)
+    fail(
+      `Item ${item.id} has keys from frame ${baked.frame} built on an earlier drift, which would apply twice. Remove its position and scale keys from that frame (or undo the exit), run drift, then apply the exit again.`,
+    );
+  return keys;
+}
+
+function driftCommands(run: Run, { item, box, start, span }: Move): Command[] {
+  const feel = run.style.motionFeel;
+  const moveShare = feel.holdShare === undefined ? DRIFT_MOVE_SHARE : 1 - feel.holdShare;
+  const drift = driftOf(item, box, run.frame, restAt(item, start), {
+    startFrame: start,
+    endFrame: start + Math.max(1, Math.round(span * moveShare)),
+    easing: run.easing,
+    scalePermille: run.overrides.scalePermille ?? MOTION_PATTERNS.drift.scalePermille,
+  });
+  const keys = withoutKeyedDrift(item);
+  const set = setItem(item, "drift", drift);
+  return keys && keys.length !== item.keyframes!.length
+    ? [setItem(item, "keyframes", keys), set]
+    : [set];
+}
+
+function wipeSetup(run: Run, { item, box, end }: Move): Command[] {
+  const wipe = `${run.overrides.shape ?? "circle"}Wipe` as const;
+  const windows = { inFrames: end, exitStart: lengthOf(item) };
+  const commands = wipeCommands(item, wipe, "none", windows, box, run.frame);
+  if (item.kind === "graphics" && item.motionBlur !== false)
+    commands.push(setItem(item, "motionBlur", false));
+  return commands;
+}
+
+function strokeSetup(run: Run, { item }: Move): Command[] {
+  const stagger = run.overrides.stagger ?? STROKE_STAGGER;
+  if (item.kind !== "graphics" || item.drawStaggerPermille === stagger) return [];
+  return [setItem(item, "drawStaggerPermille", stagger)];
+}
+
+// What a pattern sets on the item besides its keys.
+const SETUP: Partial<Record<MotionPatternName, (run: Run, move: Move) => Command[]>> = {
+  wipe: wipeSetup,
+  drawBuild: strokeSetup,
+};
+
+function entranceCommands(run: Run, move: Move): Command[] {
+  const { pattern, rate, frame } = run;
+  const { item, box, start, span, end } = move;
+  const setup = SETUP[pattern]?.(run, move) ?? [];
+  const length = lengthOf(item);
+  const hidden = hides(pattern);
+  const seconds = span / (rate.numerator / rate.denominator);
+  const keys = presetDataKeyframes(entranceData(pattern, seconds, run.easing, run.overrides), {
+    direction: "in",
+    box,
+    frame,
+    rate,
+    length,
+    rest: restAt(item, end),
+    start,
+    hidden,
+  });
+  const merged = mergeKeys(item.keyframes ?? [], keys, [], end, length, hidden ? 0 : start);
+  if (merged.length > MAX_KEYFRAMES)
+    fail(
+      `The ${pattern} move on item ${item.id} needs ${merged.length} keyframes; an item holds ${MAX_KEYFRAMES}. Lower seconds, or use drift for a long move.`,
+    );
+  return [...setup, setItem(item, "keyframes", merged), ...driftAfter(item, merged)];
+}
+
 // Commands applying one pattern to the items, in the order given, as one undo step. Items start
 // `gapSeconds` apart (less when the overlap or an item's length asks for it); keys outside each
 // item's move stay.
@@ -210,129 +430,20 @@ export function motionPatternCommands(
   overrides: MotionPatternOverrides,
   style: ReadonlyStylePreset,
 ): Command[] {
-  const d: MotionPattern = MOTION_PATTERNS[pattern];
-  for (const [key, takers] of Object.entries(TAKES)) {
-    if (overrides[key as keyof MotionPatternOverrides] !== undefined && !takers.includes(pattern))
-      fail(`${key} applies to ${takers.join(", ")}, not ${pattern}. Drop it.`);
-  }
-  const feel = style.motionFeel;
-  // A drift is a hold, not an entrance: an overshooting easing would bounce the zoom back.
-  const easing = overrides.easing ?? (pattern === "drift" ? undefined : feel.easing) ?? d.easing;
-  if (parseEasing(easing) === undefined) fail(`Unknown easing "${easing}". Use ${EASING_HELP}.`);
-  if (itemIds.length === 0) fail("Give at least one item id.");
-  if (new Set(itemIds).size !== itemIds.length) fail("Item ids repeat; list each item once.");
-  const items = itemIds.map((id) => findPictureItem(sequence, id));
-  for (const item of items) assertFits(pattern, item);
-
-  const { rate } = sequence;
-  const fps = rate.numerator / rate.denominator;
-  const frames = (seconds: number) => Math.round(seconds * fps);
-  const delay = frames(overrides.delaySeconds ?? 0);
-  // moveSeconds is a build's length; other patterns scale with it, so a snap stays quick.
-  const paced =
-    d.seconds === "item" || feel.moveSeconds === undefined
-      ? d.seconds
-      : (d.seconds * feel.moveSeconds) / MOTION_PATTERNS.build.seconds;
-  const chosen = overrides.seconds ?? paced;
-  const lengthOf = (item: PictureItem) => item.range.out.value - item.range.in.value;
-  const first = items[0]!.range.in.value;
-  // How long after its own start an item must wait for its turn.
-  const waitOf = (item: PictureItem, i: number, step: number) =>
-    delay + Math.max(0, first + i * step - item.range.in.value);
-  // drift filling the item needs room for its two keys.
-  const spanOf = chosen === "item" ? 2 : Math.max(1, framesFor(chosen, rate));
-  const moveSeconds = chosen === "item" ? (lengthOf(items[0]!) - 1) / fps : chosen;
-  const overlap = overrides.overlap ?? feel.overlap ?? d.overlap;
-  const driftMoveShare = feel.holdShare === undefined ? DRIFT_MOVE_SHARE : 1 - feel.holdShare;
-  let step = Math.max(
-    0,
-    frames(
-      Math.min(
-        overrides.gapSeconds ?? feel.gapSeconds ?? d.gapSeconds,
-        (1 - overlap) * moveSeconds,
-      ),
-    ),
-  );
-  // Shrink the step until the last move still fits its item.
-  items.forEach((item, i) => {
-    if (i === 0) return;
-    const room = lengthOf(item) - 1 - spanOf - delay + item.range.in.value - first;
-    step = Math.max(0, Math.min(step, Math.floor(room / i)));
-  });
-
-  const frame = { width: sequence.width, height: sequence.height };
-  return items.flatMap((original, i) => {
-    // Entrances hide until their turn; drift and morph stay visible.
-    const hidden = pattern !== "drift" && pattern !== "morph";
-    const item = hidden ? withoutHeldEntrance(original) : original;
-    const length = lengthOf(item);
-    // drift starts once the entrance has landed.
-    const landed = pattern === "drift" ? restStart(item) : 0;
-    const start = Math.max(landed, waitOf(item, i, step));
-    const span = chosen === "item" ? Math.max(spanOf, length - 1 - start) : spanOf;
-    const end = start + span;
-    if (end > length - 1)
-      fail(
-        `The ${pattern} move on item ${item.id} needs ${end + 1} frames; the item has ${length}. Lengthen the item, or lower seconds or delaySeconds.`,
-      );
-    const box = pictureBox(item, frame.width, frame.height, style);
-    const set = (key: string, value: unknown): Command =>
-      ({ type: "setProperty", target: "item", id: item.id, key, value }) as Command;
-    const commands: Command[] = [];
-    if (pattern === "drift") {
-      const drift = driftOf(item, box, frame, restAt(item, start), {
-        startFrame: start,
-        endFrame: start + Math.max(1, Math.round(span * driftMoveShare)),
-        easing,
-        scalePermille: overrides.scalePermille ?? d.scalePermille!,
-      });
-      // Drifts saved as keys (marked by this easing) would otherwise stack under the new one.
-      const keys = item.keyframes?.filter((k) => k.easing !== "linear ");
-      // Keys added since (an exit) start on the drifted pose, which would then drift twice.
-      const baked = keys?.find((k) =>
-        item.keyframes!.some(
-          (old) =>
-            old.easing === "linear " &&
-            old.property === k.property &&
-            old.value === k.value &&
-            old.frame < k.frame,
-        ),
-      );
-      if (baked)
-        fail(
-          `Item ${item.id} has keys from frame ${baked.frame} built on an earlier drift, which would apply twice. Remove its position and scale keys from that frame (or undo the exit), run drift, then apply the exit again.`,
-        );
-      if (keys && keys.length !== item.keyframes!.length) commands.push(set("keyframes", keys));
-      commands.push(set("drift", drift));
-      return commands;
-    }
-    if (pattern === "wipe") {
-      const wipe = `${overrides.shape ?? "circle"}Wipe` as const;
-      const windows = { inFrames: end, exitStart: length };
-      commands.push(...wipeCommands(item, wipe, "none", windows, box, frame));
-      if (item.kind === "graphics" && item.motionBlur !== false)
-        commands.push(set("motionBlur", false));
-    }
-    if (pattern === "drawBuild" && item.kind === "graphics") {
-      const stagger = overrides.stagger ?? STROKE_STAGGER;
-      if (item.drawStaggerPermille !== stagger) commands.push(set("drawStaggerPermille", stagger));
-    }
-    const keys = presetDataKeyframes(entranceData(pattern, span / fps, easing, overrides), {
-      direction: "in",
-      box,
-      frame,
-      rate,
-      length,
-      rest: restAt(item, end),
-      start,
-      hidden,
-    });
-    const merged = mergeKeys(item.keyframes ?? [], keys, [], end, length, hidden ? 0 : start);
-    if (merged.length > MAX_KEYFRAMES)
-      fail(
-        `The ${pattern} move on item ${item.id} needs ${merged.length} keyframes; an item holds ${MAX_KEYFRAMES}. Lower seconds, or use drift for a long move.`,
-      );
-    commands.push(set("keyframes", merged), ...driftAfter(item, merged));
-    return commands;
-  });
+  assertTakes(pattern, overrides);
+  const easing = easingFor(pattern, overrides, style.motionFeel);
+  const items = itemsFor(sequence, itemIds, pattern);
+  const { rate, width, height } = sequence;
+  const run: Run = {
+    ...timingOf(rate, items, pattern, overrides, style.motionFeel),
+    pattern,
+    overrides,
+    style,
+    easing,
+    rate,
+    frame: { width, height },
+    first: items[0]!.range.in.value,
+  };
+  const commandsFor = pattern === "drift" ? driftCommands : entranceCommands;
+  return items.flatMap((item, i) => commandsFor(run, moveOf(run, item, i)));
 }
