@@ -333,7 +333,12 @@
         "apps/desktop/src/bun/reference-motion.ts",
         "apps/desktop/src/bun/reference-look.ts",
         "apps/desktop/src/bun/reference-camera.ts",
-        "apps/desktop/src/bun/reference-elements.ts"
+        "apps/desktop/src/bun/reference-elements.ts",
+        "apps/desktop/src/bun/reference-element-motion.ts",
+        "apps/desktop/src/bun/reference-regions.ts",
+        "apps/desktop/src/bun/reference-shape.ts",
+        "apps/desktop/src/bun/reference-surface.ts",
+        "apps/desktop/src/bun/reference-tracks.ts"
       ],
       "links": ["media-analysis", "style-presets", "colour-grade", "reference-compare"]
     },
