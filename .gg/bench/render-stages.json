@@ -5,7 +5,7 @@
       "command": "bash",
       "args": [
         "-c",
-        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric drawMs"
+        "bun .gg/tmp/render15-before/scripts/render-project-bench.ts {item} --metric drawMs"
       ]
     },
     {
@@ -13,7 +13,7 @@
       "command": "bash",
       "args": [
         "-c",
-        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric readMs"
+        "bun .gg/tmp/render15-before/scripts/render-project-bench.ts {item} --metric readMs"
       ]
     },
     {
@@ -21,7 +21,7 @@
       "command": "bash",
       "args": [
         "-c",
-        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric blendMs"
+        "bun .gg/tmp/render15-before/scripts/render-project-bench.ts {item} --metric blendMs"
       ]
     }
   ],

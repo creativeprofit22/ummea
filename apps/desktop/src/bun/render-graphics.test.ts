@@ -413,12 +413,12 @@ describe("texture fills", () => {
       return pattern;
     };
     // Without getTransform draw.ts skips the clip: the unclipped draw is the old output.
-    const drawn = (clipped: boolean) => {
+    const drawn = (clipped: boolean, items: readonly OverlayItem[] = cards) => {
       const ctx = createCanvas(W, H).getContext("2d");
       if (!clipped) Object.defineProperty(ctx, "getTransform", { value: undefined });
       return [0, 3].map((frame) => {
         const none = undefined;
-        drawGraphicsFrame(ctx, cards, W, H, "Inter", frame, none, none, none, none, none, paint);
+        drawGraphicsFrame(ctx, items, W, H, "Inter", frame, none, none, none, none, none, paint);
         return Buffer.from(ctx.getImageData(0, 0, W, H).data);
       });
     };
@@ -428,6 +428,65 @@ describe("texture fills", () => {
     const fast = await framesOf(cards, 2, W, H, blur, false);
     const reference = await framesOf(cards, 2, W, H, blur, true);
     fast.frames.forEach((px, f) => expect(Buffer.compare(px, reference.frames[f]!)).toBe(0));
+    // The renderer reuses one pattern per texture; `paint` above makes a fresh one per fill.
+    const [first] = cards as [Extract<OverlayItem, { kind: "graphics" }>];
+    const shared = (cards as (typeof first)[]).map((c) => ({
+      ...c,
+      layers: [{ ...c.layers[0]!, texture: (first.layers[0] as { texture: TextTexture }).texture }],
+    })) as OverlayItem[];
+    const reused = await framesOf(shared, 4, W, H, NO_MOTION_BLUR, false);
+    drawn(true, shared).forEach((px, f) =>
+      expect(Buffer.compare(reused.frames[f * 3]!, px)).toBe(0),
+    );
+  });
+
+  // RENDER-15: an opaque texture's shadow comes from a flat rect drawn off canvas. It may move
+  // shadow edges by a few levels, but that rect itself must never show, however large the card.
+  test("an opaque textured card casts its shadow apart without showing the stand-in", async () => {
+    const [W, H] = [160, 90];
+    const stripes: TextTexture = {
+      kind: "stripes",
+      scalePermille: 80,
+      angleDeg: 30,
+      colors: ["#7e528c", "#3c2470"],
+    };
+    const tile = textureTile(stripes!, H, DEFAULT_STYLE_PRESET.colour.palette);
+    const canvas = createCanvas(tile.width, tile.height);
+    const data = canvas.getContext("2d").createImageData(tile.width, tile.height);
+    data.data.set(tile.data);
+    canvas.getContext("2d").putImageData(data, 0, 0);
+    // No `opaque`, so this draws the old way: shadow and pattern together.
+    const paint: TexturePaint = (c, texture, origin) => {
+      const pattern = (c as SKRSContext2D).createPattern(canvas, "repeat")!;
+      const matrix = new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0);
+      pattern.setTransform(matrix.scale(tile.scaleX, tile.scaleY));
+      return pattern;
+    };
+    // The second card starts on canvas and runs far past its right edge.
+    for (const widthPermille of [400, 8_000]) {
+      const item = card([
+        {
+          kind: "rect",
+          box: { xPermille: 300, yPermille: 200, widthPermille, heightPermille: 500 },
+          color: "#7e528c",
+          rotationMilliDegrees: -4_000,
+          texture: stripes,
+          shadow: { color: "#00000060", blurPermille: 12, offsetXPermille: 4, offsetYPermille: 6 },
+        },
+      ]);
+      const ctx = createCanvas(W, H).getContext("2d");
+      const none = undefined;
+      drawGraphicsFrame(ctx, [item], W, H, "Inter", 0, none, none, none, none, none, paint);
+      const old = ctx.getImageData(0, 0, W, H).data;
+      const [now] = (await framesOf([item], 1, W, H, NO_MOTION_BLUR, false)).frames;
+      // Premultiplied, as faint shadow pixels carry meaningless straight colour.
+      const seen = (px: ArrayLike<number>, i: number) =>
+        i % 4 === 3 ? px[i]! : (px[i]! * px[i | 3]!) / 255;
+      let far = 0;
+      for (let i = 0; i < old.length; i++)
+        far = Math.max(far, Math.abs(seen(old, i) - seen(now!, i)));
+      expect(far).toBeLessThanOrEqual(24);
+    }
   });
 });
 

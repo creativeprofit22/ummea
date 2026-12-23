@@ -1,6 +1,7 @@
 // Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin.
 import {
   type Canvas,
+  type CanvasPattern,
   createCanvas,
   DOMMatrix,
   type Image,
@@ -295,15 +296,23 @@ export function graphicsFrames({
     const images = new Map<string, Image>();
     for (const [assetId, path] of Object.entries(textures))
       images.set(assetId, await loadImage(path));
-    // One tile per texture per render; the pattern is made per fill, as its anchor differs.
+    // One tile and pattern per texture per render: createPattern copies the whole tile (3 ms for a
+    // 1080px image), and each fill takes its own copy of the transform set for its anchor.
     // Image tiles are shared across angles, as a large one is costly to hold twice.
-    const tiles = new Map<string, { canvas: Canvas; scaleX: number; scaleY: number }>();
+    type Tile = {
+      canvas: Canvas;
+      scaleX: number;
+      scaleY: number;
+      pattern?: CanvasPattern;
+      opaque?: boolean;
+    };
+    const tiles = new Map<string, Tile>();
     const tileFor = (texture: Parameters<TexturePaint>[1]) => {
       const key =
         texture.kind === "image"
           ? `image:${texture.scalePermille}:${texture.assetId}`
           : JSON.stringify(texture);
-      let tile = tiles.get(key);
+      let tile: Tile | undefined = tiles.get(key);
       if (tile) return tile;
       if (texture.kind === "image") {
         const image = images.get(texture.assetId);
@@ -325,12 +334,20 @@ export function graphicsFrames({
       return tile;
     };
     const paintTexture: TexturePaint = (c, texture, origin) => {
-      const { canvas: tile, scaleX, scaleY } = tileFor(texture);
-      const pattern = (c as SKRSContext2D).createPattern(tile, "repeat");
+      const tile = tileFor(texture);
+      const { scaleX, scaleY } = tile;
+      const pattern = (tile.pattern ??= (c as SKRSContext2D).createPattern(tile.canvas, "repeat")!);
       if (!pattern) throw new Error(`Texture pattern failed for ${texture.kind}`);
       const matrix = new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0);
       pattern.setTransform(scaleX === 1 && scaleY === 1 ? matrix : matrix.scale(scaleX, scaleY));
       return pattern;
+    };
+    paintTexture.opaque = (texture) => {
+      const tile = tileFor(texture);
+      return (tile.opaque ??= tile.canvas
+        .getContext("2d")
+        .getImageData(0, 0, tile.canvas.width, tile.canvas.height)
+        .data.every((v, i) => i % 4 !== 3 || v === 255));
     };
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();

@@ -70,6 +70,7 @@ export interface Canvas2D {
   setLineDash(segments: number[]): void;
   measureText(text: string): { width: number };
   getTransform?(): { a: number; b: number; c: number; d: number; e: number; f: number };
+  setTransform?(a: number, b: number, c: number, d: number, e: number, f: number): void;
   createRadialGradient(
     x0: number,
     y0: number,
@@ -111,11 +112,12 @@ export type LottieDrawer = (
 
 // A fill style (canvas pattern) for texture, its tile anchored at origin (pixels, in the layer's
 // own space) so the texture moves with its layer. Injected by the host, like LottieDrawer.
-export type TexturePaint = (
+// opaque says every texel is, so a card's shadow can be cast by a flat rect instead.
+export type TexturePaint = ((
   ctx: Canvas2D,
   texture: FillTexture,
   origin: { x: number; y: number },
-) => unknown;
+) => unknown) & { opaque?: (texture: FillTexture) => boolean };
 
 // The Lottie frame shown relFrames sequence frames into the item; rounded to 1/1000 frame so
 // cache keys and the drawn frame agree.
@@ -174,7 +176,10 @@ function drawLayer(
       ? paint(ctx, layer.texture, { x: box.x, y: box.y })
       : captionColour(layer.color, palette);
   if (layer.kind === "rect") {
-    if (layer.shadow && layer.texture && paint) clipShadowedFill(ctx, box);
+    if (layer.shadow && layer.texture && paint) {
+      const split = paint.opaque?.(layer.texture) && castShadowApart(ctx, box, width, height);
+      if (!split) clipShadowedFill(ctx, box);
+    }
     ctx.fillRect(box.x, box.y, box.w, box.h);
   } else if (styled || !needsSave(layer))
     drawText(ctx, layer, box, width, height, font, type, layout, palette);
@@ -348,6 +353,28 @@ function pivotAndShadow(
     ctx.shadowOffsetX = (shadow.offsetXPermille * height) / 1000;
     ctx.shadowOffsetY = (shadow.offsetYPermille * height) / 1000;
   }
+}
+
+// Skia draws a shadowed pattern fill through image-filter layers, about 3x the cost of a flat
+// one. An opaque texture casts a flat rect's shadow, so that rect is drawn off canvas with its
+// shadow offset back, and the caller's fill then draws unshadowed. False when ctx can't move.
+function castShadowApart(ctx: Canvas2D, box: Box, width: number, height: number): boolean {
+  const m = ctx.getTransform?.();
+  if (!m || !ctx.setTransform) return false;
+  const right =
+    m.e +
+    Math.max(0, m.a * box.x, m.a * (box.x + box.w)) +
+    Math.max(0, m.c * box.y, m.c * (box.y + box.h));
+  // Far enough that the moved rect ends left of the canvas, however large the card.
+  const away = Math.max(2 * (width + height), Math.ceil(right) + 1);
+  ctx.save();
+  ctx.setTransform(m.a, m.b, m.c, m.d, m.e - away, m.f);
+  ctx.shadowOffsetX += away;
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(box.x, box.y, box.w, box.h);
+  ctx.restore();
+  ctx.shadowColor = "#00000000";
+  return true;
 }
 
 // Skia draws a shadowed pattern fill through full-canvas layers (Blink's CompositedDraw); a clip

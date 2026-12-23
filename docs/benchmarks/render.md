@@ -2147,3 +2147,100 @@ Still slow, from single direct runs (not `/bench`) with one feature removed from
 
 - WEBTOON: textured cards with drop shadows are most of the drawing (draw 49,051 ms; 10,849 ms without textures, 16,352 ms without shadows). Drawing the shadow and the texture separately was about 3x faster on a card test but moved pixels by up to 5 of 255, so it was not applied. Clipping the shadow tighter moved them by up to 80.
 - LoL: dot particles are about half the drawing (draw 17,329 ms; 8,566 ms without them). No identical-output speedup was found.
+
+## RENDER-15: shadowed cards, dot particles, peak memory
+
+Same three projects and setup as RENDER-14; `before` is `f5724a6` in `.gg/tmp/render15-before`. Recorded 2026-12-22.
+
+**Shadowed textured cards: fixed.** For fully opaque textures the shadow is now cast by a flat off-canvas rect, then the texture draws without a shadow. This is a visible change the user approved after stills: 771 of 900 WEBTOON frames differ, by at most 18 of 255, mean 2.49% of pixels, worst frame 663 at 5.91%. Template (1,781 frames) and LoL (211) are byte-identical. `RENDER_RECIPE_VERSION` 31 to 32. WEBTOON draw in single direct runs: 46.6 s to about 18.3 s.
+
+**Dot particles: no fix found, so LoL is not faster.** Skipping off-canvas dots did not help. A texture change was also made (each tile keeps one `CanvasPattern`, identical output); an early single run suggested LoL draw fell from 15.4 s to 11.1 s, but re-running both did not reproduce it: single direct runs, draw only, 10.9 and 10.9 s before against 10.8 and 11.1 s after; three alternating full exports each, draw 14.8, 14.8, 14.5 s before against 14.5, 14.5, 14.9 s after.
+
+Stamping each dot from a pre-drawn copy (which would change pixels) was also tried as a throwaway and was slower, so it was dropped: LoL draw in two direct runs each, 10.8 and 10.8 s as now, 14.6 and 14.7 s with every dot stamped, 14.3 and 14.1 s with only dots of 40 px or more stamped.
+
+**Peak memory: no fix applied.** Per-project process-tree peaks, single runs, before RENDER-14 to after it: template 1,826 to 1,588 MB, WEBTOON 1,367 to 1,203 MB, LoL 5,006 to 4,995 MB (about 3.8 GB of that is FFmpeg). No export's own peak rose with RENDER-14, so its blur coverage rule is not the cause of the 1,442 to 1,628 MB reading. In this run the three-export reading was 1,484 MB before and 1,425 MB after.
+
+Export time, as printed:
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**No clear answer: after is between 17% higher and 56% lower on renderMs than before (not sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 38 s | ❔ not sure (−17 to 56%) |
+| .gg/runs/look-23/template/project.json | 108 s | 🟢 **4.1% lower** (before 113 s) |
+| .gg/runs/look-23/v360/project.json | 26 s | 🟢 **53% lower** (2.1x faster) (before 56 s) |
+| .gg/runs/look-23/v1080/project.json | 38 s | 🔴 **3.8% higher** (before 37 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 56 s | 38 s |
+| CPU time | 115 s | 120 s |
+| Peak memory | 1,484 MB | 1,425 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+Render peak memory (`render-memory.json`), as printed. The export reading is 2,992 MB against 2,957 MB recorded after RENDER-14:
+
+```text
+bench: comparing export with draft, up to 10 runs, seed 1
+**export uses 268–283% more memory than draft (sure).**
+
+🟢 = export better · ⚪ = about even · 🔴 = export worse · ❔ = not sure. "67% less" means export needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | export | vs draft |
+|---|---|---|
+| All items (tested) | 2,992 MB | 🔴 **268–283% more memory** |
+| timeline-60s-1080x1920 | 2,992 MB | 🔴 **277% more** (draft 793 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | draft | export |
+|---|---|---|
+| Wall time | 20 s | 41 s |
+| CPU time | 100 s | 185 s |
+| renderMs | 19 s | 40 s |
+
+Stopped after 10 of 10 runs.
+```
+
+The three-export reading of 1,425 MB is below both 1,442 MB (before RENDER-14) and 1,628 MB (after it). The 2,992 MB export reading above was checked by running the old and new code against each other on the same render (`scripts/render-bench.ts --quality export`), as printed: no rise past noise.
+
+```text
+**after and before use the same memory: any difference is under 2% (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 2,963 MB | ⚪ about even |
+| timeline-60s-1080x1920 | 2,963 MB | ⚪ about even (before 2,955 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 48 s | 50 s |
+| CPU time | 207 s | 208 s |
+| renderMs | 48 s | 49 s |
+
+Stopped after 10 of 10 runs.
+```

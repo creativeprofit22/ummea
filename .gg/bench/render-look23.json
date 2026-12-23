@@ -5,7 +5,7 @@
       "command": "bash",
       "args": [
         "-c",
-        "bun .gg/tmp/render14-before/scripts/render-project-bench.ts {item} --metric renderMs"
+        "bun .gg/tmp/render15-before/scripts/render-project-bench.ts {item} --metric renderMs"
       ]
     },
     {
