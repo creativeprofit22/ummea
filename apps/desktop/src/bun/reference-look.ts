@@ -152,7 +152,7 @@ export function diffStyle(draft: Tree, current: Tree | ReadonlyStylePreset): Tre
     if (isTree(value)) {
       const inner = diffStyle(value, isTree(now) ? now : {});
       if (Object.keys(inner).length > 0) out[key] = inner;
-    } else if (value !== now) out[key] = value;
+    } else if (!Bun.deepEquals(value, now)) out[key] = value;
   }
   return out;
 }

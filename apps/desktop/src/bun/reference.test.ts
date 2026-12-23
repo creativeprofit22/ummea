@@ -944,6 +944,9 @@ describe("lookDraft", () => {
       colour: { palette: { bg: DEFAULT_STYLE_PRESET.colour.palette.bg } },
     };
     expect(diffStyle(draft, DEFAULT_STYLE_PRESET)).toEqual({ pacing: { shotDefaultS: 2 } });
+    const texture = { colors: ["bg", "surface"] };
+    expect(diffStyle({ texture }, { texture: { colors: ["bg", "surface"] } })).toEqual({});
+    expect(diffStyle({ texture }, { texture: { colors: ["bg", "text"] } })).toEqual({ texture });
     expect(
       mergeStyle(
         { pacing: { shotMinS: 0.5 }, mix: { duckUnderVoDb: 9 } },
