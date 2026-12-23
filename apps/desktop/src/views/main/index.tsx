@@ -15,7 +15,7 @@ const rpc = Electroview.defineRPC<ShellRPC>(
 new Electroview({ rpc });
 
 const MEDIA_ERRORS = ["", "MEDIA_ERR_ABORTED", "MEDIA_ERR_NETWORK", "MEDIA_ERR_DECODE"];
-const describe = (error: MediaError | null) =>
+const describeMediaError = (error: MediaError | null) =>
   error
     ? `${MEDIA_ERRORS[error.code] ?? "MEDIA_ERR_SRC_NOT_SUPPORTED"} (${error.code}): ${error.message}`
     : "unknown";
@@ -56,7 +56,7 @@ function App() {
             rpc.send.viewReady({ ms: performance.now(), videoOk: true });
           }}
           onError={(event) => {
-            const error = describe(event.currentTarget.error);
+            const error = describeMediaError(event.currentTarget.error);
             setVideo(`failed: ${error}`);
             rpc.send.viewReady({ ms: performance.now(), videoOk: false, error });
           }}
