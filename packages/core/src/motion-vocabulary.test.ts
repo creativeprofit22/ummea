@@ -4,6 +4,7 @@ import {
   DEFAULT_STYLE_PRESET,
   MOTION_PATTERN_NAMES,
   motionPatternCommands,
+  motionPresetCommands,
   transformAt,
   type Command,
   type MotionPatternName,
@@ -11,6 +12,7 @@ import {
   type Project,
 } from "./index";
 import fixtures from "./motion-vocabulary.fixtures.json";
+import { MOTION_PRESET_NAMES } from "./motion-preset-data";
 import type { TimelineItem } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -210,6 +212,62 @@ describe("motion patterns", () => {
     expect(at(done, 0).scaleXPermille).toBe(800);
     expect(at(done, 21).scaleXPermille).toBe(1000);
     expect(at(done, 89).scaleXPermille).toBe(1060);
+  });
+
+  test("drift run again replaces the earlier drift and keeps the entrance", () => {
+    const built = apply(project(), "build", {}, [IDS[0]!]);
+    const once = apply(built, "drift", {}, [IDS[0]!]);
+    const twice = apply(once, "drift", { scalePermille: 1200 }, [IDS[0]!]);
+    expect(at(twice, 0).scaleXPermille).toBe(800);
+    expect(at(twice, 21).scaleXPermille).toBe(1000);
+    expect(at(twice, 89).scaleXPermille).toBe(1200);
+    const alone = apply(apply(project(), "drift", {}, [IDS[0]!]), "drift", {}, [IDS[0]!]);
+    expect(at(alone, 89).scaleXPermille).toBe(1060);
+  });
+
+  test("drift run again equals a single run, however long, delayed or followed by an exit", () => {
+    const once = (p: Project, o: MotionPatternOverrides) => apply(p, "drift", o, [IDS[0]!]);
+    const frames = (p: Project, length: number) =>
+      Array.from({ length }, (_, f) => at(p, f).scaleXPermille);
+    const exit = applyCommands(
+      project(),
+      motionPresetCommands(
+        project().sequences[0]!,
+        IDS[0]!,
+        { entrance: "tiltIn", exit: "tiltIn" },
+        DEFAULT_STYLE_PRESET,
+      ),
+    ).project;
+    const cases: [Project, number, MotionPatternOverrides][] = [
+      [project([0], 900), 900, {}],
+      [project([0], 150), 150, { scalePermille: 1010 }],
+      [project(), 90, { delaySeconds: 0.5 }],
+      [project(), 90, { delaySeconds: 1 }],
+      [exit, 90, {}],
+    ];
+    for (const [p, length, o] of cases)
+      expect(frames(once(once(p, o), o), length)).toEqual(frames(once(p, o), length));
+  });
+
+  test("drift leaves the moving frames of every entrance and exit preset alone", () => {
+    const changed: string[] = [];
+    for (const name of MOTION_PRESET_NAMES) {
+      const p = project();
+      const choice = { entrance: name, exit: name };
+      const list = motionPresetCommands(p.sequences[0]!, IDS[0]!, choice, DEFAULT_STYLE_PRESET);
+      const keyed = applyCommands(p, list).project;
+      const done = apply(keyed, "drift", {}, [IDS[0]!]);
+      const still = itemOf(p, IDS[0]!).transform!;
+      for (const property of new Set(itemOf(keyed, IDS[0]!).keyframes!.map((k) => k.property))) {
+        for (let f = 0; f < 90; f++) {
+          const was = at(keyed, f)[property];
+          // drift may add size and place wherever the preset sits at rest.
+          if (/^(position|scale)/.test(property) && was === still[property]) continue;
+          if (at(done, f)[property] !== was) changed.push(`${name}@${f} ${property}`);
+        }
+      }
+    }
+    expect(changed).toEqual([]);
   });
 
   test("wipe masks crisply, morph drives morphPermille, drawBuild staggers strokes", () => {

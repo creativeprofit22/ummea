@@ -5,12 +5,14 @@ import { EASING_HELP, parseEasing } from "./motion";
 import type { MotionPresetData } from "./motion-preset-data";
 import { framesFor, presetDataKeyframes, REST_POSE, toTransform } from "./motion-preset-pose";
 import {
-  entranceLandings,
+  DRIFT_HOLD_EASING,
   findPictureItem,
   mergeKeys,
   pictureBox,
   restAt,
+  restStretch,
   wipeCommands,
+  withoutDrift,
   withoutHeldEntrance,
   type PictureItem,
 } from "./motion-presets";
@@ -222,16 +224,21 @@ export function motionPatternCommands(
   return items.flatMap((original, i) => {
     // Entrances hide until their turn; drift and morph stay visible.
     const hidden = pattern !== "drift" && pattern !== "morph";
-    const item = hidden ? withoutHeldEntrance(original) : original;
+    const item = hidden
+      ? withoutHeldEntrance(original)
+      : pattern === "drift"
+        ? withoutDrift(original)
+        : original;
     const length = lengthOf(item);
-    // drift waits for an existing entrance to land instead of overwriting it.
-    const landed = pattern === "drift" ? Math.max(0, ...entranceLandings(item).values()) : 0;
-    const start = Math.max(landed, waitOf(item, i, step));
-    const span = chosen === "item" ? Math.max(spanOf, length - 1 - start) : spanOf;
+    // drift stays between an existing entrance and exit instead of overwriting them.
+    const rest = pattern === "drift" ? restStretch(item) : undefined;
+    const start = Math.max(rest?.from ?? 0, waitOf(item, i, step));
+    const room = rest ? rest.to + 1 : length;
+    const span = chosen === "item" ? Math.max(spanOf, room - 1 - start) : spanOf;
     const end = start + span;
-    if (end > length - 1)
+    if (end > room - 1)
       fail(
-        `The ${pattern} move on item ${item.id} needs ${end + 1} frames; the item has ${length}. Lengthen the item, or lower seconds or delaySeconds.`,
+        `The ${pattern} move on item ${item.id} needs ${end + 1} frames; ${room < length ? "its exit starts after" : "the item has"} ${room}. Lengthen the item, or lower seconds or delaySeconds.`,
       );
     const box = pictureBox(item, frame.width, frame.height, style);
     const set = (key: string, value: unknown): Command =>
@@ -243,14 +250,15 @@ export function motionPatternCommands(
       const pan = panOf(item.id);
       const scale = (overrides.scalePermille ?? d.scalePermille!) / 1_000;
       const to = toTransform({ ...REST_POSE, scale, x: pan.x, y: pan.y }, { box, frame, rest });
-      const hold = start + Math.max(1, Math.round(span * DRIFT_MOVE_SHARE));
+      // Before `end`: mergeKeys would give a key there the old easing and lose the marker.
+      const hold = start + Math.min(span - 1, Math.max(1, Math.round(span * DRIFT_MOVE_SHARE)));
       keys = TRANSFORM_PROPERTIES.flatMap((property) => {
         const from = rest[property];
         const value = to[property];
         if (from === undefined || value === undefined || from === value) return [];
         return [
           { property, frame: start, value: from, easing },
-          { property, frame: hold, value, easing: "linear" },
+          { property, frame: hold, value, easing: DRIFT_HOLD_EASING },
         ];
       });
     } else {
