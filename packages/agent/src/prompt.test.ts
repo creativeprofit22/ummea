@@ -40,6 +40,7 @@ describe("video agent prompt", () => {
       "sound-and-music",
       "captions",
       "motion-and-graphics",
+      "art-direction",
     ])
       expect(section("Craft")).toContain(doc);
   });

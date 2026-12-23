@@ -478,3 +478,25 @@ output as printed:
 | promptChars | 5,124 | 5,260 |
 | toolListChars | 44,398 | 45,193 |
 ```
+
+## TASTE-2: art-direction craft doc (2026-12-22)
+
+`read_craft_doc` gained `art-direction` and the prompt's Craft line names it. HEAD (897deec) was
+already at 45,490 of the 45,500 tool-list ceiling, so the tool's description was shortened to fit;
+the ceiling did not move. `bench run .gg/bench/agent-request.json` with `UMMEA_BASE_DIR` set to a copy
+of 897deec, output as printed:
+
+```text
+| Item | yours | vs base |
+|---|---|---|
+| All items (tested) | 50,807 | 🔴 **0.1% higher** |
+| video-agent-request | 50,807 | ⚪ about even (base 50,750) |
+
+| Reading | base | yours |
+|---|---|---|
+| tools | 22 | 22 |
+| promptChars | 5,260 | 5,312 |
+| toolListChars | 45,490 | 45,495 |
+```
+
+Characters only. The real-token agent bench (`agent.json`) was not run.

@@ -18,6 +18,7 @@ import {
   type ReadonlyStylePreset,
 } from "@ummea/core";
 import { z } from "zod";
+import artDoc from "../../../../docs/craft/art-direction.md" with { type: "text" };
 import captionsDoc from "../../../../docs/craft/captions.md" with { type: "text" };
 import motionDoc from "../../../../docs/craft/motion-and-graphics.md" with { type: "text" };
 import pacingDoc from "../../../../docs/craft/pacing-and-rhythm.md" with { type: "text" };
@@ -74,6 +75,7 @@ const editorEasing = <T extends { easing?: Easing }>(item: T) => ({
 });
 
 const CRAFT_DOCS = {
+  "art-direction": { text: artDoc, presets: ["colour", "type", "motionFeel"] },
   "story-and-hooks": { text: storyDoc, presets: ["pacing"] },
   "pacing-and-rhythm": { text: pacingDoc, presets: ["pacing"] },
   "shot-design": { text: shotDoc, presets: [] },
@@ -217,7 +219,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const readCraftDoc = defineTool({
     name: "read_craft_doc",
     description:
-      "Load a craft doc of taste defaults (advice, not rules) with the matching style preset values.",
+      "Load a craft doc of taste defaults (advice, not rules) and matching preset values.",
     parameters: z.object({ name: z.enum(craftNames) }),
     effect: "read",
     tier: "auto",

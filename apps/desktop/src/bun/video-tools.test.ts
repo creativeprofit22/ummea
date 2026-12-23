@@ -574,6 +574,9 @@ describe("video tools", () => {
     const captions = await call("read_craft_doc", { name: "captions" });
     expect(captions.content).toContain("Style preset caption: {");
     expect(captions.content).toContain('Style preset captionLook: {"role":');
+    const art = await call("read_craft_doc", { name: "art-direction" });
+    expect(art.content).toContain("# Art direction");
+    expect(art.content).toContain("Style preset colour: {");
   }, 30_000);
 
   test("broken input is an error that says what to do next", async () => {
