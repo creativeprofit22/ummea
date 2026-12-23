@@ -269,8 +269,11 @@ function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> 
 // old hold would keep the item hidden past its new start.
 export function withoutHeldEntrance(item: PictureItem): PictureItem {
   const [first, held] = item.keyframes?.filter((k) => k.property === "opacityPermille") ?? [];
-  // Two zero keys: a wait, not a fade-in from 0.
-  if (first?.frame !== 0 || first.value !== 0 || held?.value !== 0) return item;
+  // Two zero keys (or one, for a one-frame wait): a wait, not a fade-in from 0.
+  // At frame 1 only a jump straight to rest is a wait; a part-way value is a fade.
+  const rest = transformAt({ ...item, keyframes: [], drift: undefined }, 0).opacityPermille;
+  const shows = held?.frame === 1 && held.value === rest;
+  if (first?.frame !== 0 || first.value !== 0 || (held?.value !== 0 && !shows)) return item;
   const landings = entranceLandings(item);
   const shown = landings.get("opacityPermille") ?? -1;
   // Opacity can reveal in one frame, then sit flat until the old move ends: that tail goes too.

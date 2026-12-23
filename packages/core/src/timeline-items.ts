@@ -114,7 +114,8 @@ const keyframeSchema = z
   })
   .strict();
 
-const keyframesField = z.array(keyframeSchema).max(1000).optional();
+export const MAX_KEYFRAMES = 1_000;
+const keyframesField = z.array(keyframeSchema).max(MAX_KEYFRAMES).optional();
 
 // A slow zoom and pan laid over the keyframes, never written into them: it ramps from startFrame to
 // endFrame (item offsets; a split can put the start before 0) and then holds, exit included.

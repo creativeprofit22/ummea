@@ -14,6 +14,7 @@ import {
 import fixtures from "./motion-vocabulary.fixtures.json";
 import { MOTION_PRESET_NAMES } from "./motion-preset-data";
 import { motionPresetFrames } from "./motion-preset-pose";
+import { withoutHeldEntrance, type PictureItem } from "./motion-presets";
 import type { TimelineItem } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -198,13 +199,32 @@ describe("motion patterns", () => {
     expect(itemOf(done, IDS[0]!).drift).toMatchObject({ startFrame: 30, endFrame: 77 });
   });
 
+  test("an overshooting easing clamps draw and morph to their range", () => {
+    for (const [name, property] of [
+      ["drawBuild", "drawPermille"],
+      ["morph", "morphPermille"],
+    ] as const) {
+      const done = apply(project(), name, { easing: "bouncy" }, [IDS[0]!]);
+      const keys = itemOf(done, IDS[0]!).keyframes!.filter((k) => k.property === property);
+      expect(keys.at(-1)!.value).toBe(1_000);
+    }
+  });
+
+  test("a fade-in is not mistaken for a one-frame hidden wait", () => {
+    const built = itemOf(apply(project(), "build", {}, [IDS[0]!]), IDS[0]!);
+    expect(withoutHeldEntrance(built as PictureItem)).toBe(built as PictureItem);
+  });
+
   test("a re-run with an earlier start replaces the old hidden wait", () => {
+    const long = project([0, 0, 0], 300);
     for (const name of ["build", "snap", "settle", "drawBuild", "wipe"] as const) {
-      const late = apply(project(), name, { delaySeconds: 1 }, [IDS[0]!]);
-      const again = apply(late, name, {}, [IDS[0]!]);
-      expect(itemOf(again, IDS[0]!).keyframes).toEqual(
-        itemOf(apply(project(), name, {}, [IDS[0]!]), IDS[0]!).keyframes,
-      );
+      const fresh = apply(long, name, {}, [IDS[0]!]);
+      // One frame leaves a single hidden key; 2 s hides past the new landing.
+      for (const delaySeconds of [1 / 30, 2]) {
+        const late = apply(long, name, { delaySeconds }, [IDS[0]!]);
+        const again = apply(late, name, {}, [IDS[0]!]);
+        expect(itemOf(again, IDS[0]!)).toEqual(itemOf(fresh, IDS[0]!));
+      }
     }
   });
 
@@ -470,5 +490,9 @@ describe("motion patterns", () => {
     expect(() => commands(p, "build", {}, [IDS[0]!, IDS[0]!])).toThrow("list each item once");
     expect(() => commands(p, "build", { seconds: 4 })).toThrow("needs 121 frames; the item has 90");
     expect(() => commands(p, "drift", { delaySeconds: 3 })).toThrow("Lengthen the item");
+    const long = project([0], 1800);
+    expect(() => commands(long, "build", { seconds: 30 }, [IDS[0]!])).toThrow(
+      `The build move on item ${IDS[0]} needs 1300 keyframes; an item holds 1000. Lower seconds`,
+    );
   });
 });

@@ -77,6 +77,9 @@ type MotionPresetOptions = {
   rest: Transform;
 };
 
+// Overshooting easings must not leave the schema's 0..1000.
+const clampPermille = (value: number) => Math.min(1000, Math.max(0, Math.round(value)));
+
 // One preset pose as an ummea transform: the box keeps its own centre as pivot although ummea
 // transforms pivot on the frame centre. Scale and rotation are rounded first and the position
 // is solved from the rounded values, so rounding leaves at most half a permille of drift.
@@ -94,7 +97,7 @@ export function toTransform(
   const scaleX = Math.max(1, Math.round(rest.scaleXPermille * pose.scale));
   const scaleY = Math.max(1, Math.round(rest.scaleYPermille * pose.scale));
   const rotation = Math.round(rest.rotationMilliDegrees + pose.rotation * 1000);
-  const opacity = Math.min(1000, Math.max(0, Math.round(rest.opacityPermille * pose.opacity)));
+  const opacity = clampPermille(rest.opacityPermille * pose.opacity);
   const cx = box.x + box.width / 2 - W / 2;
   const cy = box.y + box.height / 2 - H / 2;
   const s0x = rest.scaleXPermille / 1000;
@@ -110,7 +113,7 @@ export function toTransform(
     scaleYPermille: scaleY,
     rotationMilliDegrees: rotation,
     opacityPermille: opacity,
-    drawPermille: Math.round((rest.drawPermille ?? IDENTITY_TRANSFORM.drawPermille) * pose.draw),
+    drawPermille: clampPermille((rest.drawPermille ?? IDENTITY_TRANSFORM.drawPermille) * pose.draw),
     maskScalePermille: Math.round(
       (rest.maskScalePermille ?? IDENTITY_TRANSFORM.maskScalePermille) * pose.mask,
     ),
@@ -151,7 +154,7 @@ export function presetDataKeyframes(
     const pose = poseOf(data.tracks, seconds);
     const t = toTransform(pose, o);
     // morph is absolute, not a multiple of rest, and only keyed when a track drives it.
-    if (data.tracks.morph) t.morphPermille = Math.round(pose.morph * 1000);
+    if (data.tracks.morph) t.morphPermille = clampPermille(pose.morph * 1000);
     samples.push({ frame: o.start + i, t });
   }
   if (o.hidden && o.start > 0) {

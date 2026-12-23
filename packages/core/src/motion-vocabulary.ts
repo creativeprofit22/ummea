@@ -17,7 +17,7 @@ import {
 } from "./motion-presets";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { Sequence, Transform } from "./timeline";
-import type { Drift } from "./timeline-items";
+import { MAX_KEYFRAMES, type Drift } from "./timeline-items";
 
 type MotionPattern = {
   readonly source: string;
@@ -314,6 +314,10 @@ export function motionPatternCommands(
       hidden,
     });
     const merged = mergeKeys(item.keyframes ?? [], keys, [], end, length, hidden ? 0 : start);
+    if (merged.length > MAX_KEYFRAMES)
+      fail(
+        `The ${pattern} move on item ${item.id} needs ${merged.length} keyframes; an item holds ${MAX_KEYFRAMES}. Lower seconds, or use drift for a long move.`,
+      );
     commands.push(set("keyframes", merged), ...driftAfter(item, merged));
     return commands;
   });
