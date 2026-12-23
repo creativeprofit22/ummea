@@ -104,6 +104,7 @@ export const LOOK_NAMES = [
   "gallery",
   "collage",
   "brutalist",
+  "relay",
 ] as const;
 export type LookName = (typeof LOOK_NAMES)[number];
 export const unknownLookMessage = (name: unknown) =>

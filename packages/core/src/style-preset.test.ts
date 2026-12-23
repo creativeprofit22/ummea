@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -270,6 +271,26 @@ describe("looks", () => {
     }
   });
 
+  test("existing looks resolve exactly as before", () => {
+    const pinned = {
+      punch: "463f9a61c30a166b",
+      editorial: "52374af684b04662",
+      tech: "f49015f1e3cf4fba",
+      warm: "31a341538d208887",
+      playful: "bfd56395ce2f7627",
+      gallery: "77c3f7e53b6fe6e0",
+      collage: "1698adaeff78cc1b",
+      brutalist: "189167ca8fd737f2",
+    };
+    for (const [name, hash] of Object.entries(pinned)) {
+      const json = JSON.stringify(lookPreset(name));
+      expect({ name, hash: createHash("sha256").update(json).digest("hex").slice(0, 16) }).toEqual({
+        name,
+        hash,
+      });
+    }
+  });
+
   test("the first five looks take the default new groups", () => {
     for (const name of FIRST_LOOKS) {
       const { motionFeel, shape, texture, density } = lookPreset(name);
@@ -280,6 +301,20 @@ describe("looks", () => {
         density: DEFAULT_STYLE_PRESET.density,
       });
     }
+  });
+
+  test("relay carries the measured clip 08 values", () => {
+    const { colour, type, motionFeel, shape, texture, density, layout, captionLook } =
+      lookPreset("relay");
+    expect(colour.palette).toMatchObject({ bg: "#f3f3f3", ink: "#2c2c2b", accent: "#f66409" });
+    expect(colour.grade).toEqual(DEFAULT_STYLE_PRESET.colour.grade);
+    expect(new Set(Object.values(type.roles))).toEqual(new Set(["Inter"]));
+    expect(motionFeel).toMatchObject({ moveSeconds: 0.4, gapSeconds: 0.13, change: "morph" });
+    expect(shape.shadow).toMatchObject({ blurPermille: 40, offsetYPermille: 10 });
+    expect(texture.kind).toBe("none");
+    expect(density.elementsPerShot).toBe(3);
+    expect(layout.align).toBe("centre");
+    expect(captionLook).toMatchObject({ box: "none", outlineWidth: 0, fill: "ink" });
   });
 
   test("layers go default → look → project → shot → item", () => {
@@ -339,7 +374,7 @@ describe("looks", () => {
 
   test("an unknown look is a clear error", () => {
     expect(() => lookPreset("neon")).toThrow(
-      'unknown look "neon"; looks: punch, editorial, tech, warm, playful, gallery, collage, brutalist',
+      'unknown look "neon"; looks: punch, editorial, tech, warm, playful, gallery, collage, brutalist, relay',
     );
     expect(() => projectStyle({ look: "neon" })).toThrow('unknown look "neon"');
   });

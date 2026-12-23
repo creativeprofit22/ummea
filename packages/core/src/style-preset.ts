@@ -11,6 +11,7 @@ import editorial from "./looks/editorial.json";
 import gallery from "./looks/gallery.json";
 import playful from "./looks/playful.json";
 import punch from "./looks/punch.json";
+import relay from "./looks/relay.json";
 import tech from "./looks/tech.json";
 import warm from "./looks/warm.json";
 
@@ -407,6 +408,7 @@ export const LOOKS: Readonly<Record<LookName, StylePresetOverrides>> = Object.fr
   gallery,
   collage,
   brutalist,
+  relay,
 } as Record<LookName, StylePresetOverrides>);
 
 export function lookPreset(name: string): StylePreset {
