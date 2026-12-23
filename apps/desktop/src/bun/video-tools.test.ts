@@ -29,6 +29,7 @@ import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   easingSpec,
+  lookPreset,
   shapeGeometrySchema,
   type Command,
   type Project,
@@ -580,6 +581,8 @@ describe("video tools", () => {
     const relay = await call("read_craft_doc", { name: "style-relay" });
     expect(relay.content).toContain("# Style: relay");
     expect(relay.content).toContain("Style preset shape: {");
+    // This project has no look, so the doc itself must carry the shadow values.
+    expect(relay.content).toContain(JSON.stringify(lookPreset("relay").shape.shadow));
   }, 30_000);
 
   test("broken input is an error that says what to do next", async () => {

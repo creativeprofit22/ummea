@@ -4,13 +4,13 @@ Flat composition recipes to use with the look `relay`: one accent dot carries th
 
 ## Set up
 
-- Set the project look to `relay` (palette, Inter, soft shadow, 0.4 s moves, 0.13 s gaps).
+- Set the project look to `relay` (palette, Inter, 0.4 s moves, 0.13 s gaps). Drawn items get no shadow from the look; where a recipe shows one, set it on the layer yourself.
 - Units: box `x`/`width` and point x are permille of frame width; `y`/`height` and point y of frame height; `r`, `d`, text size (`fontSizePermille`) and stroke width are permille of frame height. Numbers are 16:9, then `9:16:`.
 - Frames below are at 30 fps.
 - Text: `role: "display"` or `"text"`, `weight` 800 for values and 700 for labels, colour `ink`; `sub` for axis labels.
 - Ground: a `rect` over the whole frame in `bg`, on the lowest graphics track.
 - **The dot, and anything that travels or grows:** give it its own item and draw it at the frame centre (`ellipse` centre `[500,500]`, `fill` and `stroke` `accent`, stroke 1). Place it with `positionXPermille`/`positionYPermille` keys (target − 500). Item scale then grows it about its own centre.
-- A circle that needs a shadow is a `rect`, not a shape: height `d`, width `d × 0.5625` (9:16: `d × 1.778`), `radiusPermille` `d/2`, plus the look's `shadow`.
+- A circle that needs a shadow is a `rect`, not a shape: height `d`, width `d × 0.5625` (9:16: `d × 1.778`), `radiusPermille` `d/2`, plus `shadow` `{"color":"#0000001f","blurPermille":40,"offsetXPermille":0,"offsetYPermille":10}`.
 - Timing: the look's `moveSeconds` 0.4 also shortens `motion_preset` `snap` (0.16 s), `wipe` (0.24 s), `morph` (0.15 s) and `drawBuild` (0.9 s). Pass `seconds` where a recipe gives it.
 - A shot may carry a short heading top left: size 40 at box x 52, y 112; `9:16:` size 26 at x 70, y 90.
 
