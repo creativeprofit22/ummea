@@ -34,7 +34,7 @@ import { createDraftRenderer } from "./draft-render";
 import { createEditTools } from "./edit-tools";
 import { createExportTool } from "./export-tools";
 import { createGenTools } from "./gen-tools";
-import { createImageBudget, createViewFramesTool } from "./frame-tools";
+import { createImageBudget, createViewFramesTool, type ImageBudget } from "./frame-tools";
 import { createSoundTools } from "./sound-tools";
 import { createStockTools } from "./stock-tools";
 import { createTraceShapeTool } from "./trace-tools";
@@ -129,6 +129,164 @@ export function notesFor(
     if (short) notes.push(`${short} shots are under ${style.pacing.shotMinS} s; fine for a burst.`);
   }
   return notes;
+}
+
+const REFERENCE_ERRORS: Record<string, string> = {
+  no_video: "has no video stream. Pass a video file.",
+  duration_unknown: "has no readable duration. Re-encode it or pass another file.",
+};
+
+async function measureReference(
+  ctx: VideoToolsContext,
+  path: string,
+  elements: boolean | undefined,
+  signal: AbortSignal,
+) {
+  const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
+  return readReference(path, {
+    ...(elements && { elements }),
+    tools,
+    cacheDir: ctx.cacheDir,
+    signal,
+    log: ctx.log,
+    ...(ctx.run ? { run: ctx.run } : {}),
+    ...(ctx.referenceDecode ? { decode: ctx.referenceDecode } : {}),
+  }).catch((error: Error) => {
+    const fix = REFERENCE_ERRORS[error.message];
+    throw fix ? new Error(`${path} ${fix}`) : error;
+  });
+}
+
+// The sheet as a tool image, or none with a note saying why.
+async function sheetImages(
+  sheet: MediaAnalysis["contactSheet"],
+  budget: ImageBudget,
+  notes: string[],
+): Promise<ToolImage[]> {
+  if (!sheet || isPartError(sheet)) {
+    notes.push(`no contact sheet (${partReason(sheet)})`);
+    return [];
+  }
+  if (budget.reserve(1) === 0) {
+    notes.push("contact sheet skipped: image budget used");
+    return [];
+  }
+  return [await jpegImage(sheet.path)];
+}
+
+// camera null = camera pass skipped (no vidstabdetect), not "no moves".
+function elementFields(measure: Awaited<ReturnType<typeof readReference>>) {
+  return {
+    elements: topElements(measure.elements ?? []).map((s) => ({
+      ...s,
+      elements: s.elements.map(editorEasing),
+    })),
+    camera: measure.camera?.map(editorEasing) ?? null,
+  };
+}
+
+function withImages(content: string, images: ToolImage[]) {
+  return images.length ? { content, images } : content;
+}
+
+const isAssetId = (reference: string) => uuid.safeParse(reference).success;
+
+type Draft = Awaited<ReturnType<ReturnType<typeof createDraftRenderer>>>;
+type TimeWindow = { startS: number; endS: number };
+
+// The reference seconds the draft's frame range covers; none for a whole-draft compare.
+function rangeWindow({ range, sequence }: Draft, durationS: number): TimeWindow | undefined {
+  const rate = fps(sequence);
+  const startS = range ? range.inFrame / rate : 0;
+  if (startS >= durationS)
+    throw new Error(
+      `Range starts at ${round2(startS)} s, after the reference ends (${durationS} s). Pass an earlier inFrame.`,
+    );
+  if (!range) return undefined;
+  return { startS, endS: Math.min(range.outFrame / rate, durationS) };
+}
+
+function compareHeader({ revision, range }: Draft, path: string): string {
+  const span = range ? ` frames ${range.inFrame}-${range.outFrame}` : "";
+  return `Draft r${revision}${span} vs ${basename(path)}:`;
+}
+
+function mediaOptions(ctx: VideoToolsContext, signal: AbortSignal) {
+  return {
+    tmpDir: ctx.cacheDir,
+    signal,
+    log: ctx.log,
+    ...(ctx.run ? { run: ctx.run } : {}),
+  };
+}
+
+// Reserves image budget first and hands it back if drawing fails.
+async function budgetedStrips(
+  budget: ImageBudget,
+  noted: Parameters<typeof diffStrips>[3],
+  draw: (limit: number) => Promise<Buffer[]>,
+) {
+  const wanted = Math.min(4, noted.length);
+  const take = budget.reserve(wanted);
+  const strips = await draw(take).catch((error: unknown) => {
+    budget.release(take);
+    throw error;
+  });
+  return { strips, skipped: take < wanted };
+}
+
+function elementLines(text: string, strips: number, skipped: boolean): string[] {
+  const lines = ["", "Elements (advice only):", text || "no differences found"];
+  if (strips)
+    lines.push(
+      `Images: the first ${strips} lines above, reference over draft at start, middle, end.`,
+    );
+  if (skipped) lines.push("some strips skipped: image budget used");
+  return lines;
+}
+
+async function compareElements(
+  ctx: VideoToolsContext,
+  budget: ImageBudget,
+  signal: AbortSignal,
+  input: {
+    ffmpeg: string;
+    path: string;
+    draft: Draft;
+    measure: Awaited<ReturnType<typeof readReference>>;
+    window: TimeWindow | undefined;
+  },
+) {
+  const { ffmpeg, path, draft, measure, window } = input;
+  const started = performance.now();
+  const rate = fps(draft.sequence);
+  const basis = measure.elementBasis!;
+  const compared = window ?? {
+    startS: 0,
+    endS: Math.min(sequenceEndFrame(draft.sequence) / rate, measure.durationS),
+  };
+  const options = mediaOptions(ctx, signal);
+  const ours = await measureElements(ffmpeg, draft.path, basis, compared, options);
+  const diff = diffElements(measure.elements ?? [], ours, {
+    fps: rate,
+    rate: basis.rate,
+    window: compared,
+  });
+  const { strips, skipped } = await budgetedStrips(budget, diff.noted, (limit) =>
+    diffStrips(ffmpeg, path, draft.path, diff.noted, {
+      ...options,
+      window: compared,
+      frame: basis,
+      rate: basis.rate,
+      limit,
+    }),
+  );
+  ctx.log(`element diff done in ${Math.round(performance.now() - started)} ms`);
+  const images: ToolImage[] = strips.map((b) => ({
+    data: b.toString("base64"),
+    mimeType: "image/jpeg",
+  }));
+  return { lines: elementLines(diff.text, strips.length, skipped), images };
 }
 
 export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
@@ -242,10 +400,6 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const budget = createImageBudget(ctx.maxImagesPerRun);
   const viewFrames = createViewFramesTool(ctx, { analyse, draft, load, budget });
 
-  const REFERENCE_ERRORS: Record<string, string> = {
-    no_video: "has no video stream. Pass a video file.",
-    duration_unknown: "has no readable duration. Re-encode it or pass another file.",
-  };
   const draftLook = defineTool({
     name: "draft_look",
     description:
@@ -256,30 +410,14 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     paths: ({ path }) => [path],
     execute: ({ path, elements }, { signal }) =>
       guarded(async () => {
-        const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
         const [measure, sheetResult] = await Promise.all([
-          readReference(path, {
-            ...(elements && { elements }),
-            tools,
-            cacheDir: ctx.cacheDir,
-            signal,
-            log: ctx.log,
-            ...(ctx.run ? { run: ctx.run } : {}),
-            ...(ctx.referenceDecode ? { decode: ctx.referenceDecode } : {}),
-          }).catch((error: Error) => {
-            const fix = REFERENCE_ERRORS[error.message];
-            throw fix ? new Error(`${path} ${fix}`) : error;
-          }),
+          measureReference(ctx, path, elements, signal),
           analyse(path, ["contactSheet"], signal),
         ]);
         const { project } = load();
         const { style, notes } = lookDraft(measure);
         const changed = diffStyle(style, styleOf(project));
-        const sheet = sheetResult.contactSheet;
-        const images: ToolImage[] = [];
-        if (!sheet || isPartError(sheet)) notes.push(`no contact sheet (${partReason(sheet)})`);
-        else if (budget.reserve(1) === 0) notes.push("contact sheet skipped: image budget used");
-        else images.push(await jpegImage(sheet.path));
+        const images = await sheetImages(sheetResult.contactSheet, budget, notes);
         if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
         const content = JSON.stringify({
           projectId: project.id,
@@ -290,16 +428,9 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           draft: mergeStyle(project.style ?? {}, changed),
           fonts: BUNDLED_FONT_FAMILIES,
           notes,
-          // null = camera pass skipped (no vidstabdetect), not "no moves".
-          ...(elements && {
-            elements: topElements(measure.elements ?? []).map((s) => ({
-              ...s,
-              elements: s.elements.map(editorEasing),
-            })),
-            camera: measure.camera?.map(editorEasing) ?? null,
-          }),
+          ...(elements && elementFields(measure)),
         });
-        return images.length ? { content, images } : content;
+        return withImages(content, images);
       }),
   });
   const compareRef = defineTool({
@@ -314,92 +445,33 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     }),
     effect: "read",
     tier: "auto",
-    paths: ({ reference }) => (uuid.safeParse(reference).success ? [] : [reference]),
+    paths: ({ reference }) => (isAssetId(reference) ? [] : [reference]),
     execute: ({ reference, sequenceId, range, elements }, { signal }) =>
       guarded(async () => {
-        const path = uuid.safeParse(reference).success
-          ? pickAsset(load().project, reference).path
-          : reference;
+        const path = isAssetId(reference) ? pickAsset(load().project, reference).path : reference;
         const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
         const [measure, d] = await Promise.all([
-          readReference(path, {
-            ...(elements && { elements }),
-            tools,
-            cacheDir: ctx.cacheDir,
-            signal,
-            log: ctx.log,
-            ...(ctx.run ? { run: ctx.run } : {}),
-            ...(ctx.referenceDecode ? { decode: ctx.referenceDecode } : {}),
-          }).catch((error: Error) => {
-            const fix = REFERENCE_ERRORS[error.message];
-            throw fix ? new Error(`${path} ${fix}`) : error;
-          }),
+          measureReference(ctx, path, elements, signal),
           draft(sequenceId, signal, { range }),
         ]);
-        const rate = fps(d.sequence);
-        const startS = d.range ? d.range.inFrame / rate : 0;
-        if (startS >= measure.durationS)
-          throw new Error(
-            `Range starts at ${round2(startS)} s, after the reference ends (${measure.durationS} s). Pass an earlier inFrame.`,
-          );
-        const window = d.range
-          ? { startS, endS: Math.min(d.range.outFrame / rate, measure.durationS) }
-          : undefined;
+        const window = rangeWindow(d, measure.durationS);
         mkdirSync(ctx.cacheDir, { recursive: true });
         const result = await compareReference(tools.ffmpeg, path, d.path, {
           cutsS: measure.cutsS,
           durationS: measure.durationS,
-          ...(window ? { window } : {}),
-          tmpDir: ctx.cacheDir,
-          signal,
-          log: ctx.log,
-          ...(ctx.run ? { run: ctx.run } : {}),
+          ...(window && { window }),
+          ...mediaOptions(ctx, signal),
         });
-        const span = d.range ? ` frames ${d.range.inFrame}-${d.range.outFrame}` : "";
-        const content = `Draft r${d.revision}${span} vs ${basename(path)}:\n${formatCompare(result)}`;
+        const content = `${compareHeader(d, path)}\n${formatCompare(result)}`;
         if (!elements) return content;
-        const started = performance.now();
-        const basis = measure.elementBasis!;
-        const compared = window ?? {
-          startS: 0,
-          endS: Math.min(sequenceEndFrame(d.sequence) / rate, measure.durationS),
-        };
-        const options = {
-          tmpDir: ctx.cacheDir,
-          signal,
-          log: ctx.log,
-          ...(ctx.run ? { run: ctx.run } : {}),
-        };
-        const ours = await measureElements(tools.ffmpeg, d.path, basis, compared, options);
-        const diff = diffElements(measure.elements ?? [], ours, {
-          fps: rate,
-          rate: basis.rate,
-          window: compared,
+        const diff = await compareElements(ctx, budget, signal, {
+          ffmpeg: tools.ffmpeg,
+          path,
+          draft: d,
+          measure,
+          window,
         });
-        const wanted = Math.min(4, diff.noted.length);
-        const take = budget.reserve(wanted);
-        const strips = await diffStrips(tools.ffmpeg, path, d.path, diff.noted, {
-          ...options,
-          window: compared,
-          frame: basis,
-          rate: basis.rate,
-          limit: take,
-        }).catch((error: unknown) => {
-          budget.release(take);
-          throw error;
-        });
-        ctx.log(`element diff done in ${Math.round(performance.now() - started)} ms`);
-        const lines = [content, "", "Elements (advice only):", diff.text || "no differences found"];
-        if (strips.length)
-          lines.push(
-            `Images: the first ${strips.length} lines above, reference over draft at start, middle, end.`,
-          );
-        if (take < wanted) lines.push("some strips skipped: image budget used");
-        const images: ToolImage[] = strips.map((b) => ({
-          data: b.toString("base64"),
-          mimeType: "image/jpeg",
-        }));
-        return images.length ? { content: lines.join("\n"), images } : lines.join("\n");
+        return withImages([content, ...diff.lines].join("\n"), diff.images);
       }),
   });
   const soundTools = createSoundTools(ctx, { analyse, load });

@@ -421,6 +421,58 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("compare_reference refuses a late range and frees strip images it could not draw", async () => {
+    let failStrips = true;
+    const run: Runner = async (exe, args, options) => {
+      if (failStrips && options?.label === "element strip")
+        throw new FfmpegError("failed", "failed", "boom", "exit");
+      return runFfmpeg(exe, args, options);
+    };
+    const { call, journal } = setup({ referenceDecode: "cpu", run, maxImagesPerRun: 4 });
+    await call("edit_timeline", { commands: placeClip() });
+    const short = join(dir, "short-square.mp4");
+    const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    await runFfmpeg(
+      exe,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=black:s=320x180:r=30:d=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=red:s=40x40:r=30:d=1",
+        "-filter_complex",
+        "overlay=x='20+200*t':y=70,format=yuv420p",
+        "-y",
+        short,
+      ],
+      { label: "square fixture" },
+    );
+    const blink = join(dir, "blink.mp4");
+    await runFfmpeg(
+      exe,
+      ["-f", "lavfi", "-i", "color=black:s=320x180:r=30:d=0.2", "-pix_fmt", "yuv420p", "-y", blink],
+      { label: "short fixture" },
+    );
+    const late = await call("compare_reference", {
+      reference: blink,
+      range: { inFrame: 10, outFrame: 20 },
+    });
+    expect(late.isError).toBe(true);
+    expect(late.content).toContain("after the reference ends");
+    const args = { reference: short, elements: true };
+    expect((await call("compare_reference", args)).isError).toBe(true);
+    failStrips = false;
+    expect((await call("compare_reference", args)).images).toHaveLength(4);
+    const spent = await call("compare_reference", args);
+    expect(spent.images).toBeUndefined();
+    expect(spent.content).toContain("some strips skipped: image budget used");
+    expect(spent.content).not.toContain("Images: the first");
+    journal.close();
+  }, 30_000);
+
   test("draft_look adds elements and camera only when asked, leaving the default response as it was", async () => {
     const { call, journal } = setup({ referenceDecode: "cpu" });
     const plain = await call("draft_look", { path: clip });
@@ -502,6 +554,40 @@ describe("video tools", () => {
     const result = await call("draft_look", { path: audio });
     expect(result.isError).toBe(true);
     expect(result.content).toBe(`${audio} has no video stream. Pass a video file.`);
+    await call("edit_timeline", { commands: placeClip() });
+    const compared = await call("compare_reference", { reference: audio });
+    expect(compared.content).toBe(result.content);
+    journal.close();
+  }, 30_000);
+
+  test("draft_look notes a skipped sheet and a preset that already matches", async () => {
+    const { call, journal } = setup({ referenceDecode: "cpu", maxImagesPerRun: 0 });
+    const first = await call("draft_look", { path: clip });
+    expect(first.images).toBeUndefined();
+    const drafted = JSON.parse(first.content) as { draft: unknown; notes: string[] };
+    expect(drafted.notes).toContain("contact sheet skipped: image budget used");
+    expect(drafted.notes).not.toContain("the current preset already matches");
+    await call("edit_timeline", {
+      commands: [
+        { type: "setProperty", target: "project", id: PROJECT, key: "style", value: drafted.draft },
+      ],
+    });
+    const again = JSON.parse((await call("draft_look", { path: clip })).content);
+    expect(again.notes).toContain("the current preset already matches");
+    journal.close();
+  }, 30_000);
+
+  test("draft_look still drafts when the contact sheet fails, and says so", async () => {
+    const run: Runner = async (exe, args, options) => {
+      if (args.join(" ").includes("contact-sheet"))
+        throw new FfmpegError("failed", "failed", "boom", "exit");
+      return runFfmpeg(exe, args, options);
+    };
+    const { call, journal } = setup({ referenceDecode: "cpu", run });
+    const result = await call("draft_look", { path: clip });
+    expect(result.isError).toBeUndefined();
+    expect(result.images).toBeUndefined();
+    expect(result.content).toContain("no contact sheet (");
     journal.close();
   }, 30_000);
 
