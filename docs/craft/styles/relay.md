@@ -74,7 +74,7 @@ One mark per period, sized by its value, ending in one total. From 08 11–15 s,
 - 9:16: up to 6 per row, centre x = 125 + 150 × index, rows at y 470 and 650. Value size 24 at centre y − 70; label size 18 at y + 46. Boxes 140 wide.
 - Total: size 90 at box x 805, y 505, width 145, height 110, `left`, the unit as its `suffix` ("359" with `{"text":" HR","sizePermille":280}`), then an accent dot `r` 14 at (950, 565). `9:16:` size 110, centred, box x 80, y 250, height 140; no end dot.
 - Motion: `build` the marks with `gapSeconds` 0.07, then the total.
-- The total counts up: `text` `"{count}"`, `count` `{"from":100,"to":359}` (`decimals` 0 to 3 if needed), and `countPermille` keys on its item, 0 at the frame its `build` starts, `easeOut`, to 1000 at 24 frames later. Hold it at least 1 s after.
+- The total counts up: `text` `"{count}"`, `count` `{"from":100,"to":359}` (`decimals` 0 to 3; defaults to what `from` and `to` need), and `countPermille` keys on its item, 0 at the frame its `build` starts, `easeOut`, to 1000 at 24 frames later. Hold it at least 1 s after.
   - Set those keys before `motion_preset`: setting `keyframes` replaces the whole list.
   - Nothing around the number moves as it counts. New digits appear on its left, so give `from` as many digits as `to`, or the gap shows.
 - Out: cut, or grow the largest mark (recipe 6).
