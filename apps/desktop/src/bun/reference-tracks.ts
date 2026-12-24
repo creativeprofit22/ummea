@@ -25,6 +25,9 @@ export type Sample = {
   mark?: [number, number];
   axis?: number;
   count?: number;
+  // Faint shapes: the band's own colour, and the coloured shape already covering most of it.
+  hex?: string;
+  under?: Sample;
 };
 
 export type Track = { colour: number; shot: number; samples: Sample[] };

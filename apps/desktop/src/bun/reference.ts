@@ -12,6 +12,7 @@ import {
   elementsSize,
   type ShotElements,
   type SurfaceReading,
+  withoutFaint,
 } from "./reference-elements";
 import {
   accentSwatches,
@@ -65,8 +66,9 @@ export {
 } from "./reference-motion";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths here or in reference-colour.ts,
-// reference-motion.ts, reference-camera.ts, reference-elements.ts or the files it is built from changes.
-export const REFERENCE_VERSION = 15;
+// reference-motion.ts, reference-camera.ts, reference-elements.ts or the files it is built from (such as
+// reference-shading.ts) changes.
+export const REFERENCE_VERSION = 16;
 const SCENE_THRESHOLD = 0.3;
 const MAX_RATE = 4;
 const MAX_FRAMES = 1200;
@@ -322,8 +324,10 @@ async function measureOnce(
     const swatches = kmeansLab(pixels);
     const accents = accentSwatches(pixels, swatches);
     const flat = size ? flatShots(rgb, rate, cutsS, [...swatches, ...accents]) : [];
-    const tracked = size && trackElements(elementFrames, size, durationS, cutsS, swatches, accents);
     const isFlat = (shot: number) => flat[shot] === true;
+    const tracked =
+      size &&
+      trackElements(elementFrames, size, durationS, cutsS, swatches, accents, { faint: isFlat });
     return {
       durationS: round(durationS, 3),
       cutsS,
@@ -339,7 +343,7 @@ async function measureOnce(
         tracked && {
           elements: tracked.elements,
           surface: tracked.surface(isFlat),
-          timing: motionTiming(tracked.elements.filter((s) => isFlat(s.shot))),
+          timing: motionTiming(withoutFaint(tracked.elements).filter((s) => isFlat(s.shot))),
           elementBasis: { swatches, accents, cutsS, ...size, rate: elementsRate(durationS) },
         }),
       ...(camSize &&
@@ -430,7 +434,9 @@ export async function measureElements(
       log,
     });
     const at = (t: number) => round(t + startS, 3);
-    const { elements } = trackElements(frames, size, durationS, cutsS, swatches, accents, rate);
+    const { elements } = trackElements(frames, size, durationS, cutsS, swatches, accents, {
+      rate,
+    });
     return elements.map((s) => ({
       shot: s.shot + firstShot,
       startS: at(s.startS),
@@ -459,8 +465,10 @@ function trackElements(
   cutsS: number[],
   swatches: Swatch[],
   accents: Swatch[],
-  rate = elementsRate(durationS),
+  // `faint`: shots to also search for shapes that match their background.
+  options: { rate?: number; faint?: (shot: number) => boolean },
 ): { elements: ShotElements[]; surface: (keep: (shot: number) => boolean) => SurfaceReading } {
+  const { rate = elementsRate(durationS), faint } = options;
   const roles = new Map<string, string>();
   for (const [role, hex] of Object.entries(draftPalette(swatches, accents)))
     if (!roles.has(hex)) roles.set(hex, role);
@@ -469,6 +477,7 @@ function trackElements(
     rate,
     durationS: round(durationS, 3),
     cutsS,
+    ...(faint && { faint }),
     colours: [...swatches, ...accents].map((s) => ({
       hex: s.hex,
       lab: s.lab,

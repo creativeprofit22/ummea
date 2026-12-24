@@ -11,6 +11,7 @@ import {
   type Element,
   type Motion,
   type ShotElements,
+  withoutFaint,
 } from "./reference-elements";
 
 // Only each shot's biggest reference shapes are fully reported (smaller ones only for lost motion);
@@ -315,10 +316,15 @@ function describe(e: Element): string {
 }
 
 export function diffElements(
-  reference: ShotElements[],
-  draft: ShotElements[],
+  allReference: ShotElements[],
+  allDraft: ShotElements[],
   options: Options,
 ): { text: string; noted: NotedShape[] } {
+  // Faint shapes include false finds, which would become false notes.
+  const [reference, draft] = [allReference, allDraft].map(withoutFaint) as [
+    ShotElements[],
+    ShotElements[],
+  ];
   const { startS, endS } = options.window;
   const lines: string[] = [];
   const noted: NotedShape[] = [];

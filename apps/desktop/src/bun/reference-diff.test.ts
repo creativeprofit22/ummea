@@ -407,3 +407,26 @@ describe("what differs in a matched pair", () => {
     expect(text(grid(40))).toEndWith(": differs, check frames");
   });
 });
+
+test("faint shapes on either side leave the notes alone and take no place", () => {
+  const draft = track({ slides: false, cyanFrom: 8 });
+  // Ten big sheets the other side lacks, listed ahead of the coloured shapes.
+  const withFaint = (shots: ShotElements[]) =>
+    shots.map((s) => ({
+      ...s,
+      elements: [
+        ...Array.from({ length: 10 }, (_, i): Element => ({
+          ...s.elements[0]!,
+          faint: "darker",
+          area: 900 - i,
+          box: [100, 100 + 20 * i, 700, 400 + 20 * i],
+        })),
+        ...s.elements,
+      ],
+    }));
+  const want = diffElements(reference, draft, options);
+  expect(want.noted).toHaveLength(2);
+  expect(diffElements(withFaint(reference), draft, options)).toEqual(want);
+  expect(diffElements(reference, withFaint(draft), options)).toEqual(want);
+  expect(diffElements(withFaint(reference), withFaint(draft), options)).toEqual(want);
+});

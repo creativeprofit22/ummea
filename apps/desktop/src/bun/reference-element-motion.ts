@@ -1,5 +1,5 @@
 // Turns a finished track into an element: its keys, per-channel motion and easing.
-import type { Box, Easing, Element, ElementColour, Motion } from "./reference-elements";
+import type { Box, Easing, Element, ElementColour, Faint, Motion } from "./reference-elements";
 import type { Sample, Track } from "./reference-tracks";
 
 const ROTATE_SHARE = 0.8;
@@ -189,7 +189,8 @@ export function createElementBuilder(options: {
     return false;
   }
 
-  function element(tr: Track): Element {
+  // `faint` marks a shape seen by its shadow or line: its track holds no swatch, so the colour is the band's own.
+  function element(tr: Track, faint?: Faint): Element {
     const s = tr.samples;
     let peak = s[0]!;
     for (const x of s) if (x.area > peak.area) peak = x;
@@ -198,10 +199,11 @@ export function createElementBuilder(options: {
     const first = boxes[0]!;
     const last = boxes.at(-1)!;
     const startAt = boxes.findIndex((b) => differs(b, first));
-    const colour = colours[tr.colour]!;
+    const colour = faint ? { hex: peak.hex! } : colours[tr.colour]!;
     const out: Element = {
       colour: colour.hex,
-      ...(colour.role && { role: colour.role }),
+      ...("role" in colour && colour.role && { role: colour.role }),
+      ...(faint && { faint }),
       box: boxPermille(peak.box),
       centroid: [permille(peak.cx, w), permille(peak.cy, h)],
       area: permille(peak.area, px),

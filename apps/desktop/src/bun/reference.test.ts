@@ -1776,3 +1776,227 @@ describe("element motion tracks from a synthetic clip", () => {
     expect(turn.easing).toBe("linear");
   });
 });
+
+describe("faint shapes", () => {
+  const [W, H, RATE] = [480, 270, 15];
+  const PAPER = [240, 236, 228];
+  const RED = [224, 48, 48];
+  type Paint = (x: number, y: number) => number[] | number | undefined;
+  const paper = new Uint8Array(W * H * 3);
+  for (let p = 0; p < paper.length; p += 3) paper.set(PAPER, p);
+  // Paints inside [x0, y0, x1, y1] only, to keep the tests fast; a number darkens by that many levels.
+  const draw = (paint: Paint, [x0, y0, x1, y1] = [0, 0, W, H], from = paper) => {
+    const rgb = from.slice();
+    for (let y = y0!; y < y1!; y++)
+      for (let x = x0!; x < x1!; x++) {
+        const p = paint(x + 0.5, y + 0.5);
+        if (p === undefined) continue;
+        const at = (y * W + x) * 3;
+        for (let c = 0; c < 3; c++)
+          rgb[at + c] = typeof p === "number" ? Math.round(rgb[at + c]! - p) : p[c]!;
+      }
+    return rgb;
+  };
+  // Soft shadow around a box: 20 levels at its edge, gone 8 px out, over 2.5 levels for the first 5.
+  const shadow = (px: number, py: number, [x0, y0, x1, y1]: number[]) => {
+    const dx = Math.max(x0! - px, 0, px - x1!);
+    const dy = Math.max(y0! - py, 0, py - y1!);
+    const d = Math.sqrt(dx * dx + dy * dy);
+    return d > 0 && d < 8 ? 20 * (1 - d / 8) ** 2 : undefined;
+  };
+  const sheet = (left: number, top = 90, from = paper) =>
+    draw(
+      (x, y) => shadow(x, y, [left, top, left + 140, top + 90]),
+      [left - 8, top - 8, left + 148, top + 98],
+      from,
+    );
+  const slide = () => Array.from({ length: 30 }, (_, f) => sheet(40 + 8 * Math.min(f, 20)));
+  const still = (frame: Uint8Array, n = 12) => Array.from({ length: n }, () => frame);
+  const colours = [
+    { hex: "#f0ece4", lab: rgbToLab(240, 236, 228) },
+    { hex: "#e03030", lab: rgbToLab(224, 48, 48) },
+  ];
+  const run = (frames: Uint8Array[], faint = true, palette = colours) => {
+    const tracker = createElementTracker({
+      width: W,
+      height: H,
+      rate: RATE,
+      durationS: frames.length / RATE,
+      cutsS: [],
+      colours: palette,
+      ...(faint && { faint: () => true }),
+    });
+    for (const f of frames) tracker.push(f);
+    return tracker.finish().flatMap((s) => s.elements);
+  };
+  const near = (box: number[], want: number[]) =>
+    box.forEach((v, i) => expect(Math.abs(v - want[i]!)).toBeLessThanOrEqual(5));
+
+  test("a paper-coloured sheet sliding on paper is found by its shadow and tracked", () => {
+    const found = run(slide());
+    expect(found).toHaveLength(1);
+    const [el] = found;
+    expect(el!.faint).toBe("darker");
+    expect(el).not.toHaveProperty("role");
+    // The visible shadow reaches 5 px past the sheet.
+    const at = (left: number) => [
+      ((left - 5) * 1000) / W,
+      (85 * 1000) / H,
+      ((left + 145) * 1000) / W,
+      (185 * 1000) / H,
+    ];
+    near(el!.keys[0]!.box, at(40));
+    near(el!.keys.at(-1)!.box, at(200));
+    const move = el!.motions!.find((m) => m.channel === "position")!;
+    expect([move.easing, move.fromS]).toEqual(["linear", 0]);
+    expect(Math.abs(move.toS - 20 / RATE)).toBeLessThanOrEqual(1 / RATE);
+    // The shadow's own colour: darker than the paper, never a swatch.
+    const red = Number.parseInt(el!.colour.slice(1, 3), 16);
+    expect(red).toBeGreaterThan(220);
+    expect(red).toBeLessThan(240);
+    expect(run(slide(), false)).toEqual([]);
+  });
+
+  test("a thin line and a card around coloured text are found", () => {
+    const line = run(still(draw(() => 12, [60, 100, 400, 102])));
+    expect(line.map((e) => e.faint)).toEqual(["darker"]);
+    const text = (x: number, y: number) =>
+      x > 130 && x < 350 && y > 115 && y < 150 && (x - 130) % 12 < 7 ? RED : undefined;
+    const card = run(still(draw((x, y) => text(x, y) ?? shadow(x, y, [120, 105, 360, 160]))));
+    expect(card.filter((e) => e.faint)).toHaveLength(1);
+    near(card.at(-1)!.box, [240, 370, 760, 611]);
+  });
+
+  test("a band seen for under 5 frames is not listed", () => {
+    expect(run([...still(sheet(100), 4), ...still(paper, 8)])).toEqual([]);
+  });
+
+  test("plain, gradient and grainy backgrounds have none", () => {
+    expect(run(still(paper))).toEqual([]);
+    expect(run(still(draw((x) => (x * 40) / W)))).toEqual([]);
+    let seed = 1;
+    const grainy = (amount: number) => {
+      const rgb = new Uint8Array(paper.length);
+      for (let p = 0; p < rgb.length; p += 3) {
+        seed = (seed * 48271) % 2147483647;
+        const d = (seed % (2 * amount + 1)) - amount;
+        for (let c = 0; c < 3; c++) rgb[p + c] = paper[p + c]! + d;
+      }
+      return rgb;
+    };
+    for (const amount of [4, 6, 12]) {
+      const faint = (frames: Uint8Array[]) => run(frames).filter((e) => e.faint);
+      expect(faint(still(grainy(amount), 6))).toEqual([]);
+      expect(faint(Array.from({ length: 6 }, () => grainy(amount)))).toEqual([]);
+    }
+  });
+
+  test("a coloured shape's drop shadow and a band already read by colour are not listed", () => {
+    // Cast 6 px down and right.
+    const box = [156, 96, 306, 186];
+    const inside = (x: number, y: number) => x > 150 && x < 300 && y > 90 && y < 180;
+    const block = run(still(draw((x, y) => (inside(x, y) ? RED : shadow(x, y, box)))));
+    expect(block.map((e) => e.colour)).toEqual(["#e03030"]);
+    const grey = [...colours, { hex: "#dad6ce", lab: rgbToLab(218, 214, 206) }];
+    const bar = draw(() => 22, [100, 120, 380, 126]);
+    expect(run(still(bar), true, grey).map((e) => [e.colour, e.faint])).toEqual([
+      ["#dad6ce", undefined],
+    ]);
+  });
+
+  test("a faint sheet leaves the suggested motion timing alone", async () => {
+    const measureWith = async (withSheet: boolean) => {
+      const dir = mkdtempSync(join(tmpdir(), "ummea-faint-timing-"));
+      // Six red squares start 0.2 s apart and four slide: one move short of a reading, which the sheet would add.
+      const big = Array.from({ length: 30 }, (_, f) => {
+        let rgb = withSheet && f > 6 ? sheet(40 + 6 * f, 120) : paper;
+        for (let i = 0; i < 6 && f >= 3 + 3 * i; i++) {
+          const top = 10 + (i < 4 ? 5 * Math.min(6, f - 3 - 3 * i) : 0);
+          rgb = draw(() => RED, [10 + 78 * i, top, 34 + 78 * i, top + 24], rgb);
+        }
+        return rgb;
+      });
+      const small = new Uint8Array(8 * 64 * 64 * 3);
+      for (let p = 0; p < small.length / 3; p++) small.set(p % 64 < 8 ? RED : PAPER, p * 3);
+      const fake: Runner = async (_exe, args) => {
+        if (args.join(" ").includes("vidstabdetect"))
+          throw new FfmpegError("failed", "failed", "No such filter: 'vidstabdetect'", "exit");
+        writeFileSync(args.at(-1)!, args.join(" ").includes("480") ? Buffer.concat(big) : small);
+      };
+      try {
+        const { measure } = await measureReference("ffmpeg", join(dir, "x.mp4"), {
+          durationS: 2,
+          elements: { width: 640, height: 360 },
+          tmpDir: dir,
+          decode: "cpu",
+          run: fake,
+        });
+        return measure;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const [plain, withSheet] = [await measureWith(false), await measureWith(true)];
+    const faint = (m: ReferenceMeasure) =>
+      m.elements!.flatMap((s) => s.elements).filter((e) => e.faint);
+    expect([faint(plain).length, faint(withSheet).length]).toEqual([0, 1]);
+    expect(plain.timing?.gapSeconds).toBe(0.2);
+    expect(withSheet.timing).toEqual(plain.timing);
+    expect(motionTiming(withSheet.elements!)).not.toEqual(plain.timing);
+  });
+
+  // Elements in finish() order: colour ones first, then faint, each biggest first.
+  const listed = (shot: number, colour: number, faint: number, keys: ElementKey[] = []) => ({
+    shot,
+    startS: 4 * shot,
+    endS: 4 * shot + 4,
+    elements: Array.from({ length: colour + faint }, (_, i) => ({
+      colour: "#e03030",
+      ...(i >= colour && { faint: "darker" as const }),
+      box: [0, 0, 100, 100] as [number, number, number, number],
+      centroid: [50, 50] as [number, number],
+      area: i < colour ? 900 - i : 20 - i + colour,
+      atS: 4 * shot,
+      fromS: 4 * shot,
+      toS: 4 * shot + 4,
+      keys,
+    })),
+  });
+  const counts = (shots: ShotElements[]) => {
+    const all = shots.flatMap((s) => s.elements);
+    return [all.filter((e) => !e.faint).length, all.filter((e) => e.faint).length];
+  };
+
+  test("faint shapes get 4 places per stretch beside the 8 for colour", () => {
+    const { shots, total, leftOut } = topElements([listed(0, 12, 9)]);
+    expect(counts(shots)).toEqual([8, 4]);
+    expect(shots[0]!.elements.slice(8).map((e) => e.area)).toEqual([20, 19, 18, 17]);
+    expect([total, leftOut]).toEqual([21, 9]);
+    expect(counts(topElements([listed(0, 0, 9)]).shots)).toEqual([0, 4]);
+  });
+
+  test("when the list is too long, faint shapes take at most a quarter of it", () => {
+    const keys = Array.from({ length: 5 }, (_, i): ElementKey => ({
+      t: 10.123 + i,
+      box: [101, 202, 303, 404 + i],
+    }));
+    const size = (shots: ShotElements[]) => JSON.stringify(shots).length;
+    const only = (shots: ShotElements[], faint: boolean) =>
+      shots.flatMap((s) => {
+        const elements = s.elements.filter((e) => !!e.faint === faint);
+        return elements.length ? [{ ...s, elements }] : [];
+      });
+    const film = Array.from({ length: 60 }, (_, k) => listed(k, 8, 6, keys));
+    for (const { shots } of [topElements(film), rangeElements(film, 0, 240)]) {
+      expect(size(shots)).toBeLessThanOrEqual(MAX_LISTED_CHARS);
+      expect(size(only(shots, true))).toBeLessThanOrEqual(MAX_LISTED_CHARS / 4);
+      expect(size(only(shots, true))).toBeGreaterThan(MAX_LISTED_CHARS / 8);
+      expect(size(only(shots, false))).toBeGreaterThan(MAX_LISTED_CHARS / 2);
+    }
+    // One faint shape uses little of its share, so the colour shapes are listed as if it weren't there.
+    const colour = only(film, false);
+    const few = topElements([listed(0, 8, 1, keys), ...colour.slice(1)]);
+    expect(only(few.shots, false)).toEqual(topElements(colour).shots);
+    expect(counts(few.shots)[1]).toBe(1);
+  });
+});
