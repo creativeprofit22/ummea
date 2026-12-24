@@ -206,7 +206,7 @@ const isAssetId = (reference: string) => uuid.safeParse(reference).success;
 type Draft = Awaited<ReturnType<ReturnType<typeof createDraftRenderer>>>;
 type TimeWindow = { startS: number; endS: number };
 
-function checkSeconds({ startS, endS }: TimeWindow, durationS: number) {
+function checkTimeWindow({ startS, endS }: TimeWindow, durationS: number) {
   if (startS < 0 || endS > durationS || endS <= startS)
     throw new Error(
       `Range ${startS}-${endS} s is not valid. Pass startS before endS, both within 0-${durationS} s.`,
@@ -452,7 +452,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           readToolReference(ctx, path, shapes, signal),
           analyse(path, ["contactSheet"], signal),
         ]);
-        if (range) checkSeconds(range, measure.durationS);
+        if (range) checkTimeWindow(range, measure.durationS);
         const { project } = load();
         const { style, notes } = lookDraft(measure);
         const changed = diffStyle(style, styleOf(project));

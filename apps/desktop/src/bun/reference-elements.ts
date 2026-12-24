@@ -140,7 +140,7 @@ function biggestThatFit(shots: ShotElements[], limits: Limits): ShotElements[] {
 }
 
 // Up to `most` per stretch, fewer when that is too long; the biggest that fit when even one each is.
-function trimmed(shots: ShotElements[], most: number, limits: Limits): ShotElements[] {
+function fewerPerStretch(shots: ShotElements[], most: number, limits: Limits): ShotElements[] {
   let n = most;
   let picked = shots.map((s) => perStretch(s, n));
   while (n > 1 && !fits(picked, limits)) {
@@ -186,7 +186,7 @@ function shapeList(
 // The biggest shapes from every part of the film; fewer per stretch when the film has too many.
 export function topElements(shots: ShotElements[]): ShapeList {
   return shapeList(compact(shots), (some, faint, limits) =>
-    trimmed(some, faint ? FAINT_PER_STRETCH : PER_STRETCH, limits),
+    fewerPerStretch(some, faint ? FAINT_PER_STRETCH : PER_STRETCH, limits),
   );
 }
 
