@@ -52,7 +52,7 @@ export type Faint = "darker" | "lighter";
 export type Element = {
   colour: string;
   role?: string;
-  // Only on shapes that match their background, seen by a soft shadow or thin line; the box is that mark's.
+  // Only on shapes that match their background, seen by a soft shadow or thin line; the box and colour are that mark's.
   faint?: Faint;
   // Box [x0, y0, x1, y1], centroid and area in permille of the frame, at the track's largest frame (atS).
   box: Box;
