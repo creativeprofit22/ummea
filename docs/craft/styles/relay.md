@@ -29,13 +29,13 @@ The dot runs in with a fading trail and lands as the next subject. From 08 2–8
 
 One huge value with a tiny unit, beside a white disc. From 08 17–21 s; 05 6 s.
 
-- Layers: ground; disc (shadow); hub dot; bullet and label; value; unit.
+- Layers: ground; disc (shadow); hub dot; bullet and label; value with its unit.
 - Disc: `d` 600, box x 331, y 250, width 338. `9:16:` `d` 400, box x 144, y 200, width 711.
 - Hub: accent `r` 20 at the disc centre (500, 550). `9:16:` `r` 16 at (500, 400).
 - Label: size 48 at box x 718, y 415, width 270, `align` `left`, with an accent dot `r` 14 at (703, 445). `9:16:` size 30, centred box x 80, y 645, width 840; no bullet.
-- Value: size 170 at box x 700, y 456, width 290, height 210, `left`. `9:16:` size 130, centred, y 685, height 170.
-- Unit: size 48 at x 704, y 632, `left`. `9:16:` size 34, centred, y 815.
-- Motion: `build` disc and hub, then value, then label and unit (gap 0.13 s); hold at least 1.5 s.
+- Value: size 170 at box x 700, y 472, width 290, height 210, `left`. `9:16:` size 130, centred, y 685, height 170.
+- Unit: the value layer's `suffix`, e.g. `{"text":" AM","sizePermille":280}`; it sits on the value's baseline, and the leading space is the gap.
+- Motion: `build` disc and hub, then value, then label (gap 0.13 s); hold at least 1.5 s.
 - Out: cut, or `morph` the disc into the next shape (a disc that must morph is a `shape`, keeping its `shadow`).
 - **Statement card** (21 3–12 s; 02 9–14 s): no disc, one centred line of about 6 words, size 60, box x 80, y 460, width 840, height 90. `9:16:` size 48, y 440, height 180, two or three lines. `build`, hold, cut.
 - Override when the items are equals (a list): use recipe 4.
@@ -71,7 +71,7 @@ One mark per period, sized by its value, ending in one total. From 08 11–15 s,
 - Mark `d` = 90 × value / largest (`9:16:` 70 × …). Marks under half the largest use `#f6640999`.
 - 16:9: up to 12 in one row, centre x = 75 + 62 × index, y 555. Value size 30 at y 462; label size 22, `sub`, at y 640. Boxes 60 wide, centred on the mark.
 - 9:16: up to 6 per row, centre x = 125 + 150 × index, rows at y 470 and 650. Value size 24 at centre y − 70; label size 18 at y + 46. Boxes 140 wide.
-- Total: size 90 at box x 815, y 505, width 145, height 110, with the unit in it ("359h"), then an accent dot `r` 14 at (950, 565). `9:16:` size 110, centred, box x 80, y 250, height 140; no end dot.
+- Total: size 90 at box x 815, y 505, width 145, height 110, the unit as its `suffix` ("359" with `{"text":" HR","sizePermille":280}`), then an accent dot `r` 14 at (950, 565). `9:16:` size 110, centred, box x 80, y 250, height 140; no end dot.
 - Motion: `build` the marks with `gapSeconds` 0.07, then the total.
 - Out: cut, or grow the largest mark (recipe 6).
 - Override when there are fewer than 4 values: use Big number.

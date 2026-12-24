@@ -746,7 +746,20 @@ describe("graphics text layers", () => {
     expect(projectSchema.safeParse(project).success).toBe(true);
   });
 
+  test("a suffix is accepted", () => {
+    const project = mutate((p) =>
+      Object.assign(textLayer(p), { suffix: { text: " HR", sizePermille: 280 } }),
+    );
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
   test.each([
+    { suffix: { text: "", sizePermille: 280 } },
+    { suffix: { text: "x".repeat(41), sizePermille: 280 } },
+    { suffix: { text: "HR", sizePermille: 0 } },
+    { suffix: { text: "HR", sizePermille: 1_001 } },
+    { suffix: { text: "HR" } },
+    { suffix: { text: "HR", sizePermille: 280, color: "ink" } },
     { weight: 950 },
     { weight: 50 },
     { width: "wide" },

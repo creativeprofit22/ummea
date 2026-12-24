@@ -320,16 +320,22 @@ describe("styled captions", () => {
 
 describe("text layer styling", () => {
   // Records what the drawing code sets and calls; text measures half its font size per character.
-  function record(layer: object, height = 72) {
+  const measured: string[] = [];
+  function record(layer: object, height = 72, width = 128) {
+    measured.length = 0;
     const log: string[] = [];
     const state: Record<string, unknown> = {};
     const ctx = new Proxy(state, {
       get(_t, key: string) {
         if (key in state) return state[key];
         if (key === "measureText")
-          return (s: string) => ({
-            width: s.length * parseFloat(/([\d.]+)px/.exec(String(state.font))![1]!) * 0.5,
-          });
+          return (s: string) => {
+            const size = parseFloat(/([\d.]+)px/.exec(String(state.font))![1]!);
+            measured.push(s);
+            // The top baseline sits 0.8 of the size above the alphabetic one.
+            const ascent = state.textBaseline === "top" ? -0.1 : 0.7;
+            return { width: s.length * size * 0.5, actualBoundingBoxAscent: ascent * size };
+          };
         return (...args: unknown[]) => log.push(`${key}(${args.join(",")})`);
       },
       set(_t, key: string, value) {
@@ -338,7 +344,7 @@ describe("text layer styling", () => {
         return true;
       },
     }) as unknown as Parameters<typeof drawGraphicsFrame>[0];
-    drawGraphicsFrame(ctx, [textItem(layer)], 128, height);
+    drawGraphicsFrame(ctx, [textItem(layer)], width, height);
     return log;
   }
   const type = DEFAULT_STYLE_PRESET.type;
@@ -409,6 +415,116 @@ describe("text layer styling", () => {
       true,
     );
     expect(log.some((l) => /^(fontStretch|lineJoin|strokeText)/.test(l))).toBe(false);
+  });
+
+  // Drawn text with the font size, alignment and baseline in force at each call.
+  function drawn(log: string[], method = "fillText") {
+    const now: Record<string, string> = {};
+    return log.flatMap((l) => {
+      const set = /^(font|textAlign|textBaseline|lineWidth)=(.*)$/.exec(l);
+      if (set) now[set[1]!] = set[2]!;
+      const call = new RegExp(`^${method}\\((.*),([^,]+),([^,]+)\\)$`).exec(l);
+      if (!call) return [];
+      return [
+        {
+          text: call[1]!,
+          x: Number(call[2]),
+          y: Number(call[3]),
+          size: parseFloat(/([\d.]+)px/.exec(now.font!)![1]!),
+          align: now.textAlign,
+          baseline: now.textBaseline,
+          stroke: Number(now.lineWidth),
+        },
+      ];
+    });
+  }
+  const box = { xPermille: 100, yPermille: 100, widthPermille: 500, heightPermille: 500 };
+  const unit = { text: "HR", sizePermille: 250 };
+  const value = { text: "359", fontSizePermille: 100, box, suffix: unit };
+
+  test("a suffix follows the last line on the same baseline at its own size", () => {
+    const [v, u, ...rest] = drawn(record({ ...value, align: "left" }, 1000, 1000));
+    expect(rest).toEqual([]);
+    expect(v).toMatchObject({ text: "359", x: 100, y: 100, size: 100, baseline: "top" });
+    expect(u).toMatchObject({ text: "HR", x: 250, size: 25, align: "left" });
+    expect(u!.baseline).toBe("alphabetic");
+    expect(u!.y).toBeCloseTo(180); // 0.8 of 100 below the top
+  });
+
+  test("centred, value and suffix are centred as one and earlier lines stay centred", () => {
+    const log = record({ ...value, text: "Total\n359", align: "centre" }, 1000, 1000);
+    const [first, v, u] = drawn(log);
+    expect(first).toMatchObject({ text: "Total", x: 350, align: "center" });
+    expect(v).toMatchObject({ text: "359", align: "left", x: 350 - (150 + 25) / 2 });
+    expect(u!.x).toBe(v!.x + 150);
+  });
+
+  test("the fitted size leaves room for the suffix", () => {
+    const wide = { ...value, text: "3590000000", align: "left" };
+    const plain = drawn(record({ ...wide, suffix: undefined }, 1000, 1000))[0]!;
+    const [v, u] = drawn(record(wide, 1000, 1000));
+    expect(plain.size).toBe(100);
+    expect(v!.size).toBeLessThan(100);
+    expect(u!.x + 2 * u!.size * 0.5).toBeLessThanOrEqual(600);
+  });
+
+  test("the last word wraps with its suffix", () => {
+    const lines = { ...value, text: "aaaa bbbbb", align: "left" };
+    expect(drawn(record({ ...lines, suffix: undefined }, 1000, 1000)).map((d) => d.text)).toEqual([
+      "aaaa bbbbb",
+    ]);
+    expect(drawn(record(lines, 1000, 1000)).map((d) => d.text)).toEqual(["aaaa", "bbbbb", "HR"]);
+  });
+
+  test("a suffix outline scales with its size and every stroke comes before any fill", () => {
+    const log = record({ ...value, outline: { color: "#ff0000", widthPermille: 50 } }, 1000, 1000);
+    expect(drawn(log, "strokeText").map((d) => d.stroke)).toEqual([10, 2.5]);
+    expect(log.map((l) => l.startsWith("strokeText(")).lastIndexOf(true)).toBeLessThan(
+      log.findIndex((l) => l.startsWith("fillText(")),
+    );
+  });
+
+  test("a suffix is dropped with its line", () => {
+    const low = { ...box, yPermille: 990, heightPermille: 10 };
+    const log = record({ ...value, text: "one\ntwo", box: low }, 1000, 1000);
+    expect(drawn(log).map((d) => d.text)).toEqual(["one"]);
+  });
+
+  test("a layer without a suffix measures and draws as before", () => {
+    const log = record({ text: "Hi you", align: "centre" }, 1000, 1000);
+    expect(measured).toEqual(["Hi you", "Hi you"]);
+    expect(log).toEqual([
+      "clearRect(0,0,1000,1000)",
+      "save()",
+      "translate(500,500)",
+      "scale(1,1)",
+      "translate(-500,-500)",
+      "globalAlpha=1",
+      "fillStyle=#ffffff",
+      "font=120px Inter",
+      "textAlign=center",
+      "textBaseline=top",
+      "fillText(Hi you,500,50)",
+      "restore()",
+    ]);
+  });
+
+  test("on a real canvas the suffix stands on the value's baseline", () => {
+    const canvas = createCanvas(1000, 1000);
+    const layer = { ...value, text: "H", fontSizePermille: 200, align: "left", color: "#ffffff" };
+    drawGraphicsFrame(
+      canvas.getContext("2d"),
+      [textItem({ ...layer, suffix: { text: " H", sizePermille: 300 } })],
+      1000,
+      1000,
+    );
+    const data = canvas.data();
+    const lowest = Array.from({ length: 1000 }, (_, x) => {
+      for (let y = 999; y >= 0; y--) if (data[(y * 1000 + x) * 4 + 3]! > 127) return y;
+      return -1;
+    }).filter((y) => y >= 0);
+    // Stems and crossbars: the first and last inked columns are the value's and the unit's stems.
+    expect(Math.abs(lowest[2]! - lowest.at(-3)!)).toBeLessThanOrEqual(1);
   });
 });
 

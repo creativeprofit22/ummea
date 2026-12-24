@@ -415,6 +415,11 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .object({ color: colorSchema, widthPermille: z.number().positive().max(200) })
         .strict()
         .optional(),
+      // A smaller unit right after the last line, on its baseline; sizePermille: of the fitted size.
+      suffix: z
+        .object({ text: z.string().min(1).max(40), sizePermille: int.positive().max(1_000) })
+        .strict()
+        .optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: layerShadowSchema.optional(),
       texture: fillTextureSchema.optional(),

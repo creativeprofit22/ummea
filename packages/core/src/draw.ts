@@ -69,7 +69,7 @@ export interface Canvas2D {
   rect(x: number, y: number, width: number, height: number): void;
   clip(fillRule?: "nonzero" | "evenodd"): void;
   setLineDash(segments: number[]): void;
-  measureText(text: string): { width: number };
+  measureText(text: string): { width: number; actualBoundingBoxAscent: number };
   getTransform?(): { a: number; b: number; c: number; d: number; e: number; f: number };
   setTransform?(a: number, b: number, c: number, d: number, e: number, f: number): void;
   createLinearGradient(
