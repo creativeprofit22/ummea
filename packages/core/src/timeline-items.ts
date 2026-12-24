@@ -386,6 +386,21 @@ const maskGeometrySchema = z.discriminatedUnion("type", [
 export const hasDepth = (g: z.infer<typeof shapeGeometrySchema>) =>
   (g.type === "line" || g.type === "polygon") && g.points.some((p) => p.length === 3);
 
+function morphMatchProblem(l: {
+  geometry: z.infer<typeof shapeGeometrySchema>;
+  morphTo?: z.infer<typeof morphGeometrySchema> | undefined;
+  morphMatch?: "points" | undefined;
+}): string | undefined {
+  const { geometry: from, morphTo: to } = l;
+  if (l.morphMatch === undefined) return undefined;
+  if (!to) return "morphMatch needs morphTo";
+  if (!("points" in from && "points" in to) || from.type !== to.type)
+    return `morphMatch "points" needs line to line or polygon to polygon, not ${from.type} to ${to.type}`;
+  if (from.points.length !== to.points.length)
+    return `morphMatch "points" needs equal point counts: geometry has ${from.points.length}, morphTo has ${to.points.length}`;
+  return undefined;
+}
+
 // CSS fontStretch keywords.
 const FONT_WIDTHS = [
   "ultra-condensed",
@@ -475,6 +490,8 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       rotationMilliDegrees: layerRotationSchema.optional(),
       // The shape this layer turns into as the item's morphPermille goes 0 to 1000.
       morphTo: morphGeometrySchema.optional(),
+      // Absent: outlines are matched by length along them.
+      morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
       // One shadow for fill and stroke together; none if the item turns in 3D or any of its shapes
       // has z points.
       shadow: layerShadowSchema
@@ -487,6 +504,10 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
     })
     .refine((l) => l.morphTo === undefined || !hasDepth(l.geometry), {
       message: "a shape with z points can't morph; drop z or morphTo",
+    })
+    .superRefine((l, ctx) => {
+      const message = morphMatchProblem(l);
+      if (message) ctx.addIssue({ code: "custom", path: ["morphMatch"], message });
     }),
   z
     .object({

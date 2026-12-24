@@ -1,4 +1,5 @@
 // Shape morphing: both outlines resampled by arc length to one point count, aligned, then lerped.
+// Opt-in match "points" skips both steps and lerps point i to point i.
 // Least-residual alignment idea from morphicons plan.ts alignPair (MIT, 8c3e3c7c); no code copied.
 import type { GraphicsLayer } from "./timeline";
 
@@ -168,19 +169,34 @@ export function alignPair(
 const cache = new Map<string, { a: Pt[]; b: Pt[]; closed: boolean }>();
 const CACHE_LIMIT = 64;
 
-function alignedPair(from: MorphGeometry, to: MorphGeometry, width: number, height: number) {
-  const key = JSON.stringify([from, to, width, height]);
+export type MorphMatch = "points";
+
+// Every point as listed; a closed shape repeats its first at the end.
+const listedPoints = ({ points, closed }: Outline): Pt[] =>
+  closed ? [...points, points[0]!] : points;
+
+function alignedPair(
+  from: MorphGeometry,
+  to: MorphGeometry,
+  width: number,
+  height: number,
+  match?: MorphMatch,
+) {
+  const key = JSON.stringify([from, to, width, height, match]);
   const hit = cache.get(key);
   if (hit) return hit;
   const a = outline(from, width, height);
   const b = outline(to, width, height);
   const n = Math.min(MAX_POINTS, Math.max(vertexCount(a), vertexCount(b), MIN_POINTS));
-  const aligned = alignPair(
-    resample(a.points, a.closed, n),
-    a.closed,
-    resample(b.points, b.closed, n),
-    b.closed,
-  );
+  const aligned =
+    match === "points"
+      ? { a: listedPoints(a), b: listedPoints(b) }
+      : alignPair(
+          resample(a.points, a.closed, n),
+          a.closed,
+          resample(b.points, b.closed, n),
+          b.closed,
+        );
   const pair = { a: aligned.a, b: aligned.b, closed: a.closed && b.closed };
   if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(key, pair);
@@ -195,8 +211,9 @@ export function morphPoints(
   t: number,
   width: number,
   height: number,
+  match?: MorphMatch,
 ): Outline {
-  const { a, b, closed } = alignedPair(from, to, width, height);
+  const { a, b, closed } = alignedPair(from, to, width, height, match);
   const f = Math.min(1000, Math.max(0, t)) / 1000;
   const points = a.map(([x0, y0], i): Pt => {
     const [x1, y1] = b[i]!;

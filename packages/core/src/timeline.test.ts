@@ -1190,6 +1190,39 @@ describe("graphics shape layers", () => {
     expect(projectSchema.safeParse(morphing(arc, hexagon)).success).toBe(false);
     expect(projectSchema.safeParse(morphing(hexagon, arc)).success).toBe(false);
   });
+
+  test("morphMatch points needs a morphTo of the same kind with as many points", () => {
+    const shape = (type: string, count: number) => ({
+      type,
+      points: Array.from({ length: count }, (_, i) => [i * 100, i * i * 10]),
+    });
+    const matching = (geometry: Loose, morphTo?: Loose) =>
+      mutate((p) => {
+        const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+        p.sequences[0].tracks[track].items[0].layers.push({
+          kind: "shape",
+          geometry,
+          ...(morphTo && { morphTo }),
+          morphMatch: "points",
+          stroke: "#ffffff",
+          strokeWidthPermille: 2,
+        });
+      });
+    const messages = (input: unknown) => issues(input).map((i) => i.message);
+    for (const type of ["line", "polygon"])
+      expect(projectSchema.safeParse(matching(shape(type, 4), shape(type, 4))).success).toBe(true);
+    expect(messages(matching(shape("line", 4)))).toEqual(["morphMatch needs morphTo"]);
+    expect(messages(matching(shape("line", 4), shape("polygon", 4)))).toEqual([
+      'morphMatch "points" needs line to line or polygon to polygon, not line to polygon',
+    ]);
+    const circle = { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 };
+    expect(messages(matching(circle, circle))).toEqual([
+      'morphMatch "points" needs line to line or polygon to polygon, not ellipse to ellipse',
+    ]);
+    expect(messages(matching(shape("polygon", 4), shape("polygon", 6)))).toEqual([
+      'morphMatch "points" needs equal point counts: geometry has 4, morphTo has 6',
+    ]);
+  });
 });
 
 describe("lottie layers", () => {

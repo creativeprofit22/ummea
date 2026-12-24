@@ -1682,6 +1682,22 @@ describe("drawShape call paths", () => {
     expect(dash(500)).not.toBe(dash(0));
     expect(dash(500)).not.toBe(dash(1000));
   });
+
+  test("mid-morph, morphMatch points traces only the blended corners", () => {
+    const morphTo: Shape["morphTo"] = {
+      type: "polygon",
+      points: [
+        [300, 300],
+        [700, 100],
+        [500, 500],
+      ],
+    };
+    const traced = calls({ morphTo, morphMatch: "points" }, 1000, 500).filter((l) =>
+      /^(moveTo|lineTo)/.test(l),
+    );
+    expect(traced.slice(0, 3)).toEqual(["moveTo(40,20)", "lineTo(160,10)", "lineTo(100,70)"]);
+    expect(traced.length).toBeLessThanOrEqual(4);
+  });
 });
 
 describe("texture fills", () => {

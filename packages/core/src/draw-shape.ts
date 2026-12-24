@@ -42,7 +42,7 @@ function morphOutline(
 ): Outline | undefined {
   const g = layer.geometry;
   if (!layer.morphTo || g.type === "arc" || morph <= 0 || morph >= 1000) return undefined;
-  return morphPoints(g, layer.morphTo, morph, width, height);
+  return morphPoints(g, layer.morphTo, morph, width, height, layer.morphMatch);
 }
 
 const shownGeometry = (layer: ShapeLayer, morph: number): ShapeLayer["geometry"] =>

@@ -108,3 +108,103 @@ test("two runs give identical points", () => {
   const b = JSON.stringify(ALL.map((g) => morphPoints(g, square, 333, W, H)));
   expect(a).toBe(b);
 });
+
+// The relay Lanes band, sweep to corner: both list their corners in the same order.
+const sweep: MorphGeometry = {
+  type: "polygon",
+  points: [
+    [690, 1100],
+    [345, 1100],
+    [1076, -200],
+    [1421, -200],
+  ],
+};
+const corner: MorphGeometry = {
+  type: "polygon",
+  points: [
+    [690, 410],
+    [583, 220],
+    [819, -200],
+    [1033, -200],
+  ],
+};
+
+test("the default morph keeps its exact points", () => {
+  // Lines and polygons only: circles use trigonometry, which can differ by platform.
+  const short: MorphGeometry = {
+    type: "line",
+    points: [
+      [900, 900],
+      [100, 500],
+    ],
+  };
+  const pairs: [MorphGeometry, MorphGeometry][] = [
+    [sweep, corner],
+    [square, sweep],
+    [line, square],
+    [square, line],
+    [line, short],
+  ];
+  const all = pairs.flatMap(([a, b]) => [0, 333, 500, 1000].map((t) => morphPoints(a, b, t, W, H)));
+  expect(new Bun.CryptoHasher("sha256").update(JSON.stringify(all)).digest("hex")).toBe(
+    "13b23bf15050e0e20a389e4b26a7af78b6d2107c4d81bf883a252d03ec609104",
+  );
+});
+
+const crossesItself = (points: readonly Pt[]) => {
+  const n = points.length - 1;
+  for (let i = 0; i < n; i++)
+    for (let j = i + 2; j < n; j++)
+      if (
+        !(i === 0 && j === n - 1) &&
+        cross(points[i]!, points[i + 1]!, points[j]!, points[j + 1]!)
+      )
+        return true;
+  return false;
+};
+
+test("points match moves each listed point straight to its partner", () => {
+  const bent: MorphGeometry = {
+    type: "line",
+    points: [
+      [900, 900],
+      [500, 0],
+      [100, 500],
+    ],
+  };
+  for (const [from, to] of [
+    [line, bent],
+    [sweep, corner],
+  ] as const) {
+    const a = outline(from, W, H).points;
+    const b = outline(to, W, H).points;
+    for (const t of [0, 500, 1000]) {
+      const m = morphPoints(from, to, t, W, H, "points");
+      const mix = a.map(([x, y], i): Pt => [
+        x + ((b[i]![0] - x) * t) / 1000,
+        y + ((b[i]![1] - y) * t) / 1000,
+      ]);
+      expect(m.closed).toBe(from.type === "polygon");
+      expect(m.points).toEqual(m.closed ? [...mix, mix[0]!] : mix);
+    }
+  }
+});
+
+test("points match keeps the relay band's long edges at 45 degrees and never crosses itself", () => {
+  for (let t = 0; t <= 1000; t += 50) {
+    const { points } = morphPoints(sweep, corner, t, W, H, "points");
+    expect(crossesItself(points)).toBe(false);
+    for (const [i, j] of [
+      [1, 2],
+      [3, 0],
+    ] as const) {
+      const slope = Math.abs((points[j]![1] - points[i]![1]) / (points[j]![0] - points[i]![0]));
+      expect(Math.abs((Math.atan(slope) * 180) / Math.PI - 45)).toBeLessThan(0.5);
+    }
+  }
+});
+
+test("the two match modes don't share a cached pair", () => {
+  const count = (match?: "points") => morphPoints(sweep, corner, 400, W, H, match).points.length;
+  expect([count(), count("points"), count(), count("points")]).toEqual([128, 5, 128, 5]);
+});
