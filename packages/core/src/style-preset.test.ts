@@ -309,7 +309,7 @@ describe("looks", () => {
   test("relay carries the measured clip 08 values", () => {
     const { colour, type, motionFeel, shape, texture, density, layout, captionLook } =
       lookPreset("relay");
-    expect(colour.palette).toMatchObject({ bg: "#f3f3f3", ink: "#2c2c2b", accent: "#f66409" });
+    expect(colour.palette).toMatchObject({ bg: "#f5f5f5", ink: "#000000", accent: "#fc6000" });
     expect(colour.grade).toEqual(DEFAULT_STYLE_PRESET.colour.grade);
     expect(new Set(Object.values(type.roles))).toEqual(new Set(["Inter"]));
     expect(motionFeel).toMatchObject({ moveSeconds: 0.4, gapSeconds: 0.13, change: "morph" });

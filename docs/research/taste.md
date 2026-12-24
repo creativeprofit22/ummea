@@ -155,3 +155,5 @@ The TASTE-4 guess "engine (likely)" for the soft wedges was wrong: they are fill
 > fuck I can't tell the difference which is good lol... right, so what were the issues/gaps you discovered? I didn't realised I was using sonnet as I was implementing the tools, so I'm unsure to what extent is related to the model and to what extent to gaps in the toolchain out of lack of refinment or other factors
 
 How the match was made (read before crediting the app): built from outside the app with ummea's tools, but measured with custom pixel scripts and keyed frame by frame, by Claude Sonnet 5.6. It shows the engine can draw the shot, not that the in-app agent can.
+
+**What changed in the recipe and look:** relay recipe 3 (Tape) now folds three shadowed sheets instead of bending one grey line, cut down from the 72 measured frames to 13 key rows, plus three for the dot's exit. Rendered as written in 16:9 and 9:16 (`.gg/runs/taste-5/recipe/`); the owner has not reviewed these two renders. The look's ground, ink and accent are now `#f5f5f5`, `#000000` and `#fc6000`, sampled at 18, 24, 25, 26, 32.9 and 45 s; the dark band in recipe 5 is its own grey, `#363636`.

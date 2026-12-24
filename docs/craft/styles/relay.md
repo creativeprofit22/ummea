@@ -19,7 +19,7 @@ Flat composition recipes to use with the look `relay`: one accent dot carries th
 The dot runs in with a fading trail and lands as the next subject. From 08 2–8 s; 10 48–52 s; 03 2 s.
 
 - Layers, bottom up: ground; trail; dot; heading.
-- Trail: its own item, a `rect` as tall as the dot that ends at the dot's centre: box x 100, y 456, width 400, height 88. `9:16:` x 0, y 465, width 500, height 70. `color` `#f6640999`, `texture` `{"kind":"linearGradient","colors":["#00000000","#f6640999"]}`; at full accent the dot gets lost in it.
+- Trail: its own item, a `rect` as tall as the dot that ends at the dot's centre: box x 100, y 456, width 400, height 88. `9:16:` x 0, y 465, width 500, height 70. `color` `#fc600099`, `texture` `{"kind":"linearGradient","colors":["#00000000","#fc600099"]}`; at full accent the dot gets lost in it.
 - Dot: `r` 44; `9:16:` 35.
 - Motion: f0–12 the dot's position x goes −560 → 0, `easeOut`; the trail takes the same keys, then fades out with `opacityPermille` 1000 → 0 over f12–20. Hold to f20.
 - Out: the dot is the next shot's subject. Either grow it into that shot's disc (scale keys, 0.3 s) or go to recipe 6. Start the next shot with the dot where this one left it.
@@ -43,25 +43,40 @@ One huge value with a tiny unit, beside a white disc. From 08 17–21 s; 05 6 s.
 
 ## 3. Tape
 
-A line across the lane bends: push, resist, release. From 08 31–34 s.
+Sheets of paper fold round the dot as it pushes: resist, slip back, snap forward, release. From 08 31–34 s.
 
-- Layers: ground; four thin lane lines; lane band; tape; value; dot.
-- Lane lines: `surface`, stroke 3, full width at y 315, 470, 630, 790. `9:16:` y 390, 445, 555, 610.
-- Lane band: `rect` in `surface`, x −500, y 470, width 1000, height 160, so it ends at the frame centre. `9:16:` y 445, height 110. It takes the dot's x keys, so it always ends under the dot.
-- Tape: `line`, stroke `#c9c9c9`, width 4, the set-up `shadow`, `geometry` `[[700,-20],[700,500],[700,1020]]`, `morphTo` `[[660,-20],[822,500],[660,1020]]`. `9:16:` `[[700,-20],[700,500],[700,1020]]` to `[[620,-20],[880,500],[620,1020]]`.
-- Dot: `r` 83. `9:16:` `r` 56.
-- Value: size 165 at box x 120, y 455, width 330, height 200, `left`. `9:16:` size 84 at x 70, y 450, width 380, height 110.
-- Keys, one easing for both so the tape tip stays on the dot (`easeOut`, f28 `easeIn`):
+- The depth is ground-coloured shapes with soft shadows, not lines. Nothing rests: between snaps everything keeps drifting.
+- Layers, bottom up, one item each: ground; back, middle and front sheet; outer lane lines; inner lane lines; band; value; dot. Set `motionBlur` false on all of them.
+- Sheet: `polygon`, `fill` and `stroke` `bg`, stroke 0.5, `morphMatch: "points"`, `shadow` `{"color":"#00000024","blurPermille":42,"offsetXPermille":8,"offsetYPermille":18}` (`9:16:` blur 24, y offset 10). All three share one shape; its flat tip hides behind the dot.
+  - 16:9, `geometry` to `morphTo`: `[[700,-20],[700,494],[700,606],[700,1020],[-500,1020],[-500,-20]]` to `[[185,-20],[650,494],[650,606],[277,1020],[-500,1020],[-500,-20]]`.
+  - 9:16: `[[700,-20],[700,469],[700,531],[700,1020],[-500,1020],[-500,-20]]` to `[[-39,-20],[656,469],[656,531],[-39,1020],[-500,1020],[-500,-20]]`.
+- Lane lines: `rect`s in `surface`, box x −1000, width 2000, height 6; outer pair y 315 and 790, inner pair y 470 and 630. `9:16:` height 3; y 390 and 610, 445 and 555.
+- Band: `rect` in `surface`, box x −180, y 470, width 680, height 160, `texture` `{"kind":"linearGradient","colors":["#ffffff00","#ffffffd0","#ffffff"]}`, so it fades out behind the dot. `9:16:` y 445, height 110.
+- Dot: `r` 83, centre y 550. `9:16:` `r` 56, y 500.
+- Value: size 165, weight 900, at box x 136, y 479, width 330, height 200, `left`. `9:16:` size 84 at x 70, y 462, width 380, height 110.
+- Keys, the same frames and easing for every item so the sheets stay on the dot. `easeOut` from f0, f24 and f39; no easing on the rest. Each sheet cell is its tip x / `morphPermille`:
 
-| Frame           | 0    | 8   | 20  | 28  | 40   | 46  |
-| --------------- | ---- | --- | --- | --- | ---- | --- |
-| Dot x, 16:9     | −80  | 653 | 760 | 735 | 775  | 560 |
-| Dot x, 9:16     | −120 | 600 | 760 | 735 | 780  | 500 |
-| `morphPermille` | 0    | 0   | 877 | 672 | 1000 | 0   |
+| Frame | Dot x | Front       | Middle      | Back        |
+| ----- | ----- | ----------- | ----------- | ----------- |
+| 0     | 527   | 1060 / 0    | 1060 / 0    | 1060 / 0    |
+| 6     | 704   | 713 / 20    | 1060 / 0    | 1060 / 0    |
+| 8     | 711   | 734 / 115   | 996 / 0     | 1060 / 0    |
+| 14    | 696   | 732 / 390   | 839 / 0     | 1060 / 0    |
+| 23    | 649   | 695 / 505   | 721 / 0     | 840 / 0     |
+| 24    | 701   | 757 / 630   | 723 / 55    | 825 / 0     |
+| 29    | 721   | 785 / 725   | 751 / 165   | 785 / 0     |
+| 38    | 704   | 771 / 755   | 738 / 200   | 753 / 0     |
+| 39    | 744   | 816 / 840   | 782 / 280   | 771 / 90    |
+| 44    | 757   | 829 / 880   | 797 / 325   | 795 / 170   |
+| 58    | 755   | 833 / 910   | 798 / 350   | 798 / 195   |
+| 60    | 863   | 960 / 1000  | 930 / 600   | 930 / 500   |
+| 64    | 743   | 1400 / 1000 | 1400 / 1000 | 1400 / 1000 |
 
-(Dot x is where its centre sits: the position key is x − 500.) `build` the value from f12 so it arrives during the push.
-
-- Out: the recoil at f40–46 carries straight into the next shot.
+- Position keys: dot and band x − 500; sheet tip x − 700; lane lines front tip x − 1000 − front morph × 0.212 (outer) or 0.072 (inner), `9:16:` 0.156 or 0.078, so they end at the front sheet's edge.
+- Release: `opacityPermille` 1000 → 0 on the middle and back sheets over f58–64, on the front sheet over f60–64; the lane lines end at f64. The dot and band go on to x 503 at f71, 485 at f74, 625 at f80.
+- Value: its item starts at f24, on the first snap, and rides out from the dot: position x 177, 51 at 6 frames later, 0 at 34, −560 at 38 (`easeOut`, `easeOut`, `easeIn`).
+- Longer or shorter: keep each snap to one frame and stretch the drifts between them. Fewer sheets for a smaller moment.
+- Out: the dot is still moving at the end; carry it straight into the next shot.
 - Override when the moment has no resistance to show; a plain Carrier is clearer.
 
 ## 4. Marks in a row
@@ -69,7 +84,7 @@ A line across the lane bends: push, resist, release. From 08 31–34 s.
 One mark per period, sized by its value, ending in one total. From 08 11–15 s, 51–53 s.
 
 - Layers: ground; heading; per mark (one item each): dot, value above, period label below; total; end dot.
-- Mark `d` = 90 × value / largest (`9:16:` 70 × …). Marks under half the largest use `#f6640999`.
+- Mark `d` = 90 × value / largest (`9:16:` 70 × …). Marks under half the largest use `#fc600099`.
 - 16:9: up to 12 in one row, centre x = 75 + 62 × index, y 555. Value size 30 at y 462; label size 22, `sub`, at y 640. Boxes 60 wide, centred on the mark.
 - 9:16: up to 6 per row, centre x = 125 + 150 × index, rows at y 470 and 650. Value size 24 at centre y − 70; label size 18 at y + 46. Boxes 140 wide.
 - Total: size 90 at box x 805, y 505, width 145, height 110, `left`, the unit as its `suffix` ("359" with `{"text":" HR","sizePermille":280}`), then an accent dot `r` 14 at (950, 565). `9:16:` size 110, centred, box x 80, y 250, height 140; no end dot.
@@ -85,7 +100,7 @@ One mark per period, sized by its value, ending in one total. From 08 11–15 s,
 A dark band too big to fit sweeps in, then pulls into the corner; the subject stands beside it. From 08 23–27 s; 12 45 s.
 
 - Layers: ground; band; disc; its value; two-line note.
-- Band: one item, a `polygon` in `ink` (stroke 1) under two `line`s in `surface`, stroke 2. Each of the three has `geometry`, `morphTo` and `morphMatch: "points"`, so every corner goes straight to its partner and the edges stay at 45°. Keep the points in this order.
+- Band: one item, a `polygon` in `#363636` (stroke 1) under two `line`s in `surface`, stroke 2. Each of the three has `geometry`, `morphTo` and `morphMatch: "points"`, so every corner goes straight to its partner and the edges stay at 45°. Keep the points in this order.
   - 16:9, `geometry` to `morphTo`:
     - Band: `[[690,1100],[345,1100],[1076,-200],[1421,-200]]` to `[[690,410],[583,220],[819,-200],[1033,-200]]`.
     - Left line: `[[460,1100],[1191,-200]]` to `[[619,283],[890,-200]]`.

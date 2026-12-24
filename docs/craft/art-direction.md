@@ -34,7 +34,7 @@ Defaults, not rules. The user's choice wins. From 17 kept studio clips (`docs/re
 
 ## Colour
 
-- **Default** an off-white or off-black ground, one ink, and one accent (two at most) kept for the whole piece. Example from 08: ground `#f3f3f3` (94% of the picture), ink `#2c2c2b`, accent `#f66409` (1%).
+- **Default** an off-white or off-black ground, one ink, and one accent (two at most) kept for the whole piece. Example from 08: ground `#f5f5f5` (94% of the picture), ink `#000000`, accent `#fc6000` (1%).
 - **Override when** colour is the subject: a new ground on each cut, from one set palette (04 7–12s, 15 6–25s).
 - Seen in: Giant Ant 08, 13 (red); Oddfellows 10 0–30s (`#161617` ground); Ordinary Folk 03 (red and blue); DIA 12 39–43s.
 
