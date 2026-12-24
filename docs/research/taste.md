@@ -98,3 +98,31 @@ Taken from this for ummea: give each shape a meaning, show it through how it mov
 ## Engine and asset gaps (TASTE-3, style "relay")
 
 None open.
+
+## TASTE-4: test scene
+
+**Built:** "Saving up", a silent 10 s, 1920x1080 scene with the `relay` look: title and dot, four weekly amounts counting to 520, the dot breaking the 500 goal line, the dot growing into the ground. Invented numbers, flat shapes and type only; no AI video, `draft_look` or reference measuring. Built from outside the app with ummea's own agent tools (`.gg/runs/taste-4/call.ts`, `scene.py`), so it tests the style and tools, **not** how well the in-app agent follows them. Files: `.gg/runs/taste-4/` (`exports/saving-up.mp4`, `side-by-side.mp4`, `side-by-side.png`, `run.log`).
+
+Export line from `run.log`:
+
+```
+2026-12-24T06:55:38.502Z render export done in 86239 ms, 1920x1080, encoder h264_nvenc, 1319 graphics draws
+```
+
+Side by side: ours left; right, clip 08 (2–4 s, 11–13.5 s, 31–34 s) and clip 02 (7.5–10 s).
+
+**Owner's verdict, word for word:**
+
+> What comparison? I cannot tell which one is our video and which one is a fucking OEG. Now you're having having me review a comparison and they are not trying to accomplish parity. There is only one scene, which is the ball going to the finish line. That's the only one that I can compare. Obviously the reference looks looks way better.
+
+So the only fair pair was the goal line against clip 08's tape shot, and the reference won. The other three pairs showed different content and did not work as a comparison.
+
+| Shortfall                                                                                 | Seen by | Kind                        | Proposed next step (not built)                                                                 |
+| ----------------------------------------------------------------------------------------- | ------- | --------------------------- | ---------------------------------------------------------------------------------------------- |
+| Goal-line shot looks much weaker than clip 08's                                           | owner   | art direction               | Study that shot frame by frame and rebuild it to match: heavier line, depth, more in the frame |
+| Ours has one thin grey line; the reference fans soft shaded wedges from the contact point | me      | engine (likely)             | Try stacked shadowed layers first; if that fails, add a soft gradient or trail for lines       |
+| Lane lines and band edges nearly vanish on the off-white ground                           | me      | art direction               | Raise contrast in the `relay` recipe                                                           |
+| Reference has a photo, header and badge; ours has bare type                               | me      | asset                       | Allow a small portrait and badge art in the recipe                                             |
+| Marks-in-a-row spacing only suits about 12 marks; 4 were placed by hand                   | me      | art direction               | Add a few-marks layout to the recipe                                                           |
+| Recipes' small heading and dot leave an opening shot empty; title was enlarged by hand    | me      | art direction               | Add a title-card recipe                                                                        |
+| Side-by-side had no labels and paired unlike shots                                        | owner   | process (none of the three) | Label "ours" and "reference"; compare only matched shots                                       |
