@@ -264,6 +264,140 @@ describe("texture fills", () => {
       expect(far).toBeLessThan(0.01);
     });
 
+  for (const [name, width, height] of [
+    ["wide", 1920, 1080],
+    ["tall", 700, 1600],
+    ["small", 200, 200],
+  ] as const)
+    test(`a ${name} cover image sits the same in a 640 draft and a 1080p export`, async () => {
+      const { mean, far } = await draftAgainstExport(
+        { kind: "image", assetId: "picture", fit: "cover" },
+        picture(width, height),
+      );
+      expect(mean).toBeLessThan(2);
+      expect(far).toBeLessThan(0.01);
+    });
+
+  // Renders frames with a picture on disk as asset "picture".
+  const withPicture = async (
+    png: Uint8Array,
+    items: OverlayItem[],
+    { frames = 1, blur = NO_MOTION_BLUR, reference = false } = {},
+  ) => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-cover-"));
+    try {
+      const path = join(dir, "picture.png");
+      writeFileSync(path, png);
+      const source = graphicsFrames({
+        items,
+        endFrame: frames,
+        width: W,
+        height: H,
+        blur,
+        style: DEFAULT_STYLE_PRESET,
+        textures: { picture: path },
+        reference,
+      });
+      const out: Uint8Array[] = [];
+      for await (const px of source.frames) out.push(px.slice());
+      return out;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  // Vertical bands of equal width.
+  const bands = (width: number, height: number, colours: string[]) => {
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    colours.forEach((colour, i) => {
+      ctx.fillStyle = colour;
+      ctx.fillRect((i * width) / colours.length, 0, width / colours.length, height);
+    });
+    return canvas.encodeSync("png");
+  };
+  const cover: TextTexture = { kind: "image", assetId: "picture", fit: "cover" };
+  const circle = (texture: TextTexture): GraphicsLayer => ({
+    kind: "shape",
+    geometry: { type: "ellipse", centre: [500, 500], rx: 400, ry: 400 },
+    stroke: "#ffffff00",
+    strokeWidthPermille: 1,
+    texture,
+  });
+  const rgb = (px: Uint8Array, x: number, y: number) => [
+    ...px.subarray((y * W + x) * 4, (y * W + x) * 4 + 3),
+  ];
+
+  test("a circle with a cover image shows the picture's middle once, clear outside", async () => {
+    // Four square bands: only the middle two reach an 80 px circle, half of each.
+    const png = bands(400, 200, ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]);
+    const [px] = await withPicture(png, [card([circle(cover)])]);
+    for (const x of [63, 80, 97]) expect(rgb(px!, x, 50)).toEqual([0, 255, 0]);
+    for (const x of [103, 120, 137]) expect(rgb(px!, x, 50)).toEqual([0, 0, 255]);
+    for (const [x, y] of [
+      [58, 50],
+      [142, 50],
+      [65, 15],
+      [100, 8],
+    ] as const)
+      expect(alpha(px!, x, y)).toBe(0);
+  });
+
+  test("a cover image's far edge doesn't bleed into the near one, enlarged or halved", async () => {
+    for (const side of [10, 100, 1000]) {
+      const png = bands(side * 2, side, ["#000000", "#ffffff"]);
+      const [px] = await withPicture(png, [
+        card([{ kind: "rect", box: full, color: "#ff0000", texture: cover }]),
+      ]);
+      for (const y of [0, 50, 99]) {
+        expect(rgb(px!, 0, y)).toEqual([0, 0, 0]);
+        expect(rgb(px!, W - 1, y)).toEqual([255, 255, 255]);
+      }
+    }
+  });
+
+  test("a tiled image fill still repeats at its set scale", async () => {
+    const png = bands(40, 40, ["#ff0000", "#0000ff"]);
+    const [px] = await withPicture(png, [
+      card([circle({ kind: "image", assetId: "picture", scalePermille: 200 })]),
+    ]);
+    // 20 px tiles from the circle's left edge at 60.
+    for (const x of [85, 105, 125]) expect(rgb(px!, x, 50)).toEqual([255, 0, 0]);
+    for (const x of [75, 95, 115]) expect(rgb(px!, x, 50)).toEqual([0, 0, 255]);
+  });
+
+  test("cover images on a blurred, scaling move: fast frames equal reference frames", async () => {
+    const shadow = {
+      color: "#00000080",
+      blurPermille: 40,
+      offsetXPermille: 20,
+      offsetYPermille: 30,
+    };
+    const box = { xPermille: 50, yPermille: 100, widthPermille: 300, heightPermille: 500 };
+    const png = picture(640, 480);
+    for (const cast of [{ shadow }, {}]) {
+      const layers = [
+        { kind: "rect", box, color: "#ffffff", texture: { ...cover, angleDeg: 15 }, ...cast },
+        { ...circle(cover), ...cast },
+      ] as GraphicsLayer[];
+      const items: OverlayItem[] = [
+        {
+          ...card(layers),
+          range: { in: t(0), out: t(6) },
+          keyframes: [
+            { property: "scaleXPermille", frame: 0, value: 400, easing: "linear" },
+            { property: "scaleXPermille", frame: 3, value: 1_400 },
+            { property: "scaleYPermille", frame: 0, value: 400, easing: "linear" },
+            { property: "scaleYPermille", frame: 3, value: 1_400 },
+          ],
+        },
+      ];
+      const run = (reference: boolean) =>
+        withPicture(png, items, { frames: 3, blur: BLURS[1]![1], reference });
+      const [fast, plain] = [await run(false), await run(true)];
+      fast.forEach((px, f) => expect(Buffer.compare(px, plain[f]!)).toBe(0));
+    }
+  });
+
   // Each is past the 1024 px tile cap at 1080p. Noise keeps a looser mean: its grain is per pixel.
   for (const [texture, meanMax, farMax] of [
     [{ kind: "noise", seed: 3, scalePermille: 20, colors: ["#000000", "#ffffff"] }, 12, 0.15],

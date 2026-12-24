@@ -1,6 +1,6 @@
 // Fill texture tiles as plain RGBA bytes, so the host turns them into canvas patterns. Every tile
 // repeats seamlessly and comes from the texture settings and frame height alone. Linear gradients
-// are the exception: they span their layer once, as a canvas gradient.
+// and cover images are the exceptions: they span their layer once.
 import { captionColour } from "./caption-style";
 import type { Canvas2D } from "./draw";
 import { hash32 } from "./particles";
@@ -53,6 +53,49 @@ export function imageTileSize(
   const width = Math.max(1, Math.round(logicalWidth * fit));
   const height = Math.max(1, Math.round(logicalHeight * fit));
   return { width, height, scaleX: logicalWidth / width, scaleY: logicalHeight / height };
+}
+
+// A cover image's tile at one level: the picture, capped, then halved level times.
+export function coverTileSize(imageWidth: number, imageHeight: number, level: number) {
+  const cap = Math.min(1, IMAGE_TILE_MAX / Math.max(imageWidth, imageHeight));
+  const side = (n: number) => Math.max(1, Math.round((n * cap) / 2 ** level));
+  return { width: side(imageWidth), height: side(imageHeight) };
+}
+
+// Where a cover fill puts its picture: centred on the bounds and turned by the angle, at one scale
+// that covers them. Each level's tile is half the last; the smallest one at least as large as it
+// shows on screen is picked, so a big photo in a small circle doesn't shimmer. The pattern still
+// repeats, so half a tile pixel per side hangs over, or the far edge would blend in as a thin line.
+export function coverPlacement(
+  bounds: Bounds,
+  imageWidth: number,
+  imageHeight: number,
+  angleDeg = 0,
+  onScreenScale = 1,
+) {
+  const rad = (angleDeg / 180) * Math.PI;
+  const [cos, sin] = [Math.abs(Math.cos(rad)), Math.abs(Math.sin(rad))];
+  const needWidth = Math.max(1, bounds.width * cos + bounds.height * sin);
+  const needHeight = Math.max(1, bounds.width * sin + bounds.height * cos);
+  const full = coverTileSize(imageWidth, imageHeight, 0);
+  const plain = Math.max(needWidth / imageWidth, needHeight / imageHeight);
+  // The tolerance keeps an exact 2:1 from flickering between two levels.
+  const halvings = Math.floor(Math.log2(full.width / (imageWidth * plain * onScreenScale)) + 0.001);
+  const smallest = Math.floor(Math.log2(Math.min(full.width, full.height)));
+  const level = Math.max(0, Math.min(smallest, halvings));
+  const tile = coverTileSize(imageWidth, imageHeight, level);
+  const overhang = (n: number) => (n > 1 ? n / (n - 1) : 1);
+  const scale = Math.max(
+    (needWidth / imageWidth) * overhang(tile.width),
+    (needHeight / imageHeight) * overhang(tile.height),
+  );
+  return {
+    centreX: bounds.x + bounds.width / 2,
+    centreY: bounds.y + bounds.height / 2,
+    width: imageWidth * scale,
+    height: imageHeight * scale,
+    level,
+  };
 }
 
 function parseColour(ref: string, palette: Palette): Rgba {

@@ -293,10 +293,14 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("image"),
       assetId: z.uuid(),
-      scalePermille: textureScale.describe("tile height"),
+      scalePermille: textureScale.describe("tile height").optional(),
+      fit: z.literal("cover").describe("once, fills the layer").optional(),
       angleDeg: textureAngle,
     })
-    .strict(),
+    .strict()
+    .refine((t) => t.fit !== undefined || t.scalePermille !== undefined, {
+      message: "An image fill needs scalePermille (tiled) or fit",
+    }),
   z
     .object({
       kind: z.literal("linearGradient"),

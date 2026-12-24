@@ -12,6 +12,8 @@ import {
 import {
   captionLookFor,
   captionStateKey,
+  coverPlacement,
+  coverTileSize,
   drawGraphicsItems,
   imageTileSize,
   linearGradient,
@@ -47,6 +49,8 @@ export type FrameSource = {
   draws: () => number;
   stats: () => GraphicsStats;
 };
+type ImageTexture = Extract<FillTexture, { kind: "image" }>;
+type Bounds = Parameters<TexturePaint>[2];
 type Rect = { x: number; y: number; w: number; h: number };
 // A frame's item keys at the drawn time `at`; sampleKeys holds per-sample keys when the items
 // move inside the shutter.
@@ -339,6 +343,11 @@ export function graphicsFrames({
     const images = new Map<string, Image>();
     for (const [assetId, path] of Object.entries(textures))
       images.set(assetId, await loadImage(path));
+    const imageFor = (assetId: string) => {
+      const image = images.get(assetId);
+      if (!image) throw new Error(`No texture image for asset ${assetId}`);
+      return image;
+    };
     // One tile and pattern per texture per render: createPattern copies the whole tile (3 ms for a
     // 1080px image), and each fill takes its own copy of the transform set for its anchor.
     // Image tiles are shared across angles, as a large one is costly to hold twice.
@@ -358,9 +367,9 @@ export function graphicsFrames({
       let tile: Tile | undefined = tiles.get(key);
       if (tile) return tile;
       if (texture.kind === "image") {
-        const image = images.get(texture.assetId);
-        if (!image) throw new Error(`No texture image for asset ${texture.assetId}`);
-        const size = imageTileSize(texture.scalePermille, image.width, image.height, height);
+        const image = imageFor(texture.assetId);
+        // The schema makes a fill without a fit carry its scale.
+        const size = imageTileSize(texture.scalePermille!, image.width, image.height, height);
         const canvas = createCanvas(size.width, size.height);
         canvas.getContext("2d").drawImage(image, 0, 0, size.width, size.height);
         tile = { canvas, scaleX: size.scaleX, scaleY: size.scaleY };
@@ -376,19 +385,57 @@ export function graphicsFrames({
       tiles.set(key, tile);
       return tile;
     };
+    // A cover image at one halving level, each drawn from the last. Shared by every size and angle.
+    const coverTile = (assetId: string, level: number): Tile => {
+      const key = `cover:${assetId}:${level}`;
+      const known = tiles.get(key);
+      if (known) return known;
+      const image = imageFor(assetId);
+      const { width: w, height: h } = coverTileSize(image.width, image.height, level);
+      const canvas = createCanvas(w, h);
+      const source = level === 0 ? image : coverTile(assetId, level - 1).canvas;
+      canvas.getContext("2d").drawImage(source, 0, 0, w, h);
+      const tile: Tile = { canvas, scaleX: 1, scaleY: 1 };
+      tiles.set(key, tile);
+      return tile;
+    };
+    const patternOf = (c: SKRSContext2D, tile: Tile) => {
+      const pattern = (tile.pattern ??= c.createPattern(tile.canvas, "repeat")!);
+      if (!pattern) throw new Error("Texture pattern failed");
+      return pattern;
+    };
+    const paintCover = (c: SKRSContext2D, texture: ImageTexture, bounds: Bounds) => {
+      const image = imageFor(texture.assetId);
+      const m = c.getTransform();
+      const onScreen = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+      const angle = texture.angleDeg ?? 0;
+      const p = coverPlacement(bounds, image.width, image.height, angle, onScreen);
+      const tile = coverTile(texture.assetId, p.level);
+      const pattern = patternOf(c, tile);
+      pattern.setTransform(
+        new DOMMatrix()
+          .translate(p.centreX, p.centreY)
+          .rotate(angle)
+          .translate(-p.width / 2, -p.height / 2)
+          .scale(p.width / tile.canvas.width, p.height / tile.canvas.height),
+      );
+      return pattern;
+    };
     const paintTexture: TexturePaint = (c, texture, bounds) => {
       if (texture.kind === "linearGradient") return linearGradient(c, texture, bounds, palette);
+      if (texture.kind === "image" && texture.fit)
+        return paintCover(c as SKRSContext2D, texture, bounds);
       const tile = tileFor(texture);
       const { scaleX, scaleY } = tile;
-      const pattern = (tile.pattern ??= (c as SKRSContext2D).createPattern(tile.canvas, "repeat")!);
-      if (!pattern) throw new Error(`Texture pattern failed for ${texture.kind}`);
+      const pattern = patternOf(c as SKRSContext2D, tile);
       const matrix = new DOMMatrix().translate(bounds.x, bounds.y).rotate(texture.angleDeg ?? 0);
       pattern.setTransform(scaleX === 1 && scaleY === 1 ? matrix : matrix.scale(scaleX, scaleY));
       return pattern;
     };
     paintTexture.opaque = (texture) => {
       if (texture.kind === "linearGradient") return opaqueGradient(texture, palette);
-      const tile = tileFor(texture);
+      const tile =
+        texture.kind === "image" && texture.fit ? coverTile(texture.assetId, 0) : tileFor(texture);
       return (tile.opaque ??= tile.canvas
         .getContext("2d")
         .getImageData(0, 0, tile.canvas.width, tile.canvas.height)

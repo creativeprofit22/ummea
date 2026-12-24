@@ -1461,8 +1461,9 @@ describe("video tools", () => {
     // measured), to 43,000 for STOCK-1's asset source (42,539 measured), to 43,500 for STOCK-2's
     // search_stock and fetch_stock (43,184 measured), to 44,500 for GEN-2's generate_image and kie
     // asset source (44,001 measured), to 45,500 for STYLE-1's motion patterns (45,193 measured), to 46,000 for FX-6's item tint (45,615
-    // measured), to 46,500 for GFX-10's gradient fills (46,296 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(46_500);
+    // measured), to 46,500 for GFX-10's gradient fills (46,296 measured), to 47,000 for
+    // GFX-11's cover-fit image fill (46,534 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(47_000);
     expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
   });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
 import {
+  coverPlacement,
+  coverTileSize,
   gradientLine,
   gradientStops,
   imageTileSize,
@@ -35,6 +37,59 @@ describe("imageTileSize", () => {
       expect(tile.width * tile.scaleX).toBeCloseTo(Math.round((w! * frame!) / h!), 6);
       expect(tile.height * tile.scaleY).toBeCloseTo(frame!, 6);
     }
+  });
+});
+
+describe("coverPlacement", () => {
+  const box = { x: 100, y: 50, width: 400, height: 200 };
+
+  test("a wide, tall or square picture covers the box, centred, at one scale", () => {
+    for (const [w, h] of [
+      [1920, 1080],
+      [1080, 1920],
+      [3000, 300],
+      [500, 500],
+    ] as const) {
+      const p = coverPlacement(box, w, h);
+      expect([p.centreX, p.centreY]).toEqual([300, 150]);
+      expect(p.width / p.height).toBeCloseTo(w / h, 9);
+      // Half a tile pixel hangs over on the tight sides, and no more.
+      const tile = coverTileSize(w, h, p.level);
+      const spareX = p.width - p.width / tile.width - box.width;
+      const spareY = p.height - p.height / tile.height - box.height;
+      expect(Math.min(spareX, spareY)).toBeCloseTo(0, 6);
+      expect(Math.max(spareX, spareY)).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  test("a turned picture still reaches every corner of the box", () => {
+    for (const angle of [-200, 30, 45, 90]) {
+      const p = coverPlacement(box, 1600, 900, angle);
+      const rad = (-angle / 180) * Math.PI;
+      for (const x of [-200, 200])
+        for (const y of [-100, 100]) {
+          expect(Math.abs(x * Math.cos(rad) - y * Math.sin(rad))).toBeLessThan(p.width / 2);
+          expect(Math.abs(x * Math.sin(rad) + y * Math.cos(rad))).toBeLessThan(p.height / 2);
+        }
+    }
+  });
+
+  test("the picture is halved while it stays at least as large as it shows", () => {
+    const square = { x: 0, y: 0, width: 100, height: 100 };
+    const level = (side: number, onScreen = 1) =>
+      coverPlacement(square, side, side, 0, onScreen).level;
+    expect([50, 100, 199, 200, 399, 400, 800].map((s) => level(s))).toEqual([0, 0, 0, 1, 1, 2, 3]);
+    expect(level(800, 4)).toBe(1);
+    expect(level(800, 20)).toBe(0);
+    // Past the cap the first tile is already smaller than the picture.
+    expect(coverTileSize(8192, 4096, 0)).toEqual({ width: 4096, height: 2048 });
+    expect(coverPlacement({ ...square, width: 200 }, 8192, 4096).level).toBe(4);
+  });
+
+  test("no width, a one-pixel picture and a zero scale stay finite", () => {
+    const flat = coverPlacement({ x: 0, y: 0, width: 0, height: 0 }, 1, 1, 0, 0);
+    expect(Object.values(flat).every(Number.isFinite)).toBe(true);
+    expect(flat.width).toBeGreaterThan(0);
   });
 });
 

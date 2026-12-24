@@ -106,3 +106,15 @@ The dot grows until it is the next ground. From 02 8 s, 13 s; 03 2 s; 13 48 s.
 - Motion: hold 0.3 s, then scale keys 1000 → 24000 (`9:16:` 17000) over f9–24, `easeInOut`. Set the dot item's `motionBlur` false for a hard edge.
 - Next shot: starts on the covering frame with ground `accent` and one statement line in `surface`.
 - Override when nothing in frame can honestly carry the change: cut.
+
+## 7. Round photo
+
+A person or place in a circle, by the heading or as the subject. From 08.
+
+- Layer: a `shape` (`ellipse`, `rx` = `ry`), `texture` `{"kind":"image","assetId":"…","fit":"cover"}`, stroke `surface` 8 (`9:16:` 5), the set-up `shadow`. The picture fills the circle once, centred and never stretched.
+- By the heading: `r` 50 at (80, 135); heading size 40 at box x 122, y 112. `9:16:` `r` 36 at (130, 110); size 26 at x 215, y 94.
+- As the subject: `r` 260 at (300, 560); line size 72 at box x 500, y 480, width 440, height 160, `left`. `9:16:` `r` 190 at (500, 400); size 52, centred, box x 80, y 640, width 840, height 140.
+- The middle of the picture shows, so pick or crop one with the face near its centre.
+- To grow or move it, draw it at the frame centre in its own item, like the dot.
+- Motion: `build` the photo, then its words (gap 0.13 s).
+- Override when the picture's edges matter: use an image item, uncropped.

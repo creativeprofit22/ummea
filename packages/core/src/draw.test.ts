@@ -1525,6 +1525,28 @@ describe("texture fills", () => {
     expect(px(60, 60)).toEqual([0, 255, 255, 255]);
   });
 
+  test("a shape turned in 3D gives a cover image what shows, a tiled one its flat bounds", () => {
+    const points = [
+      [500, 200, -500],
+      [500, 200, 500],
+      [500, 800, 500],
+      [500, 800, -500],
+    ];
+    const widthFor = (texture: object) => {
+      let width = -1;
+      const layer = { ...shape, geometry: { type: "polygon", points }, texture };
+      const transform = { ...item.transform, rotationYMilliDegrees: 60_000 };
+      paintWith([{ ...item, transform, layers: [layer as typeof shape] }], (_ctx, _t, bounds) => {
+        width = bounds.width;
+        return "#00ffff";
+      });
+      return width;
+    };
+    const image = { kind: "image", assetId: "photo" };
+    expect(widthFor({ ...image, fit: "cover" })).toBeGreaterThan(50);
+    expect(widthFor({ ...image, scalePermille: 200 })).toBeLessThan(1);
+  });
+
   test("without a painter a textured rect keeps its colour and a fill-less shape takes the first texture colour", () => {
     const px = paintWith([{ ...item, layers: [rect, shape] }]);
     expect(px(60, 60)).toEqual([255, 0, 0, 255]);

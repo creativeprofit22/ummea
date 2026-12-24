@@ -808,6 +808,12 @@ describe("graphics text layers", () => {
     ).toBe(true);
     expect(ok({ kind: "image", assetId: IMAGE_ASSET, scalePermille: 200 })).toBe(true);
     expect(ok({ kind: "image", assetId: "nope", scalePermille: 200 })).toBe(false);
+    expect(ok({ kind: "image", assetId: IMAGE_ASSET, fit: "cover", angleDeg: 5 })).toBe(true);
+    expect(ok({ kind: "image", assetId: IMAGE_ASSET, fit: "cover", scalePermille: 200 })).toBe(
+      true,
+    );
+    expect(ok({ kind: "image", assetId: IMAGE_ASSET })).toBe(false);
+    expect(ok({ kind: "image", assetId: IMAGE_ASSET, fit: "contain" })).toBe(false);
     expect(ok({ ...noise, colors: ["#000000"] })).toBe(false);
     expect(ok({ ...noise, scalePermille: 0 })).toBe(false);
     expect(ok({ kind: "halftone", scalePermille: 12, colors: ["ink", "surface", "ink"] })).toBe(

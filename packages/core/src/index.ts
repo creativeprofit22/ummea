@@ -5,6 +5,8 @@ export { shapeGeometrySchema } from "./timeline-items";
 export type { ShapeLayer } from "./draw-shape";
 export type { GeneratedTexture, TextureTile } from "./texture";
 export {
+  coverPlacement,
+  coverTileSize,
   IMAGE_TILE_MAX,
   imageTileSize,
   linearGradient,

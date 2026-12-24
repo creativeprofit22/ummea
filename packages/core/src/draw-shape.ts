@@ -379,9 +379,9 @@ export function drawShape(
   const length = projected
     ? traceScreenPath(ctx, projected)
     : traceFlatShape(ctx, layer, width, height, morph);
-  // A shape turned in 3D can be almost flat before its turn, so a gradient spans what shows.
+  // A shape turned in 3D can be almost flat before its turn, so a fill drawn once spans what shows.
   const boundsFor = (texture: FillTexture) =>
-    projected && texture.kind === "linearGradient"
+    projected && (texture.kind === "linearGradient" || (texture.kind === "image" && texture.fit))
       ? pointBounds(projected.points)
       : layerBounds(layer, width, height, morph);
   fillShape(ctx, layer, palette, boundsFor, paint);
