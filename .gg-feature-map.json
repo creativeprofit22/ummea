@@ -159,7 +159,7 @@
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, shapes with textured fills, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets, plus ready-made movement patterns for items or groups.",
+      "say": "Draws titles, counting numbers, shapes with gradient, photo or textured fills and shadows, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets, plus ready-made movement patterns for items or groups.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -169,6 +169,7 @@
         "packages/core/src/draw.ts",
         "packages/core/src/draw-shape.ts",
         "packages/core/src/draw-text.ts",
+        "packages/core/src/text-count.ts",
         "packages/core/src/draw-caption.ts",
         "packages/core/src/shape-morph.ts",
         "packages/core/src/project-3d.ts",
@@ -255,7 +256,7 @@
       "id": "render-export",
       "name": "Video Export",
       "area": "Media & Render",
-      "say": "Renders a sequence to MP4 with graphics drawn in track order, clips blended or see-through, and audio levelled.",
+      "say": "Renders a sequence to MP4 with graphics drawn in track order, clips blended, tinted or see-through, and audio levelled.",
       "files": [
         "apps/desktop/src/bun/render.ts",
         "apps/desktop/src/bun/render-shared.ts",
@@ -316,17 +317,22 @@
     },
     {
       "id": "colour-grade",
-      "name": "Colour Grade",
+      "name": "Colour & Grain",
       "area": "Media & Render",
-      "say": "Turns a colour grade into a lookup table applied to every frame on export.",
-      "files": ["packages/core/src/lut.ts", "apps/desktop/src/bun/render-grade.ts"],
+      "say": "Applies the style's colour grade, and moving film grain when turned on, to every frame of a render.",
+      "files": [
+        "packages/core/src/lut.ts",
+        "apps/desktop/src/bun/render-grade.ts",
+        "packages/core/src/grain.ts",
+        "apps/desktop/src/bun/render-grain.ts"
+      ],
       "links": ["render-export", "style-presets"]
     },
     {
       "id": "reference-look",
       "name": "Reference Look",
       "area": "Media & Render",
-      "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements and motion energy and drafts a style from it.",
+      "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements (even faint shapes seen by their shadow or outline) and motion energy and drafts a style from it.",
       "files": [
         "apps/desktop/src/bun/reference.ts",
         "apps/desktop/src/bun/reference-colour.ts",
@@ -336,6 +342,7 @@
         "apps/desktop/src/bun/reference-elements.ts",
         "apps/desktop/src/bun/reference-element-motion.ts",
         "apps/desktop/src/bun/reference-regions.ts",
+        "apps/desktop/src/bun/reference-shading.ts",
         "apps/desktop/src/bun/reference-shape.ts",
         "apps/desktop/src/bun/reference-surface.ts",
         "apps/desktop/src/bun/reference-tracks.ts"
