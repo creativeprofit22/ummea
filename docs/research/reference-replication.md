@@ -307,8 +307,9 @@ icon with nearby lines). Each frame's most common colour is its background and n
 navy showing through inside rings is not listed. The ring tracks as one element from 28.267 s until
 it spreads past the frame edges (about 28.6 s), where it splits into arcs and the track passes to
 the centre dot. Known limits: elements are per colour, so the icon's pale fourth tile is not part of
-the cyan element (the cyan tiles already span the whole icon); a long busy shot keeps only its 8
-largest elements.
+the cyan element (the cyan tiles already span the whole icon); at the time, a long busy shot kept
+only its 8 largest elements (since changed: "DETAIL-5 result (2026-12-24)" in
+[detail.md](detail.md)).
 
 ## Camera moves, measured (LOOK-18)
 
