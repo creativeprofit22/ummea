@@ -257,11 +257,13 @@ function checkFollow(sequence: Sequence, sequencePath: Path, issue: Report): voi
   );
   const kinds = new Map(all.map(({ item }) => [item.id, item.kind]));
   const edges = new Set<string>();
+  const leaders = new Map<string, string>();
   for (const { item, path } of all) {
     if (item.kind !== "graphics" || !item.follow) continue;
     const leaderId = item.follow.itemId;
     const kind = kinds.get(leaderId);
     edges.add(`${item.id}>${leaderId}`);
+    leaders.set(item.id, leaderId);
     if (kind === undefined) {
       issue(
         `Item ${item.id} follows ${leaderId}, which is not in this sequence. Clear its follow or follow another item`,
@@ -275,7 +277,14 @@ function checkFollow(sequence: Sequence, sequencePath: Path, issue: Report): voi
     }
   }
   if (edges.size === 0) return;
-  const looped = all[findCycle(all, edges)];
+  // findCycle may return an item that only leads into the circle; the first repeat is in it.
+  let id = all[findCycle(all, edges)]?.id;
+  const seen = new Set<string>();
+  while (id !== undefined && !seen.has(id)) {
+    seen.add(id);
+    id = leaders.get(id);
+  }
+  const looped = all.find((entry) => entry.id === id);
   if (looped) {
     issue(
       `Item ${looped.id} follows in a circle. Clear follow on one item in the circle`,

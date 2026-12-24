@@ -1392,5 +1392,11 @@ describe("follow", () => {
     expect(issues(following(id(37)))).toEqual([{ path: at, message: circle(id(37)) }]);
     const pair = following(GRAPHIC, (p) => (items(p, 4)[0].follow = { itemId: id(37) }));
     expect(issues(pair).map((i) => i.message)).toEqual([circle(GRAPHIC)]);
+    // The first item only leads into the circle, so clearing its follow would not help.
+    const tail = following(id(38), (p) => {
+      items(p, 4)[0].follow = { itemId: id(37) };
+      items(p, 4).push({ ...items(p, 4)[1], id: id(38), follow: { itemId: id(37) } });
+    });
+    expect(issues(tail)).toEqual([{ path: at, message: circle(id(37)) }]);
   });
 });
