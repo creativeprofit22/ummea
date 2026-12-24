@@ -53,6 +53,9 @@ export const assetSchema = z
   })
   .strict();
 
+// Later forms one shape layer may list; each takes 1000 of morphPermille.
+export const MORPH_FORMS_MAX = 20;
+
 export const transformSchema = z
   .object({
     positionXPermille: int.min(-1_000_000).max(1_000_000),
@@ -65,8 +68,12 @@ export const transformSchema = z
     drawPermille: int.min(0).max(1_000).optional(),
     // Size of the graphics item's mask about its centre; absent = full size, 0 = nothing shown.
     maskScalePermille: int.min(0).max(100_000).optional(),
-    // How far each shape layer has turned into its morphTo; absent = 0, the start shape.
-    morphPermille: int.min(0).max(1_000).optional(),
+    // How far each shape layer has gone through its morphTo forms, 1000 per form; absent = 0, the
+    // start shape.
+    morphPermille: int
+      .min(0)
+      .max(MORPH_FORMS_MAX * 1_000)
+      .optional(),
     // How far text layers' count has run from `from` to `to`; absent = 1000, the final value.
     countPermille: int.min(0).max(1_000).optional(),
     // 3D turn of a graphics item's shape layers about their shared centre: Z, then X, then Y.
@@ -370,12 +377,50 @@ export const shapeGeometrySchema = z.discriminatedUnion("type", [
   arcGeometry,
 ]);
 // Shapes a shape layer can morph into: any geometry but an arc.
-const morphGeometrySchema = z.discriminatedUnion("type", [
-  lineGeometry,
-  polygonGeometry,
-  regularPolygonGeometry,
-  ellipseGeometry,
-]);
+const morphGeometrySchema = z.discriminatedUnion(
+  "type",
+  [lineGeometry, polygonGeometry, regularPolygonGeometry, ellipseGeometry],
+  {
+    error: ({ input }) =>
+      (input as { type?: unknown } | undefined)?.type === "arc"
+        ? "a shape can't morph into an arc; use a line, polygon or ellipse"
+        : undefined,
+  },
+);
+type MorphGeometry = z.infer<typeof morphGeometrySchema>;
+
+const formCount = ({ input }: { input?: unknown }) =>
+  `morphTo takes 1 to ${MORPH_FORMS_MAX} forms, got ${(input as unknown[]).length}`;
+const morphToSchema = z
+  .union(
+    [
+      morphGeometrySchema,
+      z
+        .array(morphGeometrySchema)
+        .min(1, { error: formCount })
+        .max(MORPH_FORMS_MAX, { error: formCount }),
+    ],
+    {
+      // A union alone says only "Invalid input": report what is wrong with the kind that was given.
+      error: (issue) => {
+        if (issue.code !== "invalid_union") return undefined;
+        const first = issue.errors[Array.isArray(issue.input) ? 1 : 0]?.[0];
+        if (!first) return undefined;
+        const [form, ...rest] = first.path;
+        const inList = typeof form === "number";
+        const path = (inList ? rest : first.path).join(".");
+        // A wrong type's message already lists the types it can be.
+        const field = path === "type" ? "" : path;
+        return `${inList ? `form ${form + 1} in morphTo: ` : ""}${field && `${field}: `}${first.message}`;
+      },
+    },
+  )
+  .describe("one shape or a list in order; 1000 morphPermille per form");
+
+// The forms a layer turns into after its geometry, in order.
+export const morphForms = (l: {
+  morphTo?: MorphGeometry | MorphGeometry[] | undefined;
+}): readonly MorphGeometry[] => (l.morphTo ? [l.morphTo].flat() : []);
 // Closed shapes only: a mask needs an inside.
 const maskGeometrySchema = z.discriminatedUnion("type", [
   polygonGeometry,
@@ -388,16 +433,24 @@ export const hasDepth = (g: z.infer<typeof shapeGeometrySchema>) =>
 
 function morphMatchProblem(l: {
   geometry: z.infer<typeof shapeGeometrySchema>;
-  morphTo?: z.infer<typeof morphGeometrySchema> | undefined;
+  morphTo?: MorphGeometry | MorphGeometry[] | undefined;
   morphMatch?: "points" | undefined;
 }): string | undefined {
-  const { geometry: from, morphTo: to } = l;
   if (l.morphMatch === undefined) return undefined;
-  if (!to) return "morphMatch needs morphTo";
-  if (!("points" in from && "points" in to) || from.type !== to.type)
-    return `morphMatch "points" needs line to line or polygon to polygon, not ${from.type} to ${to.type}`;
-  if (from.points.length !== to.points.length)
-    return `morphMatch "points" needs equal point counts: geometry has ${from.points.length}, morphTo has ${to.points.length}`;
+  if (!l.morphTo) return "morphMatch needs morphTo";
+  const listed = Array.isArray(l.morphTo);
+  let from = l.geometry;
+  for (const [i, to] of morphForms(l).entries()) {
+    const step = `step ${i + 1} goes from`;
+    if (!("points" in from && "points" in to) || from.type !== to.type) {
+      const kinds = `${from.type} to ${to.type}`;
+      return `morphMatch "points" needs line to line or polygon to polygon${listed ? `: ${step} ${kinds}` : `, not ${kinds}`}`;
+    }
+    const [a, b] = [from.points.length, to.points.length];
+    if (a !== b)
+      return `morphMatch "points" needs equal point counts: ${listed ? `${step} ${a} points to ${b}` : `geometry has ${a}, morphTo has ${b}`}`;
+    from = to;
+  }
   return undefined;
 }
 
@@ -488,8 +541,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       // Fills the shape even without fill; the stroke stays solid.
       texture: fillTextureSchema.optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
-      // The shape this layer turns into as the item's morphPermille goes 0 to 1000.
-      morphTo: morphGeometrySchema.optional(),
+      morphTo: morphToSchema.optional(),
       // Absent: outlines are matched by length along them.
       morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
       // One shadow for fill and stroke together; none if the item turns in 3D or any of its shapes

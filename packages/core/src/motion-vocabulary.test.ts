@@ -521,6 +521,66 @@ describe("motion patterns", () => {
     expect(at(drawn, 45).drawPermille).toBe(1000);
   });
 
+  describe("morph over a list of forms", () => {
+    // Gives item n a second layer whose morphTo holds `counts[n]` forms.
+    const withForms = (counts: number[], length = 90) => {
+      const p = structuredClone(project([0, 0, 0], length));
+      counts.forEach((count, n) => {
+        const { layers } = itemOf(p, IDS[n]!);
+        const morphTo = Array.from({ length: count }, (_, i) => square(150 + 20 * i));
+        layers.push({ ...(layers[0] as object), morphTo } as (typeof layers)[number]);
+      });
+      return p;
+    };
+    const morphs = (p: Project, frames: number[], n = 0) =>
+      frames.map((frame) => at(p, frame, n).morphPermille);
+
+    test("lands on every form in turn, whatever the easing", () => {
+      for (const easing of [undefined, "bouncy", "steps(2)"]) {
+        const done = apply(withForms([2]), "morph", { easing }, [IDS[0]!]);
+        // 0.25 s is 8 frames at 30 fps, so the forms land on frames 8 and 16.
+        expect(morphs(done, [0, 8, 16, 89])).toEqual([0, 1_000, 2_000, 2_000]);
+        const keys = itemOf(done, IDS[0]!).keyframes!;
+        expect(Math.max(...keys.map((k) => k.value))).toBe(2_000);
+      }
+      const stepped = apply(withForms([2]), "morph", { easing: "steps(2)" }, [IDS[0]!]);
+      expect(morphs(stepped, [3, 4, 7, 11, 12, 15])).toEqual([0, 500, 500, 1_000, 1_500, 1_500]);
+    });
+
+    test("needs room for every form", () => {
+      expect(() => commands(withForms([2], 17), "morph")).not.toThrow();
+      expect(() => commands(withForms([2], 16), "morph")).toThrow(
+        "needs 17 frames; the item has 16",
+      );
+    });
+
+    test("staggered items with different lists shrink the stagger to fit", () => {
+      const roomy = apply(withForms([1, 2, 3]), "morph", { gapSeconds: 0.1, overlap: 0 });
+      expect([1, 2].map((n) => morphs(roomy, [3 * n, 3 * n + 8 * (n + 1)], n))).toEqual([
+        [0, 2_000],
+        [0, 3_000],
+      ]);
+      // 27 frames leave the third item's 24-frame move a stagger of one.
+      const tight = apply(withForms([1, 2, 3], 27), "morph", { gapSeconds: 0.1, overlap: 0 });
+      expect(morphs(tight, [2, 26], 2)).toEqual([0, 3_000]);
+    });
+  });
+
+  test("a stepped move lands on rest at 29.97 fps", () => {
+    const p = structuredClone(project());
+    const rate = { rateNumerator: 30_000, rateDenominator: 1_001 };
+    p.sequences[0]!.rate = { numerator: 30_000, denominator: 1_001 };
+    for (const { items } of p.sequences[0]!.tracks)
+      for (const { range } of items)
+        for (const end of [range.in, range.out]) Object.assign(end, rate);
+    const o = { seconds: 0.1, easing: "steps(2)" };
+    expect(at(apply(p, "morph", o, [IDS[0]!]), 3).morphPermille).toBe(1_000);
+    expect(at(apply(p, "build", o, [IDS[0]!]), 3)).toMatchObject({
+      scaleXPermille: 1_000,
+      opacityPermille: 1_000,
+    });
+  });
+
   test("errors name the fix", () => {
     const p = project();
     const plain = applyCommands(p, [

@@ -78,7 +78,7 @@ type MotionPresetOptions = {
 };
 
 // Overshooting easings must not leave the schema's 0..1000.
-const clampPermille = (value: number) => Math.min(1000, Math.max(0, Math.round(value)));
+const clampPermille = (value: number, top = 1000) => Math.min(top, Math.max(0, Math.round(value)));
 
 // One preset pose as an ummea transform: the box keeps its own centre as pivot although ummea
 // transforms pivot on the frame centre. Scale and rotation are rounded first and the position
@@ -128,13 +128,14 @@ export function presetDataKeyframes(
 ): Keyframe[] {
   const span = framesFor(data.duration, o.rate);
   const samples: { frame: number; t: Transform }[] = [];
+  const morphTop = 1000 * Math.max(0, ...(data.tracks.morph ?? []).map(([, value]) => value));
   for (let i = 0; i <= span; i++) {
     const back = o.direction === "in" ? i : span - i;
     const seconds = (back * o.rate.denominator) / o.rate.numerator;
     const pose = poseOf(data.tracks, seconds);
     const t = toTransform(pose, o);
     // morph is absolute, not a multiple of rest, and only keyed when a track drives it.
-    if (data.tracks.morph) t.morphPermille = clampPermille(pose.morph * 1000);
+    if (data.tracks.morph) t.morphPermille = clampPermille(pose.morph * 1000, morphTop);
     samples.push({ frame: o.start + i, t });
   }
   if (o.hidden && o.start > 0) {

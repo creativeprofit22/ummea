@@ -1223,6 +1223,65 @@ describe("graphics shape layers", () => {
       'morphMatch "points" needs equal point counts: geometry has 4, morphTo has 6',
     ]);
   });
+
+  test("morphTo takes 1 to 20 forms, and errors name the form or step", () => {
+    const shape = (type: string, count: number) => ({
+      type,
+      points: Array.from({ length: count }, (_, i) => [i * 100, i * i * 10]),
+    });
+    const circle = { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 };
+    const arc = { type: "arc", centre: [500, 500], radius: 100, startDeg: 0, endDeg: 90 };
+    const forms = (morphTo: Loose, extra: Loose = {}) =>
+      mutate((p) => {
+        const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+        p.sequences[0].tracks[track].items[0].layers.push({
+          kind: "shape",
+          geometry: shape("polygon", 4),
+          morphTo,
+          stroke: "#ffffff",
+          strokeWidthPermille: 2,
+          ...extra,
+        });
+      });
+    const messages = (...args: Parameters<typeof forms>) =>
+      issues(forms(...args)).map((i) => i.message);
+    const accepted = (...args: Parameters<typeof forms>) =>
+      projectSchema.safeParse(forms(...args)).success;
+    for (const count of [1, 20]) expect(accepted(Array(count).fill(circle))).toBe(true);
+    expect(messages([])).toEqual(["morphTo takes 1 to 20 forms, got 0"]);
+    expect(messages(Array(21).fill(circle))).toEqual(["morphTo takes 1 to 20 forms, got 21"]);
+    expect(messages([circle, arc])).toEqual([
+      "form 2 in morphTo: a shape can't morph into an arc; use a line, polygon or ellipse",
+    ]);
+    const small = { path: expect.arrayContaining(["morphTo", 1, "rx"]) };
+    expect(issues(forms([circle, { ...circle, rx: -1 }]))).toMatchObject([small]);
+    expect(messages([circle, { ...circle, rx: "a" }])[0]).toMatch(
+      /^form 2 in morphTo: rx: Invalid/,
+    );
+    expect(messages({ ...circle, rx: "a" })[0]).toMatch(/^rx: Invalid input: expected number/);
+    const points = { morphMatch: "points" };
+    expect(accepted([shape("polygon", 4), shape("polygon", 4)], points)).toBe(true);
+    expect(messages([shape("polygon", 4), shape("polygon", 6)], points)).toEqual([
+      'morphMatch "points" needs equal point counts: step 2 goes from 4 points to 6',
+    ]);
+    expect(messages([shape("polygon", 4), shape("line", 4)], points)).toEqual([
+      'morphMatch "points" needs line to line or polygon to polygon: step 2 goes from polygon to line',
+    ]);
+  });
+
+  test("morphPermille keys reach 1000 per form, up to 20 forms", () => {
+    const keyed = (value: number) =>
+      mutate((p) => {
+        const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+        p.sequences[0].tracks[track].items[0].keyframes = [
+          { property: "morphPermille", frame: 0, value },
+        ];
+      });
+    expect(projectSchema.safeParse(keyed(20_000)).success).toBe(true);
+    expect(issues(keyed(20_001)).map((i) => i.message)).toEqual([
+      "Keyframe value is out of range for morphPermille",
+    ]);
+  });
 });
 
 describe("lottie layers", () => {

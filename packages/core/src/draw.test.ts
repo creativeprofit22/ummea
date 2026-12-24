@@ -999,6 +999,81 @@ describe("shape morph", () => {
   });
 });
 
+describe("shape morph through several forms", () => {
+  const S = 200;
+  const box = (from: number, to: number) => ({
+    type: "polygon" as const,
+    points: [
+      [from, from],
+      [to, from],
+      [to, to],
+      [from, to],
+    ] as [number, number][],
+  });
+  const circle = {
+    type: "ellipse" as const,
+    centre: [500, 500] as [number, number],
+    rx: 300,
+    ry: 300,
+  };
+  const layerOf = (extra: Partial<ShapeLayer>): ShapeLayer => ({
+    kind: "shape",
+    geometry: box(200, 800),
+    stroke: "#ffffff",
+    strokeWidthPermille: 1,
+    fill: "#ffffff",
+    ...extra,
+  });
+  const drawn = (morphPermille: number, ...layers: ShapeLayer[]) =>
+    renderAt([{ ...item, transform: { ...item.transform, morphPermille }, layers }], 0, S, S);
+  const filled = (layer: ShapeLayer, morph: number, at: number, x = at) =>
+    pixel(drawn(morph, layer), x, at, S)[3] === 255;
+
+  test("outline matching: each step lands on its exact shape and blends between", () => {
+    const layer = layerOf({ morphTo: [circle, box(400, 600)] });
+    [box(200, 800), circle, box(400, 600)].forEach((geometry, i) =>
+      expect(drawn(i * 1_000, layer)).toEqual(drawn(0, layerOf({ geometry }))),
+    );
+    // Along the diagonal: inside the square's corner, then only inside the halfway shape.
+    expect([0, 500, 1_000].map((m) => filled(layer, m, 45))).toEqual([true, false, false]);
+    expect([0, 500, 1_000].map((m) => filled(layer, m, 52))).toEqual([true, true, false]);
+    // Down the middle: the circle's top is at 40 px, the small square's at 80.
+    expect([1_000, 1_500, 2_000].map((m) => filled(layer, m, 50, 100))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect([1_000, 1_500, 2_000].map((m) => filled(layer, m, 70, 100))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  test("point matching: each step lands on its exact shape and blends between", () => {
+    const layer = layerOf({ morphTo: [box(300, 700), box(400, 600)], morphMatch: "points" });
+    [box(200, 800), box(300, 700), box(400, 600)].forEach((geometry, i) =>
+      expect(drawn(i * 1_000, layer)).toEqual(drawn(0, layerOf({ geometry }))),
+    );
+    expect([0, 500, 1_000].map((m) => filled(layer, m, 45))).toEqual([true, false, false]);
+    expect([0, 500, 1_000].map((m) => filled(layer, m, 55))).toEqual([true, true, false]);
+    expect([1_000, 1_500, 2_000].map((m) => filled(layer, m, 65))).toEqual([true, false, false]);
+    expect([1_000, 1_500, 2_000].map((m) => filled(layer, m, 75))).toEqual([true, true, false]);
+  });
+
+  test("each layer holds its own last form, and a one-entry list is a single morphTo", () => {
+    const short = layerOf({ morphTo: circle });
+    const long = layerOf({ morphTo: [box(300, 700), box(100, 300)], fill: "#ff0000" });
+    const held = layerOf({ geometry: circle });
+    expect(drawn(1_500, short, long)).toEqual(drawn(1_500, held, long));
+    expect(drawn(5_000, short, long)).toEqual(
+      drawn(0, held, layerOf({ geometry: box(100, 300), fill: "#ff0000" })),
+    );
+    for (const m of [0, 300, 1_000, 1_700])
+      expect(drawn(m, layerOf({ morphTo: [circle] }))).toEqual(drawn(m, short));
+  });
+});
+
 describe("palette colours on graphics layers", () => {
   const named: GraphicsItem = {
     ...item,
@@ -1698,6 +1773,24 @@ describe("drawShape call paths", () => {
     expect(traced.slice(0, 3)).toEqual(["moveTo(40,20)", "lineTo(160,10)", "lineTo(100,70)"]);
     expect(traced.length).toBeLessThanOrEqual(4);
   });
+
+  test("between later forms, a partial stroke trims to the in-between outline's length", () => {
+    const triangle = (right: number): Shape["morphTo"] & object => ({
+      type: "polygon",
+      points: [
+        [100, 100],
+        [right, 100],
+        [500, 900],
+      ],
+    });
+    const morphTo = [triangle(700), triangle(300)] as Shape["morphTo"];
+    const dash = (extra: Partial<Shape>, morph = 0) =>
+      calls(extra, 500, morph).find((l) => l.startsWith("setLineDash"));
+    const between = dash({ morphTo, morphMatch: "points" }, 1_500);
+    expect(between).toBe(dash({ geometry: triangle(500) as Shape["geometry"] }));
+    for (const right of [700, 300])
+      expect(between).not.toBe(dash({ geometry: triangle(right) as Shape["geometry"] }));
+  });
 });
 
 describe("texture fills", () => {
@@ -1967,6 +2060,32 @@ describe("shape layer shadows", () => {
     expect(draw({ ...morphing, shadow }, { morphPermille: 500 }).at(50, 65)[3]).toBe(128);
     const half = { ...square, fill: undefined, shadow };
     expect(draw(half, { drawPermille: 500 }).at(50, 50)[3]).toBe(128);
+  });
+
+  test("between later forms, the shadow falls under the in-between shape", () => {
+    const wide = (left: number, right: number): [number, number][] => [
+      [left, 100],
+      [right, 100],
+      [right, 400],
+      [left, 400],
+    ];
+    const layer: ShapeLayer = {
+      ...square,
+      shadow,
+      morphMatch: "points",
+      morphTo: [
+        { type: "polygon", points: wide(200, 800) },
+        { type: "polygon", points: wide(400, 600) },
+      ],
+    };
+    const shade = (morphPermille: number) =>
+      [20, 30, 50].map((x) => draw(layer, { morphPermille }).at(x, 65)[3]);
+    expect(shade(1_000)).toEqual([128, 128, 128]);
+    expect(shade(1_500)).toEqual([0, 128, 128]);
+    expect(shade(2_000)).toEqual([0, 0, 128]);
+    const { at } = draw(layer, { morphPermille: 1_500 });
+    expect(at(50, 25)).toEqual([255, 0, 0, 255]);
+    expect(at(30, 25)).toEqual([0, 0, 255, 255]);
   });
 
   test("a shape turned in 3D casts none", () => {

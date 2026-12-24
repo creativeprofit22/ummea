@@ -15,7 +15,7 @@ import {
 import type { ReadonlyStylePreset } from "./style-preset";
 import { textureFallback } from "./texture";
 import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
-import type { FillTexture } from "./timeline-items";
+import { morphForms, type FillTexture } from "./timeline-items";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 export type Box = { x: number; y: number; w: number; h: number };
@@ -32,21 +32,30 @@ export function layerBox(layer: BoxLayer, width: number, height: number): Box {
   };
 }
 
-// The in-between outline while the item's morph (0..1000) is strictly between the two shapes;
-// at either end the true geometry draws, so both ends match exactly.
+// Where the item's morph (1000 per form) has this layer: at a form, or `t` (0..1000) of the way
+// from one form to the next. Past its last form a layer holds it.
+function morphStep(layer: ShapeLayer, morph: number) {
+  const forms = [layer.geometry, ...morphForms(layer)];
+  const at = Math.min((forms.length - 1) * 1000, Math.max(0, morph));
+  const i = Math.floor(at / 1000);
+  return { from: forms[i]!, to: forms[i + 1], t: at - i * 1000 };
+}
+
+// The in-between outline while the morph is strictly between two forms; on a form the true
+// geometry draws, so every form matches exactly.
 function morphOutline(
   layer: ShapeLayer,
   morph: number,
   width: number,
   height: number,
 ): Outline | undefined {
-  const g = layer.geometry;
-  if (!layer.morphTo || g.type === "arc" || morph <= 0 || morph >= 1000) return undefined;
-  return morphPoints(g, layer.morphTo, morph, width, height, layer.morphMatch);
+  const { from, to, t } = morphStep(layer, morph);
+  if (!to || to.type === "arc" || from.type === "arc" || t === 0) return undefined;
+  return morphPoints(from, to, t, width, height, layer.morphMatch);
 }
 
 const shownGeometry = (layer: ShapeLayer, morph: number): ShapeLayer["geometry"] =>
-  layer.morphTo && morph >= 1000 ? layer.morphTo : layer.geometry;
+  morphStep(layer, morph).from;
 
 function shapePath(
   ctx: Canvas2D,
@@ -361,7 +370,7 @@ function strokeShape(
 }
 
 // draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
-// morph (0..1000) is how far the layer has turned into its morphTo; view turns it in 3D.
+// morph (1000 per form) is how far the layer has gone through its morphTo; view turns it in 3D.
 export function drawShape(
   ctx: Canvas2D,
   layer: ShapeLayer,

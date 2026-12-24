@@ -46,6 +46,26 @@ describe("sliceItem", () => {
     expect([at(right, 120), at(right, 130), at(right, 150)]).toEqual([500, 750, 1_000]);
   });
 
+  test("a cut inside a morph's second step keeps the shape on both sides", () => {
+    const item = make({
+      kind: "graphics",
+      layers: [],
+      transform: IDENTITY_TRANSFORM,
+      keyframes: [
+        { property: "morphPermille", frame: 0, value: 0, easing: "linear" },
+        { property: "morphPermille", frame: 20, value: 1_000, easing: "easeOut" },
+        { property: "morphPermille", frame: 40, value: 2_000 },
+      ],
+    });
+    const at = (piece: TimelineItem, frame: number) =>
+      transformAt(piece as Parameters<typeof transformAt>[0], frame).morphPermille!;
+    const [left, right] = [sliceItem(item, 0, 30), sliceItem(item, 30, 60)];
+    for (let frame = 100; frame < 160; frame++)
+      expect(Math.abs(at(frame < 130 ? left : right, frame) - at(item, frame))).toBeLessThanOrEqual(
+        0.5,
+      );
+  });
+
   const keyed = (keyframes: Keyframe[]) =>
     make({ kind: "graphics", layers: [], transform: IDENTITY_TRANSFORM, keyframes });
   const keysOf = (item: TimelineItem) => (item as { keyframes: Keyframe[] }).keyframes;

@@ -38,6 +38,14 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - **Build in sequence.** **Default** next item starts 0.13 s after the last (range 0.07–0.23 s), with about two thirds of the last move still to run. For a word build, make one item per word and use `build`.
 - **Override when** the items are one thing and should land together (`gapSeconds` 0).
 
+## One shape, several forms
+
+- A shape layer's `morphTo` takes one shape or a list of 1–20, in order. `morphPermille` counts 1000 per form: 0 is `geometry`, 1000 the first form, 1500 halfway to the second. Lines, polygons and ellipses only; no arcs or z points.
+- Each step's keys set its time and easing; two equal keys hold a form. Past its last form a layer holds, so layers with shorter lists can share an item.
+- `morphMatch: "points"` moves point 1 to point 1 and covers every step, so every form needs the same kind and point count.
+- `motion_preset` `morph` plays every form, `seconds` each.
+- **Limits:** a springy easing into a middle form shows a little of the next one, so keep `bouncy` for the last step. Without `morphMatch`, a half-drawn stroke can jump its start point on each form; use `"points"` there.
+
 ## Looks
 
 - **Default** build layers from the style's `shape` (stroke width, rect `radiusPermille`, dash, tilt, shadow), `texture` (none means flat fills) and `density.elementsPerShot`. **Override when** the brief or content needs otherwise.

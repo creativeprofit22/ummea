@@ -18,7 +18,7 @@ import {
 } from "./motion-presets";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { Sequence, Transform } from "./timeline";
-import { MAX_KEYFRAMES, type Drift } from "./timeline-items";
+import { MAX_KEYFRAMES, morphForms, type Drift } from "./timeline-items";
 
 type MotionPattern = {
   readonly source: string;
@@ -137,20 +137,27 @@ function assertFits(pattern: MotionPatternName, item: PictureItem): void {
     fail(`morph needs a shape layer with morphTo; item ${item.id} has none. Set morphTo first.`);
 }
 
+// Moves the pattern plays one after another on an item: morph plays every form of its longest list.
+const legsOf = (pattern: MotionPatternName, item: PictureItem): number =>
+  pattern === "morph" && item.kind === "graphics"
+    ? Math.max(1, ...item.layers.map((l) => (l.kind === "shape" ? morphForms(l).length : 0)))
+    : 1;
+
 const REVEAL_TRACKS: Partial<Record<MotionPatternName, "draw" | "mask" | "morph">> = {
   drawBuild: "draw",
   wipe: "mask",
   morph: "morph",
 };
 
-// The start pose of an entrance, as one-segment preset data.
+// The start pose of an entrance, as preset data with one segment per landing (its time in seconds).
 function entranceData(
   pattern: MotionPatternName,
-  seconds: number,
+  landings: readonly number[],
   easing: string,
   o: MotionPatternOverrides,
 ): MotionPresetData {
   const d: MotionPattern = MOTION_PATTERNS[pattern];
+  const seconds = landings.at(-1)!;
   const track = (from: number, to: number) =>
     [
       [0, from, easing],
@@ -158,7 +165,13 @@ function entranceData(
     ] as const;
   const base = { source: d.source, duration: seconds };
   const reveal = REVEAL_TRACKS[pattern];
-  if (reveal) return { ...base, tracks: { [reveal]: track(0, 1) } };
+  if (reveal)
+    return {
+      ...base,
+      tracks: {
+        [reveal]: [[0, 0, easing], ...landings.map((t, i) => [t, i + 1, easing] as const)],
+      },
+    };
   const scale = (o.scalePermille ?? d.scalePermille ?? 1_000) / 1_000;
   const turn = o.turnDegrees ?? d.turnDegrees ?? 0;
   return {
@@ -253,7 +266,7 @@ function moveLength(
 
 type Timing = {
   readonly chosen: number | "item";
-  // Frames: the move, the wait before the first item, and between item starts.
+  // Frames: one leg of the move, the wait before the first item, and between item starts.
   readonly spanOf: number;
   readonly delay: number;
   readonly step: number;
@@ -273,19 +286,25 @@ function timingOf(
   const chosen = moveLength(pattern, overrides, feel);
   // drift filling the item needs room for its two keys.
   const spanOf = chosen === "item" ? 2 : Math.max(1, framesFor(chosen, rate));
-  const moveSeconds = chosen === "item" ? (lengthOf(items[0]!) - 1) / fps : chosen;
+  const legs = items.map((item) => legsOf(pattern, item));
+  const moveSeconds =
+    chosen === "item" ? (lengthOf(items[0]!) - 1) / fps : chosen * Math.min(...legs);
   const overlap = overrides.overlap ?? feel.overlap ?? d.overlap;
   const gap = overrides.gapSeconds ?? feel.gapSeconds ?? d.gapSeconds;
   const wanted = Math.max(0, frames(Math.min(gap, (1 - overlap) * moveSeconds)));
-  return { chosen, spanOf, delay, step: fitStep(items, wanted, spanOf + delay) };
+  return { chosen, spanOf, delay, step: fitStep(items, wanted, (i) => spanOf * legs[i]! + delay) };
 }
 
 // Shrink the step until the last move still fits its item.
-function fitStep(items: readonly PictureItem[], wanted: number, needed: number): number {
+function fitStep(
+  items: readonly PictureItem[],
+  wanted: number,
+  needed: (index: number) => number,
+): number {
   const first = items[0]!.range.in.value;
   return items.reduce((step, item, i) => {
     if (i === 0) return step;
-    const room = lengthOf(item) - 1 - needed + item.range.in.value - first;
+    const room = lengthOf(item) - 1 - needed(i) + item.range.in.value - first;
     return Math.max(0, Math.min(step, Math.floor(room / i)));
   }, wanted);
 }
@@ -322,7 +341,8 @@ function moveOf(run: Run, original: PictureItem, index: number): Move {
   // How long after its own start the item must wait for its turn.
   const wait = run.delay + Math.max(0, run.first + index * run.step - item.range.in.value);
   const start = Math.max(landed, wait);
-  const span = chosen === "item" ? Math.max(spanOf, length - 1 - start) : spanOf;
+  const span =
+    chosen === "item" ? Math.max(spanOf, length - 1 - start) : spanOf * legsOf(pattern, item);
   const end = start + span;
   if (end > length - 1)
     fail(
@@ -401,8 +421,13 @@ function entranceCommands(run: Run, move: Move): Command[] {
   const setup = SETUP[pattern]?.(run, move) ?? [];
   const length = lengthOf(item);
   const hidden = hides(pattern);
-  const seconds = span / (rate.numerator / rate.denominator);
-  const keys = presetDataKeyframes(entranceData(pattern, seconds, run.easing, run.overrides), {
+  // Computed as presetDataKeyframes computes its sample times, so stepped easings land on the frame.
+  const legs = legsOf(pattern, item);
+  const landings = Array.from(
+    { length: legs },
+    (_, i) => ((((i + 1) * span) / legs) * rate.denominator) / rate.numerator,
+  );
+  const keys = presetDataKeyframes(entranceData(pattern, landings, run.easing, run.overrides), {
     direction: "in",
     box,
     frame,

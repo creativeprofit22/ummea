@@ -19,7 +19,7 @@ import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { rotation3d, type View } from "./project-3d";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
-import { hasDepth, type FillTexture } from "./timeline-items";
+import { hasDepth, MORPH_FORMS_MAX, type FillTexture } from "./timeline-items";
 
 export { captionBox, captionLookFor } from "./draw-caption";
 export { layerBounds, shapeLength, trimDash } from "./draw-shape";
@@ -625,7 +625,7 @@ export function drawGraphicsItems(
       drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
     else if (clipToMask(ctx, item, t, width, height)) {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
-      const morph = Math.min(1000, Math.max(0, t.morphPermille ?? 0));
+      const morph = Math.min(MORPH_FORMS_MAX * 1000, Math.max(0, t.morphPermille ?? 0));
       const count = t.countPermille ?? 1000;
       const relFrame = frame === undefined ? 0 : frame - item.range.in.value;
       const seconds = (relFrame * item.range.in.rateDenominator) / item.range.in.rateNumerator;
