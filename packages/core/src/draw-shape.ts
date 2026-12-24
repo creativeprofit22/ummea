@@ -382,18 +382,24 @@ export function drawShape(
   // A shape turned in 3D can be almost flat before its turn, so a fill drawn once spans what shows.
   const boundsFor = (texture: FillTexture) =>
     projected && (texture.kind === "linearGradient" || (texture.kind === "image" && texture.fit))
-      ? pointBounds(projected.points)
+      ? pointBounds(projected.points, (layer.strokeWidthPermille * height) / 2000)
       : layerBounds(layer, width, height, morph);
   fillShape(ctx, layer, palette, boundsFor, paint);
   strokeShape(ctx, layer, height, draw, palette, length);
   ctx.restore();
 }
 
-function pointBounds(points: readonly [number, number][]): Bounds {
+// Padded by half the stroke, as layerBounds is, so a fill keeps its size as a turn starts or ends.
+function pointBounds(points: readonly [number, number][], half: number): Bounds {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   const [x, y] = [Math.min(...xs), Math.min(...ys)];
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  return {
+    x: x - half,
+    y: y - half,
+    width: Math.max(...xs) - x + 2 * half,
+    height: Math.max(...ys) - y + 2 * half,
+  };
 }
 
 // A layer's pixel bounds: its box, or a shape's extent plus half its stroke (arcs count their full circle).

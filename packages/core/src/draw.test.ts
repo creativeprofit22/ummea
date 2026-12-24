@@ -1547,6 +1547,31 @@ describe("texture fills", () => {
     expect(widthFor({ ...image, scalePermille: 200 })).toBeLessThan(1);
   });
 
+  test.each([
+    { kind: "image", assetId: "photo", fit: "cover" },
+    { kind: "linearGradient", colors: ["#ff0000", "#0000ff"] },
+  ])("a stroked shape's $kind fill keeps its bounds as a 3D turn starts", (texture) => {
+    const boundsAt = (rotationYMilliDegrees: number) => {
+      const seen: Parameters<TexturePaint>[2][] = [];
+      const layer: object = {
+        ...shape,
+        geometry: { type: "ellipse", centre: [500, 500], rx: 260, ry: 260 },
+        strokeWidthPermille: 80,
+        texture,
+      };
+      const transform = { ...item.transform, rotationYMilliDegrees };
+      paintWith([{ ...item, transform, layers: [layer as typeof shape] }], (_ctx, _t, bounds) => {
+        seen.push(bounds);
+        return "#00ffff";
+      });
+      expect(seen).toHaveLength(1);
+      return seen[0]!;
+    };
+    const [flat, turned] = [boundsAt(0), boundsAt(1)];
+    for (const key of ["x", "y", "width", "height"] as const)
+      expect(Math.abs(turned[key] - flat[key])).toBeLessThan(0.1);
+  });
+
   test("without a painter a textured rect keeps its colour and a fill-less shape takes the first texture colour", () => {
     const px = paintWith([{ ...item, layers: [rect, shape] }]);
     expect(px(60, 60)).toEqual([255, 0, 0, 255]);
