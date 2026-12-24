@@ -107,6 +107,21 @@ test("drawPermille keys interpolate; an unkeyed base without it stays without it
   expect("drawPermille" in fadeOnly).toBe(false);
 });
 
+test("countPermille keys interpolate and default to the final value", () => {
+  const range = { in: t(0) };
+  const keyframes: Keyframe[] = [
+    { property: "countPermille", frame: 0, value: 0, easing: "linear" },
+    { property: "countPermille", frame: 10, value: 1_000 },
+  ];
+  expect(IDENTITY_TRANSFORM.countPermille).toBe(1_000);
+  const { countPermille: _, ...base } = IDENTITY_TRANSFORM;
+  expect(transformAt({ range, transform: base, keyframes }, 5).countPermille).toBe(500);
+  expect(transformAt({ range, transform: base, keyframes }, 20).countPermille).toBe(1_000);
+  expect("countPermille" in transformAt({ range, transform: base, keyframes: fade() }, 15)).toBe(
+    false,
+  );
+});
+
 test("morphPermille keys interpolate and default to the start shape", () => {
   const range = { in: t(0) };
   const keyframes: Keyframe[] = [

@@ -253,6 +253,8 @@ function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> 
   const landings = new Map<Keyframe["property"], number>();
   const still = transformAt({ ...item, keyframes: [], drift: undefined }, 0);
   for (const property of TRANSFORM_PROPERTIES) {
+    // No preset writes a count, so its keys are never an old entrance.
+    if (property === "countPermille") continue;
     const base = still[property] ?? IDENTITY_TRANSFORM[property];
     const own = (item.keyframes ?? []).filter((k) => k.property === property);
     if (own[0]?.frame !== 0 || own[0].value === base) continue;

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sliceItem } from "./command-split";
+import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import type { TimelineItem } from "./timeline";
 
 const rate = { rateNumerator: 30, rateDenominator: 1 };
@@ -24,6 +25,23 @@ describe("sliceItem", () => {
   test("shifts drift back by the cut frames", () => {
     const item = make({ kind: "caption", text: "Hi", drift: { startFrame: 5, endFrame: 50 } });
     expect(sliceItem(item, 20, 60)).toMatchObject({ drift: { startFrame: -15, endFrame: 30 } });
+  });
+
+  test("a counting item shows the same number on both sides of the cut", () => {
+    const item = make({
+      kind: "graphics",
+      layers: [],
+      transform: IDENTITY_TRANSFORM,
+      keyframes: [
+        { property: "countPermille", frame: 0, value: 0, easing: "linear" },
+        { property: "countPermille", frame: 40, value: 1_000 },
+      ],
+    });
+    const at = (piece: TimelineItem, frame: number) =>
+      transformAt(piece as Parameters<typeof transformAt>[0], frame).countPermille;
+    const [left, right] = [sliceItem(item, 0, 20), sliceItem(item, 20, 60)];
+    expect(at(left, 120)).toBe(500);
+    expect([at(right, 120), at(right, 130), at(right, 150)]).toEqual([500, 750, 1_000]);
   });
 
   test("keeps the text of a caption with an empty word list", () => {

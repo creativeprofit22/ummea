@@ -330,6 +330,67 @@ describe("render", () => {
     );
   }, 30_000);
 
+  test("a counting total shows other numbers at the start, middle and end of draft and export", async () => {
+    const total: Track = {
+      id: id(24),
+      kind: "graphics",
+      items: [
+        {
+          id: id(44),
+          kind: "graphics",
+          range: range(0, 12),
+          transform,
+          layers: [
+            {
+              kind: "text",
+              box: { xPermille: 50, yPermille: 100, widthPermille: 900, heightPermille: 800 },
+              text: "{count}",
+              count: { from: 100, to: 359 },
+              color: "#ffffff",
+              fontSizePermille: 600,
+            },
+          ],
+          keyframes: [
+            { property: "countPermille", frame: 0, value: 0, easing: "linear" },
+            { property: "countPermille", frame: 10, value: 1_000 },
+          ],
+        },
+      ],
+    };
+    for (const quality of ["draft", "export"] as const) {
+      const out = join(dir, `count-${quality}.mp4`);
+      const result = await render(boxProject([total]), SEQ, {
+        quality,
+        outPath: out,
+        toolsDir,
+        log,
+      });
+      expect(result.graphicsDraws).toBe(11);
+      const { width, height } = result;
+      const gray = await decodeRaw([
+        "-v",
+        "error",
+        "-i",
+        out,
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        "-",
+      ]);
+      const size = width * height;
+      const frame = (n: number) => gray.subarray(n * size, (n + 1) * size);
+      const changed = (a: number, b: number) => {
+        const [x, y] = [frame(a), frame(b)];
+        return x.reduce((n, v, i) => n + (Math.abs(v - y[i]!) > 100 ? 1 : 0), 0);
+      };
+      expect(changed(0, 5)).toBeGreaterThan(50);
+      expect(changed(5, 11)).toBeGreaterThan(50);
+      expect(changed(10, 11)).toBe(0);
+      rmSync(out);
+    }
+  }, 30_000);
+
   test("keyed scale and position land within 1 px of sampleKeyframes at eased frames", async () => {
     const scale = (frame: number, value: number, easing?: string): Keyframe[] =>
       (["scaleXPermille", "scaleYPermille"] as const).map((property) => ({

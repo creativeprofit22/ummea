@@ -20,6 +20,7 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   drawPermille: 1000,
   maskScalePermille: 1000,
   morphPermille: 0,
+  countPermille: 1000,
   rotationXMilliDegrees: 0,
   rotationYMilliDegrees: 0,
   rotationZMilliDegrees: 0,

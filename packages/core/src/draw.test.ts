@@ -14,7 +14,7 @@ import {
 import { drawShape, strokeDraw, type ShapeLayer } from "./draw-shape";
 import { linearGradient } from "./texture";
 import { timelineItemSchema } from "./timeline";
-import type { CaptionItem, GraphicsItem } from "./timeline";
+import type { CaptionItem, GraphicsItem, GraphicsLayer } from "./timeline";
 
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const item: GraphicsItem = {
@@ -321,7 +321,7 @@ describe("styled captions", () => {
 describe("text layer styling", () => {
   // Records what the drawing code sets and calls; text measures half its font size per character.
   const measured: string[] = [];
-  function record(layer: object, height = 72, width = 128) {
+  function record(layer: object, height = 72, width = 128, extra: object = {}) {
     measured.length = 0;
     const log: string[] = [];
     const state: Record<string, unknown> = {};
@@ -344,7 +344,9 @@ describe("text layer styling", () => {
         return true;
       },
     }) as unknown as Parameters<typeof drawGraphicsFrame>[0];
-    drawGraphicsFrame(ctx, [textItem(layer)], width, height);
+    const recorded = textItem(layer);
+    const transform = { ...recorded.transform, ...extra };
+    drawGraphicsFrame(ctx, [{ ...recorded, transform }], width, height);
     return log;
   }
   const type = DEFAULT_STYLE_PRESET.type;
@@ -507,6 +509,95 @@ describe("text layer styling", () => {
       "fillText(Hi you,500,50)",
       "restore()",
     ]);
+  });
+
+  describe("counting", () => {
+    const count = { from: 0, to: 359 };
+    const layer = { ...value, text: "Now {count} up", align: "left", count };
+    const at = (extra: object, countPermille?: number) =>
+      record({ ...layer, ...extra }, 1000, 1000, { countPermille });
+    const digits = (log: string[]) => drawn(log).filter((d) => /^[-.\d]$/.test(d.text));
+    const others = (log: string[]) => drawn(log).filter((d) => !/^[-.\d]$/.test(d.text));
+    const shown = (log: string[]) =>
+      digits(log)
+        .map((d) => d.text)
+        .join("");
+
+    test("the value fills the placeholder, and no value means the final one", () => {
+      expect([0, 500, 1000, undefined].map((p) => shown(at({}, p)))).toEqual([
+        "0",
+        "180",
+        "359",
+        "359",
+      ]);
+    });
+
+    test.each([
+      ["left", {}],
+      ["centred", { align: "centre" }],
+      ["wrapped", { text: "Total so far for this month {count} done", align: "centre" }],
+      ["shrunk", { text: "Totals: {count}", fontSizePermille: 400 }],
+      ["broken by character", { text: "Incomprehensibilities{count}", fontSizePermille: 900 }],
+      ["decimals", { count: { from: -12.5, to: 7.25, decimals: 2 } }],
+    ])("nothing around the number moves or resizes: %s", (_name, extra) => {
+      const end = at(extra, 1000);
+      const column = (log: string[]) =>
+        new Map(digits(log).map((d, i, all) => [all.length - i, d]));
+      const last = column(end);
+      for (const p of [0, 13, 250, 500, 777, 999]) {
+        const now = at(extra, p);
+        expect(others(now)).toEqual(others(end));
+        for (const [place, d] of column(now)) {
+          const there = last.get(place);
+          if (!there || d.text === "-" || there.text === "-") continue;
+          expect(d.x).toBeCloseTo(there.x);
+          expect([d.y, d.size]).toEqual([there.y, there.size]);
+        }
+      }
+    });
+
+    test("a line holding the number is centred as a whole", () => {
+      const [before, , , , after] = drawn(at({ align: "centre", suffix: undefined }, 1000));
+      // "Now " + 3 digits + " up" at 50 a character, centred on 350.
+      expect(before).toMatchObject({ text: "Now ", x: 100, align: "left" });
+      expect(after).toMatchObject({ text: " up", x: 100 + 200 + 150 });
+    });
+
+    test("strokes for every digit come before any fill", () => {
+      const log = at({ outline: { color: "#ff0000", widthPermille: 50 } }, 1000);
+      expect(log.map((l) => l.startsWith("strokeText(")).lastIndexOf(true)).toBeLessThan(
+        log.findIndex((l) => l.startsWith("fillText(")),
+      );
+    });
+
+    test("{count} without a count is drawn as written", () => {
+      expect(drawn(at({ text: "{count}", count: undefined }))[0]!.text).toBe("{count}");
+    });
+
+    test("on a real canvas digits keep their place in a proportional font, run after run", () => {
+      const draw = (countPermille: number) => {
+        const canvas = createCanvas(600, 200);
+        const counting = textItem({
+          text: "{count}",
+          count: { from: 111, to: 888 },
+          suffix: { text: "|", sizePermille: 1000 },
+          fontSizePermille: 600,
+          align: "centre",
+        });
+        const transform = { ...counting.transform, countPermille };
+        drawGraphicsFrame(canvas.getContext("2d"), [{ ...counting, transform }], 600, 200);
+        return canvas.data();
+      };
+      const suffixInk = (data: Uint8Array) => {
+        for (let x = 599; x >= 0; x--)
+          for (let y = 0; y < 200; y++) if (data[(y * 600 + x) * 4 + 3]! > 127) return x;
+        return -1;
+      };
+      expect(suffixInk(draw(0))).toBeGreaterThan(300);
+      expect(suffixInk(draw(0))).toBe(suffixInk(draw(1000)));
+      expect(Buffer.compare(draw(400), draw(400))).toBe(0);
+      expect(Buffer.compare(draw(400), draw(410))).not.toBe(0);
+    });
   });
 
   test("on a real canvas the suffix stands on the value's baseline", () => {
@@ -1812,7 +1903,7 @@ describe("shape layer shadows", () => {
     strokeWidthPermille: 100,
     fill: "#ff0000",
   };
-  const draw = (layers: ShapeLayer | ShapeLayer[], extra: object = {}) => {
+  const draw = (layers: GraphicsLayer | GraphicsLayer[], extra: object = {}) => {
     const canvas = createCanvas(S, S);
     const shapes: GraphicsItem = {
       ...item,
@@ -1887,6 +1978,31 @@ describe("shape layer shadows", () => {
     const deep = draw([{ ...square, shadow }, line([100])]).data;
     expect(Buffer.compare(deep, draw([square, line([100])]).data)).toBe(0);
     expect(calls).toBe(0);
+  });
+
+  test("a counting layer casts one shadow, and no digit shades its neighbour", () => {
+    const counting: GraphicsLayer = {
+      kind: "text",
+      box: { xPermille: 0, yPermille: 100, widthPermille: 1000, heightPermille: 500 },
+      text: "{count}",
+      count: { from: 0, to: 888 },
+      color: "#ff0000",
+      fontSizePermille: 500,
+    };
+    const tight = { ...shadow, offsetXPermille: 150, offsetYPermille: 0 };
+    calls = 0;
+    const plain = draw(counting).data;
+    expect(calls).toBe(0);
+    const cast = draw({ ...counting, shadow: tight }).data;
+    expect(calls).toBe(1);
+    let solid = 0;
+    for (let i = 0; i < plain.length; i += 4) {
+      if (plain[i + 3] === 255) {
+        solid++;
+        expect([...cast.subarray(i, i + 4)]).toEqual([...plain.subarray(i, i + 4)]);
+      } else if (plain[i + 3] === 0) expect(cast[i + 3]).toBeLessThanOrEqual(128);
+    }
+    expect(solid).toBeGreaterThan(50);
   });
 
   test("a shape without a shadow never uses the group", () => {

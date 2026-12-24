@@ -269,6 +269,23 @@ describe("motion patterns", () => {
     }
   });
 
+  test("count keys survive an entrance and its re-run", () => {
+    const count = [
+      { property: "countPermille" as const, frame: 0, value: 0, easing: "easeOut" },
+      { property: "countPermille" as const, frame: 40, value: 1_000 },
+    ];
+    const start = project();
+    start.sequences[0]!.tracks.forEach((track) => {
+      for (const i of track.items)
+        if (i.id === IDS[0] && i.kind === "graphics") i.keyframes = count;
+    });
+    const kept = (p: Project) =>
+      itemOf(p, IDS[0]!).keyframes!.filter((k) => k.property === "countPermille");
+    const late = apply(start, "build", { delaySeconds: 1 }, [IDS[0]!]);
+    expect(kept(late)).toEqual(count);
+    expect(kept(apply(late, "build", {}, [IDS[0]!]))).toEqual(count);
+  });
+
   test("drift with no delay starts once the entrance has landed", () => {
     const built = apply(project(), "build", {}, [IDS[0]!]);
     const done = apply(built, "drift", {}, [IDS[0]!]);

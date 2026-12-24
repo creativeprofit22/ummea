@@ -101,5 +101,4 @@ Found while building `docs/craft/styles/relay.md`; checked against the layer sch
 
 | Gap                                                                                                                       | Source wants                                | Recipe does instead              |
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------- |
-| No counting numbers: a text layer's words are fixed.                                                                      | totals that roll up (08 31–34 s, 51–53 s)   | the value `build`s in whole      |
 | `morph` matches two outlines by distance along them, not point to point, so a long band morphing into a short one twists. | the band pulling into a corner (08 25–27 s) | two bands moved by position keys |

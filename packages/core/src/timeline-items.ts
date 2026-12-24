@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { captionLookOverrideSchema, PALETTE_COLOURS } from "./caption-style";
+import { COUNT_PLACEHOLDER } from "./text-count";
 import { EASING_HELP, parseEasing } from "./motion";
 import { GLASS_SHARDS_MAX, liveParticleMax, PARTICLE_LIVE_MAX, SMOKE_LIVE_MAX } from "./particles";
 import { frameRangeSchema, nonNegativeInt, rationalTimeSchema } from "./time-schema";
@@ -66,6 +67,8 @@ export const transformSchema = z
     maskScalePermille: int.min(0).max(100_000).optional(),
     // How far each shape layer has turned into its morphTo; absent = 0, the start shape.
     morphPermille: int.min(0).max(1_000).optional(),
+    // How far text layers' count has run from `from` to `to`; absent = 1000, the final value.
+    countPermille: int.min(0).max(1_000).optional(),
     // 3D turn of a graphics item's shape layers about their shared centre: Z, then X, then Y.
     // +Y turns the right edge away, +X the top edge away, +Z clockwise. Absent = 0, flat.
     rotationXMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
@@ -84,6 +87,7 @@ export const TRANSFORM_PROPERTIES = [
   "drawPermille",
   "maskScalePermille",
   "morphPermille",
+  "countPermille",
   "rotationXMilliDegrees",
   "rotationYMilliDegrees",
   "rotationZMilliDegrees",
@@ -94,6 +98,7 @@ export const GRAPHICS_ONLY_PROPERTIES = {
   drawPermille: "shape draw-on",
   maskScalePermille: "shape mask",
   morphPermille: "shape morph",
+  countPermille: "number count",
   rotationXMilliDegrees: "3D turn",
   rotationYMilliDegrees: "3D turn",
   rotationZMilliDegrees: "3D turn",
@@ -420,6 +425,16 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .object({ text: z.string().min(1).max(40), sizePermille: int.positive().max(1_000) })
         .strict()
         .optional(),
+      // The bounds keep whole steps of the last decimal exact in a double.
+      count: z
+        .object({
+          from: z.number().min(-1e12).max(1e12),
+          to: z.number().min(-1e12).max(1e12),
+          decimals: int.min(0).max(3).optional(),
+        })
+        .strict()
+        .describe("{count} in text; key countPermille")
+        .optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: layerShadowSchema.optional(),
       texture: fillTextureSchema.optional(),
@@ -427,6 +442,9 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
     .strict()
     .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
       message: "text layer needs fontSizePermille or step",
+    })
+    .refine((l) => l.count === undefined || l.text.includes(COUNT_PLACEHOLDER), {
+      message: `count needs ${COUNT_PLACEHOLDER} in the layer's text, where the number goes`,
     }),
   z
     .object({

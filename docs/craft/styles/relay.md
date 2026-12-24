@@ -35,6 +35,7 @@ One huge value with a tiny unit, beside a white disc. From 08 17–21 s; 05 6 s.
 - Label: size 48 at box x 718, y 415, width 270, `align` `left`, with an accent dot `r` 14 at (703, 445). `9:16:` size 30, centred box x 80, y 645, width 840; no bullet.
 - Value: size 170 at box x 700, y 472, width 290, height 210, `left`. `9:16:` size 130, centred, y 685, height 170.
 - Unit: the value layer's `suffix`, e.g. `{"text":" AM","sizePermille":280}`; it sits on the value's baseline, and the leading space is the gap.
+- Optional: the value can count up as it builds, as the total in recipe 4 does.
 - Motion: `build` disc and hub, then value, then label (gap 0.13 s); hold at least 1.5 s.
 - Out: cut, or `morph` the disc into the next shape (a disc that must morph is a `shape`, keeping its `shadow`).
 - **Statement card** (21 3–12 s; 02 9–14 s): no disc, one centred line of about 6 words, size 60, box x 80, y 460, width 840, height 90. `9:16:` size 48, y 440, height 180, two or three lines. `build`, hold, cut.
@@ -71,8 +72,11 @@ One mark per period, sized by its value, ending in one total. From 08 11–15 s,
 - Mark `d` = 90 × value / largest (`9:16:` 70 × …). Marks under half the largest use `#f6640999`.
 - 16:9: up to 12 in one row, centre x = 75 + 62 × index, y 555. Value size 30 at y 462; label size 22, `sub`, at y 640. Boxes 60 wide, centred on the mark.
 - 9:16: up to 6 per row, centre x = 125 + 150 × index, rows at y 470 and 650. Value size 24 at centre y − 70; label size 18 at y + 46. Boxes 140 wide.
-- Total: size 90 at box x 815, y 505, width 145, height 110, the unit as its `suffix` ("359" with `{"text":" HR","sizePermille":280}`), then an accent dot `r` 14 at (950, 565). `9:16:` size 110, centred, box x 80, y 250, height 140; no end dot.
+- Total: size 90 at box x 805, y 505, width 145, height 110, `left`, the unit as its `suffix` ("359" with `{"text":" HR","sizePermille":280}`), then an accent dot `r` 14 at (950, 565). `9:16:` size 110, centred, box x 80, y 250, height 140; no end dot.
 - Motion: `build` the marks with `gapSeconds` 0.07, then the total.
+- The total counts up: `text` `"{count}"`, `count` `{"from":100,"to":359}` (`decimals` 0 to 3 if needed), and `countPermille` keys on its item, 0 at the frame its `build` starts, `easeOut`, to 1000 at 24 frames later. Hold it at least 1 s after.
+  - Set those keys before `motion_preset`: setting `keyframes` replaces the whole list.
+  - Nothing around the number moves as it counts. New digits appear on its left, so give `from` as many digits as `to`, or the gap shows.
 - Out: cut, or grow the largest mark (recipe 6).
 - Override when there are fewer than 4 values: use Big number.
 

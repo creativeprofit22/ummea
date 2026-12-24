@@ -93,6 +93,84 @@ test("a graphics item with motionBlur false draws as if blur were off", async ()
   expect(blurred.frames.some((px, f) => Buffer.compare(px, plain.frames[f]!) !== 0)).toBe(true);
 });
 
+describe("counting numbers", () => {
+  const counting = (
+    keyframes: Extract<OverlayItem, { kind: "graphics" }>["keyframes"],
+    extra: object = {},
+  ): OverlayItem => ({
+    id: "00000000-0000-4000-8000-000000000003",
+    kind: "graphics",
+    range: { in: t(0), out: t(16) },
+    transform: {
+      positionXPermille: 0,
+      positionYPermille: 0,
+      scaleXPermille: 1000,
+      scaleYPermille: 1000,
+      rotationMilliDegrees: 0,
+      opacityPermille: 1000,
+    },
+    layers: [
+      {
+        kind: "text",
+        box: { xPermille: 100, yPermille: 200, widthPermille: 800, heightPermille: 600 },
+        text: "{count}",
+        color: "#ffffff",
+        fontSizePermille: 500,
+        count: { from: 0, to: 5 },
+        ...extra,
+      },
+    ],
+    keyframes,
+  });
+  const roll = [
+    { property: "countPermille" as const, frame: 0, value: 0, easing: "linear" },
+    { property: "countPermille" as const, frame: 10, value: 1_000 },
+  ];
+  const blur = BLURS[1]![1];
+
+  test("each new number is a new frame and a held one is reused", async () => {
+    const source = graphicsFrames({
+      items: [counting(roll)],
+      endFrame: 16,
+      width: 64,
+      height: 36,
+      blur: NO_MOTION_BLUR,
+      style: DEFAULT_STYLE_PRESET,
+    });
+    const frames: Uint8Array[] = [];
+    for await (const px of source.frames) frames.push(px.slice());
+    expect(source.draws()).toBe(6); // 0 to 5
+    expect(new Set(frames.map((f) => Buffer.from(f).toString("base64"))).size).toBe(6);
+    expect(Buffer.compare(frames[10]!, frames[15]!)).toBe(0);
+  });
+
+  test("export blur never mixes two numbers", async () => {
+    const plain = await framesOf([counting(roll)], 16, 64, 36, NO_MOTION_BLUR, false);
+    const blurred = await framesOf([counting(roll)], 16, 64, 36, blur, false);
+    plain.frames.forEach((f, n) => expect(Buffer.compare(blurred.frames[n]!, f)).toBe(0));
+  });
+
+  test("moving, shadowed and counting on blur: fast frames equal reference frames", async () => {
+    const slide = [
+      { property: "positionXPermille" as const, frame: 2, value: -200, easing: "linear" },
+      { property: "positionXPermille" as const, frame: 12, value: 100 },
+      ...roll,
+    ];
+    const shadow = {
+      color: "#00000080",
+      blurPermille: 20,
+      offsetXPermille: 0,
+      offsetYPermille: 30,
+    };
+    for (const extra of [{}, { shadow }]) {
+      const items = [counting(slide, extra)];
+      const fast = await framesOf(items, 16, 64, 36, blur, false);
+      const reference = await framesOf(items, 16, 64, 36, blur, true);
+      fast.frames.forEach((f, n) => expect(Buffer.compare(f, reference.frames[n]!)).toBe(0));
+    }
+  });
+});
+
 test("captions follow blurByDefault false: blur on draws them as if blur were off", async () => {
   const caption: OverlayItem = {
     id: "00000000-0000-4000-8000-000000000002",

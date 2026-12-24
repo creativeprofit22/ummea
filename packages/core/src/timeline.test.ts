@@ -575,6 +575,18 @@ describe("keyframes", () => {
     expect(projectSchema.safeParse(onGraphics).success).toBe(true);
   });
 
+  test("rejects countPermille keys on video items, not graphics", () => {
+    const count = [{ property: "countPermille", frame: 0, value: 0 }];
+    const message = "Only graphics items can key countPermille (number count)";
+    const onVideo = mutate((p) => (p.sequences[0].tracks[0].items[0].keyframes = count));
+    expect(issues(onVideo)).toEqual([{ path: [...media, 0, "keyframes", 0, "property"], message }]);
+    const onGraphics = mutate((p) => {
+      const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+      p.sequences[0].tracks[track].items[0].keyframes = count;
+    });
+    expect(projectSchema.safeParse(onGraphics).success).toBe(true);
+  });
+
   test("rejects maskScalePermille keys on video items, not graphics", () => {
     const mask = [{ property: "maskScalePermille", frame: 0, value: 0 }];
     const message = "Only graphics items can key maskScalePermille (shape mask)";
@@ -767,6 +779,35 @@ describe("graphics text layers", () => {
     { outline: { color: "#000000", widthPermille: 0 } },
   ])("a bad text style is rejected: %j", (style) => {
     const project = mutate((p) => Object.assign(textLayer(p), style));
+    expect(projectSchema.safeParse(project).success).toBe(false);
+  });
+
+  test("a count fills {count}; without count the placeholder is plain text", () => {
+    const ok = (style: object) =>
+      projectSchema.safeParse(mutate((p) => Object.assign(textLayer(p), style))).success;
+    expect(ok({ text: "${count}", count: { from: 100, to: 359 } })).toBe(true);
+    expect(ok({ text: "{count}%", count: { from: -1.5, to: 1e12, decimals: 3 } })).toBe(true);
+    expect(ok({ text: "{count}" })).toBe(true);
+  });
+
+  test("a count without its placeholder says where the number goes", () => {
+    const project = mutate((p) =>
+      Object.assign(textLayer(p), { text: "359", count: { from: 0, to: 359 } }),
+    );
+    expect(issues(project).map((i) => i.message)).toContain(
+      "count needs {count} in the layer's text, where the number goes",
+    );
+  });
+
+  test.each([
+    { from: 0 },
+    { from: 0, to: 1e12 + 1 },
+    { from: 0, to: Infinity },
+    { from: 0, to: 1, decimals: 4 },
+    { from: 0, to: 1, decimals: 0.5 },
+    { from: 0, to: 1, locale: "en" },
+  ])("a bad count is rejected: %j", (count) => {
+    const project = mutate((p) => Object.assign(textLayer(p), { text: "{count}", count }));
     expect(projectSchema.safeParse(project).success).toBe(false);
   });
 

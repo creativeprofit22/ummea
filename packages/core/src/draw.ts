@@ -165,6 +165,7 @@ interface LayerScene {
   seconds: number;
   lottie: LottieDrawer | undefined;
   morph: number;
+  count: number;
   view: View | undefined;
   paint: TexturePaint | undefined;
   group: ShadowGroup | undefined;
@@ -220,9 +221,29 @@ function drawShadowedShape(
   if (!group) throw new Error("Shape shadows need a shadow group");
   ctx.save();
   applyShadow(ctx, shadow, height, palette);
-  const reach = 2 * ctx.shadowBlur + Math.abs(ctx.shadowOffsetX) + Math.abs(ctx.shadowOffsetY) + 4;
-  group(ctx, shadowedBounds(layer, width, height, morph), reach, paint);
+  group(ctx, shadowedBounds(layer, width, height, morph), shadowReach(ctx), paint);
   ctx.restore();
+}
+
+const shadowReach = (ctx: Canvas2D) =>
+  2 * ctx.shadowBlur + Math.abs(ctx.shadowOffsetX) + Math.abs(ctx.shadowOffsetY) + 4;
+
+// A count is drawn digit by digit, so its shadow is cast once by the whole layer, or each digit's
+// would darken its neighbour. ctx already carries the layer's tilt and shadow.
+function drawShadowedCount(ctx: Canvas2D, layer: TextLayer, box: Box, scene: LayerScene): void {
+  if (!scene.group) throw new Error("Counting text shadows need a shadow group");
+  const { width, height } = scene;
+  // Text can run past its box, but the group keeps only what can show or cast into the frame.
+  const bounds = {
+    x: box.x - width,
+    y: box.y - height,
+    width: box.w + 2 * width,
+    height: box.h + 2 * height,
+  };
+  scene.group(ctx, bounds, shadowReach(ctx), (c) => {
+    c.fillStyle = layerFill(c, layer, box, scene);
+    drawTextLayer(c, layer, box, scene, needsSave(layer));
+  });
 }
 
 function drawLottie(ctx: Canvas2D, layer: LottieLayer, box: Box, scene: LayerScene): void {
@@ -235,6 +256,11 @@ function drawFilledLayer(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: Lay
   if (styled) {
     ctx.save();
     pivotAndShadow(ctx, layer, box, scene.height, scene.palette);
+  }
+  if (layer.kind === "text" && layer.count && layer.shadow) {
+    drawShadowedCount(ctx, layer, box, scene);
+    ctx.restore();
+    return;
   }
   ctx.fillStyle = layerFill(ctx, layer, box, scene);
   if (layer.kind === "rect") drawRect(ctx, layer, box, scene);
@@ -272,11 +298,11 @@ function drawTextLayer(
   ctx: Canvas2D,
   layer: TextLayer,
   box: Box,
-  { width, height, font, type, layout, palette }: LayerScene,
+  { width, height, font, type, layout, palette, count }: LayerScene,
   isolate: boolean,
 ): void {
   if (isolate) ctx.save();
-  drawText(ctx, layer, box, width, height, font, type, layout, palette);
+  drawText(ctx, layer, box, width, height, font, type, layout, palette, count);
   if (isolate) ctx.restore();
 }
 
@@ -498,7 +524,7 @@ function clipShadowedFill(ctx: Canvas2D, box: Box) {
     [box.x, box.y + box.h],
     [box.x + box.w, box.y + box.h],
   ] as const;
-  const pad = 2 * ctx.shadowBlur + Math.abs(ctx.shadowOffsetX) + Math.abs(ctx.shadowOffsetY) + 4;
+  const pad = shadowReach(ctx);
   const right = Math.ceil(Math.max(...corners.map(([x, y]) => m.a * x + m.c * y + m.e)) + pad);
   const bottom = Math.ceil(Math.max(...corners.map(([x, y]) => m.b * x + m.d * y + m.f)) + pad);
   const user = (x: number, y: number): [number, number] => [
@@ -600,6 +626,7 @@ export function drawGraphicsItems(
     else if (clipToMask(ctx, item, t, width, height)) {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
       const morph = Math.min(1000, Math.max(0, t.morphPermille ?? 0));
+      const count = t.countPermille ?? 1000;
       const relFrame = frame === undefined ? 0 : frame - item.range.in.value;
       const seconds = (relFrame * item.range.in.rateDenominator) / item.range.in.rateNumerator;
       const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
@@ -615,6 +642,7 @@ export function drawGraphicsItems(
         seconds,
         lottie,
         morph,
+        count,
         view,
         paint: texture,
         group,

@@ -69,6 +69,7 @@ export { hash32, particlesAt, unit } from "./particles";
 export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";
 export type { CaptionLook } from "./caption-style";
 export { captionColour, captionStateKey } from "./caption-style";
+export { countText } from "./text-count";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
 export type { Fit } from "./render-video";
 export { FITS } from "./render-video";

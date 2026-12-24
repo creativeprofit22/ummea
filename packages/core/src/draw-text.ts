@@ -4,6 +4,7 @@ import type { Canvas2D } from "./draw";
 import type { Box, BoxLayer } from "./draw-shape";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsLayer } from "./timeline";
+import { COUNT_PLACEHOLDER, countText, type TextCount } from "./text-count";
 import { typeSize } from "./type-scale";
 
 const LINE_HEIGHT = 1.2;
@@ -12,10 +13,74 @@ type TypeStyle = ReadonlyStylePreset["type"];
 type LayoutStyle = ReadonlyStylePreset["layout"];
 type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
 
+type DrawMethod = "strokeText" | "fillText";
+// Measures and draws one line in the current font; draw starts at the left edge x.
+type LinePen = {
+  measure: (line: string) => number;
+  draw: (method: DrawMethod, line: string, x: number, y: number) => void;
+};
+
+// Stands in for the number while wrapping: one unbreakable character that text never holds.
+const SLOT = "\uffff";
+const DIGITS = [..."0123456789"];
+const isDigit = (char: string) => char >= "0" && char <= "9";
+
+// Lines whose number sits right-aligned in a slot as wide as the wider end of the count, each digit
+// in a cell as wide as the widest digit, so no value moves anything else.
+function countPen(ctx: Canvas2D, count: TextCount, permille: number): LinePen {
+  const value = countText(count, permille);
+  const ends = [countText(count, 0), countText(count, 1000)];
+  const widthOf = (text: string) => ctx.measureText(text).width;
+  const numberWidth = (text: string, cell: number) =>
+    [...text].reduce((sum, char) => sum + (isDigit(char) ? cell : widthOf(char)), 0);
+  const sizes = new Map<string, { cell: number; slot: number }>();
+  const sizesNow = () => {
+    let now = sizes.get(ctx.font);
+    if (now) return now;
+    const cell = Math.max(...DIGITS.map(widthOf));
+    now = { cell, slot: Math.max(...ends.map((end) => numberWidth(end, cell))) };
+    sizes.set(ctx.font, now);
+    return now;
+  };
+  const drawNumber = (method: DrawMethod, right: number, y: number, cell: number) => {
+    let x = right - numberWidth(value, cell);
+    for (const char of value) {
+      const own = widthOf(char);
+      const room = isDigit(char) ? cell : own;
+      ctx[method](char, x + (room - own) / 2, y);
+      x += room;
+    }
+  };
+  return {
+    measure: (line) => {
+      const parts = line.split(SLOT);
+      const words = parts.reduce((sum, part) => sum + (part ? widthOf(part) : 0), 0);
+      return words + (parts.length - 1) * sizesNow().slot;
+    },
+    draw: (method, line, x, y) => {
+      const { cell, slot } = sizesNow();
+      line.split(SLOT).forEach((part, i) => {
+        if (i > 0) {
+          x += slot;
+          drawNumber(method, x, y, cell);
+        }
+        if (!part) return;
+        ctx[method](part, x, y);
+        x += widthOf(part);
+      });
+    },
+  };
+}
+
+const plainPen = (ctx: Canvas2D): LinePen => ({
+  measure: (line) => ctx.measureText(line).width,
+  draw: (method, line, x, y) => ctx[method](line, x, y),
+});
+
 // breakWords splits a word wider than maxWidth by character, so no line exceeds it.
 // endWidth is kept free after the last word, for a suffix.
 function wrap(
-  ctx: Canvas2D,
+  measure: LinePen["measure"],
   text: string,
   maxWidth: number,
   breakWords: boolean,
@@ -30,16 +95,16 @@ function wrap(
       const isLast = p === paragraphs.length - 1 && w === words.length - 1;
       const room = isLast ? maxWidth - endWidth : maxWidth;
       const next = line ? `${line} ${word}` : word;
-      if (line && ctx.measureText(next).width > room) {
+      if (line && measure(next) > room) {
         lines.push(line);
         line = word;
       } else line = next;
-      if (breakWords && ctx.measureText(line).width > room) {
+      if (breakWords && measure(line) > room) {
         let part = "";
         const chars = [...line];
         chars.forEach((char, c) => {
           const charRoom = c === chars.length - 1 ? room : maxWidth;
-          if (part && ctx.measureText(part + char).width > charRoom) {
+          if (part && measure(part + char) > charRoom) {
             lines.push(part);
             part = char;
           } else part += char;
@@ -58,6 +123,7 @@ const FIT_STEPS = 20;
 // text fits, stopping at floor; at the floor long words break by character instead.
 function fitText(
   ctx: Canvas2D,
+  measure: LinePen["measure"],
   text: string,
   start: number,
   floor: number,
@@ -75,10 +141,10 @@ function fitText(
     }
     setSize(size);
     const atFloor = size <= floor;
-    const lines = wrap(ctx, text, box.width, atFloor, suffixWidth);
+    const lines = wrap(measure, text, box.width, atFloor, suffixWidth);
     if (atFloor) return { size, lines, suffixWidth };
     const widest = Math.max(
-      ...lines.map((l, i) => ctx.measureText(l).width + (i === lines.length - 1 ? suffixWidth : 0)),
+      ...lines.map((l, i) => measure(l) + (i === lines.length - 1 ? suffixWidth : 0)),
     );
     if (widest <= box.width && lines.length * size * lineHeight <= box.height)
       return { size, lines, suffixWidth };
@@ -159,6 +225,8 @@ export function drawText(
   type: TypeStyle,
   layout: LayoutStyle,
   palette: Palette,
+  // How far the layer's count has run, 0..1000.
+  countPermille = 1000,
 ): void {
   const crosses = crossesFrame(layer);
   const fit = fitArea(box, width, height, layout, crosses);
@@ -176,8 +244,14 @@ export function drawText(
     if (layer.width !== undefined) ctx.fontStretch = layer.width;
     if (tracking !== undefined) ctx.letterSpacing = `${(px * tracking) / 100}px`;
   };
-  const fitted = fitText(ctx, layer.text, start, floor, setSize, fit, lineHeight, layer.suffix);
-  ctx.textAlign = centre ? "center" : "left";
+  const { count, suffix: unit } = layer;
+  const pen = count ? countPen(ctx, count, countPermille) : plainPen(ctx);
+  const text = count ? layer.text.replaceAll(COUNT_PLACEHOLDER, SLOT) : layer.text;
+  const fitted = fitText(ctx, pen.measure, text, start, floor, setSize, fit, lineHeight, unit);
+  // A counting line is drawn in pieces, so it is centred by hand.
+  const byHand = centre && count !== undefined;
+  const align = centre && !byHand ? "center" : "left";
+  ctx.textAlign = align;
   ctx.textBaseline = "top";
   const left = textLeft(box, fit.width, width, centre, crosses);
   const { size, lines, suffixWidth } = fitted;
@@ -187,29 +261,32 @@ export function drawText(
     Math.max(1, Math.floor((height - box.y - size) / (size * lineHeight)) + 1),
   );
   // The suffix goes with the last line, also when that line is dropped.
-  const suffix = shown.length === lines.length ? layer.suffix : undefined;
+  const suffix = shown.length === lines.length ? unit : undefined;
   const whole = suffix ? shown.slice(0, -1) : shown;
   const outline = layer.outline;
   const setStroke = (px: number) => {
     if (outline) ctx.lineWidth = (2 * outline.widthPermille * px) / 1000;
   };
-  const drawLines = (method: "strokeText" | "fillText") => {
-    whole.forEach((line, i) => ctx[method](line, left, box.y + i * size * lineHeight));
+  const drawLines = (method: DrawMethod) => {
+    whole.forEach((line, i) => {
+      const x = byHand ? left - pen.measure(line) / 2 : left;
+      pen.draw(method, line, x, box.y + i * size * lineHeight);
+    });
     if (!suffix) return;
     const value = shown.at(-1)!;
-    const valueWidth = ctx.measureText(value).width;
+    const valueWidth = pen.measure(value);
     const x = centre ? left - (valueWidth + suffixWidth) / 2 : left;
     const y = box.y + whole.length * size * lineHeight;
     const baseline = y + baselineBelowTop(ctx);
     ctx.textAlign = "left";
-    ctx[method](value, x, y);
+    pen.draw(method, value, x, y);
     const suffixSize = (size * suffix.sizePermille) / 1000;
     setSize(suffixSize);
     setStroke(suffixSize);
     ctx.textBaseline = "alphabetic";
     ctx[method](suffix.text, x + valueWidth, baseline);
     setSize(size);
-    ctx.textAlign = centre ? "center" : "left";
+    ctx.textAlign = align;
     ctx.textBaseline = "top";
   };
   if (outline) {

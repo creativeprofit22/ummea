@@ -13,6 +13,7 @@ import {
   captionLookFor,
   captionStateKey,
   coverPlacement,
+  countText,
   coverTileSize,
   drawGraphicsItems,
   imageTileSize,
@@ -85,9 +86,30 @@ const costlyToCover = (i: OverlayItem) =>
   i.kind === "graphics" &&
   i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow));
 
+type TextLayer = Extract<
+  Extract<OverlayItem, { kind: "graphics" }>["layers"][number],
+  { kind: "text" }
+>;
+const countLayers = (i: OverlayItem) =>
+  i.kind === "graphics"
+    ? i.layers.filter((l): l is TextLayer => l.kind === "text" && l.count !== undefined)
+    : [];
+
+// Its count as it stands at frame, unkeyed: motion blur would average several numbers into a smear.
+const withCountAt = (i: OverlayItem, frame: number): OverlayItem => {
+  if (i.kind !== "graphics" || !i.keyframes?.some((k) => k.property === "countPermille")) return i;
+  const { countPermille } = transformAt(i, frame);
+  return {
+    ...i,
+    transform: { ...i.transform, countPermille },
+    keyframes: i.keyframes.filter((k) => k.property !== "countPermille"),
+  };
+};
+
 const moving = (i: OverlayItem) =>
   !!i.keyframes?.length ||
   !!i.drift ||
+  (countLayers(i).length > 0 && i.kind === "graphics" && i.transform.countPermille !== undefined) ||
   timedCaption(i) ||
   lottieLayers(i).length > 0 ||
   hasParticles(i);
@@ -95,7 +117,7 @@ const moving = (i: OverlayItem) =>
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 type LottieAt = (layer: LottieLayer, relFrame: number) => number;
 
-// Equal keys draw equal pixels: keyed transforms, caption word state (highlight, eases), Lottie
+// Equal keys draw equal pixels: keyed transforms, counted numbers, caption word state (highlight, eases), Lottie
 // frames and particle time (particles change every frame).
 const itemKey = (
   i: OverlayItem,
@@ -109,6 +131,9 @@ const itemKey = (
       : i.id;
   if (timedCaption(i))
     key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
+  if (i.kind === "graphics")
+    for (const l of countLayers(i))
+      key += `%${countText(l.count!, i.transform.countPermille ?? 1000)}`;
   for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
   if (hasParticles(i)) key += `*${frame - i.range.in.value}`;
   return key;
@@ -697,7 +722,9 @@ export function graphicsFrames({
 
     for (let frame = startFrame; frame < endFrame; frame++) {
       if (signal?.aborted) return;
-      const shown = items.filter((i) => i.range.in.value <= frame && frame < i.range.out.value);
+      const shown = items
+        .filter((i) => i.range.in.value <= frame && frame < i.range.out.value)
+        .map((i) => withCountAt(i, frame));
       yield shown.length === 0 ? empty : pixelsAt(shown, frame);
     }
   }
