@@ -82,23 +82,23 @@ One mark per period, sized by its value, ending in one total. From 08 11–15 s,
 
 ## 5. Lanes past the frame
 
-A dark band too big to fit sweeps through; the subject stands beside it. From 08 23–27 s; 12 45 s.
+A dark band too big to fit sweeps in, then pulls into the corner; the subject stands beside it. From 08 23–27 s; 12 45 s.
 
-- Layers: ground; sweep band; corner band; disc; its value; two-line note.
-- Each band is one item: a `polygon` in `ink` (stroke 1) with two `line`s in `surface`, stroke 2. 45° edges.
-- Sweep band (crosses the whole frame):
-  - 16:9: `[[690,1100],[345,1100],[1076,-200],[1421,-200]]`; lines `[[500,1100],[1231,-200]]`, `[[600,1100],[1331,-200]]`.
-  - 9:16: `[[200,1150],[-300,1050],[1500,38],[1500,419]]`; lines `[[-100,1080],[1500,180]]`, `[[50,1110],[1500,295]]`.
-- Corner band (where it ends):
-  - 16:9: `[[690,410],[583,220],[819,-200],[1033,-200]]`; lines `[[654,346],[961,-200]]`, `[[619,283],[890,-200]]`.
-  - 9:16: `[[700,330],[540,240],[1056,-50],[1376,-50]]`; lines `[[647,300],[1269,-50]]`, `[[593,270],[1162,-50]]`.
+- Layers: ground; band; disc; its value; two-line note.
+- Band: one item, a `polygon` in `ink` (stroke 1) under two `line`s in `surface`, stroke 2. Each of the three has `geometry`, `morphTo` and `morphMatch: "points"`, so every corner goes straight to its partner and the edges stay at 45°. Keep the points in this order.
+  - 16:9, `geometry` to `morphTo`:
+    - Band: `[[690,1100],[345,1100],[1076,-200],[1421,-200]]` to `[[690,410],[583,220],[819,-200],[1033,-200]]`.
+    - Left line: `[[460,1100],[1191,-200]]` to `[[619,283],[890,-200]]`.
+    - Right line: `[[575,1100],[1306,-200]]` to `[[654,346],[961,-200]]`.
+  - 9:16:
+    - Band: `[[200,1150],[-300,1050],[1500,38],[1500,419]]` to `[[700,330],[540,240],[1056,-50],[1376,-50]]`.
+    - Left line: `[[-133,1083],[1500,165]]` to `[[593,270],[1162,-50]]`.
+    - Right line: `[[33,1117],[1500,292]]` to `[[647,300],[1269,-50]]`.
 - Disc: accent `ellipse` `r` 155 at (700, 590); value size 110 in `surface`, centred box x 612, y 525, width 176, height 135. `9:16:` `r` 120 at (500, 500); value size 88, box x 300, y 450, width 400, height 110.
 - Note: size 48, weight 700, centred box x 130, y 610, width 400, height 130. `9:16:` size 36, box x 100, y 650, width 800, height 100.
-- Sweep keys: position x −800 → 0 over f0–8 (`easeOut`), hold, then 0 → 700 over f10–20 (`easeIn`). `9:16:` −1000, 0, 1300.
-- Corner keys: position x 700 at f0 (off frame), 225 at f14 → 0 at f22; position y −400 at f14 → 0 at f22; `easeOut`. `9:16:` x 1000, then 533 → 0; y −300 → 0.
-- Then `build` disc, value and note with `delaySeconds` 0.6.
-- Move the bands, don't `morph` one into the other: a long outline morphed into a short one twists.
-- Out: the corner band's position x +400, y −700 over 0.3 s takes it off the top right; cut.
+- Band keys: position x −800 → 0 over f0–8 (`easeOut`; `9:16:` from −1000), hold, then `morphPermille` 0 → 1000 over f10–22 (`easeInOut`).
+- Then `build` disc, value and note with `delaySeconds` 0.7, so the disc starts once the band has cleared it.
+- Out: the band's position x +400, y −700 over 0.3 s takes it off the top right; cut.
 - Override when words must be read across the band's path.
 
 ## 6. Grow through

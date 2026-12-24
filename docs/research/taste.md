@@ -97,8 +97,4 @@ Taken from this for ummea: give each shape a meaning, show it through how it mov
 
 ## Engine and asset gaps (TASTE-3, style "relay")
 
-Found while building `docs/craft/styles/relay.md`; checked against the layer schema (`packages/core/src/timeline-items.ts`) and stills. None is worked around silently: each recipe shows the plain substitute.
-
-| Gap                                                                                                                       | Source wants                                | Recipe does instead              |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------- |
-| `morph` matches two outlines by distance along them, not point to point, so a long band morphing into a short one twists. | the band pulling into a corner (08 25–27 s) | two bands moved by position keys |
+None open.
