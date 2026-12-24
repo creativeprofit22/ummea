@@ -43,7 +43,7 @@ import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
 import { diffStyle, lookDraft, measureElements, mergeStyle } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
 import { diffElements, diffStrips } from "./reference-diff";
-import { rangeElements, topElements, type Easing } from "./reference-elements";
+import { elementsInRange, rangeElements, topElements, type Easing } from "./reference-elements";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
 import {
@@ -254,13 +254,21 @@ async function budgetedStrips(
   return { strips, skipped: take < wanted };
 }
 
-function elementLines(text: string, strips: number, skipped: boolean): string[] {
+// diffElements leaves faint shapes out, so say how many the agent still has to look at.
+function faintLine(count: number, viewable: boolean): string {
+  const [shapes, them] = count === 1 ? ["shape", "it"] : ["shapes", "them"];
+  const check = viewable ? `check ${them} with view_frames` : "check frames";
+  return `${count} faint reference ${shapes} (seen by a shadow or line) not compared; ${check}.`;
+}
+
+function elementLines(text: string, strips: number, skipped: boolean, faint?: string): string[] {
   const lines = ["", "Elements (advice only):", text || "no differences found"];
   if (strips)
     lines.push(
       `Images: the first ${strips} lines above, reference over draft at start, middle, end.`,
     );
   if (skipped) lines.push("some strips skipped: image budget used");
+  if (faint) lines.push(faint);
   return lines;
 }
 
@@ -274,9 +282,11 @@ async function compareElements(
     draft: Draft;
     measure: Awaited<ReturnType<typeof readReference>>;
     window: TimeWindow | undefined;
+    // view_frames can show the reference: it takes asset ids, not paths.
+    viewable: boolean;
   },
 ) {
-  const { ffmpeg, path, draft, measure, window } = input;
+  const { ffmpeg, path, draft, measure, window, viewable } = input;
   const started = performance.now();
   const rate = fps(draft.sequence);
   const basis = measure.elementBasis!;
@@ -305,7 +315,11 @@ async function compareElements(
     data: b.toString("base64"),
     mimeType: "image/jpeg",
   }));
-  return { lines: elementLines(diff.text, strips.length, skipped), images };
+  const faint = elementsInRange(measure.elements ?? [], compared.startS, compared.endS)
+    .flatMap((shot) => shot.elements)
+    .filter((e) => e.faint).length;
+  const note = faint ? faintLine(faint, viewable) : undefined;
+  return { lines: elementLines(diff.text, strips.length, skipped, note), images };
 }
 
 export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
@@ -496,6 +510,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           draft: d,
           measure,
           window,
+          viewable: isAssetId(reference),
         });
         return withImages([content, ...diff.lines].join("\n"), diff.images);
       }),

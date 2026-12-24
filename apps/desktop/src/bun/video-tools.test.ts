@@ -473,6 +473,47 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("compare_reference says when faint reference shapes in the window were not compared", async () => {
+    const { call, journal, work } = setup({ referenceDecode: "cpu" });
+    await call("edit_timeline", { commands: placeClip() });
+    await call("draft_look", { path: clip, elements: true });
+    const file = join(work, "cache", await sourceDigest(clip), CACHE_FILES.referenceElements);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    const compare = async (faint: number, args: object = {}) => {
+      const sheet = {
+        colour: "#f0f0f0",
+        faint: "darker",
+        box: [100, 100, 500, 500],
+        centroid: [300, 300],
+        area: 160,
+        atS: 0.6,
+        fromS: 0.6,
+        toS: 0.9,
+        keys: [],
+      };
+      const elements = Array.from({ length: faint }, () => sheet);
+      writeFileSync(
+        file,
+        JSON.stringify({ ...saved, elements: [{ shot: 0, startS: 0, endS: 1, elements }] }),
+      );
+      const result = await call("compare_reference", { reference: CLIP, elements: true, ...args });
+      return result.content;
+    };
+    const none = await compare(0);
+    expect(none).toEndWith("Elements (advice only):\nno differences found");
+    expect(await compare(1)).toBe(
+      `${none}\n1 faint reference shape (seen by a shadow or line) not compared; check it with view_frames.`,
+    );
+    expect(await compare(3)).toBe(
+      `${none}\n3 faint reference shapes (seen by a shadow or line) not compared; check them with view_frames.`,
+    );
+    // view_frames takes asset ids only, so a reference passed by path doesn't name it.
+    expect(await compare(3, { reference: clip })).toEndWith("not compared; check frames.");
+    const before = { range: { inFrame: 0, outFrame: 10 } };
+    expect(await compare(3, before)).toBe(await compare(0, before));
+    journal.close();
+  }, 30_000);
+
   test("draft_look adds elements and camera only when asked, leaving the default response as it was", async () => {
     const { call, journal } = setup({ referenceDecode: "cpu" });
     const plain = await call("draft_look", { path: clip });
