@@ -210,7 +210,7 @@ once each. Shots under 10 s list what they did before.
 
 ## DETAIL-R2: shapes that match their background (2026-12-24)
 
-Decision research. Scratch code, hand counts and overlays: git-ignored `.gg/runs/detail-r2/`.
+Decision research. Scratch code, hand counts and overlays: git-ignored `.gg/detail-r2/`.
 
 ### Decision
 
@@ -344,6 +344,52 @@ Ideas only, no code copied, no dependency added. Each licence was read in the pr
 They disagree on the background: a plain local average is cheap, a grid of typical values resists
 bright and dark shapes. The trial favours the grid. The `/steroids` search found no TypeScript
 project doing this, so no repository was added.
+
+## DETAIL-6: the method built (2026-12-24)
+
+"D with the card fix" is built in `reference-shading.ts`. Its shapes are listed by `draft_look` with
+`elements: true`, marked `faint: "darker" | "lighter"`. `compare_reference` and the suggested motion timing
+leave them out.
+
+### Counts
+
+Same frames, hand counts, scorer and settings as DETAIL-R2. Each cell is found / missed / false.
+
+| Reader                        | 08 (46)     | 18 (18)    | 21 (18)    | 05 (3)    | 10 (3)    | Empty frames |
+| ----------------------------- | ----------- | ---------- | ---------- | --------- | --------- | ------------ |
+| DETAIL-R2, D with card fix    | 38 / 8 / 12 | 11 / 7 / 4 | 11 / 7 / 0 | 3 / 0 / 1 | 0 / 3 / 9 | 0 false      |
+| Built, every shot             | 38 / 8 / 12 | 11 / 7 / 4 | 11 / 7 / 0 | 3 / 0 / 1 | 0 / 3 / 9 | 0 false      |
+| **Built, flat shots (ships)** | 38 / 8 / 12 | 11 / 7 / 4 | 11 / 7 / 0 | 3 / 0 / 1 | 0 / 3 / 0 | 0 false      |
+
+- The six fresh frames: 0 of 6 found, 7 false on every shot, as before; 3 false on flat shots only.
+- These count bands that last 5 frames, before those a coloured shape already covers are dropped.
+- Every ninth frame of eight clips was compared band by band with the trial: identical, except 8 grainy frames,
+  which are read differently on purpose.
+
+### Clip 08 at 31-34 s
+
+`draft_look` with that range lists 11 faint shapes beside 14 coloured ones. Their boxes were drawn on the
+frames and looked at: on listed keyframes they sit on the sheets' shadows, sliding in from the right and then
+fanning out. Shadows that meet become one shape, so late in the fan one shape above the
+bar and one below it cover all three sheets. Two fresh reads gave identical output.
+
+### What differs from DETAIL-R2
+
+- **Flat shots only.** Every scored frame of 05, 08, 18 and 21 is in a flat shot. Clip 10's three are not; the
+  method found nothing there.
+- **Grain.** The frozen levels gave 43 or more false bands a frame on drawn grain of 6 levels either way. A frame
+  whose pixel-to-pixel noise is over 1.5 levels is now averaged over 3x3 pixels, and both levels rise with
+  the noise left. Clean frames are read exactly as before.
+- **Tried and dropped:** two rules to ignore an even shadow all round a coloured shape. Both also dropped real
+  windows in clip 21 (11 found fell to 8 and 4). Such a shadow is listed as a faint shape; a drop shadow to
+  one side is not.
+- **Speed.** The same steps with less work: it adds 3.8-5.1 s on the all-flat clips 08, 18 and 21 (scratch timing, frames
+  already decoded, busy machine), against 12.1-18.7 s for the trial. Benches: [detail.md](../benchmarks/detail.md). Refreshing the background every
+  few frames was not tried: it is a small part of the time and could change results.
+
+Scratch: git-ignored `.gg/detail-6/` and `.gg/detail-r2/`. They are no longer in `.gg/runs/`, because `bench run`
+cleans that folder (oldest first, over 2 GB) and deleted the original during this phase. The hand counts,
+settings and scorer were restored and match their recorded checksums.
 
 ## Limits
 

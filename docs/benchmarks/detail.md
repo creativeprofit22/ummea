@@ -196,3 +196,129 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 5 runs re-done because the machine was busy.
 ```
+
+## Faint shapes (DETAIL-6)
+
+2026-12-24, before and after `draft_look` learned to list shapes seen only by a shadow or line. Compare the
+`reference-elements` and `elements` rows across the two runs; the tool only tests candidates within one run.
+The first clip is mostly test patterns, and shots that are not flat are skipped, so it shows little of the cost.
+The template is flat graphics, so it shows the cost on the kind of clip this is for. The reading is cached
+per clip.
+
+`bench run .gg/bench/reference.json`, before:
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 105–176% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 91–155% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 6.3 s | 🔴 **105–176% higher** | 🔴 **91–155% higher** |
+| reference-60s-1920x1080 | 6.3 s | 🔴 **143% higher** (ffmpeg-pass 2.59 s) | 🔴 **126% higher** (reference 2.79 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.74 s | 2.93 s | 6.44 s |
+| CPU time | 1.57 s | 1.95 s | 28 s |
+| Peak memory | 237 MB | 236 MB | 374 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+16 runs re-done because the machine was busy. 1 run taken on a busy machine was kept because its re-runs ran out.
+```
+
+After:
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 131–176% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 116–150% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 6.58 s | 🔴 **131–176% higher** | 🔴 **116–150% higher** |
+| reference-60s-1920x1080 | 6.58 s | 🔴 **153% higher** (ffmpeg-pass 2.6 s) | 🔴 **134% higher** (reference 2.81 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.74 s | 2.95 s | 6.74 s |
+| CPU time | 1.87 s | 2.3 s | 29 s |
+| Peak memory | 237 MB | 237 MB | 374 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+24 runs re-done because the machine was busy.
+```
+
+`bench run .gg/bench/reference-template.json`, before:
+
+```text
+bench: comparing elements with plain, up to 10 runs, seed 1
+**elements is 42–221% higher on referenceMs than plain (sure).**
+
+🟢 = elements better · ⚪ = about even · 🔴 = elements worse · ❔ = not sure. "67% less" means elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | elements | vs plain |
+|---|---|---|
+| All items (tested) | 5.27 s | 🔴 **42–221% higher** |
+| template-59s-1920x1080 | 5.27 s | 🔴 **116% higher** (plain 2.44 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | plain | elements |
+|---|---|---|
+| Wall time | 2.63 s | 5.48 s |
+| CPU time | 1.84 s | 25 s |
+| Peak memory | 239 MB | 372 MB |
+
+Stopped after 10 of 10 runs.
+9 runs re-done because the machine was busy. 1 run taken on a busy machine was kept because its re-runs ran out.
+```
+
+After:
+
+```text
+bench: comparing elements with plain, up to 10 runs, seed 1
+**elements is 214–249% higher on referenceMs than plain (sure).**
+
+🟢 = elements better · ⚪ = about even · 🔴 = elements worse · ❔ = not sure. "67% less" means elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | elements | vs plain |
+|---|---|---|
+| All items (tested) | 8.07 s | 🔴 **214–249% higher** |
+| template-59s-1920x1080 | 8.07 s | 🔴 **227% higher** (plain 2.47 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | plain | elements |
+|---|---|---|
+| Wall time | 2.68 s | 8.28 s |
+| CPU time | 2.02 s | 29 s |
+| Peak memory | 239 MB | 372 MB |
+
+Stopped after 10 of 10 runs.
+5 runs re-done because the machine was busy.
+```
