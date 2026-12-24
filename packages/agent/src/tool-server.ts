@@ -80,13 +80,28 @@ function dropFormatPatterns(node: unknown): unknown {
   );
 }
 
+// zod names shared parts __schema0, __schema1...; they are referenced hundreds of times, so send d0.
+function shortenRefs(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(shortenRefs);
+  if (typeof node !== "object" || node === null) return node;
+  const short = (name: string) => name.replace(/^(#\/\$defs\/)?__schema(\d+)$/, "$1d$2");
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => {
+      if (key === "$ref" && typeof value === "string") return [key, short(value)];
+      if (key !== "$defs") return [key, shortenRefs(value)];
+      const defs = Object.entries(value as Record<string, unknown>);
+      return [key, Object.fromEntries(defs.map(([name, def]) => [short(name), shortenRefs(def)]))];
+    }),
+  );
+}
+
 // Repeated parts (such as the timeline item union) are sent once under $defs and referenced.
 function inputSchema(tool: AgentTool): Record<string, unknown> {
   const { $schema: _drop, ...schema } = z.toJSONSchema(tool.parameters, {
     io: "input",
     reused: "ref",
   });
-  return dropFormatPatterns(schema) as Record<string, unknown>;
+  return shortenRefs(dropFormatPatterns(schema)) as Record<string, unknown>;
 }
 
 function toResult(tool: AgentTool, returned: unknown): ToolCallResult {

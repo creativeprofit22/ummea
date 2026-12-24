@@ -114,7 +114,8 @@ describe("tool server", () => {
     const { request } = connectClient({ tools: [pair] });
     const list = (await request("tools/list")).result as { tools: { inputSchema: unknown }[] };
     const schema = JSON.stringify(list.tools[0]?.inputSchema);
-    expect(schema).toContain('"$ref"');
+    expect(schema).toContain('"$ref":"#/$defs/d0"');
+    expect(schema).not.toContain("__schema");
     expect(schema).toContain('"format":"uuid"');
     expect(schema).not.toContain("pattern");
     const ok = await request("tools/call", { name: "pair", arguments: { a: "x", b: "y" } });
