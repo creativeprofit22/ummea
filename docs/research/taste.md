@@ -126,3 +126,32 @@ So the only fair pair was the goal line against clip 08's tape shot, and the ref
 | Marks-in-a-row spacing only suits about 12 marks; 4 were placed by hand                   | me      | art direction               | Add a few-marks layout to the recipe                                                           |
 | Recipes' small heading and dot leave an opening shot empty; title was enlarged by hand    | me      | art direction               | Add a title-card recipe                                                                        |
 | Side-by-side had no labels and paired unlike shots                                        | owner   | process (none of the three) | Label "ours" and "reference"; compare only matched shots                                       |
+
+## TASTE-5: why the TASTE-4 finish-line shot looked worse
+
+Compared: clip 08, 31–34 s (24 fps, 72 frames; "R" below) with TASTE-4 at 4.5–7.5 s (30 fps; "T"). The shot itself is R6–70; R1–5 is the previous card and R71–72 the next one. Measured per frame with the scripts in `.gg/runs/taste-5/`. Proof images: `proof.png` (reference, TASTE-4, today's tools) there.
+
+**Main cause: art direction. No engine gap for this shot.** Every visual element below was redrawn with the tools TASTE-4 already had; only the portrait needed new art. The proofs were rendered together as one first draft of the rebuild, not one file per element.
+
+| Difference                                                                                                                                                                                 | Frames             | Cause                                     | Proof                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ | ----------------------------------------- | -------------------------------------------------------------- |
+| Reference has three sheets of "paper" folding round the dot: ground-coloured shapes, each with a soft shadow (up to 22 grey levels, fading over about 45 px). Ours had one 4 px grey line. | R7–62; T20–60      | art direction                             | Polygons with a shape shadow and point morph match at R24, R46 |
+| The sheets never rest: first at R7, second R12, third R17, snap forward R25, again R37, sweep flat R53–62. Ours bent once and held.                                                        | R25–52; T25–50     | art direction                             | Position and morph keys on each sheet                          |
+| Band fades out to the left (246 grey at the left edge, 255 at 1000 px). Ours was solid white.                                                                                              | R24                | art direction                             | Linear gradient fill                                           |
+| Lane lines are 6 px and end where the front sheet begins. Ours were 3 px and ran under the line.                                                                                           | R9–55              | art direction                             | Rects keyed to the sheet edge                                  |
+| Values (133 px digits, black) ride in from the dot and keep drifting, a second one flies in, both leave left. Ours was one still grey-black "500" for 2 s.                                 | R25–54; T15–72     | art direction                             | Position keys on text layers                                   |
+| Medal and crown badges beside the values.                                                                                                                                                  | R46                | art direction (drawn shapes)              | Polygons, ellipses and text                                    |
+| Portrait and heading top left; the heading slides out from behind the portrait.                                                                                                            | R6–24              | asset (portrait); motion is art direction | Ellipse with image fill, position keys                         |
+| Dot moves the whole time: surges to the sheets, is thrown back, leaves and returns. Ours arrived late from off screen and parked.                                                          | R6–70; T1–20       | art direction                             | Position keys                                                  |
+| Ground `#f5f5f5`, dot `#fc6000`, ink black; ours `#f3f3f3`, `#f56207`, `#2c2c2b`.                                                                                                          | R24                | art direction                             | Sampled pixels                                                 |
+| Starts mid-flow from the card before and hands on to the next heading. Ours started on an empty frame.                                                                                     | R1–5, R71–72; T1–4 | art direction                             | Neighbouring frames rebuilt                                    |
+
+`compare_reference` on TASTE-4 against the excerpt agrees: ours was still in 91% of frames, the reference in 48%.
+
+The TASTE-4 guess "engine (likely)" for the soft wedges was wrong: they are filled shapes with shadows, not lines.
+
+**Owner's verdict on the finish-line rebuild, word for word:**
+
+> fuck I can't tell the difference which is good lol... right, so what were the issues/gaps you discovered? I didn't realised I was using sonnet as I was implementing the tools, so I'm unsure to what extent is related to the model and to what extent to gaps in the toolchain out of lack of refinment or other factors
+
+How the match was made (read before crediting the app): built from outside the app with ummea's tools, but measured with custom pixel scripts and keyed frame by frame, by Claude Sonnet 5.6. It shows the engine can draw the shot, not that the in-app agent can.
