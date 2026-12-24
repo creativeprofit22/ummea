@@ -75,15 +75,17 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 ## Speed
 
 - Pre-commit hook: a few seconds.
-- Unit test suite: `bun run test` fails past 25 s (`scripts/budget.ts`). That is a hard ceiling for a noisy machine, not the target: keep it as fast as you can (about 10 s today) and never let a change slow it.
+- Unit test suite: `bun run test` fails past 25 s (`scripts/budget.ts`), a hard ceiling, not the target: keep it fast (about 10 s today) and never let a change slow it.
 - Edit-to-test loop: under 20 s.
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.
 - Every speed number comes from `/bench` (`bench run .gg/bench/<name>.json`; else `bun E:/Projects/benchmaxxxing/bin/bench.ts`). Quote its output as printed; never compute or round numbers yourself.
 - /bench measures time, CPU, peak memory, failure counts (`onFailure "count"`), `BENCH <name>=<n>` numbers and agent runs; use the measure that fits the criterion. Peak memory covers the whole process tree on Windows only; Linux reads the direct child, so a `bash -c` wrapper hides the real process.
-- Bench self-adjusts busy checks and time limits from `~/.gg/bench/learned.json`, and resumes a stopped run on the same config and code.
+- Bench tunes itself and resumes a stopped run on the same config and code.
 - Configs live in `.gg/bench/`; dev-loop baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
-- Roadmap phases that touch a hot path (render, export, analysis, agent requests, dev loop) put a `/bench` run in doneWhen; results go in `docs/benchmarks/`.
+- Put a `/bench` run in a phase's doneWhen only when the phase aims to change something it measures or could realistically make it worse. It must run the changed code, compare before with after and state its expected time; results go in `docs/benchmarks/`.
+- Bench targets are aims, not gates: within 12% is met; further off, report the number and likely cause and let the owner decide. No automatic reruns or repair loops; only crashes, wrong output or running out of memory fail.
+- Never run tests while a bench is running.
 
 ## Shapes, drift and gates
 
