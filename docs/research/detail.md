@@ -208,6 +208,132 @@ once each. Shots under 10 s list what they did before.
 - `range: { startS, endS }` lists every shape visible in those seconds, up to the same limit. A note
   gives the number left out.
 
+## DETAIL-R2: shapes that match their background (2026-12-24)
+
+Decision research. Scratch code, hand counts and overlays: git-ignored `.gg/runs/detail-r2/`.
+
+### Decision
+
+**Build local shading bands plus tracking (D below), in our own TypeScript.** Take each pixel's
+brightness minus the typical background around it, join what stands out into bands, and keep bands
+that last. It reads soft shadows, thin lines, rings and narrow panels. **Large faint panels are out
+of scope for DETAIL-6:** no method tried reads them reliably.
+
+### How it was tested
+
+- Frames are the ones the reader sees: 480 px wide, at most 15 a second.
+- 88 hidden shapes were counted and traced by eye on 22 frames, before any method was written.
+  Another 9 frames with none (flat, gradient, soft colour) count false finds.
+- Settings were tuned on clip 08 only, then frozen for the other clips: 18 and 21 (Ordinary Folk),
+  05 (Mowshe Studio), 10 (Oddfellows).
+- Found: a shape's own pieces, at most one per separate edge, cover half its traced edge. False: extra
+  pieces of a shape, or pieces where nothing was counted.
+- The scorer was changed twice while tuning on clip 08: to reject the glow that averaging leaves beside
+  a shadow, and to judge today's reader by outline, which is fairer to it on wide bands.
+
+### Results
+
+Each cell is found / missed / false.
+
+| Method                       | 08 (46)      | 18 (18)     | 21 (18)     | 05 (3)    | 10 (3)     | Empty frames | Added time per clip |
+| ---------------------------- | ------------ | ----------- | ----------- | --------- | ---------- | ------------ | ------------------- |
+| Today's colour reader        | 4 / 42       | 2 / 16      | 2 / 16      | 0 / 3     | 1 / 2      | not scored   | none                |
+| A: minus local average       | 44 / 2 / 46  | 11 / 7 / 9  | 9 / 9 / 20  | 3 / 0 / 8 | 0 / 3 / 2  | 9 false      | 3.4-3.9 s           |
+| A2: minus typical background | 39 / 7 / 24  | 13 / 5 / 6  | 12 / 6 / 15 | 3 / 0 / 2 | 0 / 3 / 13 | 9 false      | 8.7-10.8 s          |
+| B: edge lines                | 36 / 10 / 29 | 10 / 8 / 7  | 10 / 8 / 21 | 3 / 0 / 2 | 0 / 3 / 0  | 0 false      | 5.8-6.3 s           |
+| B: areas cut off by edges    | 5 / 41 / 29  | 0 / 18 / 3  | 7 / 11 / 2  | 0 / 3 / 6 | 0 / 3 / 0  | 3 false      | 8.9-11.4 s          |
+| C: change between frames     | 25 / 21 / 73 | 7 / 11 / 30 | 4 / 14 / 31 | 0 / 3 / 9 | 0 / 3 / 6  | 1 false      | 3.0-3.6 s           |
+| D as frozen                  | 38 / 8 / 12  | 11 / 7 / 4  | 3 / 15 / 0  | 3 / 0 / 1 | 0 / 3 / 9  | 0 false      | 9.3-11.3 s          |
+| **D with the card fix**      | 38 / 8 / 12  | 11 / 7 / 4  | 11 / 7 / 0  | 3 / 0 / 1 | 0 / 3 / 9  | 0 false      | 12.1-18.7 s         |
+
+- D on clip 08 by part: 24-28 s 12 of 13, 31-34 s 11 of 12 (paper sheets: found at
+  31.5 s and 33.5 s, two of the three at 32.5 s), 46-48 s 15 of 21.
+- **The card fix came after the freeze.** Frozen D dropped any band that hugs a coloured shape, to
+  skip that shape's own shadow. That also dropped cards holding text. The fix ignores coloured marks
+  inside the band's own box.
+- **Fresh check of the fix, counted by eye first:** six more frames (03 at 26, 27.5 and 29 s; 18 at
+  42.7 s; 21 at 49.3 and 51.5 s). D found 0 of 6 shapes with 7 false. Edge lines found 3 of 6 with 13
+  false. The six are a faint window, its side bar, a menu and a button. Four of the false finds are
+  loose shadows of coloured objects in clip 03.
+- **Checked on the overlays:** four of D's misses on clip 08, at 47 s, are rings it does follow; the hand
+  trace was a few pixels off. The table keeps the script's count. In clip 21 the "window" at 54.5 s was
+  matched by the glow around it.
+- Time is printed by the script for all 780-900 frames of a clip, already decoded. Today's reader
+  takes 0.4-1.8 s by the same measure. These are scratch timings, not `/bench` results.
+- A second run gave the same counts.
+
+Frames, as clip: seconds. 08: 24, 24.8, 26, 31.5, 32.5, 33.5, 46, 46.5, 47. 18: 11, 12, 44, 46.
+21: 53, 54.5, 57. 05: 43.5, 44.7, 47. 10: 11.5, 12, 12.4. Empty: 02 at 42, 43, 44; 20 at 10.7, 11,
+11.7; 21 at 2.5, 9, 47.
+
+### Why the others lost
+
+- **A:** leaves a glow beside every shadow, which then reads as a second shape.
+- **A2:** finds most, but alone it reports gradients and shadows of coloured shapes. D is A2 plus the
+  two filters.
+- **B, edge lines:** precise about where an edge is, but a thin line comes out as two edges and
+  panels break up.
+- **B, areas:** this would give the whole sheet, but shadow edges fade out before they meet, so areas leak.
+- **C:** marks where a shape was as well as where it is, and misses still shapes.
+- **Learned edge or object models:** need Python and a model file; ruled out by decision 1, not tried.
+- **OpenCV in JavaScript:** same basic operations, already weighed above; not tried.
+
+### What it cannot see
+
+- Large faint panels: inside one, the panel itself is the typical background. Only its rim shows.
+- Shadows wider than about 24 px of 480 (half the background window), such as 46 s in clip 08. The
+  colour reader catches some.
+- Steps under 5 grey levels, and shapes seen for fewer than 5 frames.
+- Which side of a shadow is the sheet, or the hidden rest of its outline.
+- It also reports soft shadows lying clear of the coloured object that casts them.
+
+### What DETAIL-6 should build
+
+- **Where:** a new `reference-shading.ts`, called per frame from `createElementTracker`, on the raw frame
+  before swatch labelling. Keep these tracks apart from colour tracks, in their own `createTrackLinker`.
+- **Per frame:**
+  1. Ground colour: the commonest 5-bit colour cell. Skip pixels over 44 levels away, plus 3 px.
+  2. Background, on a grid of 16 px cells: the median of 3x3 cells, and the commonest level of 9x9
+     cells. Use the smaller difference, and only where both agree on darker or lighter.
+  3. Join pixels over 2.5 levels that touch one over 5. Drop pieces shorter than 22 px or under 14 px in area.
+  4. Drop a piece when 60% of it lies within 10 px of a coloured shape that is not inside its box.
+- **Over time:** link by darker or lighter; keep tracks of 5 frames or more.
+- **Fields the agent reads:** the existing `box`, `centroid`, `area`, `atS`, `fromS`, `toS`, `keys`,
+  `easing`, with `colour` as the band's own measured colour. Add `faint: "darker" | "lighter"`, present
+  only on these shapes. The tool text says the box is the visible shadow or line, not the whole sheet.
+  Do not guess an outline.
+- **Duplicates:** drop a faint shape when a colour shape covers most of the same pixels at the same time.
+- **Listing:** bands are thin, so ranking by area would bury them. Give them their own few places per
+  stretch, inside the 28,000 characters. The trial made 104-186 tracks per clip.
+- **Comparing drafts:** leave faint shapes out of `compare_reference` notes at first; the false finds
+  would become false notes.
+- **Speed:** 12-19 s more per clip is too slow to ship. Try first: refresh the background every few
+  frames, and skip shots that are not flat. Measure with `.gg/bench/reference-template.json`.
+- Bump `REFERENCE_VERSION`. Test with drawn frames: a shadowed sheet, a thin line, a gradient (nothing
+  found) and a card with text.
+- **If large panels matter later:** a separate study of finer colour steps, not more shading work.
+
+### Sources
+
+Ideas only, no code copied, no dependency added. Each licence was read in the project's licence file.
+
+- [scikit-image `threshold_local`](https://github.com/scikit-image/scikit-image/blob/e880b51bfb60ce339cb3931851cd035d15133519/src/_skimage2/filters/thresholding.py#L174)
+  (method A) and [`apply_hysteresis_threshold`](https://github.com/scikit-image/scikit-image/blob/e880b51bfb60ce339cb3931851cd035d15133519/src/_skimage2/filters/thresholding.py#L1184)
+  (strong and weak levels):
+  [BSD-3-Clause, parts BSD-2-Clause](https://github.com/scikit-image/scikit-image/blob/e880b51bfb60ce339cb3931851cd035d15133519/LICENSE.txt).
+- [scikit-image `canny`](https://github.com/scikit-image/scikit-image/blob/e880b51bfb60ce339cb3931851cd035d15133519/src/_skimage2/feature/_canny.py#L106)
+  (method B): BSD-3-Clause, same file.
+- [photutils `Background2D`](https://github.com/astropy/photutils/blob/548004ff084bf0c35f9b8e1cb4a00c6b6a0629e2/photutils/background/background_2d.py#L66)
+  (background on a grid, from finding faint stars; the idea behind A2):
+  [BSD-3-Clause](https://github.com/astropy/photutils/blob/548004ff084bf0c35f9b8e1cb4a00c6b6a0629e2/LICENSE.rst).
+- [OpenCV `detectShadowGMM`](https://github.com/opencv/opencv/blob/400205aeae4763a0a93a9f5ed947cd2e54fc3a39/modules/video/src/bgfg_gaussmix2.cpp#L481)
+  (a shadow is a darker copy of a learned background; needs a still camera, so not used):
+  [Apache-2.0](https://github.com/opencv/opencv/blob/400205aeae4763a0a93a9f5ed947cd2e54fc3a39/LICENSE).
+
+They disagree on the background: a plain local average is cheap, a grid of typical values resists
+bright and dark shapes. The trial favours the grid. The `/steroids` search found no TypeScript
+project doing this, so no repository was added.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame
