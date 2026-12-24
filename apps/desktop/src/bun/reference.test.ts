@@ -38,8 +38,10 @@ import {
   createElementTracker,
   elementsInRange,
   fitEasing,
+  MAX_LISTED_CHARS,
   rangeElements,
   topElements,
+  type ElementKey,
   type ShotElements,
 } from "./reference-elements";
 import { readReference } from "./media-cache";
@@ -1363,6 +1365,7 @@ describe("flat-colour elements", () => {
     endS: number,
     count: number,
     span: (i: number) => [number, number],
+    keys: ElementKey[] = [],
   ): ShotElements => ({
     shot,
     startS,
@@ -1375,7 +1378,7 @@ describe("flat-colour elements", () => {
       atS: span(i)[0],
       fromS: span(i)[0],
       toS: span(i)[1],
-      keys: [],
+      keys,
     })),
   });
   const areas = (shots: ShotElements[]) => shots.flatMap((s) => s.elements.map((e) => e.area));
@@ -1407,18 +1410,44 @@ describe("flat-colour elements", () => {
     });
   });
 
-  test("the shape list never passes 480, trimming every shot evenly before dropping any", () => {
-    const film = (cuts: number) =>
-      Array.from({ length: cuts }, (_, k) => shotOf(k, k, k + 1, 8, () => [k, k + 1]));
-    expect(topElements(film(60)).leftOut).toBe(0);
-    const trimmed = topElements(film(61));
-    expect(trimmed.shots.map((s) => s.elements.length)).toEqual(Array(61).fill(7));
-    expect([trimmed.total, trimmed.leftOut]).toEqual([488, 61]);
+  const fullKeys = Array.from({ length: 5 }, (_, i): ElementKey => ({
+    t: 10.123 + i,
+    box: [101, 202, 303, 404 + i],
+  }));
+  const chars = (shots: ShotElements[]) => JSON.stringify(shots).length;
+
+  test("a film's shape list stays within its size, trimming every shot evenly before dropping any", () => {
+    const film = (cuts: number, each = 8) =>
+      Array.from({ length: cuts }, (_, k) => shotOf(k, k, k + 1, each, () => [k, k + 1], fullKeys));
+    // The most shots whose 8 shapes all fit: listed whole, and one more shot costs each its smallest.
+    let cuts = 1;
+    while (chars(film(cuts + 1)) <= MAX_LISTED_CHARS) cuts++;
+    expect(topElements(film(cuts))).toEqual({ shots: film(cuts), total: cuts * 8, leftOut: 0 });
+    const over = topElements(film(cuts + 1));
+    expect(over).toEqual({ shots: film(cuts + 1, 7), total: (cuts + 1) * 8, leftOut: cuts + 1 });
+    // Too many shots for one shape each: whole shapes go until the rest fits.
     const crowded = topElements(film(500));
-    expect(areas(crowded.shots)).toHaveLength(480);
-    expect(crowded.leftOut).toBe(3520);
-    const busy = rangeElements([shotOf(0, 0, 4, 500, (i) => (i < 490 ? [0, 2] : [3, 4]))], 0, 2);
-    expect([areas(busy.shots).length, busy.total, busy.leftOut]).toEqual([480, 490, 10]);
+    const listed = areas(crowded.shots).length;
+    expect(crowded.shots).toEqual(film(listed, 1));
+    expect(chars(crowded.shots)).toBeLessThanOrEqual(MAX_LISTED_CHARS);
+    expect(chars(film(listed + 1, 1))).toBeGreaterThan(MAX_LISTED_CHARS);
+    expect([crowded.total, crowded.leftOut]).toEqual([4000, 4000 - listed]);
+  });
+
+  test("a range's shape list keeps the biggest that fit, sized without the tracking detail", () => {
+    const span = (i: number): [number, number] => (i < 490 ? [0, 2] : [3, 4]);
+    const busy = (count: number) => shotOf(0, 0, 4, count, span, fullKeys);
+    const tracked = busy(500);
+    for (const e of tracked.elements) {
+      e.rotation = 45;
+      e.motions = [{ channel: "rotation", fromS: 0, toS: 2, from: 0, to: 45, easing: "linear" }];
+    }
+    const { shots, total, leftOut } = rangeElements([tracked], 0, 2);
+    const listed = areas(shots).length;
+    expect(shots).toEqual([busy(listed)]);
+    expect(chars(shots)).toBeLessThanOrEqual(MAX_LISTED_CHARS);
+    expect(chars([busy(listed + 1)])).toBeGreaterThan(MAX_LISTED_CHARS);
+    expect([total, leftOut]).toEqual([490, 490 - listed]);
   });
 
   test("an element's easing is the easing of the motion that changes it more", () => {

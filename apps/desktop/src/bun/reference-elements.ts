@@ -22,6 +22,9 @@ const MIN_FRAMES = 3;
 const PER_STRETCH = 8;
 const STRETCH_S = 5;
 const MAX_LISTED = 480;
+// Characters of shape JSON. Claude Code cuts or withholds a tool reply over 25,000 tokens; this text runs
+// about 0.6 tokens a character; the rest is left for camera moves, style, notes and the contact sheet.
+export const MAX_LISTED_CHARS = 28_000;
 
 export type Easing = "linear" | "ease-in" | "ease-out" | "ease-in-out" | "back-out" | "bounce";
 export type Box = [number, number, number, number];
@@ -81,40 +84,58 @@ function perStretch(shot: ShotElements, n: number): ShotElements {
   return { ...shot, elements: elements.filter((e) => kept.has(e)) };
 }
 
-function shapeList(picked: ShotElements[], total: number): ShapeList {
-  let shots = picked;
-  if (countElements(picked) > MAX_LISTED) {
-    const all = picked.flatMap((s) => s.elements).sort((a, b) => b.area - a.area);
-    const kept = new Set(all.slice(0, MAX_LISTED));
-    shots = picked.flatMap((s) => {
-      const elements = s.elements.filter((e) => kept.has(e));
-      return elements.length ? [{ ...s, elements }] : [];
-    });
+const compact = (shots: ShotElements[]): ShotElements[] =>
+  shots.map((s) => ({
+    ...s,
+    elements: s.elements.map(({ rotation: _rotation, motions: _motions, ...e }) => e),
+  }));
+
+const fits = (shots: ShotElements[]) =>
+  countElements(shots) <= MAX_LISTED && JSON.stringify(shots).length <= MAX_LISTED_CHARS;
+
+// The biggest shapes that fit both limits, whatever shot they are in.
+function biggestThatFit(shots: ShotElements[]): ShotElements[] {
+  const all = shots
+    .flatMap((shot) => shot.elements.map((e) => ({ shot, e })))
+    .sort((a, b) => b.e.area - a.e.area)
+    .slice(0, MAX_LISTED);
+  const kept = new Set<Element>();
+  const opened = new Set<ShotElements>();
+  // Exact JSON length: 1, plus each shot with an empty list, plus each shape and one separator.
+  let chars = 1;
+  for (const { shot, e } of all) {
+    if (!opened.has(shot)) chars += JSON.stringify({ ...shot, elements: [] }).length;
+    chars += JSON.stringify(e).length + 1;
+    if (chars > MAX_LISTED_CHARS) break;
+    opened.add(shot);
+    kept.add(e);
   }
-  return {
-    shots: shots.map((s) => ({
-      ...s,
-      elements: s.elements.map(({ rotation: _rotation, motions: _motions, ...e }) => e),
-    })),
-    total,
-    leftOut: total - countElements(shots),
-  };
+  return shots.flatMap((s) => {
+    const elements = s.elements.filter((e) => kept.has(e));
+    return elements.length ? [{ ...s, elements }] : [];
+  });
+}
+
+function shapeList(picked: ShotElements[], total: number): ShapeList {
+  const shots = fits(picked) ? picked : biggestThatFit(picked);
+  return { shots, total, leftOut: total - countElements(shots) };
 }
 
 // The biggest shapes from every part of the film; fewer per stretch when the film has too many.
 export function topElements(shots: ShotElements[]): ShapeList {
+  const all = compact(shots);
   let n = PER_STRETCH;
-  let picked = shots.map((s) => perStretch(s, n));
-  while (n > 1 && countElements(picked) > MAX_LISTED) {
+  let picked = all.map((s) => perStretch(s, n));
+  while (n > 1 && !fits(picked)) {
     n--;
-    picked = shots.map((s) => perStretch(s, n));
+    picked = all.map((s) => perStretch(s, n));
   }
   return shapeList(picked, countElements(shots));
 }
 
-// Every shape visible between startS and endS, up to the limit.
+// Every shape visible between startS and endS, up to the limits.
 export function rangeElements(shots: ShotElements[], startS: number, endS: number): ShapeList {
-  const visible = elementsInRange(shots, startS, endS);
+  const visible = compact(elementsInRange(shots, startS, endS));
   return shapeList(visible, countElements(visible));
 }
 

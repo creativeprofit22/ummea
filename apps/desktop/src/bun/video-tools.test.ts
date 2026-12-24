@@ -505,15 +505,31 @@ describe("video tools", () => {
       atS: i < 20 ? 0 : 0.6,
       fromS: i < 20 ? 0 : 0.6,
       toS: i < 20 ? 0.4 : 0.9,
-      keys: [],
+      keys: Array.from({ length: 5 }, (_, k) => ({ t: 0.123 + k / 10, box: [101, 202, 303, 404] })),
+      easing: "back-out",
     });
+    // As many camera moves as the busiest study clip.
+    const camera = Array.from({ length: 23 }, (_, shot) => ({
+      shot,
+      startS: 0.123,
+      endS: 0.456,
+      keys: Array.from({ length: 5 }, (_, k) => ({
+        t: 0.123 + k / 10,
+        scale: 1012,
+        x: -103,
+        y: 104,
+        rotation: 1.25,
+      })),
+    }));
     const elements = Array.from({ length: 620 }, (_, i) => shape(i));
     writeFileSync(
       file,
-      JSON.stringify({ ...saved, elements: [{ shot: 0, startS: 0, endS: 1, elements }] }),
+      JSON.stringify({ ...saved, camera, elements: [{ shot: 0, startS: 0, endS: 1, elements }] }),
     );
     const look = async (args: object) => {
       const { content } = await call("draft_look", { path: clip, ...args });
+      // A 39,853-character reply with its sheet reached the agent whole; 51,982 was flagged as cut.
+      expect(content.length).toBeLessThan(39_853);
       const { elements: shots, notes } = JSON.parse(content) as {
         elements: { elements: { toS: number }[] }[];
         notes: string[];
@@ -531,9 +547,10 @@ describe("video tools", () => {
     expect(early.listed.every((e) => e.toS === 0.4)).toBe(true);
     expect(early.note).toEqual([]);
     const late = await look({ range: { startS: 0.5, endS: 1 } });
-    expect(late.listed).toHaveLength(480);
+    expect(late.listed.length).toBeGreaterThan(20);
+    expect(late.listed.length).toBeLessThan(480);
     expect(late.note).toEqual([
-      "120 of 600 shapes left out; pass a shorter range {startS, endS} to list more of a stretch.",
+      `${600 - late.listed.length} of 600 shapes left out; pass a shorter range {startS, endS} to list more of a stretch.`,
     ]);
     for (const [startS, endS] of [
       [0.5, 0.2],

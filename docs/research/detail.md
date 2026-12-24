@@ -201,8 +201,10 @@ once each. Shots under 10 s list what they did before.
 
 - Clip 08 shapes visible in 31-34 s: 0 before, 7 after.
 - 11 study clips were run (04, 09 and 15 are held out): every shot under 10 s listed identical shapes.
-- At most 480 shapes are listed. Clip 12 (60 short shots) already listed 450, so a lower limit would
-  have cut short shots. Over the limit, every stretch gives up its smallest shapes first.
+- At most 28,000 characters of shapes are listed (and never more than 480 shapes). Over the limit,
+  every stretch gives up its smallest shapes first. Clip 12 (60 short shots) now lists 60 shapes, not
+  450: in a live run its 119,420-character reply reached the agent as a 2 KB preview, with no camera
+  moves or contact sheet. Clips 03, 08 and 18 list what the table shows.
 - `range: { startS, endS }` lists every shape visible in those seconds, up to the same limit. A note
   gives the number left out.
 
