@@ -1317,5 +1317,10 @@ describe("following a leader", () => {
     const later = (p: Project, frame: number) =>
       placements(leaderAttacher(all(p))(find(p, LATER)), find(p, LATER).transform, frame, 100, 100);
     expect(later(early, 45)).toEqual(later(early, 30));
+    expect(later(after, 30)).toEqual(later(led({ drift }), 30));
+    expect([45, 59].map((frame) => later(after, frame))).toEqual([
+      later(after, 30),
+      later(after, 30),
+    ]);
   });
 });

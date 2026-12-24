@@ -4,7 +4,11 @@ import type { TimelineItem, Transform } from "./timeline";
 import type { Follow } from "./timeline-items";
 
 // What a pose needs of an item. Its leader, with its own leader and so on, is attached for drawing.
-export type Leader = Keyed & { follow?: Follow | undefined; leader?: Leader | undefined };
+export type Leader = Keyed & {
+  range: { out: { value: number } };
+  follow?: Follow | undefined;
+  leader?: Leader | undefined;
+};
 
 // One step of the canvas transform: centre (pixels), then rotation, then scale.
 export type Placement = { x: number; y: number; radians: number; scaleX: number; scaleY: number };
@@ -23,8 +27,12 @@ function leaderOf(item: Leader): Leader | undefined {
   return item.follow && item.leader;
 }
 
+// Keys hold past a leader's range by themselves, but a drift would run on.
+const heldPose = (leader: Leader, frame: number): Transform =>
+  transformAt(leader, Math.min(leader.range.out.value, Math.max(leader.range.in.value, frame)));
+
 // Steps from the top leader down to the item, whose own transform is t. Leaders are sampled at the
-// item's frame, so outside their range they hold their first or last key.
+// item's frame; outside its own range each holds its first or last pose.
 export function placements(
   item: Leader,
   t: Transform,
@@ -36,7 +44,7 @@ export function placements(
   const leader = leaderOf(item);
   if (!leader) return [own];
   const pose =
-    frame === undefined ? (leader.transform ?? IDENTITY_TRANSFORM) : transformAt(leader, frame);
+    frame === undefined ? (leader.transform ?? IDENTITY_TRANSFORM) : heldPose(leader, frame);
   const chain = placements(leader, pose, frame, width, height);
   if (!item.follow?.upright) return [...chain, own];
   let { x, y } = own;
@@ -59,7 +67,7 @@ export function leaderMoves(item: Leader): boolean {
 export function leaderKey(item: Leader, frame: number): string {
   const leader = leaderOf(item);
   if (!leader) return "";
-  const t = transformAt(leader, frame);
+  const t = heldPose(leader, frame);
   return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}${leaderKey(leader, frame)}`;
 }
 

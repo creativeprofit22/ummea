@@ -119,6 +119,42 @@ describe("placements", () => {
     const f = attach([leader, item(2, {}, follow(1))], 2);
     expect([0, 20, 25, 30, 59].map((frame) => lands(f, frame)[0])).toEqual([0, 0, 50, 100, 100]);
   });
+
+  const drifts = (startFrame: number, endFrame: number) => ({
+    startFrame,
+    endFrame,
+    easing: "linear",
+    scalePermille: 1_000,
+    xPermille: 600,
+    yPermille: 0,
+    pivotXPermille: 0,
+    pivotYPermille: 0,
+  });
+
+  test("a drifting leader holds its pose once it has ended", () => {
+    const leader = item(1, {}, { drift: drifts(0, 60), range: { in: t(0), out: t(30) } });
+    // The middle leader outlives the top one, and each stops at its own end.
+    const middle = item(
+      2,
+      {},
+      { ...follow(1), drift: drifts(0, 60), range: { in: t(0), out: t(45) } },
+    );
+    const items = [leader, middle, item(3, {}, follow(1)), item(4, {}, follow(2))];
+    const [f, chained] = [attach(items, 3), attach(items, 4)];
+    expect([15, 30, 45, 59].map((frame) => lands(f, frame)[0])).toEqual([150, 300, 300, 300]);
+    expect([15, 30, 45, 59].map((frame) => lands(chained, frame)[0])).toEqual([300, 600, 750, 750]);
+    expect(leaderKey(f, 59)).toBe(leaderKey(f, 30));
+    expect(leaderKey(f, 29)).not.toBe(leaderKey(f, 30));
+    expect(leaderKey(chained, 40)).not.toBe(leaderKey(chained, 45));
+    expect(leaderKey(chained, 59)).toBe(leaderKey(chained, 45));
+  });
+
+  test("a leader already drifting at its start holds that pose before it", () => {
+    const leader = item(1, {}, { drift: drifts(-30, 30), range: { in: t(30), out: t(60) } });
+    const f = attach([leader, item(2, {}, follow(1))], 2);
+    expect([0, 15, 30, 45].map((frame) => lands(f, frame)[0])).toEqual([300, 300, 300, 450]);
+    expect(leaderKey(f, 0)).toBe(leaderKey(f, 30));
+  });
 });
 
 describe("attaching leaders", () => {
