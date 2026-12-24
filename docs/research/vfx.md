@@ -133,6 +133,4 @@ Flat shapes, cubes and lattices stay in code (`project-3d.ts`).
 
 ## Proposed follow-up phases (not built)
 
-1. Moving film grain drawn by code.
-2. Done (FX-8): trial generated ice and spray paint stills, including cutouts.
-3. Blender still and clip rendering, when a video first needs a turning object.
+1. Blender still and clip rendering, when a video first needs a turning object.
