@@ -187,6 +187,25 @@ Observed with that fix: clean project against its own reference, no element note
 Known limit: easing is not compared when the draft's shape box proportions differ at the motion's end,
 so a real easing change there is not reported.
 
+## DETAIL-5 result (2026-12-24)
+
+`draft_look` listed the 8 biggest shapes per shot, so a film with no cuts showed 8 in all. Now every
+shot of 10 s or more is split into stretches of about 5 s and the 8 biggest visible in each are listed,
+once each. Shots under 10 s list what they did before.
+
+| Clip | Shots | Longest | Tracked | Listed before | Listed after | Shape text before | After        |
+| ---- | ----- | ------- | ------- | ------------- | ------------ | ----------------- | ------------ |
+| 03   | 8     | 26.4 s  | 468     | 57            | 76           | 15,617 chars      | 20,705 chars |
+| 08   | 1     | 55.0 s  | 177     | 8             | 66           | 2,117 chars       | 17,772 chars |
+| 18   | 3     | 24.5 s  | 98      | 20            | 46           | 5,482 chars       | 12,409 chars |
+
+- Clip 08 shapes visible in 31-34 s: 0 before, 7 after.
+- 11 study clips were run (04, 09 and 15 are held out): every shot under 10 s listed identical shapes.
+- At most 480 shapes are listed. Clip 12 (60 short shots) already listed 450, so a lower limit would
+  have cut short shots. Over the limit, every stretch gives up its smallest shapes first.
+- `range: { startS, endS }` lists every shape visible in those seconds, up to the same limit. A note
+  gives the number left out.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame

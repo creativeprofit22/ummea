@@ -18,7 +18,10 @@ const ELEMENT_SIDE = 480;
 const ROTATE_SIDE = 10;
 
 const MIN_FRAMES = 3;
-const PER_SHOT = 8;
+// What the agent is shown: shapes per stretch of a shot, seconds per stretch, and shapes in total.
+const PER_STRETCH = 8;
+const STRETCH_S = 5;
+const MAX_LISTED = 480;
 
 export type Easing = "linear" | "ease-in" | "ease-out" | "ease-in-out" | "back-out" | "bounce";
 export type Box = [number, number, number, number];
@@ -56,14 +59,63 @@ export type ElementColour = { hex: string; lab: Lab; role?: string };
 // Present only when measured: typical stroke width, and fine grain on the background.
 export type SurfaceReading = { strokeWidthPermille?: number; grain?: true };
 
-// The compact shape the agent reads: the biggest `perShot` of each shot, without the tracking detail.
-export function topElements(shots: ShotElements[], perShot = PER_SHOT): ShotElements[] {
-  return shots.map((s) => ({
-    ...s,
-    elements: s.elements
-      .slice(0, perShot)
-      .map(({ rotation: _rotation, motions: _motions, ...e }) => e),
-  }));
+// What the agent reads: `shots` without the tracking detail, and how many of `total` were left out.
+export type ShapeList = { shots: ShotElements[]; total: number; leftOut: number };
+
+const visibleIn = (startS: number, endS: number) => (e: Element) =>
+  e.toS >= startS && e.fromS < endS;
+
+const countElements = (shots: ShotElements[]) => shots.reduce((n, s) => n + s.elements.length, 0);
+
+// The biggest `n` in each stretch of the shot, each once, biggest first. Under 10 s is one stretch.
+function perStretch(shot: ShotElements, n: number): ShotElements {
+  const { startS, endS, elements } = shot;
+  const count = Math.max(1, Math.floor((endS - startS) / STRETCH_S));
+  if (count === 1) return { ...shot, elements: elements.slice(0, n) };
+  const step = (endS - startS) / count;
+  const kept = new Set<Element>();
+  for (let i = 0; i < count; i++) {
+    const from = startS + i * step;
+    for (const e of elements.filter(visibleIn(from, from + step)).slice(0, n)) kept.add(e);
+  }
+  return { ...shot, elements: elements.filter((e) => kept.has(e)) };
+}
+
+function shapeList(picked: ShotElements[], total: number): ShapeList {
+  let shots = picked;
+  if (countElements(picked) > MAX_LISTED) {
+    const all = picked.flatMap((s) => s.elements).sort((a, b) => b.area - a.area);
+    const kept = new Set(all.slice(0, MAX_LISTED));
+    shots = picked.flatMap((s) => {
+      const elements = s.elements.filter((e) => kept.has(e));
+      return elements.length ? [{ ...s, elements }] : [];
+    });
+  }
+  return {
+    shots: shots.map((s) => ({
+      ...s,
+      elements: s.elements.map(({ rotation: _rotation, motions: _motions, ...e }) => e),
+    })),
+    total,
+    leftOut: total - countElements(shots),
+  };
+}
+
+// The biggest shapes from every part of the film; fewer per stretch when the film has too many.
+export function topElements(shots: ShotElements[]): ShapeList {
+  let n = PER_STRETCH;
+  let picked = shots.map((s) => perStretch(s, n));
+  while (n > 1 && countElements(picked) > MAX_LISTED) {
+    n--;
+    picked = shots.map((s) => perStretch(s, n));
+  }
+  return shapeList(picked, countElements(shots));
+}
+
+// Every shape visible between startS and endS, up to the limit.
+export function rangeElements(shots: ShotElements[], startS: number, endS: number): ShapeList {
+  const visible = elementsInRange(shots, startS, endS);
+  return shapeList(visible, countElements(visible));
 }
 
 // Elements visible between startS and endS (times stay absolute); shots left with none are dropped.
@@ -73,7 +125,7 @@ export function elementsInRange(
   endS: number,
 ): ShotElements[] {
   return shots.flatMap((s) => {
-    const elements = s.elements.filter((e) => e.toS >= startS && e.fromS < endS);
+    const elements = s.elements.filter(visibleIn(startS, endS));
     return elements.length ? [{ ...s, elements }] : [];
   });
 }

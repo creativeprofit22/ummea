@@ -38,6 +38,7 @@ import {
   createElementTracker,
   elementsInRange,
   fitEasing,
+  rangeElements,
   topElements,
   type ShotElements,
 } from "./reference-elements";
@@ -1347,12 +1348,77 @@ describe("flat-colour elements", () => {
     expect(shots[0]!.elements).toHaveLength(11);
     expect(elementsInRange(shots, 0, 1)[0]!.elements).toHaveLength(10);
     expect(elementsInRange(shots, 5, 6)).toEqual([]);
-    const top = topElements(run(slide()));
-    expect(topElements(shots)[0]!.elements).toHaveLength(8);
+    const top = topElements(run(slide())).shots;
+    expect(topElements(shots).shots[0]!.elements).toHaveLength(8);
     expect(run(slide())[0]!.elements[0]!.motions?.[0]?.channel).toBe("position");
     expect(top[0]!.elements[0]).not.toHaveProperty("motions");
     const dots = paint([100, 80, 300, 180], (x, y) => (x - 100) % 40 < 10 && (y - 80) % 40 < 10);
-    expect(topElements(run(still(dots)))[0]!.elements[0]!.count).toBe(15);
+    expect(topElements(run(still(dots))).shots[0]!.elements[0]!.count).toBe(15);
+  });
+
+  // `count` shapes, biggest first as finish() returns them; shape i is visible for `span(i)`.
+  const shotOf = (
+    shot: number,
+    startS: number,
+    endS: number,
+    count: number,
+    span: (i: number) => [number, number],
+  ): ShotElements => ({
+    shot,
+    startS,
+    endS,
+    elements: Array.from({ length: count }, (_, i) => ({
+      colour: "#e03030",
+      box: [0, 0, 100, 100],
+      centroid: [50, 50],
+      area: 1000 - i,
+      atS: span(i)[0],
+      fromS: span(i)[0],
+      toS: span(i)[1],
+      keys: [],
+    })),
+  });
+  const areas = (shots: ShotElements[]) => shots.flatMap((s) => s.elements.map((e) => e.area));
+
+  test("a long single shot lists shapes from every stretch, each once, biggest first", () => {
+    // 20 big shapes in the first 5 s, one of them held to the end, then 10 small ones in each later 5 s.
+    const long = shotOf(0, 0, 30, 70, (i) => {
+      if (i === 0) return [0, 30];
+      if (i < 20) return [0, 4];
+      const from = 5 + 5 * Math.floor((i - 20) / 10);
+      return [from + 1, from + 4];
+    });
+    const { shots, total, leftOut } = topElements([long]);
+    const listed = areas(shots);
+    for (let from = 0; from < 30; from += 5)
+      expect(elementsInRange(shots, from, from + 5)[0]!.elements).toHaveLength(8);
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(listed).toEqual([...listed].sort((a, b) => b - a));
+    expect(listed).toHaveLength(8 + 5 * 7);
+    expect([total, leftOut]).toEqual([70, 27]);
+  });
+
+  test("a shot under 10 s keeps its 8 biggest, whenever they show", () => {
+    const short = shotOf(0, 3, 12.9, 12, (i) => (i < 10 ? [3, 5] : [11, 12]));
+    expect(topElements([short])).toEqual({
+      shots: [{ ...short, elements: short.elements.slice(0, 8) }],
+      total: 12,
+      leftOut: 4,
+    });
+  });
+
+  test("the shape list never passes 480, trimming every shot evenly before dropping any", () => {
+    const film = (cuts: number) =>
+      Array.from({ length: cuts }, (_, k) => shotOf(k, k, k + 1, 8, () => [k, k + 1]));
+    expect(topElements(film(60)).leftOut).toBe(0);
+    const trimmed = topElements(film(61));
+    expect(trimmed.shots.map((s) => s.elements.length)).toEqual(Array(61).fill(7));
+    expect([trimmed.total, trimmed.leftOut]).toEqual([488, 61]);
+    const crowded = topElements(film(500));
+    expect(areas(crowded.shots)).toHaveLength(480);
+    expect(crowded.leftOut).toBe(3520);
+    const busy = rangeElements([shotOf(0, 0, 4, 500, (i) => (i < 490 ? [0, 2] : [3, 4]))], 0, 2);
+    expect([areas(busy.shots).length, busy.total, busy.leftOut]).toEqual([480, 490, 10]);
   });
 
   test("an element's easing is the easing of the motion that changes it more", () => {

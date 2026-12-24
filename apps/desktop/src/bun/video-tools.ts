@@ -43,7 +43,7 @@ import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
 import { diffStyle, lookDraft, measureElements, mergeStyle } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
 import { diffElements, diffStrips } from "./reference-diff";
-import { topElements, type Easing } from "./reference-elements";
+import { rangeElements, topElements, type Easing } from "./reference-elements";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
 import {
@@ -175,9 +175,21 @@ async function sheetImages(
 }
 
 // camera null = camera pass skipped (no vidstabdetect), not "no moves".
-function elementFields(measure: Awaited<ReturnType<typeof readReference>>) {
+function elementFields(
+  measure: Awaited<ReturnType<typeof readReference>>,
+  range: TimeWindow | undefined,
+  notes: string[],
+) {
+  const found = measure.elements ?? [];
+  const { shots, total, leftOut } = range
+    ? rangeElements(found, range.startS, range.endS)
+    : topElements(found);
+  if (leftOut)
+    notes.push(
+      `${leftOut} of ${total} shapes left out; pass a ${range ? "shorter " : ""}range {startS, endS} to list more of a stretch.`,
+    );
   return {
-    elements: topElements(measure.elements ?? []).map((s) => ({
+    elements: shots.map((s) => ({
       ...s,
       elements: s.elements.map(editorEasing),
     })),
@@ -193,6 +205,13 @@ const isAssetId = (reference: string) => uuid.safeParse(reference).success;
 
 type Draft = Awaited<ReturnType<ReturnType<typeof createDraftRenderer>>>;
 type TimeWindow = { startS: number; endS: number };
+
+function checkSeconds({ startS, endS }: TimeWindow, durationS: number) {
+  if (startS < 0 || endS > durationS || endS <= startS)
+    throw new Error(
+      `Range ${startS}-${endS} s is not valid. Pass startS before endS, both within 0-${durationS} s.`,
+    );
+}
 
 // The reference seconds the draft's frame range covers; none for a whole-draft compare.
 function rangeWindow({ range, sequence }: Draft, durationS: number): TimeWindow | undefined {
@@ -403,22 +422,29 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
-    parameters: z.object({ path: z.string().min(1), elements: z.boolean().optional() }),
+      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds, shapes only; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
+    parameters: z.object({
+      path: z.string().min(1),
+      elements: z.boolean().optional(),
+      range: z.object({ startS: z.number(), endS: z.number() }).optional(),
+    }),
     effect: "read",
     tier: "auto",
     paths: ({ path }) => [path],
-    execute: ({ path, elements }, { signal }) =>
+    execute: ({ path, elements, range }, { signal }) =>
       guarded(async () => {
+        const shapes = elements || range !== undefined;
         const [measure, sheetResult] = await Promise.all([
-          readToolReference(ctx, path, elements, signal),
+          readToolReference(ctx, path, shapes, signal),
           analyse(path, ["contactSheet"], signal),
         ]);
+        if (range) checkSeconds(range, measure.durationS);
         const { project } = load();
         const { style, notes } = lookDraft(measure);
         const changed = diffStyle(style, styleOf(project));
         const images = await sheetImages(sheetResult.contactSheet, budget, notes);
         if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
+        const fields = shapes && elementFields(measure, range, notes);
         const content = JSON.stringify({
           projectId: project.id,
           shots: measure.shotsS.length,
@@ -428,7 +454,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           draft: mergeStyle(project.style ?? {}, changed),
           fonts: BUNDLED_FONT_FAMILIES,
           notes,
-          ...(elements && elementFields(measure)),
+          ...fields,
         });
         return withImages(content, images);
       }),

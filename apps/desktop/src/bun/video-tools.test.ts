@@ -482,10 +482,72 @@ describe("video tools", () => {
     const { elements, camera, ...rest } = JSON.parse(asked.content) as {
       elements: unknown;
       camera: unknown;
+      notes: string[];
     };
     expect(Array.isArray(elements)).toBe(true);
     expect(Array.isArray(camera)).toBe(true);
+    expect(rest.notes.pop()).toMatch(/^\d+ of \d+ shapes left out; /);
     expect(JSON.stringify(rest)).toBe(plain.content);
+    journal.close();
+  }, 30_000);
+
+  test("draft_look lists shapes in a range, says what it left out and refuses a bad range", async () => {
+    const { call, journal, work } = setup({ referenceDecode: "cpu" });
+    await call("draft_look", { path: clip, elements: true });
+    // The measurement is swapped for a busy one: 20 shapes in the first half, 600 in the second.
+    const file = join(work, "cache", await sourceDigest(clip), CACHE_FILES.referenceElements);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    const shape = (i: number) => ({
+      colour: "#e03030",
+      box: [0, 0, 100, 100],
+      centroid: [50, 50],
+      area: 1000 - i,
+      atS: i < 20 ? 0 : 0.6,
+      fromS: i < 20 ? 0 : 0.6,
+      toS: i < 20 ? 0.4 : 0.9,
+      keys: [],
+    });
+    const elements = Array.from({ length: 620 }, (_, i) => shape(i));
+    writeFileSync(
+      file,
+      JSON.stringify({ ...saved, elements: [{ shot: 0, startS: 0, endS: 1, elements }] }),
+    );
+    const look = async (args: object) => {
+      const { content } = await call("draft_look", { path: clip, ...args });
+      const { elements: shots, notes } = JSON.parse(content) as {
+        elements: { elements: { toS: number }[] }[];
+        notes: string[];
+      };
+      const listed = shots.flatMap((s) => s.elements);
+      return { listed, note: notes.filter((n) => n.includes("left out")) };
+    };
+    const whole = await look({ elements: true });
+    expect(whole.listed).toHaveLength(8);
+    expect(whole.note).toEqual([
+      "612 of 620 shapes left out; pass a range {startS, endS} to list more of a stretch.",
+    ]);
+    const early = await look({ range: { startS: 0, endS: 0.5 } });
+    expect(early.listed).toHaveLength(20);
+    expect(early.listed.every((e) => e.toS === 0.4)).toBe(true);
+    expect(early.note).toEqual([]);
+    const late = await look({ range: { startS: 0.5, endS: 1 } });
+    expect(late.listed).toHaveLength(480);
+    expect(late.note).toEqual([
+      "120 of 600 shapes left out; pass a shorter range {startS, endS} to list more of a stretch.",
+    ]);
+    for (const [startS, endS] of [
+      [0.5, 0.2],
+      [0.5, 0.5],
+      [-1, 0.5],
+      [0.5, 9],
+      [8, 9],
+    ]) {
+      const bad = await call("draft_look", { path: clip, range: { startS, endS } });
+      expect(bad.isError).toBe(true);
+      expect(bad.content).toMatch(
+        /not valid\. Pass startS before endS, both within 0-1(\.\d+)? s\./,
+      );
+    }
     journal.close();
   }, 30_000);
 
