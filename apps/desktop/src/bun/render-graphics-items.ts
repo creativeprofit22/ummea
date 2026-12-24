@@ -3,6 +3,8 @@ import {
   captionLookFor,
   captionStateKey,
   countText,
+  leaderKey,
+  leaderMoves,
   transformAt,
   type CaptionLook,
   type LottieLayer,
@@ -49,6 +51,7 @@ export const withCountAt = (i: OverlayItem, frame: number): OverlayItem => {
 export const moving = (i: OverlayItem) =>
   !!i.keyframes?.length ||
   !!i.drift ||
+  leaderMoves(i) ||
   (countLayers(i).length > 0 && i.kind === "graphics" && i.transform.countPermille !== undefined) ||
   timedCaption(i) ||
   lottieLayers(i).length > 0 ||
@@ -57,7 +60,7 @@ export const moving = (i: OverlayItem) =>
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 export type LottieAt = (layer: LottieLayer, relFrame: number) => number;
 
-// Equal keys draw equal pixels: keyed transforms, counted numbers, caption word state (highlight, eases), Lottie
+// Equal keys draw equal pixels: keyed transforms, its leaders' poses, counted numbers, caption word state (highlight, eases), Lottie
 // frames and particle time (particles change every frame).
 export const itemKey = (
   i: OverlayItem,
@@ -69,6 +72,7 @@ export const itemKey = (
     i.keyframes?.length || i.drift
       ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
       : i.id;
+  key += leaderKey(i, frame);
   if (timedCaption(i))
     key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
   if (i.kind === "graphics")

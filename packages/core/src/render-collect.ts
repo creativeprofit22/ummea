@@ -1,6 +1,7 @@
 // Walks a sequence's tracks into FFmpeg inputs, video chains, overlays and audio sources.
 import type { MediaInfo } from "./media";
 import type { OverlayItem } from "./draw";
+import { leaderAttacher } from "./follow";
 import {
   itemInput,
   transitionChains,
@@ -33,11 +34,12 @@ import {
 function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
   if (isHidden(track) || !overlaps(walk, item.range.in.value, item.range.out.value)) return;
   const { out } = walk;
+  const drawn = walk.withLeader(item);
   const band = out.bands.at(-1);
   // Items on tracks with no footage drawn between them share one band (one drawn layer).
-  if (band && out.last === bandLabel(out.bands.length - 1)) band.items.push(item);
+  if (band && out.last === bandLabel(out.bands.length - 1)) band.items.push(drawn);
   else {
-    out.bands.push({ items: [item], at: out.chains.length, below: out.last });
+    out.bands.push({ items: [drawn], at: out.chains.length, below: out.last });
     out.last = bandLabel(out.bands.length - 1);
   }
   if (item.kind !== "graphics") return;
@@ -171,6 +173,7 @@ export function collectItems(
     stretched,
     drawn: new Set(),
     range,
+    withLeader: leaderAttacher(sequence.tracks.flatMap((track) => track.items)),
   };
   for (const track of sequence.tracks) {
     walk.links = trackLinks(track);

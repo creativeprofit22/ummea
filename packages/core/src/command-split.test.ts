@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sliceItem } from "./command-split";
+import { applyCommands, projectSchema } from "./index";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import type { Keyframe, TimelineItem } from "./timeline";
 import { MAX_KEYFRAMES } from "./timeline-items";
@@ -160,4 +161,71 @@ describe("sliceItem", () => {
     expect(sliceItem(item, 50, 60)).toMatchObject({ fades: { inFrames: 0, outFrames: 10 } });
     expect("fades" in sliceItem(item, 20, 40)).toBe(false);
   });
+});
+
+test("splitting a leader also cuts a follower with Lottie and particles, which start over", () => {
+  const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+  const box = { xPermille: 0, yPermille: 0, widthPermille: 100, heightPermille: 100 };
+  const layers = [
+    { kind: "lottie", box, assetId: id(5), startFrame: 3 },
+    {
+      kind: "particles",
+      seed: 1,
+      source: { type: "area", box },
+      ratePerSecond: 10,
+      lifetimeMs: 500,
+      speedPermille: 100,
+      directionDeg: 0,
+      spreadDeg: 0,
+      sizePermille: [5, 5],
+      opacityPermille: [1_000, 0],
+      colors: ["accent"],
+      shape: "dot",
+    },
+  ];
+  const range = { in: { value: 0, ...rate }, out: { value: 60, ...rate } };
+  const base = { kind: "graphics", range, transform: IDENTITY_TRANSFORM };
+  const original = projectSchema.parse({
+    id: id(99),
+    name: "P",
+    assets: [{ id: id(5), name: "fx", path: "fx.json", media: "lottie" }],
+    sequences: [
+      {
+        id: id(10),
+        name: "S",
+        rate: { numerator: 30, denominator: 1 },
+        width: 100,
+        height: 100,
+        audioSampleRate: 48_000,
+        tracks: [
+          {
+            id: id(20),
+            kind: "graphics",
+            items: [
+              { ...base, id: id(30), layers: [] },
+              { ...base, id: id(31), layers, follow: { itemId: id(30) } },
+            ],
+          },
+        ],
+      },
+    ],
+    activeSequenceId: id(10),
+  });
+  const { project, inverse } = applyCommands(original, [
+    { type: "splitItem", sequenceId: id(10), itemId: id(30), frame: 20, newItemId: id(40) },
+  ]);
+  const follower = original.sequences[0]!.tracks[0]!.items[1]!;
+  const pieces = project.sequences[0]!.tracks[0]!.items.filter(
+    (i) => i.kind === "graphics" && i.follow,
+  );
+  expect(pieces).toEqual([
+    { ...follower, range: { ...range, out: { value: 20, ...rate } } } as TimelineItem,
+    {
+      ...follower,
+      id: pieces[1]!.id,
+      range: { ...range, in: { value: 20, ...rate } },
+      follow: { itemId: id(40) },
+    } as TimelineItem,
+  ]);
+  expect(applyCommands(project, inverse).project).toEqual(original);
 });

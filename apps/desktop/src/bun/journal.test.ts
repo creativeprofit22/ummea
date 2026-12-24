@@ -430,6 +430,38 @@ describe("journal with split and ripple delete", () => {
     expect(j.redo(PROJECT, 2)).toEqual({ project: applied.project, revision: 3 });
     expect(j.history(PROJECT)).toHaveLength(1);
   });
+
+  test("splitting a leader with its followers is one undo step", () => {
+    const j = journal();
+    const rate = { rateNumerator: 30, rateDenominator: 1 };
+    const graphic = (n: number, follow?: { itemId: string }) => ({
+      id: id(n),
+      kind: "graphics" as const,
+      range: { in: { value: 0, ...rate }, out: { value: 60, ...rate } },
+      transform,
+      layers: [],
+      ...(follow && { follow }),
+    });
+    const start = project();
+    start.sequences[0]!.tracks = [
+      {
+        id: TRACK,
+        kind: "graphics",
+        items: [graphic(60), graphic(61, { itemId: id(60) }), graphic(62, { itemId: id(61) })],
+      },
+    ];
+    const original = j.createProject(start).project;
+    const applied = j.apply(PROJECT, {
+      baseRevision: 0,
+      commands: [{ type: "splitItem", sequenceId: SEQ, itemId: id(60), frame: 30 }],
+      actor: "user",
+      label: "Split",
+    });
+    expect(applied.project.sequences[0]!.tracks[0]!.items).toHaveLength(6);
+    expect(j.history(PROJECT)).toHaveLength(1);
+    expect(j.undo(PROJECT, 1)).toEqual({ project: original, revision: 2 });
+    expect(j.redo(PROJECT, 2)).toEqual({ project: applied.project, revision: 3 });
+  });
 });
 
 // A frozen save from an earlier build: a core schema change that breaks it needs a migration.

@@ -860,3 +860,86 @@ test("a shadowed shape off frame still casts into it", async () => {
   expect(at(29)).toEqual([0, 0, 0, 255]);
   expect(at(80)).toEqual([0, 0, 0, 0]);
 });
+
+describe("followers", () => {
+  type Graphics = Extract<OverlayItem, { kind: "graphics" }>;
+  const range = { in: t(0), out: t(12) };
+  const still = {
+    positionXPermille: 0,
+    positionYPermille: 0,
+    scaleXPermille: 1000,
+    scaleYPermille: 1000,
+    rotationMilliDegrees: 0,
+    opacityPermille: 1000,
+  };
+  const card = (n: number, extra: Partial<Graphics> = {}, layer: object = {}): Graphics => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    kind: "graphics",
+    range,
+    transform: still,
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 400, yPermille: 400, widthPermille: 200, heightPermille: 200 },
+        color: "#ff5a36",
+        ...layer,
+      },
+    ],
+    ...extra,
+  });
+  const leader = card(1, {
+    keyframes: [
+      { property: "positionXPermille", frame: 0, value: -400, easing: "linear" },
+      { property: "positionXPermille", frame: 8, value: 400 },
+      { property: "rotationMilliDegrees", frame: 0, value: 0, easing: "linear" },
+      { property: "rotationMilliDegrees", frame: 8, value: 90_000 },
+    ],
+  });
+  const behind = (extra: Partial<Graphics> = {}): Partial<Graphics> => ({
+    follow: { itemId: leader.id },
+    leader,
+    ...extra,
+  });
+
+  test("a follower without keyframes moves with its keyed leader in every frame", async () => {
+    // The leader itself isn't drawn, so only the follower can change the picture.
+    const source = graphicsFrames({
+      items: [card(2, behind())],
+      endFrame: 12,
+      width: 64,
+      height: 36,
+      blur: NO_MOTION_BLUR,
+      style: DEFAULT_STYLE_PRESET,
+    });
+    const frames: Buffer[] = [];
+    for await (const px of source.frames) frames.push(Buffer.from(px));
+    expect(new Set(frames.map((f) => f.toString("base64"))).size).toBe(9);
+    expect(source.draws()).toBe(9); // moving until frame 8, then one still picture
+    const alone = await framesOf([leader], 12, 64, 36, NO_MOTION_BLUR, false);
+    frames.forEach((f, n) => expect(Buffer.compare(f, alone.frames[n]!)).toBe(0));
+  });
+
+  test("a chain with blur, a sharp link and a shadow: fast frames equal reference frames", async () => {
+    const middle = card(3, behind({ transform: { ...still, positionYPermille: 150 } }));
+    const shadow = {
+      color: "#000000aa",
+      blurPermille: 20,
+      offsetXPermille: 0,
+      offsetYPermille: 20,
+    };
+    const items = [
+      card(4, {}, { color: "#36c5ff" }),
+      card(2, behind({ motionBlur: false })),
+      middle,
+      card(5, { follow: { itemId: middle.id }, leader: middle }, { shadow }),
+      card(6, { follow: { itemId: middle.id, upright: true }, leader: middle }),
+    ];
+    for (const [, blur] of BLURS) {
+      const reference = await framesOf(items, 12, 64, 36, blur, true);
+      for (const always of [true, false]) {
+        const fast = await framesOf(items, 12, 64, 36, blur, false, always);
+        fast.frames.forEach((f, n) => expect(Buffer.compare(f, reference.frames[n]!)).toBe(0));
+      }
+    }
+  });
+});

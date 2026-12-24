@@ -2027,3 +2027,29 @@ describe("shape layer shadows", () => {
     expect(calls).toBe(0);
   });
 });
+
+test("an item that follows nothing is placed with one set of canvas calls", () => {
+  const ctx = createCanvas(200, 100).getContext("2d");
+  const calls: unknown[][] = [];
+  for (const name of ["translate", "rotate", "scale"] as const) {
+    const real = ctx[name].bind(ctx) as (...args: number[]) => void;
+    ctx[name] = (...args: number[]) => {
+      calls.push([name, ...args]);
+      real(...args);
+    };
+  }
+  const transform = { ...item.transform, positionXPermille: 100, scaleYPermille: 500 };
+  const placed = (rotationMilliDegrees: number) => {
+    calls.length = 0;
+    const turned = { ...item, transform: { ...transform, rotationMilliDegrees } };
+    drawGraphicsFrame(ctx, [turned], 200, 100, "Inter", 0);
+    return [...calls];
+  };
+  const [centre, scale, back] = [
+    ["translate", 120, 50],
+    ["scale", 1, 0.5],
+    ["translate", -100, -50],
+  ];
+  expect(placed(0)).toEqual([centre, scale, back]);
+  expect(placed(180_000)).toEqual([centre, ["rotate", Math.PI], scale, back]);
+});

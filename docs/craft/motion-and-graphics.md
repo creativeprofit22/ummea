@@ -9,6 +9,15 @@ Defaults, not rules. The user's choice wins.
 - **Default** push-in of 5% scale over a shot (range 0–15%). This number is ummea's own starting point, not from a source.
 - **Override when** the shot is a flight through a space, a crash zoom, or deliberately static.
 
+## Things that move together
+
+- **Default** set `follow: { itemId }` on a graphics item that should ride another (a dot on a card, a ribbon on a medal), instead of keying both. Its own position and keys become its offset inside the leader.
+- `upright: true` takes only the leader's point: heads and labels stay level and at their own size on something that turns or scales.
+- To move a whole group, follow one graphics item with no `layers`: an invisible controller.
+- Fades don't pass on. Splitting a leader also splits the followers across the cut.
+- Before deleting a leader, clear `follow` on its followers in the same edit (`setProperty` with no value).
+- **Override when** the parts should drift apart or land at different times: key them separately.
+
 ## Easing and frame rate
 
 - **Default** smooth, deliberate easing (`easeInOut`), with motion blur on fast moves and layers moving at different depths.

@@ -307,6 +307,11 @@ a test for this rule in `packages/core/src/command-split.test.ts`: splitting the
 follower with both layer kinds, the right half follows the new leader id with its layers unchanged (so
 they restart), and one undo restores everything.
 
+**Limits found while building GFX-15.** A split can shift the end of a three-item chain: if the
+middle item is off screen at the cut but the last one crosses it, the last can jump on one side, as
+the middle one can point at only one piece. Fixing it needs hidden helper items, so it stays. A
+leading video's held zoom rounds to even pixels in FFmpeg, so a follower can sit up to about 1 px off.
+
 ### Checked against clips
 
 Sampled frames, on paper; every control passes, so none is dropped. Clip 18 counts for movement only.

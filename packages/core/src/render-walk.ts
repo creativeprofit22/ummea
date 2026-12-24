@@ -1,6 +1,7 @@
 // Shared state and lookups for walking a sequence's tracks into a render plan (render-plan.ts).
 import { inputPath, type MediaInfo } from "./media";
 import type { OverlayItem } from "./draw";
+import type { leaderAttacher } from "./follow";
 import type { AudioSource } from "./render-audio";
 import type { StretchParams } from "./stretch";
 import type { VideoContext } from "./render-video";
@@ -97,6 +98,7 @@ export type Walk = {
   // Items already drawn as part of a transition chain.
   drawn: Set<string>;
   range: FrameRange | null;
+  withLeader: ReturnType<typeof leaderAttacher>;
 };
 
 // Whether frames [a, b) show inside the rendered range.

@@ -216,3 +216,52 @@ describe("frame range", () => {
     );
   });
 });
+
+describe("leaders", () => {
+  const follower = (itemId: string, a = 0, b = 30): Graphics => ({
+    ...graphic(41, a, b),
+    follow: { itemId },
+  });
+  const drawnFollower = (tracks: Track[], frames: FrameRange | null = null) => {
+    const found = collect(tracks, frames)
+      .bands.flatMap((b) => b.items)
+      .find((i) => i.id === id(41));
+    if (found?.kind !== "graphics") throw new Error("the follower was not drawn");
+    return found;
+  };
+  const keyframes = [{ property: "positionXPermille" as const, frame: 0, value: 300 }];
+
+  test("a hidden leader still leads, without being drawn", () => {
+    const hidden = {
+      ...graphicsTrack(20, [{ ...graphic(40), keyframes }]),
+      hidden: true,
+    } as Track;
+    const tracks = [hidden, graphicsTrack(21, [follower(id(40))])];
+    expect(drawnFollower(tracks).leader).toMatchObject({ keyframes });
+    expect(bandIds(collect(tracks))).toEqual([[id(41)]]);
+  });
+
+  test("a leader in another band, or outside the rendered range, still leads", () => {
+    const tracks = [
+      graphicsTrack(20, [{ ...graphic(40, 0, 30), keyframes }]),
+      videoTrack(22, [clip(30, 0, 90)]),
+      graphicsTrack(21, [follower(id(40), 0, 90)]),
+    ];
+    expect(drawnFollower(tracks).leader).toMatchObject({ keyframes });
+    const late = { inFrame: 60, outFrame: 90 };
+    expect(drawnFollower(tracks, late).leader).toMatchObject({ keyframes, range: range(0, 30) });
+    expect(bandIds(collect(tracks, late))).toEqual([[id(41)]]);
+  });
+
+  test("a video leads, and so does a leader's own leader", () => {
+    const middle: Graphics = { ...graphic(40), follow: { itemId: id(30), upright: true } };
+    const tracks = [
+      videoTrack(22, [{ ...clip(30, 0, 30), keyframes } as TimelineItem]),
+      graphicsTrack(21, [middle, follower(id(40))]),
+    ];
+    expect(drawnFollower(tracks).leader).toMatchObject({
+      follow: { itemId: id(30), upright: true },
+      leader: { keyframes },
+    });
+  });
+});

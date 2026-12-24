@@ -230,4 +230,37 @@ export function splitItem(
     reshape(step, sequenceId, item, left);
     step({ type: "addItem", sequenceId, trackId: track.id, index: index + 1, item: right });
   });
+  followSplit(draft, step, sequenceId, itemId, right.id, frame);
+}
+
+// After an item is cut at frame into itself and rightId: followers from the cut on follow the right
+// piece, and those across it are cut too, so each part keeps its picture.
+export function followSplit(
+  draft: Project,
+  step: Step,
+  sequenceId: string,
+  leaderId: string,
+  rightId: string,
+  frame: number,
+): void {
+  const followers = findSequence(draft, sequenceId).tracks.flatMap((track) =>
+    track.items.flatMap(({ id, range, ...item }) =>
+      item.kind === "graphics" && item.follow?.itemId === leaderId && range.out.value > frame
+        ? [{ id, crosses: range.in.value < frame, follow: { ...item.follow, itemId: rightId } }]
+        : [],
+    ),
+  );
+  for (const { id, crosses, follow } of followers) {
+    // Seeded by rightId, which newItemId can change, so a second split at this frame can't clash.
+    const newItemId = derivedItemId(`follow:${id}:${rightId}`);
+    if (crosses)
+      splitItem(draft, step, { type: "splitItem", sequenceId, itemId: id, frame, newItemId });
+    step({
+      type: "setProperty",
+      target: "item",
+      id: crosses ? newItemId : id,
+      key: "follow",
+      value: follow,
+    });
+  }
 }

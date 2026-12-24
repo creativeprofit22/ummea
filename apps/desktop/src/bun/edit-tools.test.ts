@@ -233,6 +233,25 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("edit_timeline sets and clears follow, and says how to fix a bad one", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const set = (value?: unknown) =>
+      call("editTimeline", {
+        commands: [{ type: "setProperty", target: "item", id: id(31), key: "follow", value }],
+      });
+    const follow = { itemId: id(30), upright: true };
+    await set(follow);
+    expect(item(id(31)).follow).toEqual(follow);
+    const lost = await set({ itemId: id(77) });
+    expect(lost).toMatchObject({ isError: true });
+    expect(lost.content).toContain("Clear its follow or follow another item");
+    expect(item(id(31)).follow).toEqual(follow);
+    await set();
+    expect(Object.hasOwn(item(id(31)), "follow")).toBe(false);
+    journal.close();
+  });
+
   test("edit_timeline reports addAsset paths for the folder check", () => {
     const { tools, journal } = setup();
     const addAsset = {

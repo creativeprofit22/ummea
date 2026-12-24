@@ -110,6 +110,7 @@ export {
 } from "./style-preset";
 export type { GrainPlate } from "./grain";
 export { grainPlate, grainPlateSize } from "./grain";
+export { leaderKey, leaderMoves } from "./follow";
 export { sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP, easingSpec } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";

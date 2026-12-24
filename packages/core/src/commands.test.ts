@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { CommandError } from "./commands";
+import { leaderAttacher, placements } from "./follow";
 import { applyCommands, projectSchema, type Command, type Project } from "./index";
+import { transformAt } from "./keyframes";
+import type { TimelineItem } from "./timeline";
 
 const applyCommand = (p: Project, c: Command) => applyCommands(p, [c]);
 
@@ -1070,5 +1073,249 @@ describe("item tint", () => {
     expect(() => applyCommand(project(), tint(SONG, "#ff0000"))).toThrow(CommandError);
     for (const bad of ["red", "#fff", "#ff00000"])
       expect(() => applyCommand(project(), tint(CLIP, bad))).toThrow(CommandError);
+  });
+});
+
+describe("following a leader", () => {
+  const LEAD = id(50);
+  const DOT = id(51);
+  const LATER = id(52);
+  const EARLY = id(53);
+  const RING = id(54);
+  const G1 = id(23);
+  const G2 = id(24);
+  type Graphics = Extract<TimelineItem, { kind: "graphics" }>;
+  const graphic = (itemId: string, a: number, b: number, extra: Partial<Graphics> = {}) => ({
+    id: itemId,
+    kind: "graphics" as const,
+    range: range(a, b),
+    transform: { ...transform, positionXPermille: 100 },
+    layers: [],
+    ...extra,
+  });
+  const turn: Graphics["keyframes"] = [
+    { property: "positionYPermille", frame: 0, value: 0, easing: "linear" },
+    { property: "positionYPermille", frame: 60, value: 600 },
+    { property: "rotationMilliDegrees", frame: 0, value: 0, easing: "easeOut" },
+    { property: "rotationMilliDegrees", frame: 60, value: 90_000 },
+  ];
+  const drift = {
+    startFrame: 5,
+    endFrame: 55,
+    easing: "easeInOut",
+    scalePermille: 1_500,
+    xPermille: 200,
+    yPermille: 0,
+    pivotXPermille: 0,
+    pivotYPermille: 0,
+  };
+  // Lead 0-60 on one track; on another a dot across the cut, one after it and one before it follow
+  // the lead, and a ring follows the dot.
+  const led = (lead: Partial<Graphics> = { keyframes: turn }): Project => {
+    const p = project();
+    const following = (itemId: string) => ({ follow: { itemId } });
+    p.sequences[0]!.tracks.push(
+      { id: G1, kind: "graphics", items: [graphic(LEAD, 0, 60, lead)] },
+      {
+        id: G2,
+        kind: "graphics",
+        items: [
+          graphic(DOT, 10, 50, { ...following(LEAD), keyframes: turn.slice(0, 2) as never }),
+          graphic(LATER, 40, 60, following(LEAD)),
+          graphic(EARLY, 0, 20, { follow: { itemId: LEAD, upright: true } }),
+          graphic(RING, 20, 60, following(DOT)),
+        ],
+      },
+    );
+    // A key must sit inside its item.
+    const dot = p.sequences[0]!.tracks[4]!.items[0]!;
+    if (dot.kind === "graphics") dot.keyframes![1]!.frame = 40;
+    return projectSchema.parse(p);
+  };
+  const all = (p: Project) => p.sequences[0]!.tracks.flatMap((track) => track.items);
+  const graphics = (p: Project) => all(p).filter((i): i is Graphics => i.kind === "graphics");
+  const find = (p: Project, itemId: string) => graphics(p).find((i) => i.id === itemId)!;
+  const leaderOf = (p: Project, itemId: string) => find(p, itemId).follow?.itemId;
+  const piece = (p: Project, trackId: string, a: number, b: number) =>
+    p.sequences[0]!.tracks.find((x) => x.id === trackId)!.items.filter(
+      (i) => i.range.in.value === a && i.range.out.value === b,
+    ) as Graphics[];
+  const undoes = (original: Project, commands: Command[]) => {
+    const applied = applyCommands(original, commands);
+    expect(applyCommands(applied.project, applied.inverse).project).toEqual(original);
+    return applied.project;
+  };
+  // The canvas matrix of every graphics item showing at a frame, sorted: two equal pictures match.
+  const picture = (p: Project, frame: number) => {
+    const attach = leaderAttacher(all(p));
+    return graphics(p)
+      .filter((i) => i.range.in.value <= frame && frame < i.range.out.value)
+      .map((i) => {
+        let m = [1, 0, 0, 1, 0, 0] as number[];
+        for (const s of placements(attach(i), transformAt(i, frame), frame, 1_000, 1_000)) {
+          const [c, n] = [Math.cos(s.radians), Math.sin(s.radians)];
+          const [a, b, cc, d] = [c * s.scaleX, n * s.scaleX, -n * s.scaleY, c * s.scaleY];
+          const [e, f] = [s.x - 500 * a - 500 * cc, s.y - 500 * b - 500 * d];
+          const at = (x: number, y: number, o: number) => m[o]! * x + m[o + 2]! * y;
+          m = [
+            at(a, b, 0),
+            at(a, b, 1),
+            at(cc, d, 0),
+            at(cc, d, 1),
+            at(e, f, 0) + m[4]!,
+            at(e, f, 1) + m[5]!,
+          ];
+        }
+        return m;
+      })
+      .sort((x, y) => x[4]! - y[4]! || x[5]! - y[5]!);
+  };
+  // The centre and a corner of each picture stay within the half-permille keys are rounded to.
+  const samePicture = (before: Project, after: Project, frames: number, tolerance: number) => {
+    for (let frame = 0; frame < frames; frame++) {
+      const [a, b] = [picture(before, frame), picture(after, frame)];
+      expect(b).toHaveLength(a.length);
+      a.forEach((m, i) => {
+        for (const [x, y] of [
+          [500, 500],
+          [0, 0],
+        ] as const)
+          for (const o of [0, 1]) {
+            const land = (n: number[]) => n[o]! * x + n[o + 2]! * y + n[o + 4]!;
+            expect(Math.abs(land(m) - land(b[i]!))).toBeLessThanOrEqual(tolerance);
+          }
+      });
+    }
+  };
+  const split = (itemId: string, frame: number, newItemId?: string): Command => ({
+    type: "splitItem",
+    sequenceId: SEQ,
+    itemId,
+    frame,
+    ...(newItemId && { newItemId }),
+  });
+  const remove = (itemId: string): Command => ({ type: "removeItem", sequenceId: SEQ, itemId });
+
+  test("splitting a leader cuts followers across it and hands later ones to the right piece", () => {
+    const after = undoes(led(), [split(LEAD, 30, id(60))]);
+    const [dotRight] = piece(after, G2, 30, 50);
+    const [ringRight] = piece(after, G2, 30, 60);
+    expect(find(after, DOT).range).toEqual(range(10, 30));
+    expect(find(after, RING).range).toEqual(range(20, 30));
+    expect([DOT, EARLY, LATER, RING].map((i) => leaderOf(after, i))).toEqual([
+      LEAD,
+      LEAD,
+      id(60),
+      DOT,
+    ]);
+    expect(dotRight!.follow).toEqual({ itemId: id(60) });
+    expect(ringRight!.follow).toEqual({ itemId: dotRight!.id });
+    expect(find(after, EARLY).follow!.upright).toBe(true);
+  });
+
+  test("the right half of an upright follower stays upright", () => {
+    const original = led();
+    find(original, DOT).follow!.upright = true;
+    const after = undoes(original, [split(LEAD, 30, id(60))]);
+    expect(piece(after, G2, 30, 50)[0]!.follow).toEqual({ itemId: id(60), upright: true });
+  });
+
+  test("every frame looks the same after a split, for keyed and drifting leaders", () => {
+    // From 20 to 49 every link of the chain crosses the cut; see "Limits" in graphics.md.
+    for (const cut of [21, 30, 37, 49]) {
+      const keyedLead = led();
+      samePicture(keyedLead, undoes(keyedLead, [split(LEAD, cut)]), 60, 3);
+      const drifting = led({ drift });
+      samePicture(drifting, undoes(drifting, [split(LEAD, cut)]), 60, 2);
+    }
+  });
+
+  test("a second split at the same frame gets new follower ids", () => {
+    const once = applyCommand(led(), split(LEAD, 30, id(60))).project;
+    const grown = applyCommands(once, [
+      { type: "trimItem", sequenceId: SEQ, itemId: LEAD, range: range(0, 60) },
+      { type: "trimItem", sequenceId: SEQ, itemId: DOT, range: range(10, 50) },
+    ]).project;
+    undoes(grown, [split(LEAD, 30, id(61))]);
+  });
+
+  test("a video can lead, and its split carries its followers", () => {
+    const original = led();
+    find(original, DOT).follow = { itemId: CLIP };
+    const after = undoes(original, [split(CLIP, 30, id(60))]);
+    expect(piece(after, G2, 30, 50)[0]!.follow).toEqual({ itemId: id(60) });
+  });
+
+  test("ripple with followers on the cut tracks closes the gap for both", () => {
+    const original = led();
+    const after = undoes(original, [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [G1, G2], startFrame: 25, endFrame: 35 },
+    ]);
+    const [leadRight] = piece(after, G1, 25, 50);
+    expect(piece(after, G2, 25, 40)[0]!.follow).toEqual({ itemId: leadRight!.id });
+    expect(leaderOf(after, LATER)).toBe(leadRight!.id);
+    for (const [was, now] of [
+      [24, 24],
+      [35, 25],
+      [59, 49],
+    ] as const) {
+      const [a, b] = [picture(original, was), picture(after, now)];
+      expect(b).toHaveLength(a.length);
+      a.forEach((m, i) => m.forEach((v, k) => expect(Math.abs(v - b[i]![k]!)).toBeLessThan(3)));
+    }
+  });
+
+  test("ripple with followers on other tracks cuts them where the leader was cut", () => {
+    const after = undoes(led(), [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [G1], startFrame: 25, endFrame: 35 },
+    ]);
+    const [leadRight] = piece(after, G1, 25, 50);
+    const [dotRight] = piece(after, G2, 25, 50);
+    const [ringRight] = piece(after, G2, 25, 60);
+    expect(dotRight!.follow).toEqual({ itemId: leadRight!.id });
+    expect(ringRight!.follow).toEqual({ itemId: dotRight!.id });
+    expect([DOT, EARLY, LATER].map((i) => leaderOf(after, i))).toEqual([LEAD, LEAD, leadRight!.id]);
+  });
+
+  test("a leader can't go while an item follows it, by item, track or ripple", () => {
+    const original = led();
+    const removals: Command[] = [
+      remove(LEAD),
+      { type: "removeTrack", sequenceId: SEQ, trackId: G1 },
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [G1], startFrame: 0, endFrame: 60 },
+    ];
+    for (const command of removals)
+      expect(() => applyCommand(original, command)).toThrow(
+        `follows ${LEAD}, which is not in this sequence. Clear its follow`,
+      );
+  });
+
+  test("a leader goes when the same step clears follow or removes its followers, and undo restores all", () => {
+    const clear = (itemId: string): Command => ({
+      type: "setProperty",
+      target: "item",
+      id: itemId,
+      key: "follow",
+    });
+    const cleared = undoes(led(), [remove(LEAD), ...[DOT, LATER, EARLY].map(clear)]);
+    expect(Object.hasOwn(find(cleared, DOT), "follow")).toBe(false);
+    undoes(led(), [remove(LEAD), ...[RING, DOT, LATER, EARLY].map(remove)]);
+    undoes(led(), [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [G1, G2], startFrame: 0, endFrame: 60 },
+    ]);
+  });
+
+  test("trimming a leader leaves its followers, which hold its last pose", () => {
+    const after = undoes(led({ drift }), [
+      { type: "trimItem", sequenceId: SEQ, itemId: LEAD, range: range(0, 30) },
+    ]);
+    expect(leaderOf(after, LATER)).toBe(LEAD);
+    expect(find(after, LATER).range).toEqual(range(40, 60));
+    const early = undoes(led({ keyframes: turn!.map((k) => ({ ...k, frame: k.frame / 2 })) }), [
+      { type: "trimItem", sequenceId: SEQ, itemId: LEAD, range: range(0, 30) },
+    ]);
+    const later = (p: Project, frame: number) =>
+      placements(leaderAttacher(all(p))(find(p, LATER)), find(p, LATER).transform, frame, 100, 100);
+    expect(later(early, 45)).toEqual(later(early, 30));
   });
 });

@@ -1,6 +1,6 @@
 import type { Command } from "./command-schema";
 import { findItem, findSequence, findTrack, transitionsOf } from "./command-lookup";
-import { moveOutgoing, reshape, sliceItem, type Step } from "./command-split";
+import { followSplit, moveOutgoing, reshape, sliceItem, type Step } from "./command-split";
 import { derivedItemId } from "./derived-id";
 import type { Project, Sequence, TimelineItem, Track } from "./timeline";
 
@@ -24,6 +24,8 @@ type Ripple = {
   track: Track;
   start: number;
   end: number;
+  // The items cut in two so far, with their right pieces.
+  pieces: { itemId: string; rightId: string }[];
 };
 
 // A span's out point survives, so its outgoing transition moves to the right piece instead.
@@ -63,6 +65,7 @@ function splitAround(r: Ripple, item: TimelineItem): void {
   const index = findItem(r.sequence, item.id).index + 1;
   r.step({ type: "addItem", sequenceId: r.sequenceId, trackId: r.track.id, index, item: right });
   moveOutgoing(r.step, r.sequenceId, r.track, item.id, right.id);
+  r.pieces.push({ itemId: item.id, rightId: right.id });
 }
 
 function trimHead(r: Ripple, item: TimelineItem): void {
@@ -110,5 +113,10 @@ export function rippleDelete(
   const { sequenceId, startFrame: start, endFrame: end } = command;
   const sequence = findSequence(draft, sequenceId);
   const tracks = command.trackIds.map((id) => findTrack(sequence, id));
-  for (const track of tracks) rippleTrack({ step, sequence, sequenceId, track, start, end });
+  const pieces: Ripple["pieces"] = [];
+  for (const track of tracks)
+    rippleTrack({ step, sequence, sequenceId, track, start, end, pieces });
+  // Once every track is cut, so followers are where they end up, on these tracks or others.
+  for (const { itemId, rightId } of pieces)
+    followSplit(draft, step, sequenceId, itemId, rightId, start);
 }

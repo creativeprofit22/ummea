@@ -242,9 +242,50 @@ export function checkSequence(
     });
     checkTransitions(track, trackPath, ctx);
   });
+  checkFollow(sequence, sequencePath, issue);
 }
 
-export function findCycle(sequences: readonly Sequence[], edges: ReadonlySet<string>): number {
+const LEADER_KINDS: readonly TimelineItem["kind"][] = ["video", "image", "graphics"];
+
+function checkFollow(sequence: Sequence, sequencePath: Path, issue: Report): void {
+  const all = sequence.tracks.flatMap((track, j) =>
+    track.items.map((item, k) => ({
+      item,
+      id: item.id,
+      path: [...sequencePath, "tracks", j, "items", k, "follow"],
+    })),
+  );
+  const kinds = new Map(all.map(({ item }) => [item.id, item.kind]));
+  const edges = new Set<string>();
+  for (const { item, path } of all) {
+    if (item.kind !== "graphics" || !item.follow) continue;
+    const leaderId = item.follow.itemId;
+    const kind = kinds.get(leaderId);
+    edges.add(`${item.id}>${leaderId}`);
+    if (kind === undefined) {
+      issue(
+        `Item ${item.id} follows ${leaderId}, which is not in this sequence. Clear its follow or follow another item`,
+        [...path, "itemId"],
+      );
+    } else if (!LEADER_KINDS.includes(kind)) {
+      issue(
+        `Item ${item.id} can't follow ${leaderId} (${kind}). Follow a video, image or graphics item`,
+        [...path, "itemId"],
+      );
+    }
+  }
+  if (edges.size === 0) return;
+  const looped = all[findCycle(all, edges)];
+  if (looped) {
+    issue(
+      `Item ${looped.id} follows in a circle. Clear follow on one item in the circle`,
+      looped.path,
+    );
+  }
+}
+
+// The first node that leads into a cycle of `from>to` edges, or -1.
+export function findCycle(nodes: readonly { id: string }[], edges: ReadonlySet<string>): number {
   const children = new Map<string, string[]>();
   for (const edge of edges) {
     const [from, to] = edge.split(">") as [string, string];
@@ -260,5 +301,5 @@ export function findCycle(sequences: readonly Sequence[], edges: ReadonlySet<str
     state.set(id, "done");
     return cyclic;
   };
-  return sequences.findIndex((sequence) => visit(sequence.id));
+  return nodes.findIndex((node) => visit(node.id));
 }

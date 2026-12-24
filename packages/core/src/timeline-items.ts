@@ -564,6 +564,15 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
     }),
 ]);
 
+// Draws the item as one more layer inside another item (follow.ts).
+const followSchema = z
+  .object({
+    itemId: z.uuid().describe("video, image or graphics item to move with"),
+    upright: z.boolean().optional().describe("take its point, not its size or angle"),
+  })
+  .strict();
+export type Follow = z.infer<typeof followSchema>;
+
 const graphicsItemSchema = z
   .object({
     ...itemBase,
@@ -583,6 +592,7 @@ const graphicsItemSchema = z
     drawStaggerPermille: int.min(0).max(1_000).optional(),
     // Eye distance for 3D-turned shapes, permille of frame height; absent = 2000.
     perspectivePermille: int.min(200).max(100_000).optional(),
+    follow: followSchema.optional(),
   })
   .strict();
 

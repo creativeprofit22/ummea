@@ -14,6 +14,7 @@ import {
 } from "./draw-shape";
 import { drawText, needsSave } from "./draw-text";
 import { particlesAt, type Particle, type ParticlesLayer } from "./particles";
+import { placements, type Leader, type Placement } from "./follow";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { rotation3d, type View } from "./project-3d";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
@@ -88,21 +89,18 @@ export interface Canvas2D {
   ): { addColorStop(offset: number, colour: string): void };
 }
 
-export type OverlayItem = GraphicsItem | CaptionItem;
+// leader is attached when a render collects its items; it is never saved.
+export type OverlayItem = (GraphicsItem & { leader?: Leader }) | CaptionItem;
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 type TypeStyle = ReadonlyStylePreset["type"];
 type LayoutStyle = ReadonlyStylePreset["layout"];
 
-function applyTransform(ctx: Canvas2D, t: Transform, width: number, height: number): void {
-  ctx.translate(
-    width / 2 + (width * t.positionXPermille) / 1000,
-    height / 2 + (height * t.positionYPermille) / 1000,
-  );
-  if (t.rotationMilliDegrees !== 0) ctx.rotate((t.rotationMilliDegrees / 1000 / 180) * Math.PI);
-  ctx.scale(t.scaleXPermille / 1000, t.scaleYPermille / 1000);
+function applyPlacement(ctx: Canvas2D, p: Placement, width: number, height: number): void {
+  ctx.translate(p.x, p.y);
+  if (p.radians !== 0) ctx.rotate(p.radians);
+  ctx.scale(p.scaleX, p.scaleY);
   ctx.translate(-width / 2, -height / 2);
-  ctx.globalAlpha = t.opacityPermille / 1000;
 }
 
 export type LottieLayer = Extract<GraphicsLayer, { kind: "lottie" }>;
@@ -620,7 +618,9 @@ export function drawGraphicsItems(
     ctx.save();
     const base = item.kind === "caption" ? IDENTITY_TRANSFORM : item.transform;
     const t = frame === undefined ? base : transformAt(item, frame);
-    applyTransform(ctx, t, width, height);
+    for (const p of placements(item, t, frame, width, height))
+      applyPlacement(ctx, p, width, height);
+    ctx.globalAlpha = t.opacityPermille / 1000;
     if (item.kind === "caption")
       drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
     else if (clipToMask(ctx, item, t, width, height)) {

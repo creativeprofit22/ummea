@@ -1,0 +1,155 @@
+import { describe, expect, test } from "bun:test";
+import { leaderAttacher, leaderKey, leaderMoves, placements, type Leader } from "./follow";
+import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
+import type { GraphicsItem, Keyframe, Transform } from "./timeline";
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+const W = 1_000;
+const H = 500;
+const item = (
+  n: number,
+  transform: Partial<Transform> = {},
+  extra: Partial<GraphicsItem> = {},
+): GraphicsItem => ({
+  id: id(n),
+  kind: "graphics",
+  range: { in: t(0), out: t(60) },
+  transform: { ...IDENTITY_TRANSFORM, ...transform },
+  layers: [],
+  ...extra,
+});
+const follow = (n: number, upright?: boolean) => ({
+  follow: { itemId: id(n), ...(upright === undefined ? {} : { upright }) },
+});
+const slide: Keyframe[] = [
+  { property: "positionXPermille", frame: 0, value: 0, easing: "linear" },
+  { property: "positionXPermille", frame: 10, value: 100 },
+];
+const attach = (items: GraphicsItem[], n: number) =>
+  leaderAttacher(items)(items.find((i) => i.id === id(n))!);
+
+// Where a point drawn at (x, y) from the frame centre lands, also from the centre.
+function lands(on: GraphicsItem & { leader?: Leader }, frame: number, x = 0, y = 0) {
+  for (const p of placements(on, transformAt(on, frame), frame, W, H).reverse()) {
+    const [sx, sy] = [x * p.scaleX, y * p.scaleY];
+    x = p.x - W / 2 + sx * Math.cos(p.radians) - sy * Math.sin(p.radians);
+    y = p.y - H / 2 + sx * Math.sin(p.radians) + sy * Math.cos(p.radians);
+  }
+  return [Math.round(x * 1e6) / 1e6 + 0, Math.round(y * 1e6) / 1e6 + 0];
+}
+
+describe("placements", () => {
+  test("a follower rides its leader and keeps its own offset", () => {
+    const f = attach(
+      [item(1, {}, { keyframes: slide }), item(2, { positionYPermille: 100 }, follow(1))],
+      2,
+    );
+    expect([0, 5, 10].map((frame) => lands(f, frame))).toEqual([
+      [0, 50],
+      [50, 50],
+      [100, 50],
+    ]);
+  });
+
+  test("its own keys add on top of the leader's", () => {
+    const f = attach(
+      [item(1, {}, { keyframes: slide }), item(2, {}, { ...follow(1), keyframes: slide })],
+      2,
+    );
+    expect(lands(f, 5)).toEqual([100, 0]);
+  });
+
+  test("the leader's turn and uneven scale carry the follower's offset and content", () => {
+    const leader = item(1, {
+      rotationMilliDegrees: 90_000,
+      scaleXPermille: 2_000,
+      scaleYPermille: 500,
+    });
+    const f = attach([leader, item(2, { positionXPermille: 100 }, follow(1))], 2);
+    // x 100 px doubles to 200, then turns to point down; y 10 px halves, then points left.
+    expect(lands(f, 0)).toEqual([0, 200]);
+    expect(lands(f, 0, 0, 10)).toEqual([-5, 200]);
+  });
+
+  test("a leader can follow another leader", () => {
+    const items = [
+      item(1, { rotationMilliDegrees: 90_000 }),
+      item(2, { positionXPermille: 100, rotationMilliDegrees: 90_000 }, follow(1)),
+      item(3, { positionXPermille: 50 }, follow(2)),
+    ];
+    expect(lands(attach(items, 3), 0)).toEqual([-50, 100]);
+  });
+
+  test("upright takes the leader's point only, at either level", () => {
+    const top = item(1, { rotationMilliDegrees: 90_000, scaleXPermille: 2_000 });
+    const items = [
+      top,
+      item(2, { positionXPermille: 100 }, follow(1, true)),
+      item(3, { positionXPermille: 50 }, follow(2)),
+      item(4, { positionXPermille: 100 }, follow(1)),
+      item(5, { positionXPermille: 50 }, follow(4, true)),
+    ];
+    // The point rides the turn, its content stays level and at its own size.
+    expect(lands(attach(items, 2), 0)).toEqual([0, 200]);
+    expect(lands(attach(items, 2), 0, 10, 0)).toEqual([10, 200]);
+    expect(lands(attach(items, 3), 0)).toEqual([50, 200]);
+    expect(lands(attach(items, 5), 0)).toEqual([0, 300]);
+    expect(lands(attach(items, 5), 0, 10, 0)).toEqual([10, 300]);
+  });
+
+  test("the leader's drift carries the follower", () => {
+    const drift = {
+      startFrame: 0,
+      endFrame: 60,
+      easing: "linear",
+      scalePermille: 2_000,
+      xPermille: 0,
+      yPermille: 0,
+      pivotXPermille: 0,
+      pivotYPermille: 0,
+    };
+    const f = attach([item(1, {}, { drift }), item(2, { positionXPermille: 100 }, follow(1))], 2);
+    expect(lands(f, 30)).toEqual([150, 0]);
+    expect(leaderMoves(f)).toBe(true);
+  });
+
+  test("outside the leader's range its first or last pose holds", () => {
+    const leader = item(1, {}, { keyframes: slide, range: { in: t(20), out: t(30) } });
+    const f = attach([leader, item(2, {}, follow(1))], 2);
+    expect([0, 20, 25, 30, 59].map((frame) => lands(f, frame)[0])).toEqual([0, 0, 50, 100, 100]);
+  });
+});
+
+describe("attaching leaders", () => {
+  test("the key follows the whole chain's pose, and only position, scale and angle", () => {
+    const fade: Keyframe[] = [
+      { property: "opacityPermille", frame: 0, value: 0 },
+      { property: "opacityPermille", frame: 10, value: 1_000 },
+    ];
+    const items = [
+      item(1, {}, { keyframes: slide }),
+      item(2, {}, { ...follow(1), keyframes: fade }),
+      item(3, {}, follow(2)),
+    ];
+    const f = attach(items, 3);
+    expect(leaderKey(f, 4)).not.toBe(leaderKey(f, 5));
+    expect(leaderKey(f, 10)).toBe(leaderKey(f, 20));
+    expect(leaderKey(attach([items[1]!, item(1), items[2]!], 3), 2)).toBe(
+      leaderKey(attach([items[1]!, item(1), items[2]!], 3), 5),
+    );
+    expect(leaderMoves(attach([item(1), item(2, {}, follow(1))], 2))).toBe(false);
+  });
+
+  test("an item that follows nothing is returned as it is", () => {
+    const plain = item(1);
+    expect(leaderAttacher([plain])(plain)).toBe(plain);
+    expect(leaderKey(plain, 0)).toBe("");
+  });
+
+  test("drawing a follower without its leader fails instead of misplacing it", () => {
+    const lost = item(2, {}, follow(1));
+    expect(() => placements(lost, lost.transform, 0, W, H)).toThrow(`follow, ${id(1)}`);
+    expect(() => leaderAttacher([lost])(lost)).toThrow("can't be followed");
+  });
+});

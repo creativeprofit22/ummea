@@ -1323,3 +1323,74 @@ describe("particle layers", () => {
     ]);
   });
 });
+
+describe("follow", () => {
+  const GRAPHIC = id(36);
+  const items = (p: Loose, track: number) => p.sequences[0].tracks[track].items;
+  // A second graphics item following `itemId`, beside the fixture's one.
+  const following = (itemId: string, change: (p: Loose) => void = () => {}) =>
+    mutate((p) => {
+      items(p, 4).push({ ...items(p, 4)[0], id: id(37), follow: { itemId } });
+      change(p);
+    });
+
+  test.each([
+    ["a graphics item", GRAPHIC],
+    ["a video", id(30)],
+    ["an image", id(31)],
+  ])("an item can follow %s", (_, itemId) => {
+    const project = following(itemId);
+    expect(projectSchema.parse(project)).toEqual(project as Project);
+  });
+
+  test("upright takes true or false, and nothing else is allowed", () => {
+    const upright = (value: unknown) =>
+      projectSchema.safeParse(following(GRAPHIC, (p) => (items(p, 4)[1].follow.upright = value)))
+        .success;
+    expect([upright(true), upright(false), upright(1)]).toEqual([true, true, false]);
+    expect(
+      projectSchema.safeParse(following(GRAPHIC, (p) => (items(p, 4)[1].follow.extra = 1))).success,
+    ).toBe(false);
+  });
+
+  test("only graphics items can follow", () => {
+    const project = mutate((p) => (items(p, 0)[0].follow = { itemId: GRAPHIC }));
+    expect(projectSchema.safeParse(project).success).toBe(false);
+  });
+
+  const at = ["sequences", 0, "tracks", 4, "items", 1, "follow"];
+  test("a missing leader, or one in another sequence, is named with the fix", () => {
+    const elsewhere = following(id(41), (p) => p.sequences.push(nestedSequence(SEQ)));
+    for (const [project, leader] of [
+      [following(id(77)), id(77)],
+      [elsewhere, id(41)],
+    ] as const)
+      expect(issues(project)).toEqual([
+        {
+          path: [...at, "itemId"],
+          message: `Item ${id(37)} follows ${leader}, which is not in this sequence. Clear its follow or follow another item`,
+        },
+      ]);
+  });
+
+  test.each([
+    ["caption", id(35)],
+    ["audio", id(32)],
+    ["midi", id(33)],
+  ])("a %s item can't lead", (kind, itemId) => {
+    expect(issues(following(itemId))).toEqual([
+      {
+        path: [...at, "itemId"],
+        message: `Item ${id(37)} can't follow ${itemId} (${kind}). Follow a video, image or graphics item`,
+      },
+    ]);
+  });
+
+  test("following itself or in a circle is refused", () => {
+    const circle = (itemId: string) =>
+      `Item ${itemId} follows in a circle. Clear follow on one item in the circle`;
+    expect(issues(following(id(37)))).toEqual([{ path: at, message: circle(id(37)) }]);
+    const pair = following(GRAPHIC, (p) => (items(p, 4)[0].follow = { itemId: id(37) }));
+    expect(issues(pair).map((i) => i.message)).toEqual([circle(GRAPHIC)]);
+  });
+});

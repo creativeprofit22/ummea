@@ -98,7 +98,7 @@ function withDrift(t: Transform, d: Drift, offset: number): Transform {
   };
 }
 
-type Keyed = {
+export type Keyed = {
   drift?: Drift | undefined;
   range: { in: { value: number } };
   transform?: Transform | undefined;
