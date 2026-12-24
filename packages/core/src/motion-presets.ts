@@ -294,6 +294,77 @@ export function withoutHeldEntrance(item: PictureItem): PictureItem {
   return { ...item, keyframes };
 }
 
+// Past a landing on `top`, a springy easing can dip and come back: the key where that settles.
+// Dips are smaller than the move and follow the landing closely; an exit never comes back.
+function settledKey(own: readonly Keyframe[], landed: number, move: number): Keyframe {
+  const top = own[landed]!.value;
+  const longestHold = 2 * (own[landed]!.frame - own[0]!.frame);
+  let settled = landed;
+  for (let i = landed + 1; i < own.length; i++) {
+    const [left, key] = [own[i - 1]!, own[i]!];
+    if (left.easing !== "linear" || Math.abs(key.value - top) >= move) break;
+    if (left.value === top && key.value === top && key.frame - left.frame > longestHold) break;
+    if (key.value === top && left.value !== top) settled = i;
+  }
+  return own[settled]!;
+}
+
+// The climb from 0 through every form a morph run played, up to its highest value. A springy easing
+// may dip under a form it has reached, but not back to the one before.
+function morphLanding(own: readonly Keyframe[]): Keyframe | undefined {
+  if (own[0]?.value !== 0) return undefined;
+  let top = 0;
+  for (let i = 1; i < own.length; i++) {
+    const [left, key] = [own[i - 1]!, own[i]!];
+    const form = Math.floor(own[top]!.value / 1000) * 1000;
+    const climbs = key.value >= left.value || (form > 0 && key.value > form - 1000);
+    if (left.easing !== "linear" || !climbs) break;
+    if (key.value > own[top]!.value) top = i;
+  }
+  return top === 0 ? undefined : settledKey(own, top, 1000);
+}
+
+// Per property, the key an earlier run landed on. Runs are sampled with linear keys, so a move
+// keyed by hand with another easing is not taken for one.
+export function runLandings(item: PictureItem): Map<TransformProperty, Keyframe> {
+  const ownKeys = (property: TransformProperty) =>
+    (item.keyframes ?? []).filter((k) => k.property === property);
+  const landings = new Map<TransformProperty, Keyframe>();
+  for (const [property, frame] of entranceLandings(item)) {
+    if (property === "morphPermille") continue;
+    const own = ownKeys(property);
+    const landed = own.findIndex((k) => k.frame === frame);
+    if (own.slice(0, landed).some((k) => k.easing !== "linear")) continue;
+    const move = Math.abs(own[0]!.value - own[landed]!.value);
+    landings.set(property, settledKey(own, landed, move));
+  }
+  const morph = morphLanding(ownKeys("morphPermille"));
+  if (morph) landings.set("morphPermille", morph);
+  return landings;
+}
+
+// The item without those earlier runs. Each landing key moves to `end`, where the new run lands, so
+// the rest value and the easing out of it carry over; a later key already before `end` replaces it.
+export function withoutRuns(
+  item: PictureItem,
+  landings: ReadonlyMap<TransformProperty, Keyframe>,
+  end: number,
+): PictureItem {
+  const all = item.keyframes ?? [];
+  const kept = all.filter((k) => !landings.has(k.property));
+  for (const [property, landing] of landings) {
+    const later = all.filter((k) => k.property === property && k.frame > landing.frame);
+    // Keys that only hold the landing go too, up to `end` or when nothing follows them.
+    const moves = later.findIndex((k) => k.value !== landing.value);
+    const from = moves < 0 ? later.length : later.findIndex((k, i) => i === moves || k.frame > end);
+    const rest = later.slice(from);
+    const last = later[from - 1] ?? landing;
+    if (!rest.some((k) => k.frame <= end)) kept.push({ ...last, frame: end });
+    kept.push(...rest);
+  }
+  return { ...item, keyframes: kept.sort((a, b) => a.frame - b.frame) };
+}
+
 // Only graphics items have strokes to draw on and the other graphics-only properties.
 function keyRenders(item: PictureItem, k: Keyframe): boolean {
   return item.kind === "graphics" || !isGraphicsOnly(k.property);

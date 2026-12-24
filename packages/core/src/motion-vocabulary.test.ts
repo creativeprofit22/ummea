@@ -16,7 +16,7 @@ import fixtures from "./motion-vocabulary.fixtures.json";
 import { MOTION_PRESET_NAMES } from "./motion-preset-data";
 import { motionPresetFrames } from "./motion-preset-pose";
 import { withoutHeldEntrance, type PictureItem } from "./motion-presets";
-import type { TimelineItem } from "./timeline";
+import type { Keyframe, TimelineItem } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
@@ -267,6 +267,135 @@ describe("motion patterns", () => {
         expect(itemOf(again, IDS[0]!)).toEqual(itemOf(fresh, IDS[0]!));
       }
     }
+  });
+
+  describe("a re-run replaces the run before it", () => {
+    const REPLACED = ["build", "snap", "settle", "drawBuild", "wipe", "morph"] as const;
+    const one = [IDS[0]!];
+    const quick = { seconds: 0.1 };
+    const frames = (p: Project, from = 0) =>
+      Array.from({ length: 90 - from }, (_, f) => at(p, from + f));
+    // A project whose first item morphs over `count` forms.
+    const forms = (count: number, p = project()) => {
+      const next = structuredClone(p);
+      const layer = itemOf(next, IDS[0]!).layers[0]!;
+      Object.assign(layer, {
+        morphTo: Array.from({ length: count }, (_, i) => square(150 + 20 * i)),
+      });
+      return next;
+    };
+    const withKeys = (p: Project, keys: Keyframe[]) => {
+      const next = structuredClone(p);
+      const item = itemOf(next, IDS[0]!);
+      item.keyframes = [...(item.keyframes ?? []), ...keys];
+      return next;
+    };
+
+    test("shorter, longer or later, it plays as a fresh run", () => {
+      for (const name of REPLACED)
+        for (const p of name === "morph" ? [forms(1), forms(3)] : [project()])
+          for (const easing of [
+            undefined,
+            "bouncy",
+            "snappy",
+            "steps(2)",
+            "spring(0.8,500)",
+            "spring(0.95,300)",
+          ])
+            for (const before of [{}, quick, { delaySeconds: 0.5 }])
+              for (const after of [{}, quick, { ...quick, delaySeconds: 0.5 }]) {
+                const again = apply(apply(p, name, { ...before, easing }, one), name, after, one);
+                expect(frames(again)).toEqual(frames(apply(p, name, after, one)));
+              }
+    });
+
+    test("a morph list that shrank leaves nothing of its old forms", () => {
+      for (const easing of [undefined, "bouncy"]) {
+        const shrunk = forms(1, apply(forms(3), "morph", { easing }, one));
+        expect(frames(apply(shrunk, "morph", quick, one))).toEqual(
+          frames(apply(forms(1), "morph", quick, one)),
+        );
+      }
+    });
+
+    test("a morph keyed back by hand stays", () => {
+      const back = [
+        { property: "morphPermille" as const, frame: 50, value: 1_000 },
+        { property: "morphPermille" as const, frame: 60, value: 0 },
+      ];
+      const done = apply(
+        withKeys(apply(project(), "morph", {}, one), back),
+        "morph",
+        { ...quick, delaySeconds: 0.5 },
+        one,
+      );
+      expect(itemOf(done, IDS[0]!).keyframes!.slice(-2)).toEqual(back);
+      expect([15, 18, 49, 60, 89].map((f) => at(done, f).morphPermille)).toEqual([
+        0, 1_000, 1_000, 0, 0,
+      ]);
+    });
+
+    test("exits, count keys and drift stay", () => {
+      const count = [
+        { property: "countPermille" as const, frame: 0, value: 0, easing: "linear" },
+        { property: "countPermille" as const, frame: 40, value: 1_000 },
+      ];
+      for (const name of REPLACED)
+        for (const exit of MOTION_PRESET_NAMES) {
+          if (name === "wipe" && exit.endsWith("Wipe") && exit !== "circleWipe") continue;
+          const drifted = apply(apply(project(), name, {}, one), "drift", {}, one);
+          const before = withKeys(
+            applyCommands(
+              drifted,
+              motionPresetCommands(
+                drifted.sequences[0]!,
+                IDS[0]!,
+                { entrance: "none", exit },
+                DEFAULT_STYLE_PRESET,
+              ),
+            ).project,
+            count,
+          );
+          const done = apply(before, name, quick, one);
+          expect(frames(done, 45)).toEqual(frames(before, 45));
+          expect(itemOf(done, IDS[0]!).drift).toEqual(itemOf(before, IDS[0]!).drift!);
+          expect(
+            itemOf(done, IDS[0]!).keyframes!.filter((k) => k.property === "countPermille"),
+          ).toEqual(count);
+        }
+    });
+
+    test("another entrance and a move keyed by hand stay", () => {
+      const built = apply(project(), "build", {}, one);
+      const drawn = apply(apply(built, "drawBuild", {}, one), "drawBuild", quick, one);
+      expect(frames(drawn).map((f) => f.scaleXPermille)).toEqual(
+        frames(built).map((f) => f.scaleXPermille),
+      );
+      const zoom = [
+        { property: "scaleXPermille" as const, frame: 0, value: 1_200, easing: "easeInOut" },
+        { property: "scaleXPermille" as const, frame: 60, value: 1_000 },
+      ];
+      const done = apply(withKeys(project(), zoom), "build", quick, one);
+      expect(itemOf(done, IDS[0]!).keyframes).toContainEqual(zoom[1]!);
+    });
+
+    test("the hold after a landing and a later hand move keep their shape", () => {
+      const built = structuredClone(apply(project(), "build", {}, one));
+      itemOf(built, IDS[0]!)
+        .keyframes!.filter((k) => k.property === "scaleXPermille")
+        .at(-1)!.easing = "steps(1)";
+      const grown = withKeys(built, [{ property: "scaleXPermille", frame: 60, value: 1_500 }]);
+      const done = apply(grown, "build", quick, one);
+      expect([0, 3, 59, 60].map((f) => at(done, f).scaleXPermille)).toEqual([
+        800, 1_000, 1_000, 1_500,
+      ]);
+    });
+
+    test("a shorter wipe can change shape", () => {
+      const wiped = apply(project(), "wipe", {}, one);
+      const done = apply(wiped, "wipe", { ...quick, shape: "rect" }, one);
+      expect(itemOf(done, IDS[0]!).mask?.type).toBe("polygon");
+    });
   });
 
   test("count keys survive an entrance and its re-run", () => {
