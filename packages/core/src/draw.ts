@@ -173,7 +173,7 @@ function drawLayer(ctx: Canvas2D, layer: GraphicsLayer, scene: LayerScene, draw:
     const { morph, view, paint } = scene;
     const paintShape = (c: Canvas2D) =>
       drawShape(c, layer, width, height, draw, palette, morph, view, paint);
-    // A shape turned in 3D casts no shadow.
+    // No shadow if the item turns in 3D or any of its shapes has z points.
     if (!layer.shadow || view) paintShape(ctx);
     else drawShadowedShape(ctx, layer, layer.shadow, scene, paintShape);
     return;

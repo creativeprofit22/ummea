@@ -1560,11 +1560,11 @@ describe("shape layer shadows", () => {
     strokeWidthPermille: 100,
     fill: "#ff0000",
   };
-  const draw = (layer: ShapeLayer, extra: object = {}) => {
+  const draw = (layers: ShapeLayer | ShapeLayer[], extra: object = {}) => {
     const canvas = createCanvas(S, S);
     const shapes: GraphicsItem = {
       ...item,
-      layers: [layer],
+      layers: [layers].flat(),
       transform: { ...item.transform, ...extra },
     };
     const none = undefined;
@@ -1615,6 +1615,25 @@ describe("shape layer shadows", () => {
     calls = 0;
     const with3d = draw({ ...square, shadow }, turned).data;
     expect(Buffer.compare(with3d, draw(square, turned).data)).toBe(0);
+    expect(calls).toBe(0);
+  });
+
+  test("a flat shape beside one with z points casts none", () => {
+    const line = (z: number[]): ShapeLayer => ({
+      kind: "shape",
+      geometry: {
+        type: "line",
+        points: [[200, 900], [800, 900, ...z] as [number, number]],
+      },
+      stroke: "#0000ff",
+      strokeWidthPermille: 10,
+    });
+    calls = 0;
+    draw([{ ...square, shadow }, line([])]);
+    expect(calls).toBe(1);
+    calls = 0;
+    const deep = draw([{ ...square, shadow }, line([100])]).data;
+    expect(Buffer.compare(deep, draw([square, line([100])]).data)).toBe(0);
     expect(calls).toBe(0);
   });
 
