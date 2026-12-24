@@ -16,12 +16,12 @@ Flat composition recipes to use with the look `relay`: one accent dot carries th
 
 ## 1. Carrier
 
-The dot runs along a lane and lands as the next subject. From 08 2–8 s; 10 48–52 s; 03 2 s.
+The dot runs in with a fading trail and lands as the next subject. From 08 2–8 s; 10 48–52 s; 03 2 s.
 
-- Layers, bottom up: ground; lane; dot; heading.
-- Lane: `line` in `surface`, stroke = the dot's `d`, points `[0,500]` to `[500,500]`.
+- Layers, bottom up: ground; trail; dot; heading.
+- Trail: its own item, a `rect` as tall as the dot that ends at the dot's centre: box x 100, y 456, width 400, height 88. `9:16:` x 0, y 465, width 500, height 70. `color` `#f6640999`, `texture` `{"kind":"linearGradient","colors":["#00000000","#f6640999"]}`; at full accent the dot gets lost in it.
 - Dot: `r` 44; `9:16:` 35.
-- Motion: f0–12 the dot's position x goes −560 → 0, `easeOut`; `drawBuild` the lane with `seconds` 0.4, `easing` `easeOut`, so it follows the dot. Hold to f20.
+- Motion: f0–12 the dot's position x goes −560 → 0, `easeOut`; the trail takes the same keys, then fades out with `opacityPermille` 1000 → 0 over f12–20. Hold to f20.
 - Out: the dot is the next shot's subject. Either grow it into that shot's disc (scale keys, 0.3 s) or go to recipe 6. Start the next shot with the dot where this one left it.
 - Override when the scenes are meant to feel unrelated.
 

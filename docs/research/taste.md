@@ -101,7 +101,6 @@ Found while building `docs/craft/styles/relay.md`; checked against the layer sch
 
 | Gap                                                                                                                                     | Source wants                                | Recipe does instead                              |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------ |
-| No gradient fill: a layer takes one colour; only an image texture could carry a gradient, and that needs a project asset.               | the dot's fading trail (08 5 s, 7 s)        | a flat white lane                                |
 | No counting numbers: a text layer's words are fixed.                                                                                    | totals that roll up (08 31–34 s, 51–53 s)   | the value `build`s in whole                      |
 | One size per text layer, and no way to place a second layer after the measured end of the first.                                        | "46HR", "359HR" with a tiny unit (08 15 s)  | the unit on its own line, or at the value's size |
 | No circular crop or mask on an image item (masks are for graphics layers, which have no image layer; an image texture tiles, not fits). | the round athlete photo by the heading (08) | heading text only                                |

@@ -12,6 +12,7 @@ import {
   type ShadowGroup,
 } from "./index";
 import { drawShape, strokeDraw, type ShapeLayer } from "./draw-shape";
+import { linearGradient } from "./texture";
 import { timelineItemSchema } from "./timeline";
 import type { CaptionItem, GraphicsItem } from "./timeline";
 
@@ -1507,18 +1508,20 @@ describe("texture fills", () => {
     texture: noise,
   };
 
-  test("the painter gets the layer box origin, or a shape's bounds origin, and fills with its style", () => {
+  test("the painter gets the layer box, or a shape's bounds, and fills with its style", () => {
     const calls: unknown[] = [];
-    const paint: TexturePaint = (_ctx, texture, origin) => {
-      calls.push([texture.kind, origin]);
+    const paint: TexturePaint = (_ctx, texture, bounds) => {
+      calls.push([texture.kind, bounds]);
       return "#00ffff";
     };
     const px = paintWith([{ ...item, layers: [rect, shape] }], paint);
-    expect(calls[0]).toEqual(["noise", { x: 50, y: 50 }]);
-    const [kind, origin] = calls[1] as [string, { x: number; y: number }];
+    expect(calls[0]).toEqual(["noise", { x: 50, y: 50, width: 50, height: 25 }]);
+    const [kind, bounds] = calls[1] as [string, Record<"x" | "y" | "width" | "height", number>];
     expect(kind).toBe("noise");
-    expect(origin.x).toBeCloseTo(20 - 0.05);
-    expect(origin.y).toBeCloseTo(10 - 0.05);
+    expect(bounds.x).toBeCloseTo(20 - 0.05);
+    expect(bounds.y).toBeCloseTo(10 - 0.05);
+    expect(bounds.width).toBeCloseTo(60.1);
+    expect(bounds.height).toBeCloseTo(30.1);
     expect(px(60, 60)).toEqual([0, 255, 255, 255]);
   });
 
@@ -1526,6 +1529,92 @@ describe("texture fills", () => {
     const px = paintWith([{ ...item, layers: [rect, shape] }]);
     expect(px(60, 60)).toEqual([255, 0, 0, 255]);
     expect(px(70, 20)).toEqual([0, 255, 0, 255]);
+  });
+
+  describe("linear gradients", () => {
+    const paint: TexturePaint = (ctx, texture, bounds) => {
+      if (texture.kind !== "linearGradient") throw new Error("gradients only");
+      return linearGradient(ctx, texture, bounds, s.colour.palette);
+    };
+    const redToBlue = { kind: "linearGradient" as const, colors: ["#ff0000", "#0000ff"] };
+    // Premultiplied pixels, each channel within a few levels.
+    const near = (got: number[], want: number[]) =>
+      got.forEach((v, i) => expect(Math.abs(v - want[i]!)).toBeLessThanOrEqual(6));
+    const drawn = (layer: object, transform: object = {}) =>
+      paintWith(
+        [
+          {
+            ...item,
+            transform: { ...item.transform, ...transform },
+            layers: [layer as GraphicsItem["layers"][number]],
+          },
+        ],
+        paint,
+      );
+    // The first and last solid pixels of a row.
+    const ends = (px: (x: number, y: number) => number[], y: number) => {
+      const row = Array.from({ length: 200 }, (_, x) => px(x, y)).filter((p) => p[3] === 255);
+      return [row[0]!, row.at(-1)!] as const;
+    };
+
+    test("a rect's gradient spans its box once, along its angle", () => {
+      const across = drawn({ ...rect, texture: redToBlue });
+      near(across(50, 60), [255, 0, 0, 255]);
+      near(across(75, 60), [128, 0, 128, 255]);
+      near(across(99, 60), [0, 0, 255, 255]);
+      const down = drawn({ ...rect, texture: { ...redToBlue, angleDeg: 90 } });
+      near(down(60, 50), [250, 0, 5, 255]);
+      near(down(90, 50), [250, 0, 5, 255]);
+      near(down(60, 74), [5, 0, 250, 255]);
+    });
+
+    test("a fade to clear black keeps its colour and halves its alpha midway", () => {
+      const px = drawn({ ...rect, texture: { ...redToBlue, colors: ["#ff0000", "#00000000"] } });
+      near(px(75, 60), [128, 0, 0, 128]);
+      near(px(99, 60), [0, 0, 0, 0]);
+    });
+
+    test("a shape's gradient spans its bounds", () => {
+      const px = drawn({ ...shape, texture: redToBlue });
+      near(px(24, 10), [236, 0, 19, 255]);
+      near(px(50, 15), [128, 0, 128, 255]);
+      near(px(78, 30), [6, 0, 249, 255]);
+    });
+
+    test("text takes one gradient across its box, not one per letter", () => {
+      const px = drawn({
+        kind: "text",
+        box: { xPermille: 0, yPermille: 0, widthPermille: 1000, heightPermille: 1000 },
+        text: "HHHH",
+        color: "#ffffff",
+        fontSizePermille: 600,
+        texture: redToBlue,
+      });
+      const solid: { x: number; p: number[] }[] = [];
+      for (let y = 0; y < 100; y++)
+        for (let x = 0; x < 200; x++) if (px(x, y)[3] === 255) solid.push({ x, p: px(x, y) });
+      expect(solid.length).toBeGreaterThan(100);
+      for (const { x, p } of solid) near(p, [255 - (x * 255) / 200, 0, (x * 255) / 200, 255]);
+    });
+
+    test("a shape turned in 3D spans what shows, even when flat it has no width", () => {
+      const side = {
+        ...shape,
+        geometry: {
+          type: "polygon" as const,
+          points: [
+            [500, 200, -500],
+            [500, 200, 500],
+            [500, 800, 500],
+            [500, 800, -500],
+          ],
+        },
+        texture: redToBlue,
+      };
+      const [first, last] = ends(drawn(side, { rotationYMilliDegrees: 60_000 }), 50);
+      near(first, [252, 0, 3, 255]);
+      near(last, [3, 0, 252, 255]);
+    });
   });
 });
 

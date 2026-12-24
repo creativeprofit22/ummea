@@ -1,12 +1,16 @@
 // Fill texture tiles as plain RGBA bytes, so the host turns them into canvas patterns. Every tile
-// repeats seamlessly and comes from the texture settings and frame height alone.
+// repeats seamlessly and comes from the texture settings and frame height alone. Linear gradients
+// are the exception: they span their layer once, as a canvas gradient.
 import { captionColour } from "./caption-style";
+import type { Canvas2D } from "./draw";
 import { hash32 } from "./particles";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { FillTexture } from "./timeline-items";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
-export type GeneratedTexture = Exclude<FillTexture, { kind: "image" }>;
+type LinearGradient = Extract<FillTexture, { kind: "linearGradient" }>;
+type Bounds = { x: number; y: number; width: number; height: number };
+export type GeneratedTexture = Exclude<FillTexture, { kind: "image" | "linearGradient" }>;
 // The pattern is drawn scaled by scaleX/scaleY, which brings a capped tile back to the asked size.
 export type TextureTile = {
   width: number;
@@ -179,6 +183,78 @@ export function textureTile(
   return stripesTile(texture, frameHeight, colours);
 }
 
-// The flat colour a textured fill falls back to when no painter is injected.
-export const textureFallback = (texture: FillTexture, colour: string | undefined) =>
-  colour ?? (texture.kind === "image" ? "#808080" : texture.colors[0]!);
+// The gradient's line through the centre of bounds, just long enough that its end colours land on
+// the corners.
+export function gradientLine(bounds: Bounds, angleDeg = 0) {
+  const a = (angleDeg / 180) * Math.PI;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const half = (Math.abs(bounds.width * c) + Math.abs(bounds.height * s)) / 2;
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  return { x0: cx - c * half, y0: cy - s * half, x1: cx + c * half, y1: cy + s * half };
+}
+
+const hex8 = (c: ArrayLike<number>) =>
+  `#${Array.from(c, (v) => v.toString(16).padStart(2, "0")).join("")}`;
+const MIXED_STEPS = 16;
+
+// Canvas blends colour and alpha separately, which turns a fade to #00000000 grey. So a clear end
+// takes its neighbour's colour, and a segment changing both gets alpha-weighted stops in between.
+export function gradientStops(
+  colors: readonly string[],
+  palette: Palette,
+): { offset: number; colour: string }[] {
+  const rgba = colors.map((c) => parseColour(c, palette));
+  const segments = rgba.length - 1;
+  const stops: { offset: number; colour: string }[] = [];
+  const add = (offset: number, c: ArrayLike<number>) => {
+    const colour = hex8(c);
+    const last = stops.at(-1);
+    if (last?.offset !== offset || last.colour !== colour) stops.push({ offset, colour });
+  };
+  const mixed = new Uint8ClampedArray(4);
+  for (let k = 0; k < segments; k++) {
+    let a = rgba[k]!;
+    let b = rgba[k + 1]!;
+    if (a[3] === 0) a = [b[0], b[1], b[2], 0];
+    else if (b[3] === 0) b = [a[0], a[1], a[2], 0];
+    add(k / segments, a);
+    if (a[3] !== b[3] && (a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2]))
+      for (let i = 1; i < MIXED_STEPS; i++) {
+        put(mixed, 0, a, b, i / MIXED_STEPS);
+        add((k + i / MIXED_STEPS) / segments, mixed);
+      }
+    add((k + 1) / segments, b);
+  }
+  return stops;
+}
+
+export function linearGradient(
+  ctx: Canvas2D,
+  texture: LinearGradient,
+  bounds: Bounds,
+  palette: Palette,
+): unknown {
+  const { x0, y0, x1, y1 } = gradientLine(bounds, texture.angleDeg);
+  const gradient = ctx.createLinearGradient(x0, y0, x1, y1);
+  for (const { offset, colour } of gradientStops(texture.colors, palette))
+    gradient.addColorStop(offset, colour);
+  return gradient;
+}
+
+export const opaqueGradient = (texture: LinearGradient, palette: Palette) =>
+  texture.colors.every((c) => parseColour(c, palette)[3] === 255);
+
+// The flat colour a textured fill falls back to when no painter is injected. A gradient's first
+// colour may be invisible, so it gives its most opaque one.
+export function textureFallback(
+  texture: FillTexture,
+  colour: string | undefined,
+  palette: Palette,
+): string {
+  if (colour) return colour;
+  if (texture.kind === "image") return "#808080";
+  if (texture.kind !== "linearGradient") return texture.colors[0]!;
+  const alpha = (c: string) => parseColour(c, palette)[3];
+  return texture.colors.reduce((best, c) => (alpha(c) > alpha(best) ? c : best));
+}

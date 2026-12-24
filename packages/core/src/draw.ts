@@ -72,6 +72,12 @@ export interface Canvas2D {
   measureText(text: string): { width: number };
   getTransform?(): { a: number; b: number; c: number; d: number; e: number; f: number };
   setTransform?(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  createLinearGradient(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ): { addColorStop(offset: number, colour: string): void };
   createRadialGradient(
     x0: number,
     y0: number,
@@ -111,13 +117,14 @@ export type LottieDrawer = (
   relFrame: number,
 ) => void;
 
-// A fill style (canvas pattern) for texture, its tile anchored at origin (pixels, in the layer's
-// own space) so the texture moves with its layer. Injected by the host, like LottieDrawer.
+// A fill style for texture over bounds (pixels, in the layer's own space), so it moves with its
+// layer: a tile is anchored at their top-left, a gradient spans them. Injected by the host, like
+// LottieDrawer.
 // opaque says every texel is, so a card's shadow can be cast by a flat rect instead.
 export type TexturePaint = ((
   ctx: Canvas2D,
   texture: FillTexture,
-  origin: { x: number; y: number },
+  bounds: { x: number; y: number; width: number; height: number },
 ) => unknown) & { opaque?: (texture: FillTexture) => boolean };
 
 // Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
@@ -237,7 +244,8 @@ function drawFilledLayer(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: Lay
 
 // Only fills take the texture: a text outline keeps its own strokeStyle.
 function layerFill(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: LayerScene): unknown {
-  if (layer.texture && scene.paint) return scene.paint(ctx, layer.texture, { x: box.x, y: box.y });
+  if (layer.texture && scene.paint)
+    return scene.paint(ctx, layer.texture, { x: box.x, y: box.y, width: box.w, height: box.h });
   return captionColour(layer.color, scene.palette);
 }
 

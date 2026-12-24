@@ -4,7 +4,14 @@ export type { AssetSource, FillTexture, TimelineItem } from "./timeline-items";
 export { shapeGeometrySchema } from "./timeline-items";
 export type { ShapeLayer } from "./draw-shape";
 export type { GeneratedTexture, TextureTile } from "./texture";
-export { IMAGE_TILE_MAX, imageTileSize, TEXTURE_TILE_MAX, textureTile } from "./texture";
+export {
+  IMAGE_TILE_MAX,
+  imageTileSize,
+  linearGradient,
+  opaqueGradient,
+  TEXTURE_TILE_MAX,
+  textureTile,
+} from "./texture";
 export { drawShape } from "./draw-shape";
 export type { Point } from "./trace";
 export { maskScore, toPermillePoints, traceField } from "./trace";

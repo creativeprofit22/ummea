@@ -269,6 +269,7 @@ describe("texture fills", () => {
     [{ kind: "noise", seed: 3, scalePermille: 20, colors: ["#000000", "#ffffff"] }, 12, 0.15],
     [{ kind: "halftone", scalePermille: 1000, colors: ["#ff0000", "#0000ff"] }, 2, 0.01],
     [{ kind: "stripes", scalePermille: 1000, colors: ["#ff0000", "#0000ff"] }, 2, 0.01],
+    [{ kind: "linearGradient", angleDeg: 30, colors: ["#ff0000", "#0000ff40"] }, 2, 0.01],
   ] as const)
     test(`a large ${texture.kind} fill sits the same in a 640 draft and a 1080p export`, async () => {
       const { mean, far } = await draftAgainstExport(texture as unknown as TextTexture);
@@ -391,7 +392,8 @@ describe("texture fills", () => {
     }));
     const tiles = new Map<string, { canvas: Canvas; scaleX: number; scaleY: number }>();
     const tileFor = (texture: Parameters<TexturePaint>[1]) => {
-      if (texture.kind === "image") throw new Error("no image textures here");
+      if (texture.kind === "image" || texture.kind === "linearGradient")
+        throw new Error("only tiles here");
       const key = JSON.stringify(texture);
       const cached = tiles.get(key);
       if (cached) return cached;
@@ -438,6 +440,82 @@ describe("texture fills", () => {
     drawn(true, shared).forEach((px, f) =>
       expect(Buffer.compare(reused.frames[f * 3]!, px)).toBe(0),
     );
+  });
+
+  test("gradient fills on a blurred move: fast frames equal reference frames", async () => {
+    const shadow = {
+      color: "#00000080",
+      blurPermille: 40,
+      offsetXPermille: 20,
+      offsetYPermille: 30,
+    };
+    const fade: TextTexture = {
+      kind: "linearGradient",
+      angleDeg: 20,
+      colors: ["#00000000", "#ff5a36"],
+    };
+    // Shadowed movers average the whole frame; unshadowed ones use the coverage pass.
+    for (const cast of [{ shadow }, {}]) {
+      const items: OverlayItem[] = [
+        {
+          ...card([
+            {
+              kind: "rect",
+              box: { xPermille: 100, yPermille: 150, widthPermille: 400, heightPermille: 500 },
+              color: "#ffffff",
+              rotationMilliDegrees: 7_000,
+              texture: fade,
+              ...cast,
+            },
+            {
+              kind: "text",
+              box: { xPermille: 500, yPermille: 300, widthPermille: 400, heightPermille: 400 },
+              text: "POW",
+              color: "#ffffff",
+              fontSizePermille: 300,
+              weight: 900,
+              texture: { kind: "linearGradient", colors: ["#202020", "#f0f0f0", "#36c5ff"] },
+              ...cast,
+            },
+            {
+              kind: "shape",
+              geometry: { type: "ellipse", centre: [700, 750], rx: 150, ry: 150 },
+              stroke: "#ffffff00",
+              strokeWidthPermille: 1,
+              texture: fade,
+              ...cast,
+            },
+          ]),
+          range: { in: t(0), out: t(6) },
+          keyframes: [
+            { property: "positionXPermille", frame: 0, value: -80, easing: "linear" },
+            { property: "positionXPermille", frame: 5, value: 60 },
+          ],
+        },
+      ];
+      const blur = BLURS[1]![1];
+      const fast = await framesOf(items, 3, W, H, blur, false);
+      const reference = await framesOf(items, 3, W, H, blur, true);
+      fast.frames.forEach((px, f) => expect(Buffer.compare(px, reference.frames[f]!)).toBe(0));
+    }
+  });
+
+  test("a see-through gradient's shadow fades with it", async () => {
+    const px = await still([
+      {
+        kind: "rect",
+        box: { xPermille: 0, yPermille: 100, widthPermille: 1000, heightPermille: 200 },
+        color: "#ffffff",
+        texture: { kind: "linearGradient", colors: ["#ff0000", "#00000000"] },
+        shadow: { color: "#000000", blurPermille: 0, offsetXPermille: 0, offsetYPermille: 500 },
+      },
+    ]);
+    for (const [x, want] of [
+      [2, 252],
+      [100, 127],
+      [197, 3],
+    ] as const)
+      expect(Math.abs(alpha(px, x, 70) - want)).toBeLessThanOrEqual(6);
   });
 
   // RENDER-15: an opaque texture's shadow comes from a flat rect drawn off canvas. It may move

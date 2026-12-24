@@ -816,6 +816,13 @@ describe("graphics text layers", () => {
     expect(
       ok({ kind: "stripes", scalePermille: 20, angleDeg: 400, colors: ["ink", "surface"] }),
     ).toBe(false);
+    const fade = { kind: "linearGradient", colors: ["accent", "#00000000"] };
+    expect(ok(fade)).toBe(true);
+    expect(ok({ ...fade, angleDeg: 90, colors: ["ink", "bg", "ink", "bg"] })).toBe(true);
+    expect(ok({ ...fade, colors: ["ink"] })).toBe(false);
+    expect(ok({ ...fade, colors: ["ink", "bg", "ink", "bg", "ink"] })).toBe(false);
+    expect(ok({ ...fade, angleDeg: 400 })).toBe(false);
+    expect(ok({ ...fade, scalePermille: 20 })).toBe(false);
   });
 });
 

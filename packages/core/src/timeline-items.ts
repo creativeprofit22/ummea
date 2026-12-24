@@ -297,6 +297,15 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
       angleDeg: textureAngle,
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("linearGradient"),
+      colors: z.array(colorSchema).min(2).max(4),
+      angleDeg: textureAngle.describe(
+        "0 = left to right, 90 = top to bottom; spans the layer once",
+      ),
+    })
+    .strict(),
 ]);
 // Tilt about the layer box centre, or a shape's bounding-box centre.
 const layerRotationSchema = int.min(-360_000).max(360_000);

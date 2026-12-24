@@ -15,9 +15,11 @@ import {
 import type { ReadonlyStylePreset } from "./style-preset";
 import { textureFallback } from "./texture";
 import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
+import type { FillTexture } from "./timeline-items";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 export type Box = { x: number; y: number; w: number; h: number };
+type Bounds = { x: number; y: number; width: number; height: number };
 export type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
 export type BoxLayer = Exclude<GraphicsLayer, ShapeLayer | ParticlesLayer>;
 
@@ -323,14 +325,14 @@ function fillShape(
   ctx: Canvas2D,
   layer: ShapeLayer,
   palette: Palette,
-  origin: () => { x: number; y: number },
+  boundsFor: (texture: FillTexture) => Bounds,
   paint: TexturePaint | undefined,
 ) {
   const texture = layer.texture;
   if (!layer.fill && !texture) return;
-  if (texture && paint) ctx.fillStyle = paint(ctx, texture, origin());
+  if (texture && paint) ctx.fillStyle = paint(ctx, texture, boundsFor(texture));
   else {
-    const colour = texture ? textureFallback(texture, layer.fill) : layer.fill!;
+    const colour = texture ? textureFallback(texture, layer.fill, palette) : layer.fill!;
     ctx.fillStyle = captionColour(colour, palette);
   }
   ctx.fill();
@@ -377,10 +379,21 @@ export function drawShape(
   const length = projected
     ? traceScreenPath(ctx, projected)
     : traceFlatShape(ctx, layer, width, height, morph);
-  // A shape's texture is anchored at its bounds' top-left.
-  fillShape(ctx, layer, palette, () => layerBounds(layer, width, height, morph), paint);
+  // A shape turned in 3D can be almost flat before its turn, so a gradient spans what shows.
+  const boundsFor = (texture: FillTexture) =>
+    projected && texture.kind === "linearGradient"
+      ? pointBounds(projected.points)
+      : layerBounds(layer, width, height, morph);
+  fillShape(ctx, layer, palette, boundsFor, paint);
   strokeShape(ctx, layer, height, draw, palette, length);
   ctx.restore();
+}
+
+function pointBounds(points: readonly [number, number][]): Bounds {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
 // A layer's pixel bounds: its box, or a shape's extent plus half its stroke (arcs count their full circle).

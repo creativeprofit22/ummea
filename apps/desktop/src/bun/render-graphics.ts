@@ -14,12 +14,15 @@ import {
   captionStateKey,
   drawGraphicsItems,
   imageTileSize,
+  linearGradient,
   lottieFrame,
   transformAt,
   type CaptionLook,
   type LottieDrawer,
   type LottieLayer,
+  type FillTexture,
   type MotionBlur,
+  opaqueGradient,
   type OverlayItem,
   type ReadonlyStylePreset,
   type ShadowGroup,
@@ -347,7 +350,7 @@ export function graphicsFrames({
       opaque?: boolean;
     };
     const tiles = new Map<string, Tile>();
-    const tileFor = (texture: Parameters<TexturePaint>[1]) => {
+    const tileFor = (texture: Exclude<FillTexture, { kind: "linearGradient" }>) => {
       const key =
         texture.kind === "image"
           ? `image:${texture.scalePermille}:${texture.assetId}`
@@ -373,16 +376,18 @@ export function graphicsFrames({
       tiles.set(key, tile);
       return tile;
     };
-    const paintTexture: TexturePaint = (c, texture, origin) => {
+    const paintTexture: TexturePaint = (c, texture, bounds) => {
+      if (texture.kind === "linearGradient") return linearGradient(c, texture, bounds, palette);
       const tile = tileFor(texture);
       const { scaleX, scaleY } = tile;
       const pattern = (tile.pattern ??= (c as SKRSContext2D).createPattern(tile.canvas, "repeat")!);
       if (!pattern) throw new Error(`Texture pattern failed for ${texture.kind}`);
-      const matrix = new DOMMatrix().translate(origin.x, origin.y).rotate(texture.angleDeg ?? 0);
+      const matrix = new DOMMatrix().translate(bounds.x, bounds.y).rotate(texture.angleDeg ?? 0);
       pattern.setTransform(scaleX === 1 && scaleY === 1 ? matrix : matrix.scale(scaleX, scaleY));
       return pattern;
     };
     paintTexture.opaque = (texture) => {
+      if (texture.kind === "linearGradient") return opaqueGradient(texture, palette);
       const tile = tileFor(texture);
       return (tile.opaque ??= tile.canvas
         .getContext("2d")

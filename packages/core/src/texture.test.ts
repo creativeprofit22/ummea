@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
-import { imageTileSize, textureTile } from "./texture";
+import {
+  gradientLine,
+  gradientStops,
+  imageTileSize,
+  opaqueGradient,
+  textureFallback,
+  textureTile,
+} from "./texture";
 
 const palette = DEFAULT_STYLE_PRESET.colour.palette;
 const px = (tile: { width: number; data: Uint8ClampedArray }, x: number, y: number) => [
@@ -105,5 +112,59 @@ describe("textureTile", () => {
     expect([tile.width, tile.height]).toEqual([40, 1]);
     expect(px(tile, 5, 0)).toEqual([255, 0, 0, 255]);
     expect(px(tile, 25, 0)).toEqual([0, 255, 0, 255]);
+  });
+});
+
+describe("linear gradients", () => {
+  const stops = (...colors: string[]) => gradientStops(colors, palette);
+
+  test("the line runs through the centre and its ends reach the corners", () => {
+    const box = { x: 10, y: 20, width: 200, height: 100 };
+    const near = (angle: number, want: number[]) => {
+      const { x0, y0, x1, y1 } = gradientLine(box, angle);
+      [x0, y0, x1, y1].forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 6));
+    };
+    near(0, [10, 70, 210, 70]);
+    near(90, [110, 20, 110, 120]);
+    near(180, [210, 70, 10, 70]);
+    // At 45 degrees the top-left corner projects exactly onto the start.
+    near(45, [35, -5, 185, 145]);
+  });
+
+  test("solid colours are spaced evenly, palette names resolved", () => {
+    expect(stops("#ff0000", "#00ff00", "#0000ff")).toEqual([
+      { offset: 0, colour: "#ff0000ff" },
+      { offset: 0.5, colour: "#00ff00ff" },
+      { offset: 1, colour: "#0000ffff" },
+    ]);
+    expect(stops("accent", "ink")[0]!.colour.slice(0, 7)).toBe(palette.accent.slice(0, 7));
+  });
+
+  test("a clear end borrows its neighbour's colour, on both sides when it is in the middle", () => {
+    expect(stops("#00000000", "#ff0000")).toEqual([
+      { offset: 0, colour: "#ff000000" },
+      { offset: 1, colour: "#ff0000ff" },
+    ]);
+    expect(stops("#ff0000", "#00000000", "#0000ff")).toEqual([
+      { offset: 0, colour: "#ff0000ff" },
+      { offset: 0.5, colour: "#ff000000" },
+      { offset: 0.5, colour: "#0000ff00" },
+      { offset: 1, colour: "#0000ffff" },
+    ]);
+  });
+
+  test("a change of colour and alpha together gets alpha-weighted stops in between", () => {
+    const mixed = stops("#ff0000", "#0000ff40");
+    expect(mixed).toHaveLength(17);
+    // Halfway, red carries 255 / (255 + 64) of the colour.
+    expect(mixed[8]).toEqual({ offset: 0.5, colour: "#cc0033a0" });
+  });
+
+  test("the flat fallback is the most opaque colour, and only solid colours count as opaque", () => {
+    const fade = { kind: "linearGradient" as const, colors: ["#00000000", "#ff000080", "accent"] };
+    expect(textureFallback(fade, undefined, palette)).toBe("accent");
+    expect(textureFallback(fade, "#123456", palette)).toBe("#123456");
+    expect(opaqueGradient(fade, palette)).toBe(false);
+    expect(opaqueGradient({ ...fade, colors: ["accent", "#ff0000"] }, palette)).toBe(true);
   });
 });
