@@ -329,6 +329,33 @@ test("image opacity keys half-blend at the midpoint in full, range and export re
   }
 }, 30_000);
 
+test("a key on every frame of a long move renders, each frame at its own place", async () => {
+  const keyframes = Array.from({ length: 150 }, (_, frame): Keyframe => ({
+    property: "positionXPermille",
+    frame,
+    value: frame % 2 ? 500 : 0,
+    easing: "linear",
+  }));
+  const GREY = id(4);
+  const p = project([
+    {
+      id: id(200),
+      kind: "video",
+      items: [
+        { id: id(210), kind: "image", range: range(0, 150), assetId: GREY, transform, keyframes },
+      ],
+    },
+  ]);
+  p.assets.push({ id: GREY, name: "grey", path: join(fxDir, "grey.png"), media: "image" });
+  const out = join(fxDir, "dense-keys.mp4");
+  await render(p, SEQ, { quality: "draft", outPath: out, toolsDir, log });
+  for (const frame of [0, 1, 74, 75, 148, 149]) {
+    const [red] = await pixel(out, Math.max(0, frame - 0.5) / 30, 40, 45);
+    if (frame % 2) expect(red!).toBeLessThan(20);
+    else expect(red!).toBeGreaterThan(80);
+  }
+});
+
 test("eased keys past the Windows command line limit still render a draft", async () => {
   const keyframes: Keyframe[] = Array.from({ length: 16 }, (_, i) =>
     (["positionXPermille", "scaleXPermille", "scaleYPermille"] as const).map((property) => ({

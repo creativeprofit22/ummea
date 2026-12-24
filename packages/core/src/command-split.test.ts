@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { sliceItem } from "./command-split";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
-import type { TimelineItem } from "./timeline";
+import type { Keyframe, TimelineItem } from "./timeline";
+import { MAX_KEYFRAMES } from "./timeline-items";
 
 const rate = { rateNumerator: 30, rateDenominator: 1 };
 const make = (fields: object) =>
@@ -42,6 +43,84 @@ describe("sliceItem", () => {
     const [left, right] = [sliceItem(item, 0, 20), sliceItem(item, 20, 60)];
     expect(at(left, 120)).toBe(500);
     expect([at(right, 120), at(right, 130), at(right, 150)]).toEqual([500, 750, 1_000]);
+  });
+
+  const keyed = (keyframes: Keyframe[]) =>
+    make({ kind: "graphics", layers: [], transform: IDENTITY_TRANSFORM, keyframes });
+  const keysOf = (item: TimelineItem) => (item as { keyframes: Keyframe[] }).keyframes;
+  const valueAt = (item: TimelineItem, property: Keyframe["property"], frame: number) =>
+    transformAt(item as Parameters<typeof transformAt>[0], frame)[property]!;
+
+  const easings = ["easeOut", undefined, "bouncy", "steps(4)", "steps(1)", "steps(1,true)"];
+  for (const property of ["countPermille", "positionXPermille"] as const) {
+    test.each(easings)(`a cut inside a ${property} segment eased %p moves nothing`, (easing) => {
+      const first = { property, frame: 4, value: 0, ...(easing && { easing }) };
+      const item = keyed([first, { property, frame: 28, value: 1_000 }]);
+      // Keys can't hold a count past 1000, and the drawn number stops there too.
+      const top = property === "countPermille" ? 1_000 : Infinity;
+      for (let cut = 1; cut < 60; cut++) {
+        const pieces = [sliceItem(item, 0, cut), sliceItem(item, cut, 60)];
+        for (const { value } of pieces.flatMap(keysOf)) {
+          expect(Number.isInteger(value) && value <= top).toBe(true);
+        }
+        for (let frame = 0; frame < 60; frame++) {
+          const piece = pieces[frame < cut ? 0 : 1]!;
+          const want = Math.min(top, valueAt(item, property, 100 + frame));
+          const off = Math.abs(Math.min(top, valueAt(piece, property, 100 + frame)) - want);
+          expect(off).toBeLessThanOrEqual(0.5 + 1e-9);
+        }
+      }
+    });
+  }
+
+  test("a middle piece of one eased segment follows the original", () => {
+    const property = "positionXPermille";
+    const item = keyed([
+      { property, frame: 0, value: 0, easing: "easeOut" },
+      { property, frame: 50, value: 1_000 },
+    ]);
+    const middle = sliceItem(item, 10, 30);
+    for (let frame = 110; frame <= 130; frame++) {
+      const off = valueAt(middle, property, frame) - valueAt(item, property, frame);
+      expect(Math.abs(off)).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test("a cut on a key adds nothing, and uncut segments keep their easing", () => {
+    const property = "positionXPermille";
+    const keys: Keyframe[] = [
+      { property, frame: 0, value: 0, easing: "easeOut" },
+      { property, frame: 20, value: 500, easing: "bouncy" },
+      { property, frame: 40, value: 1_000 },
+    ];
+    const item = keyed(keys);
+    expect(keysOf(sliceItem(item, 0, 20))).toEqual(keys.slice(0, 2));
+    expect(keysOf(sliceItem(item, 20, 60))).toEqual([
+      { ...keys[1]!, frame: 0 },
+      { ...keys[2]!, frame: 20 },
+    ]);
+    expect(keysOf(sliceItem(item, 0, 30)).slice(0, 1)).toEqual(keys.slice(0, 1));
+    expect(keysOf(sliceItem(item, 10, 60)).slice(-2)).toEqual([
+      { ...keys[1]!, frame: 10 },
+      { ...keys[2]!, frame: 30 },
+    ]);
+  });
+
+  test("a segment that would pass the keyframe limit keeps its easing", () => {
+    const property = "positionXPermille";
+    const filler = Array.from({ length: MAX_KEYFRAMES - 2 }, (_, frame): Keyframe => ({
+      property: "positionYPermille",
+      frame,
+      value: frame % 2,
+    }));
+    const item = keyed([
+      ...filler,
+      { property, frame: 0, value: 0, easing: "easeOut" },
+      { property, frame: 2_000, value: 100_000 },
+    ]);
+    const left = keysOf(sliceItem(item, 0, 1_500));
+    expect(left).toHaveLength(MAX_KEYFRAMES);
+    expect(left.at(-2)).toEqual({ property, frame: 0, value: 0, easing: "easeOut" });
   });
 
   test("keeps the text of a caption with an empty word list", () => {

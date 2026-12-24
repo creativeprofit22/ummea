@@ -9,7 +9,7 @@ import {
 } from "./timeline";
 import type { Drift } from "./timeline-items";
 
-const DEFAULT_KEYFRAME_EASING = "easeInOut";
+export const DEFAULT_KEYFRAME_EASING = "easeInOut";
 export const IDENTITY_TRANSFORM: Required<Transform> = {
   positionXPermille: 0,
   positionYPermille: 0,
@@ -50,6 +50,26 @@ export function sampleKeyframes(
     left = key;
   }
   return left?.value;
+}
+
+// Drops keys on a straight line between their neighbours (exact integer test), so linear
+// interpolation still hits every sampled value on its frame.
+export function pruneKeys(keys: Keyframe[]): Keyframe[] {
+  const out: Keyframe[] = [];
+  for (const key of keys) {
+    while (out.length >= 2) {
+      const a = out.at(-2)!;
+      const b = out.at(-1)!;
+      if (
+        (b.value - a.value) * (key.frame - a.frame) !==
+        (key.value - a.value) * (b.frame - a.frame)
+      )
+        break;
+      out.pop();
+    }
+    out.push(key);
+  }
+  return out;
 }
 
 const DRIFTED: ReadonlySet<TransformProperty> = new Set([
@@ -155,13 +175,17 @@ function keyedExpression(
     );
   }
   const easings = [...new Set(own.slice(0, -1).map(easingOf))];
-  let select = "";
-  for (let i = own.length - 2; i >= 0; i--) {
-    const a = own[i]!;
+  // Halved, not chained: FFmpeg rejects expressions nested about 100 deep.
+  const pick = (from: number, to: number): string => {
+    if (from < to) {
+      const mid = (from + to - 1) >> 1;
+      return `if(lt(${n},${own[mid + 1]!.frame}),${pick(from, mid)},${pick(mid + 1, to)})`;
+    }
+    const a = own[from]!;
     const which = easings.length > 1 ? `;st(5,${easings.indexOf(easingOf(a))})` : "";
-    const segment = `st(6,${exprNumber(a.value)});st(7,${exprNumber(own[i + 1]!.value - a.value)});st(8,${k(i)})${which}`;
-    select = select ? `if(lt(${n},${own[i + 1]!.frame}),${segment},${select})` : segment;
-  }
+    return `st(6,${exprNumber(a.value)});st(7,${exprNumber(own[from + 1]!.value - a.value)});st(8,${k(from)})${which}`;
+  };
+  const select = pick(0, own.length - 2);
   const dispatch = easings
     .map((d) => ease(d, "ld(8)"))
     .reduceRight((rest, e, i) => (rest ? `if(eq(ld(5),${i}),${e},${rest})` : e), "");

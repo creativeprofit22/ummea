@@ -1,7 +1,7 @@
 // Samples a motion preset and turns it into ummea keyframes and wipe masks (see motion-preset-data.ts).
 import { CommandError } from "./commands";
 import { easeBetween } from "./motion";
-import { IDENTITY_TRANSFORM } from "./keyframes";
+import { IDENTITY_TRANSFORM, pruneKeys } from "./keyframes";
 import {
   MOTION_PRESETS,
   type MotionPresetData,
@@ -120,26 +120,6 @@ function toTransform(
   };
 }
 
-// Drops keys on a straight line between their neighbours (exact integer test), so linear
-// interpolation still hits every sampled value on its frame.
-function prune(keys: Keyframe[]): Keyframe[] {
-  const out: Keyframe[] = [];
-  for (const key of keys) {
-    while (out.length >= 2) {
-      const a = out.at(-2)!;
-      const b = out.at(-1)!;
-      if (
-        (b.value - a.value) * (key.frame - a.frame) !==
-        (key.value - a.value) * (b.frame - a.frame)
-      )
-        break;
-      out.pop();
-    }
-    out.push(key);
-  }
-  return out;
-}
-
 // Preset data sampled once per frame over `span` frames, starting at item frame `start`
 // (backwards for an exit). `hold` also keys frame 0, so a delayed start waits in its first pose.
 export function presetDataKeyframes(
@@ -174,7 +154,7 @@ export function presetDataKeyframes(
       value: s.t[property] ?? rest,
       easing: "linear",
     }));
-    keys.push(...prune(own));
+    keys.push(...pruneKeys(own));
   }
   return keys;
 }

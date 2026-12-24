@@ -478,6 +478,20 @@ describe("splitItem and rippleDelete", () => {
     ]);
   });
 
+  test("splitting or rippling through a spring overshoot stays valid and undoes exactly", () => {
+    const original = project();
+    const clip = trackOf(original, V1).items[0]!;
+    if (clip.kind !== "video") throw new Error("fixture");
+    clip.keyframes = [
+      { property: "opacityPermille", frame: 0, value: 0, easing: "bouncy" },
+      { property: "opacityPermille", frame: 60, value: 1_000 },
+    ];
+    for (let frame = 1; frame < 60; frame++) undoes(original, [split(CLIP, frame)]);
+    undoes(original, [
+      { type: "rippleDelete", sequenceId: SEQ, trackIds: [V1], startFrame: 10, endFrame: 20 },
+    ]);
+  });
+
   test("split of a time-stretched sound moves sourceIn by source frames", () => {
     const original = project();
     const song = trackOf(original, A1).items[0]!;

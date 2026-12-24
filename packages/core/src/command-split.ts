@@ -3,36 +3,74 @@ import { captionDisplay } from "./caption-style";
 import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
-import { sampleKeyframes } from "./keyframes";
-import { isPlayable, shiftDrift } from "./timeline-items";
+import { DEFAULT_KEYFRAME_EASING, pruneKeys, sampleKeyframes } from "./keyframes";
+import { easingSpec } from "./motion";
+import { isPlayable, MAX_KEYFRAMES, shiftDrift, transformSchema } from "./timeline-items";
 import {
   sourceFrames,
   type Keyframe,
   type Project,
   type TimelineItem,
   type Track,
+  type TransformProperty,
 } from "./timeline";
 
 const withEasing = (key: Keyframe, easing: string | undefined): Keyframe =>
   easing === undefined ? key : { ...key, easing };
 
+// The nearest whole value a key may hold: springs overshoot what some properties allow.
+function keyValue(property: TransformProperty, value: number): number {
+  const field = transformSchema.shape[property];
+  const { minValue, maxValue } = "unwrap" in field ? field.unwrap() : field;
+  const low = minValue ?? -Infinity;
+  // minValue is exclusive for scales (positive).
+  const min = field.safeParse(low).success ? low : low + 1;
+  return Math.min(maxValue ?? Infinity, Math.max(min, Math.round(value)));
+}
+
+// Whether a cut segment can keep its easing: straight lines and single-step holds survive a cut.
+function survivesCut(easing: string = DEFAULT_KEYFRAME_EASING): boolean {
+  const spec = easingSpec(easing);
+  if (spec?.kind === "cubicBezier") return spec.x1 === spec.y1 && spec.x2 === spec.y2;
+  return spec?.kind === "linear" || (spec?.kind === "steps" && spec.n === 1);
+}
+
 // Keys inside [from, to] shifted to start at 0, plus rounded boundary keys where keys were cut off.
+// A cut eased segment is keyed frame by frame, as its easing would otherwise start over.
 function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyframe[] {
-  const out: Keyframe[] = [];
-  for (const property of new Set(keys.map((key) => key.property))) {
+  const pieces = [...new Set(keys.map((key) => key.property))].map((property) => {
     const own = keys.filter((key) => key.property === property);
     const inside = own.filter((key) => key.frame >= from && key.frame <= to);
     const before = own.filter((key) => key.frame < from).at(-1);
-    const sample = (frame: number) => Math.round(sampleKeyframes(own, property, frame)!);
+    const sample = (frame: number) =>
+      keyValue(property, sampleKeyframes(own, property, from + frame)!);
+    const out: Keyframe[] = [];
+    const cut = new Set<number>();
     if (before && inside[0]?.frame !== from) {
-      out.push(withEasing({ property, frame: 0, value: sample(from) }, before.easing));
+      cut.add(0);
+      out.push(withEasing({ property, frame: 0, value: sample(0) }, before.easing));
     }
     for (const key of inside) out.push({ ...key, frame: key.frame - from });
     if (own.some((key) => key.frame > to) && inside.at(-1)?.frame !== to) {
-      out.push({ property, frame: to - from, value: sample(to) });
+      cut.add(out.length - 1);
+      out.push({ property, frame: to - from, value: sample(to - from) });
     }
-  }
-  return out;
+    return { property, out, cut, sample };
+  });
+  let total = pieces.reduce((sum, { out }) => sum + out.length, 0);
+  return pieces.flatMap(({ property, out, cut, sample }) =>
+    out.flatMap((left, i) => {
+      const right = out[i + 1];
+      if (!right || !cut.has(i) || survivesCut(left.easing)) return [left];
+      const frames = Array.from({ length: right.frame - left.frame + 1 }, (_, n) => left.frame + n);
+      const baked = pruneKeys(
+        frames.map((frame) => ({ property, frame, value: sample(frame), easing: "linear" })),
+      ).slice(0, -1);
+      if (total + baked.length - 1 > MAX_KEYFRAMES) return [left];
+      total += baked.length - 1;
+      return baked;
+    }),
+  );
 }
 
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
