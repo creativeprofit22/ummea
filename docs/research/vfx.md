@@ -10,16 +10,14 @@ stills. AI video is excluded. Checked at 02d595c; licences read 2026-12-23.
 | Smoke        | Filmed clip on black, screen | Real volume; trial below. Code smoke is soft gradients | Pixabay, $0         |
 | Fire         | Filmed clip on black, screen | Code fire reads as dots (LOOK-22 notes)                | Pixabay, $0         |
 | Liquid       | Filmed clip on black, screen | Splash and swirl motion is too complex to draw         | Pixabay, $0         |
-| Ice          | Generated still              | Code gives flat shards; a generated rock matched       | kie.ai, about $0.05 |
-| Paint        | Generated still              | Spray is texture, not motion; prompt sets the colour   | kie.ai, about $0.05 |
+| Ice          | Generated still              | Far closer than code shards; static (trial below)      | kie.ai, $0.025      |
+| Paint        | Generated still              | Real spray grain; prompt sets the colour (trial below) | kie.ai, $0.025      |
 | Grain        | Code                         | Must move every frame and be repeatable                | none, $0            |
 | 3D objects   | Generated still              | LOOK-23 rock matched, though it only turns flat        | kie.ai, about $0.05 |
 | Camera moves | Code (keyframes, drift)      | Already built and exact                                | none, $0            |
 
-- **Ice and paint are not yet trialled.** The default rests on LOOK-23
-  (`reference-replication.md`). Light ice or paint on black uses screen; dark paint on white uses
-  multiply. A solid chunk over a bright shot needs a real cutout, and ummea has no background
-  removal yet.
+- **Ice and paint were trialled** (FX-8, below). On black, screen is enough over dark shots; over
+  bright shots use a cutout (or multiply for dark paint). ummea has no background removal yet.
 - **Grain is built** (FX-7): the style setting `grain`, a seeded plate drawn in code and shifted
   every frame by FFmpeg (`packages/core/src/grain.ts`). Off by default.
 - **Liquid was not in this trial.** LOOK-22 layered a Pixabay splash with screen.
@@ -75,6 +73,42 @@ Not checked: a real flame clip, liquid, a moving element, draft quality, footage
 Rule of thumb: screen by default; add only for sparks and glows on dark shots; over bright shots,
 darken behind the element first or use another source.
 
+## Trial: generated ice and spray paint (FX-8)
+
+Three kie.ai drafts (1672x941, text prompts only) from the app's `generate_image`, layered in
+rebuilt LOOK-23 shots through `render()` at export quality: LoL footage at 2.9 to 3.8 s (1920x1080)
+and the WEBTOON "FREE NOW" shot (640x360). Viewed side by side against the reference frames, once
+as a blend and once as a cutout. Scripts and frames are in `.gg/runs/fx-8/` (git-ignored).
+
+Prompts, shortened:
+
+- Ice: chunks and frozen splashes crowding all four edges, centre empty, pure black background.
+- Spray, light: a round burst of vivid purple aerosol mist with speckles, pure black background.
+- Spray, dark: the same in dark violet, pure flat white background.
+
+| Effect               | Result     | Best layering                               | Still short of the reference                                 |
+| -------------------- | ---------- | ------------------------------------------- | ------------------------------------------------------------ |
+| Ice                  | **Partly** | Cutout; screen matches it over dark footage | Static, cube-like and heavy; the reference thins and changes |
+| Spray behind "NOW"   | **Partly** | Dark still with multiply: art shows through | Darker and more speckled; the reference is soft and dusky    |
+| Spray on a card face | **No**     | None tried reads well                       | A small copy of the burst looks like a blurred dot           |
+
+- **Over bright frames:** screen washes the ice and the light spray towards white. The cutouts and
+  multiply keep their colour.
+- **Background removal:** not needed for these. A simple key was enough, done outside ummea with
+  ImageMagick: flood fill from the black centre for ice; brightness (on black) or darkness (on
+  white) as transparency over one flat colour for spray. This relies on a flat pure background, and
+  the ice cutout is fully solid, not see-through. A subject on a busy background was not tried.
+- **In the app:** ummea cannot make these cutouts itself. Blends work today; a cutout needs a key
+  step first.
+- The shot's colour grade also applies to the still (the purple turns more magenta).
+- **Spent:** $0.15 of a $0.75 cap (`journal.budget()`: `limitMicroUsd: 750000, spentMicroUsd:
+  150000`): $0.075 for the three stills and $0.075 to regenerate three comic panels. No finals.
+- **Rebuild caveats:** the old renders were gone, so scripts were replayed from session logs. Stock
+  clips were refetched; only the panels the "NOW" shot shows were regenerated (others are flat
+  placeholders), so those two shots are not pixel copies of LOOK-23.
+- **Not checked:** 2K finals, moving or fading the still (keyframes), lower opacity, more than one
+  generation per prompt, draft quality.
+
 ## Blender
 
 Use it only when a generated still cannot do the job:
@@ -100,5 +134,5 @@ Flat shapes, cubes and lattices stay in code (`project-3d.ts`).
 ## Proposed follow-up phases (not built)
 
 1. Moving film grain drawn by code.
-2. Trial generated ice and spray paint stills against the LOOK-23 frames, including cutouts.
+2. Done (FX-8): trial generated ice and spray paint stills, including cutouts.
 3. Blender still and clip rendering, when a video first needs a turning object.
