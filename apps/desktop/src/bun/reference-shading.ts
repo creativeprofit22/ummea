@@ -37,6 +37,9 @@ export type Band = {
   hex: string;
 };
 
+// The levels counted per cell: the first one, how many, and the length of one row of cells in `totals`.
+type LevelSpan = { base: number; levels: number; stride: number };
+
 // Square dilation by `r`; `rows` is scratch of the same size.
 function grow(src: Uint8Array, dst: Uint8Array, rows: Uint8Array, w: number, h: number, r: number) {
   for (let y = 0; y < h; y++) {
@@ -60,6 +63,19 @@ function median(counts: Int32Array, total: number): number {
   let seen = 0;
   for (let q = 0; q < counts.length; q++) if ((seen += counts[q]!) * 2 >= total) return q;
   return counts.length - 1;
+}
+
+// The level most pixels sit at, each level weighed with its neighbours; `base` is the first count's level.
+// Pure black and white don't count; undefined when nothing else is there.
+function commonest(counts: Int32Array, base: number): number | undefined {
+  let best = 0;
+  let at: number | undefined;
+  const last = Math.min(counts.length - 1, 254 - base);
+  for (let q = Math.max(0, 1 - base); q <= last; q++) {
+    const count = (counts[q - 1] ?? 0) + 2 * counts[q]! + (counts[q + 1] ?? 0);
+    if (count > best) [best, at] = [count, q + base];
+  }
+  return at;
 }
 
 // Owns the buffers of one frame size; read() returns that frame's bands in raster order.
@@ -157,9 +173,8 @@ export function createShadingReader({ width: w, height: h }: { width: number; he
       }
   }
 
-  // The background's level at each grid cell, two ways: the median of 3x3 cells (a narrow band can't pull it), and
-  // the commonest level of 9x9 (flat background piles up on one level, shadows spread out).
-  function cellLevels(): { near: Float32Array; wide: Float32Array } | undefined {
+  // The grey levels the background uses, with one empty level each end; undefined with no background.
+  function levelSpan(): LevelSpan | undefined {
     let lo = 256;
     let hi = -1;
     for (let i = 0; i < px; i++) {
@@ -169,10 +184,12 @@ export function createShadingReader({ width: w, height: h }: { width: number; he
       if (q > hi) hi = q;
     }
     if (hi < 0) return undefined;
-    // Only the levels in use, plus one empty level each end.
     const levels = hi - lo + 3;
-    const base = lo - 1;
-    const stride = (gw + 1) * levels;
+    return { base: lo - 1, levels, stride: (gw + 1) * levels };
+  }
+
+  // Counts each cell's background pixels per level into `totals`; returns the whole frame's median level.
+  function countCells({ base, levels, stride }: LevelSpan): number {
     totals.fill(0, 0, stride * (gh + 1));
     const whole = new Int32Array(levels);
     let backgroundPx = 0;
@@ -188,38 +205,50 @@ export function createShadingReader({ width: w, height: h }: { width: number; he
         }
       }
     }
-    // Running totals per level, so any window of cells is four look-ups.
+    return median(whole, backgroundPx) + base;
+  }
+
+  // Running totals per level, so any window of cells is four look-ups.
+  function accumulate({ levels, stride }: LevelSpan) {
     for (let y = 1; y <= gh; y++)
       for (let k = y * stride + levels; k < (y + 1) * stride; k++)
         totals[k]! += totals[k - levels]!;
     for (let k = 2 * stride; k < (gh + 1) * stride; k++) totals[k]! += totals[k - stride]!;
-    const window = new Int32Array(levels);
-    const around = (x: number, y: number, r: number) => {
-      const [x0, x1] = [Math.max(0, x - r) * levels, Math.min(gw, x + r + 1) * levels];
-      const [y0, y1] = [Math.max(0, y - r) * stride, Math.min(gh, y + r + 1) * stride];
-      let n = 0;
-      for (let q = 0; q < levels; q++)
-        n += window[q] =
-          totals[y1 + x1 + q]! - totals[y0 + x1 + q]! - totals[y1 + x0 + q]! + totals[y0 + x0 + q]!;
-      return n;
-    };
-    const all = median(whole, backgroundPx) + base;
+  }
+
+  // Fills `window` with the pixels per level within `r` cells of a cell; returns how many there are.
+  function countAround(
+    window: Int32Array,
+    { levels, stride }: LevelSpan,
+    x: number,
+    y: number,
+    r: number,
+  ): number {
+    const [x0, x1] = [Math.max(0, x - r) * levels, Math.min(gw, x + r + 1) * levels];
+    const [y0, y1] = [Math.max(0, y - r) * stride, Math.min(gh, y + r + 1) * stride];
+    let n = 0;
+    for (let q = 0; q < levels; q++)
+      n += window[q] =
+        totals[y1 + x1 + q]! - totals[y0 + x1 + q]! - totals[y1 + x0 + q]! + totals[y0 + x0 + q]!;
+    return n;
+  }
+
+  // The background's level at each grid cell, two ways: the median of 3x3 cells (a narrow band can't pull it), and
+  // the commonest level of 9x9 (flat background piles up on one level, shadows spread out).
+  function cellLevels(): { near: Float32Array; wide: Float32Array } | undefined {
+    const span = levelSpan();
+    if (!span) return undefined;
+    const all = countCells(span);
+    accumulate(span);
+    const window = new Int32Array(span.levels);
     const near = new Float32Array(gw * gh);
     const wide = new Float32Array(gw * gh);
     for (let y = 0; y < gh; y++)
       for (let x = 0; x < gw; x++) {
-        const n = around(x, y, 1);
-        near[y * gw + x] = n ? median(window, n) + base : all;
-        around(x, y, WIDE_CELLS);
-        let best = 0;
-        let at = all;
-        for (let q = 0; q < levels; q++) {
-          const level = q + base;
-          if (level < 1 || level > 254) continue;
-          const count = (window[q - 1] ?? 0) + 2 * window[q]! + (window[q + 1] ?? 0);
-          if (count > best) [best, at] = [count, level];
-        }
-        wide[y * gw + x] = at;
+        const n = countAround(window, span, x, y, 1);
+        near[y * gw + x] = n ? median(window, n) + span.base : all;
+        countAround(window, span, x, y, WIDE_CELLS);
+        wide[y * gw + x] = commonest(window, span.base) ?? all;
       }
     return { near, wide };
   }
