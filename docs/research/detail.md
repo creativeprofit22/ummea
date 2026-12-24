@@ -302,11 +302,22 @@ Frames, as clip: seconds. 08: 24, 24.8, 26, 31.5, 32.5, 33.5, 46, 46.5, 47. 18: 
   `easing`, with `colour` as the band's own measured colour. Add `faint: "darker" | "lighter"`, present
   only on these shapes. The tool text says the box is the visible shadow or line, not the whole sheet.
   Do not guess an outline.
+  - `Track.colour` may hold darker/lighter (0/1) as the linking key only: `createElementBuilder` reads it
+    as a swatch index, so reusing it unchanged reports swatch 0 or 1's hex and role, with no error.
+  - Carry the measured colour on each faint `Sample` (it has no colour field today). For faint tracks the
+    builder takes the hex from the largest sample and `faint` from the track, with no `role`.
+  - Add optional `faint` to `Element`.
+  - `opacity` is not measured for bands: the trial set 1 on every sample, so no opacity motion is reported.
+  - The 5-frame minimum needs its own limit: `finish` uses `MIN_FRAMES` = 3 for colour tracks.
 - **Duplicates:** drop a faint shape when a colour shape covers most of the same pixels at the same time.
 - **Listing:** bands are thin, so ranking by area would bury them. Give them their own few places per
   stretch, inside the 28,000 characters. The trial made 104-186 tracks per clip.
 - **Comparing drafts:** leave faint shapes out of `compare_reference` notes at first; the false finds
   would become false notes.
+- **Suggested motion timing:** in `reference.ts`, drop elements that have `faint` from each flat shot's
+  `elements` before the `motionTiming` call. Otherwise false finds shift `timing`, which `lookDraft` writes
+  to `style.motionFeel`, with no error. Test that `motionTiming`'s input, and so `timing`, is unchanged
+  when faint shapes are present.
 - **Speed:** 12-19 s more per clip is too slow to ship. Try first: refresh the background every few
   frames, and skip shots that are not flat. Measure with `.gg/bench/reference-template.json`.
 - Bump `REFERENCE_VERSION`. Test with drawn frames: a shadowed sheet, a thin line, a gradient (nothing
