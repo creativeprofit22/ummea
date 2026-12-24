@@ -1,42 +1,26 @@
 // Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin.
+import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
-  type Canvas,
-  type CanvasPattern,
-  createCanvas,
-  DOMMatrix,
-  type Image,
-  loadImage,
-  LottieAnimation,
-  type SKRSContext2D,
-} from "@napi-rs/canvas";
-import {
-  captionLookFor,
-  captionStateKey,
-  coverPlacement,
-  countText,
-  coverTileSize,
   drawGraphicsItems,
-  imageTileSize,
-  linearGradient,
-  lottieFrame,
-  transformAt,
-  type CaptionLook,
-  type LottieDrawer,
-  type LottieLayer,
-  type FillTexture,
   type MotionBlur,
-  opaqueGradient,
   type OverlayItem,
   type ReadonlyStylePreset,
-  type ShadowGroup,
   type TexturePaint,
-  textureTile,
 } from "@ummea/core";
 import { DEFAULT_FONT } from "./render-fonts";
+import {
+  blurAverage,
+  blurOffsets,
+  drawnBox,
+  type Rect,
+  sampleGroups,
+} from "./render-graphics-blur";
+import { costlyToCover, itemKey, moving, opaque, withCountAt } from "./render-graphics-items";
+import { lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
+
+export { blurAverage, type BlurSample } from "./render-graphics-blur";
 
 const CACHE_BYTES = 256 * 1024 * 1024;
-// Blur region margin past the moving items' drawn pixels, against faint edges rounding to 0.
-const REGION_MARGIN = 2;
 
 export type GraphicsStats = {
   draws: number;
@@ -50,194 +34,9 @@ export type FrameSource = {
   draws: () => number;
   stats: () => GraphicsStats;
 };
-type ImageTexture = Extract<FillTexture, { kind: "image" }>;
-type Bounds = Parameters<TexturePaint>[2];
-type Rect = { x: number; y: number; w: number; h: number };
 // A frame's item keys at the drawn time `at`; sampleKeys holds per-sample keys when the items
 // move inside the shutter.
 type FrameKeys = { itemKeys: string[]; at: number; sampleKeys: string[][] | null };
-
-// Sub-frame offsets in frames, fixed per sample (diffusion-studio-2 @9186df4 encoder.mjs:41-57,
-// blobbies runtime.mjs:72-78): centred straddles the frame; "frame" opens at it, so hits land clean.
-function blurOffsets(blur: MotionBlur): number[] {
-  const n = blur.samples;
-  return Array.from({ length: n }, (_, s) =>
-    blur.start === "frame" ? (blur.shutter * (s + 0.5)) / n : blur.shutter * ((s + 0.5) / n - 0.5),
-  );
-}
-
-type TimedCaption = Extract<OverlayItem, { kind: "caption" }> & {
-  words: NonNullable<Extract<OverlayItem, { kind: "caption" }>["words"]>;
-};
-const timedCaption = (i: OverlayItem): i is TimedCaption =>
-  i.kind === "caption" && !!i.words?.length;
-
-// Scratch side cap, so a huge item scale can't allocate an unbounded canvas.
-const LOTTIE_MAX_SIDE = 4096;
-
-const lottieLayers = (i: OverlayItem): LottieLayer[] =>
-  i.kind === "graphics" ? i.layers.filter((l) => l.kind === "lottie") : [];
-
-const hasParticles = (i: OverlayItem) =>
-  i.kind === "graphics" && i.layers.some((l) => l.kind === "particles");
-
-// Drawing these a second time, for coverage, costs more than averaging the whole frame.
-const costlyToCover = (i: OverlayItem) =>
-  i.kind === "graphics" &&
-  i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow));
-
-type TextLayer = Extract<
-  Extract<OverlayItem, { kind: "graphics" }>["layers"][number],
-  { kind: "text" }
->;
-const countLayers = (i: OverlayItem) =>
-  i.kind === "graphics"
-    ? i.layers.filter((l): l is TextLayer => l.kind === "text" && l.count !== undefined)
-    : [];
-
-// Its count as it stands at frame, unkeyed: motion blur would average several numbers into a smear.
-const withCountAt = (i: OverlayItem, frame: number): OverlayItem => {
-  if (i.kind !== "graphics" || !i.keyframes?.some((k) => k.property === "countPermille")) return i;
-  const { countPermille } = transformAt(i, frame);
-  return {
-    ...i,
-    transform: { ...i.transform, countPermille },
-    keyframes: i.keyframes.filter((k) => k.property !== "countPermille"),
-  };
-};
-
-const moving = (i: OverlayItem) =>
-  !!i.keyframes?.length ||
-  !!i.drift ||
-  (countLayers(i).length > 0 && i.kind === "graphics" && i.transform.countPermille !== undefined) ||
-  timedCaption(i) ||
-  lottieLayers(i).length > 0 ||
-  hasParticles(i);
-
-// The Lottie frame a layer shows relFrame sequence frames into its item.
-type LottieAt = (layer: LottieLayer, relFrame: number) => number;
-
-// Equal keys draw equal pixels: keyed transforms, counted numbers, caption word state (highlight, eases), Lottie
-// frames and particle time (particles change every frame).
-const itemKey = (
-  i: OverlayItem,
-  frame: number,
-  look: Readonly<CaptionLook>,
-  lottieAt: LottieAt,
-) => {
-  let key =
-    i.keyframes?.length || i.drift
-      ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
-      : i.id;
-  if (timedCaption(i))
-    key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
-  if (i.kind === "graphics")
-    for (const l of countLayers(i))
-      key += `%${countText(l.count!, i.transform.countPermille ?? 1000)}`;
-  for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
-  if (hasParticles(i)) key += `*${frame - i.range.in.value}`;
-  return key;
-};
-
-// Full opacity, so the coverage pass marks every pixel a faded item could touch.
-const opaque = (i: OverlayItem): OverlayItem => {
-  const keyframes = i.keyframes?.filter((k) => k.property !== "opacityPermille");
-  return i.kind === "graphics"
-    ? { ...i, transform: { ...i.transform, opacityPermille: 1000 }, keyframes }
-    : { ...i, keyframes };
-};
-
-// Bounding box of the non-transparent pixels of premultiplied RGBA (any non-zero byte means
-// non-zero alpha), grown by the margin; null when nothing is drawn.
-function drawnBox(data: Uint8Array, width: number, height: number): Rect | null {
-  const px =
-    data.byteOffset % 4 === 0
-      ? new Uint32Array(data.buffer, data.byteOffset, width * height)
-      : new Uint32Array(data.slice().buffer);
-  let x0 = width;
-  let x1 = -1;
-  let y0 = height;
-  let y1 = -1;
-  for (let y = 0; y < height; y++) {
-    const row = y * width;
-    let a = 0;
-    while (a < width && px[row + a] === 0) a++;
-    if (a === width) continue;
-    let b = width - 1;
-    while (px[row + b] === 0) b--;
-    if (a < x0) x0 = a;
-    if (b > x1) x1 = b;
-    if (y < y0) y0 = y;
-    y1 = y;
-  }
-  if (x1 < 0) return null;
-  const x = Math.max(0, x0 - REGION_MARGIN);
-  const y = Math.max(0, y0 - REGION_MARGIN);
-  return {
-    x,
-    y,
-    w: Math.min(width, x1 + 1 + REGION_MARGIN) - x,
-    h: Math.min(height, y1 + 1 + REGION_MARGIN) - y,
-  };
-}
-
-// One blur sample of a region: its pixel (x, y) starts at px[at + y * stride + x * 4].
-export type BlurSample = { px: Uint8Array; at: number; stride: number; weight: number };
-
-const words = (px: Uint8Array) =>
-  px.byteOffset % 4 === 0
-    ? new Uint32Array(px.buffer, px.byteOffset, px.byteLength >>> 2)
-    : new Uint32Array(px.slice().buffer);
-
-// Premultiplied integer average over r, written into out (a 4-byte aligned frame `width` pixels
-// wide), so transparent samples add no dark fringe. n is the sum of the weights. Pixels equal in
-// every sample, most of them, are copied without the arithmetic, which would return them exactly.
-export function blurAverage(
-  out: Uint8Array,
-  width: number,
-  r: Rect,
-  samples: readonly BlurSample[],
-  n: number,
-): void {
-  const to = new Uint32Array(out.buffer, out.byteOffset, out.byteLength >>> 2);
-  const count = samples.length;
-  const px = samples.map((s) => words(s.px));
-  const rows = new Int32Array(count);
-  const first = px[0]!;
-  for (let y = 0; y < r.h; y++) {
-    for (let k = 0; k < count; k++) rows[k] = (samples[k]!.at + y * samples[k]!.stride) >>> 2;
-    const row = (r.y + y) * width + r.x;
-    for (let x = 0; x < r.w; x++) {
-      const word = first[rows[0]! + x]!;
-      let k = 1;
-      while (k < count && px[k]![rows[k]! + x] === word) k++;
-      if (k === count) {
-        to[row + x] = word >>> 24 === 0 ? 0 : word;
-        continue;
-      }
-      let a = 0;
-      let red = 0;
-      let green = 0;
-      let blue = 0;
-      for (k = 0; k < count; k++) {
-        const w = px[k]![rows[k]! + x]!;
-        const wa = (w >>> 24) * samples[k]!.weight;
-        a += wa;
-        red += (w & 255) * wa;
-        green += ((w >>> 8) & 255) * wa;
-        blue += ((w >>> 16) & 255) * wa;
-      }
-      to[row + x] =
-        a === 0
-          ? 0
-          : (Math.round(red / a) |
-              (Math.round(green / a) << 8) |
-              (Math.round(blue / a) << 16) |
-              (Math.round(a / n) << 24)) >>>
-            0;
-    }
-  }
-}
 
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
 // items at the same keyframed values and caption word state reuse one buffer, so a still title is
@@ -295,177 +94,9 @@ export function graphicsFrames({
   async function* frames() {
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext("2d");
-    // One player per file per render; seekFrame makes each draw independent of the last.
-    const anims = new Map<string, LottieAnimation>();
-    const animFor = (assetId: string) => {
-      let anim = anims.get(assetId);
-      if (anim) return anim;
-      const path = lottie[assetId];
-      if (path === undefined) throw new Error(`No Lottie file for asset ${assetId}`);
-      anim = LottieAnimation.loadFromFile(path);
-      anims.set(assetId, anim);
-      return anim;
-    };
-    const lottieAt: LottieAt = (layer, relFrame) => {
-      if (fps === undefined) throw new Error("Lottie layers need the sequence fps");
-      const anim = animFor(layer.assetId);
-      return lottieFrame(layer, relFrame, fps, anim.fps, anim.frames);
-    };
-    // Skottie ignores the context's alpha, transform and clip, so it draws into a scratch canvas
-    // at on-screen resolution that drawImage then places like any other layer.
-    const scratch = createCanvas(1, 1);
-    const drawLottie: LottieDrawer = (c, layer, box, relFrame) => {
-      const anim = animFor(layer.assetId);
-      const ctx2 = c as SKRSContext2D;
-      const m = ctx2.getTransform();
-      const side = (n: number) => Math.min(LOTTIE_MAX_SIDE, Math.max(1, Math.ceil(n)));
-      const w = side(box.width * Math.hypot(m.a, m.b));
-      const h = side(box.height * Math.hypot(m.c, m.d));
-      if (scratch.width !== w || scratch.height !== h) {
-        scratch.width = w;
-        scratch.height = h;
-      }
-      const sctx = scratch.getContext("2d");
-      sctx.clearRect(0, 0, w, h);
-      anim.seekFrame(lottieAt(layer, relFrame));
-      anim.render(sctx, { x: 0, y: 0, width: w, height: h });
-      ctx2.drawImage(scratch, box.x, box.y, box.width, box.height);
-    };
-    // A shadowed shape is drawn here unshadowed, then stamped once with the shadow on.
-    const shape = createCanvas(1, 1);
-    const shadowGroup: ShadowGroup = (c, bounds, reach, paint) => {
-      const ctx2 = c as SKRSContext2D;
-      const m = ctx2.getTransform();
-      const xs: number[] = [];
-      const ys: number[] = [];
-      for (const x of [bounds.x, bounds.x + bounds.width])
-        for (const y of [bounds.y, bounds.y + bounds.height]) {
-          xs.push(m.a * x + m.c * y + m.e);
-          ys.push(m.b * x + m.d * y + m.f);
-        }
-      // Only what can show or cast into the frame.
-      const x0 = Math.floor(Math.max(-reach, Math.min(...xs) - 1));
-      const y0 = Math.floor(Math.max(-reach, Math.min(...ys) - 1));
-      const w = Math.ceil(Math.min(width + reach, Math.max(...xs) + 1)) - x0;
-      const h = Math.ceil(Math.min(height + reach, Math.max(...ys) + 1)) - y0;
-      if (w <= 0 || h <= 0) return;
-      if (shape.width !== w || shape.height !== h) {
-        shape.width = w;
-        shape.height = h;
-      }
-      const sctx = shape.getContext("2d");
-      sctx.save();
-      sctx.setTransform(1, 0, 0, 1, 0, 0);
-      sctx.clearRect(0, 0, w, h);
-      sctx.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
-      paint(sctx);
-      sctx.restore();
-      ctx2.save();
-      ctx2.setTransform(1, 0, 0, 1, 0, 0);
-      ctx2.drawImage(shape, x0, y0);
-      ctx2.restore();
-    };
-    const images = new Map<string, Image>();
-    for (const [assetId, path] of Object.entries(textures))
-      images.set(assetId, await loadImage(path));
-    const imageFor = (assetId: string) => {
-      const image = images.get(assetId);
-      if (!image) throw new Error(`No texture image for asset ${assetId}`);
-      return image;
-    };
-    // One tile and pattern per texture per render: createPattern copies the whole tile (3 ms for a
-    // 1080px image), and each fill takes its own copy of the transform set for its anchor.
-    // Image tiles are shared across angles, as a large one is costly to hold twice.
-    type Tile = {
-      canvas: Canvas;
-      scaleX: number;
-      scaleY: number;
-      pattern?: CanvasPattern;
-      opaque?: boolean;
-    };
-    const tiles = new Map<string, Tile>();
-    const tileFor = (texture: Exclude<FillTexture, { kind: "linearGradient" }>) => {
-      const key =
-        texture.kind === "image"
-          ? `image:${texture.scalePermille}:${texture.assetId}`
-          : JSON.stringify(texture);
-      let tile: Tile | undefined = tiles.get(key);
-      if (tile) return tile;
-      if (texture.kind === "image") {
-        const image = imageFor(texture.assetId);
-        // The schema makes a fill without a fit carry its scale.
-        const size = imageTileSize(texture.scalePermille!, image.width, image.height, height);
-        const canvas = createCanvas(size.width, size.height);
-        canvas.getContext("2d").drawImage(image, 0, 0, size.width, size.height);
-        tile = { canvas, scaleX: size.scaleX, scaleY: size.scaleY };
-      } else {
-        const t = textureTile(texture, height, palette);
-        const canvas = createCanvas(t.width, t.height);
-        const tctx = canvas.getContext("2d");
-        const data = tctx.createImageData(t.width, t.height);
-        data.data.set(t.data);
-        tctx.putImageData(data, 0, 0);
-        tile = { canvas, scaleX: t.scaleX, scaleY: t.scaleY };
-      }
-      tiles.set(key, tile);
-      return tile;
-    };
-    // A cover image at one halving level, each drawn from the last. Shared by every size and angle.
-    const coverTile = (assetId: string, level: number): Tile => {
-      const key = `cover:${assetId}:${level}`;
-      const known = tiles.get(key);
-      if (known) return known;
-      const image = imageFor(assetId);
-      const { width: w, height: h } = coverTileSize(image.width, image.height, level);
-      const canvas = createCanvas(w, h);
-      const source = level === 0 ? image : coverTile(assetId, level - 1).canvas;
-      canvas.getContext("2d").drawImage(source, 0, 0, w, h);
-      const tile: Tile = { canvas, scaleX: 1, scaleY: 1 };
-      tiles.set(key, tile);
-      return tile;
-    };
-    const patternOf = (c: SKRSContext2D, tile: Tile) => {
-      const pattern = (tile.pattern ??= c.createPattern(tile.canvas, "repeat")!);
-      if (!pattern) throw new Error("Texture pattern failed");
-      return pattern;
-    };
-    const paintCover = (c: SKRSContext2D, texture: ImageTexture, bounds: Bounds) => {
-      const image = imageFor(texture.assetId);
-      const m = c.getTransform();
-      const onScreen = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
-      const angle = texture.angleDeg ?? 0;
-      const p = coverPlacement(bounds, image.width, image.height, angle, onScreen);
-      const tile = coverTile(texture.assetId, p.level);
-      const pattern = patternOf(c, tile);
-      pattern.setTransform(
-        new DOMMatrix()
-          .translate(p.centreX, p.centreY)
-          .rotate(angle)
-          .translate(-p.width / 2, -p.height / 2)
-          .scale(p.width / tile.canvas.width, p.height / tile.canvas.height),
-      );
-      return pattern;
-    };
-    const paintTexture: TexturePaint = (c, texture, bounds) => {
-      if (texture.kind === "linearGradient") return linearGradient(c, texture, bounds, palette);
-      if (texture.kind === "image" && texture.fit)
-        return paintCover(c as SKRSContext2D, texture, bounds);
-      const tile = tileFor(texture);
-      const { scaleX, scaleY } = tile;
-      const pattern = patternOf(c as SKRSContext2D, tile);
-      const matrix = new DOMMatrix().translate(bounds.x, bounds.y).rotate(texture.angleDeg ?? 0);
-      pattern.setTransform(scaleX === 1 && scaleY === 1 ? matrix : matrix.scale(scaleX, scaleY));
-      return pattern;
-    };
-    paintTexture.opaque = (texture) => {
-      if (texture.kind === "linearGradient") return opaqueGradient(texture, palette);
-      const tile =
-        texture.kind === "image" && texture.fit ? coverTile(texture.assetId, 0) : tileFor(texture);
-      return (tile.opaque ??= tile.canvas
-        .getContext("2d")
-        .getImageData(0, 0, tile.canvas.width, tile.canvas.height)
-        .data.every((v, i) => i % 4 !== 3 || v === 255));
-    };
+    const { lottieAt, drawLottie } = lottiePlayer(lottie, fps);
+    const shadowGroup = shadowStamp(width, height);
+    const paintTexture = await texturePainter(textures, height, palette);
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();
     const timed = <T>(field: "drawMs" | "readMs" | "blendMs", run: () => T): T => {
@@ -608,20 +239,9 @@ export function graphicsFrames({
       if ((cache.size + 1) * pixels.length > CACHE_BYTES) cache.delete(cache.keys().next().value!);
       cache.set(key, pixels);
     };
-    // Sample groups: runs of equal keys draw once, weighted by the run length.
-    const groups = (subKeys: readonly string[]) => {
-      const out: { s: number; weight: number }[] = [];
-      for (let s = 0; s < subKeys.length;) {
-        let weight = 1;
-        while (subKeys[s + weight] === subKeys[s]) weight++;
-        out.push({ s, weight });
-        s += weight;
-      }
-      return out;
-    };
     const averagePlain = (shown: readonly OverlayItem[], frame: number, subKeys: string[]) => {
       const out = new Uint8Array(width * height * 4);
-      const samples = groups(subKeys).map(({ s, weight }) => ({
+      const samples = sampleGroups(subKeys).map(({ s, weight }) => ({
         px: drawPlain(shown, frame + offsets[s]!, frame),
         at: 0,
         stride: width * 4,
@@ -665,7 +285,7 @@ export function graphicsFrames({
       still: number,
     ) => {
       const subKeys = sampleKeys.map((k) => k.join(","));
-      const runs = groups(subKeys);
+      const runs = sampleGroups(subKeys);
       const movers = shown.filter((_, n) => sampleKeys.some((k) => k[n] !== itemKeys[n]));
       // Any box holding the movers gives the same pixels, so the full frame is as exact.
       const r = movers.some(costlyToCover)

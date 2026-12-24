@@ -1,0 +1,219 @@
+// Canvas painters for what core's drawing can't do alone: Lottie, grouped shadows and texture fills.
+import {
+  type Canvas,
+  type CanvasPattern,
+  createCanvas,
+  DOMMatrix,
+  type Image,
+  loadImage,
+  LottieAnimation,
+  type SKRSContext2D,
+} from "@napi-rs/canvas";
+import {
+  coverPlacement,
+  coverTileSize,
+  imageTileSize,
+  linearGradient,
+  lottieFrame,
+  type FillTexture,
+  type LottieDrawer,
+  opaqueGradient,
+  type ReadonlyStylePreset,
+  type ShadowGroup,
+  type TexturePaint,
+  textureTile,
+} from "@ummea/core";
+import type { LottieAt } from "./render-graphics-items";
+
+type ImageTexture = Extract<FillTexture, { kind: "image" }>;
+type Bounds = Parameters<TexturePaint>[2];
+type Tile = {
+  canvas: Canvas;
+  scaleX: number;
+  scaleY: number;
+  pattern?: CanvasPattern;
+  opaque?: boolean;
+};
+
+// Scratch side cap, so a huge item scale can't allocate an unbounded canvas.
+const LOTTIE_MAX_SIDE = 4096;
+
+export function lottiePlayer(lottie: Readonly<Record<string, string>>, fps: number | undefined) {
+  // One player per file per render; seekFrame makes each draw independent of the last.
+  const anims = new Map<string, LottieAnimation>();
+  const animFor = (assetId: string) => {
+    let anim = anims.get(assetId);
+    if (anim) return anim;
+    const path = lottie[assetId];
+    if (path === undefined) throw new Error(`No Lottie file for asset ${assetId}`);
+    anim = LottieAnimation.loadFromFile(path);
+    anims.set(assetId, anim);
+    return anim;
+  };
+  const lottieAt: LottieAt = (layer, relFrame) => {
+    if (fps === undefined) throw new Error("Lottie layers need the sequence fps");
+    const anim = animFor(layer.assetId);
+    return lottieFrame(layer, relFrame, fps, anim.fps, anim.frames);
+  };
+  // Skottie ignores the context's alpha, transform and clip, so it draws into a scratch canvas
+  // at on-screen resolution that drawImage then places like any other layer.
+  const scratch = createCanvas(1, 1);
+  const drawLottie: LottieDrawer = (c, layer, box, relFrame) => {
+    const anim = animFor(layer.assetId);
+    const ctx2 = c as SKRSContext2D;
+    const m = ctx2.getTransform();
+    const side = (n: number) => Math.min(LOTTIE_MAX_SIDE, Math.max(1, Math.ceil(n)));
+    const w = side(box.width * Math.hypot(m.a, m.b));
+    const h = side(box.height * Math.hypot(m.c, m.d));
+    if (scratch.width !== w || scratch.height !== h) {
+      scratch.width = w;
+      scratch.height = h;
+    }
+    const sctx = scratch.getContext("2d");
+    sctx.clearRect(0, 0, w, h);
+    anim.seekFrame(lottieAt(layer, relFrame));
+    anim.render(sctx, { x: 0, y: 0, width: w, height: h });
+    ctx2.drawImage(scratch, box.x, box.y, box.width, box.height);
+  };
+  return { lottieAt, drawLottie };
+}
+
+export function shadowStamp(width: number, height: number): ShadowGroup {
+  // A shadowed shape is drawn here unshadowed, then stamped once with the shadow on.
+  const shape = createCanvas(1, 1);
+  const shadowGroup: ShadowGroup = (c, bounds, reach, paint) => {
+    const ctx2 = c as SKRSContext2D;
+    const m = ctx2.getTransform();
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const x of [bounds.x, bounds.x + bounds.width])
+      for (const y of [bounds.y, bounds.y + bounds.height]) {
+        xs.push(m.a * x + m.c * y + m.e);
+        ys.push(m.b * x + m.d * y + m.f);
+      }
+    // Only what can show or cast into the frame.
+    const x0 = Math.floor(Math.max(-reach, Math.min(...xs) - 1));
+    const y0 = Math.floor(Math.max(-reach, Math.min(...ys) - 1));
+    const w = Math.ceil(Math.min(width + reach, Math.max(...xs) + 1)) - x0;
+    const h = Math.ceil(Math.min(height + reach, Math.max(...ys) + 1)) - y0;
+    if (w <= 0 || h <= 0) return;
+    if (shape.width !== w || shape.height !== h) {
+      shape.width = w;
+      shape.height = h;
+    }
+    const sctx = shape.getContext("2d");
+    sctx.save();
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, w, h);
+    sctx.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
+    paint(sctx);
+    sctx.restore();
+    ctx2.save();
+    ctx2.setTransform(1, 0, 0, 1, 0, 0);
+    ctx2.drawImage(shape, x0, y0);
+    ctx2.restore();
+  };
+  return shadowGroup;
+}
+
+export async function texturePainter(
+  textures: Readonly<Record<string, string>>,
+  height: number,
+  palette: ReadonlyStylePreset["colour"]["palette"],
+): Promise<TexturePaint> {
+  const images = new Map<string, Image>();
+  for (const [assetId, path] of Object.entries(textures))
+    images.set(assetId, await loadImage(path));
+  const imageFor = (assetId: string) => {
+    const image = images.get(assetId);
+    if (!image) throw new Error(`No texture image for asset ${assetId}`);
+    return image;
+  };
+  // One tile and pattern per texture per render: createPattern copies the whole tile (3 ms for a
+  // 1080px image), and each fill takes its own copy of the transform set for its anchor.
+  // Image tiles are shared across angles, as a large one is costly to hold twice.
+  const tiles = new Map<string, Tile>();
+  const tileFor = (texture: Exclude<FillTexture, { kind: "linearGradient" }>) => {
+    const key =
+      texture.kind === "image"
+        ? `image:${texture.scalePermille}:${texture.assetId}`
+        : JSON.stringify(texture);
+    let tile: Tile | undefined = tiles.get(key);
+    if (tile) return tile;
+    if (texture.kind === "image") {
+      const image = imageFor(texture.assetId);
+      // The schema makes a fill without a fit carry its scale.
+      const size = imageTileSize(texture.scalePermille!, image.width, image.height, height);
+      const canvas = createCanvas(size.width, size.height);
+      canvas.getContext("2d").drawImage(image, 0, 0, size.width, size.height);
+      tile = { canvas, scaleX: size.scaleX, scaleY: size.scaleY };
+    } else {
+      const t = textureTile(texture, height, palette);
+      const canvas = createCanvas(t.width, t.height);
+      const tctx = canvas.getContext("2d");
+      const data = tctx.createImageData(t.width, t.height);
+      data.data.set(t.data);
+      tctx.putImageData(data, 0, 0);
+      tile = { canvas, scaleX: t.scaleX, scaleY: t.scaleY };
+    }
+    tiles.set(key, tile);
+    return tile;
+  };
+  // A cover image at one halving level, each drawn from the last. Shared by every size and angle.
+  const coverTile = (assetId: string, level: number): Tile => {
+    const key = `cover:${assetId}:${level}`;
+    const known = tiles.get(key);
+    if (known) return known;
+    const image = imageFor(assetId);
+    const { width: w, height: h } = coverTileSize(image.width, image.height, level);
+    const canvas = createCanvas(w, h);
+    const source = level === 0 ? image : coverTile(assetId, level - 1).canvas;
+    canvas.getContext("2d").drawImage(source, 0, 0, w, h);
+    const tile: Tile = { canvas, scaleX: 1, scaleY: 1 };
+    tiles.set(key, tile);
+    return tile;
+  };
+  const patternOf = (c: SKRSContext2D, tile: Tile) => {
+    const pattern = (tile.pattern ??= c.createPattern(tile.canvas, "repeat")!);
+    if (!pattern) throw new Error("Texture pattern failed");
+    return pattern;
+  };
+  const paintCover = (c: SKRSContext2D, texture: ImageTexture, bounds: Bounds) => {
+    const image = imageFor(texture.assetId);
+    const m = c.getTransform();
+    const onScreen = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+    const angle = texture.angleDeg ?? 0;
+    const p = coverPlacement(bounds, image.width, image.height, angle, onScreen);
+    const tile = coverTile(texture.assetId, p.level);
+    const pattern = patternOf(c, tile);
+    pattern.setTransform(
+      new DOMMatrix()
+        .translate(p.centreX, p.centreY)
+        .rotate(angle)
+        .translate(-p.width / 2, -p.height / 2)
+        .scale(p.width / tile.canvas.width, p.height / tile.canvas.height),
+    );
+    return pattern;
+  };
+  const paintTexture: TexturePaint = (c, texture, bounds) => {
+    if (texture.kind === "linearGradient") return linearGradient(c, texture, bounds, palette);
+    if (texture.kind === "image" && texture.fit)
+      return paintCover(c as SKRSContext2D, texture, bounds);
+    const tile = tileFor(texture);
+    const { scaleX, scaleY } = tile;
+    const pattern = patternOf(c as SKRSContext2D, tile);
+    const matrix = new DOMMatrix().translate(bounds.x, bounds.y).rotate(texture.angleDeg ?? 0);
+    pattern.setTransform(scaleX === 1 && scaleY === 1 ? matrix : matrix.scale(scaleX, scaleY));
+    return pattern;
+  };
+  paintTexture.opaque = (texture) => {
+    if (texture.kind === "linearGradient") return opaqueGradient(texture, palette);
+    const tile =
+      texture.kind === "image" && texture.fit ? coverTile(texture.assetId, 0) : tileFor(texture);
+    return (tile.opaque ??= tile.canvas
+      .getContext("2d")
+      .getImageData(0, 0, tile.canvas.width, tile.canvas.height)
+      .data.every((v, i) => i % 4 !== 3 || v === 255));
+  };
+  return paintTexture;
+}
