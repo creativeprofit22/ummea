@@ -59,6 +59,36 @@ export function fitEasing(progress: number[], times: number[]): Easing {
   return best;
 }
 
+// The largest frame, the earliest on a tie.
+function largest(s: Sample[]): Sample {
+  let peak = s[0]!;
+  for (const x of s) if (x.area > peak.area) peak = x;
+  return peak;
+}
+
+const boxMoved = (a: Box, b: Box) => a.some((v, i) => Math.abs(v - b[i]!) > MOVE_PERMILLE);
+
+// Which samples become keys: the first and last, plus the start, middle and end of any box change.
+function keySpots(s: Sample[], boxes: Box[]): number[] {
+  const end = s.length - 1;
+  const startAt = boxes.findIndex((b) => boxMoved(b, boxes[0]!));
+  if (startAt < 0) return [...new Set([0, end])];
+  let endAt = end;
+  while (endAt > 0 && !boxMoved(boxes[endAt]!, boxes[end]!)) endAt--;
+  const a = Math.max(0, startAt - 1);
+  const b = Math.max(a, Math.min(end, endAt + 1));
+  const midF = (s[a]!.f + s[b]!.f) / 2;
+  let mid = a;
+  for (let i = a; i <= b; i++) if (Math.abs(s[i]!.f - midF) < Math.abs(s[mid]!.f - midF)) mid = i;
+  return [...new Set([0, end, a, mid, b])].sort((x, y) => x - y).slice(0, MAX_KEYS);
+}
+
+type Turn = { at: Sample; deg: number };
+
+// The angle read at the frame nearest f, the earlier on a tie.
+const angleNear = (turns: Turn[], f: number) =>
+  turns.reduce((n, x) => (Math.abs(x.at.f - f) < Math.abs(n.at.f - f) ? x : n)).deg;
+
 export function createElementBuilder(options: {
   width: number;
   height: number;
@@ -78,8 +108,8 @@ export function createElementBuilder(options: {
   const time = (f: number) => round(f / rate, 3);
 
   // Unwrapped angle per sample: an enclosed mark at a steady distance, else the long axis.
-  function angles(s: Sample[]): { at: Sample; deg: number }[] | undefined {
-    const unwrap = (read: { at: Sample; deg: number }[], turn: number) => {
+  function angles(s: Sample[]): Turn[] | undefined {
+    const unwrap = (read: Turn[], turn: number) => {
       for (let i = 1; i < read.length; i++)
         read[i]!.deg -= turn * Math.round((read[i]!.deg - read[i - 1]!.deg) / turn);
       return read;
@@ -189,16 +219,30 @@ export function createElementBuilder(options: {
     return false;
   }
 
+  // Every channel that changes, in a fixed order.
+  function motionsOf(s: Sample[], boxes: Box[], turns: Turn[] | undefined): Motion[] {
+    const sizes = boxes.map((b) => [b[2] - b[0], b[3] - b[1]]);
+    const centres = boxes.map((b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
+    const strongest = Math.max(...s.map((x) => x.opacity)) || 1;
+    const series = (values: number[][]) => s.map((x, i) => ({ f: x.f, v: values[i]! }));
+    return [
+      motion("position", series(centres), 0, sizes),
+      motion("size", series(sizes), 0),
+      turns &&
+        motion(
+          "rotation",
+          turns.map((x) => ({ f: x.at.f, v: [x.deg] })),
+          1,
+        ),
+      motion("opacity", series(s.map((x) => [x.opacity / strongest])), 2),
+    ].filter((m): m is Motion => !!m);
+  }
+
   // `faint` marks a shape seen by its shadow or line: its track holds no swatch, so the colour is the band's own.
   function element(tr: Track, faint?: Faint): Element {
     const s = tr.samples;
-    let peak = s[0]!;
-    for (const x of s) if (x.area > peak.area) peak = x;
+    const peak = largest(s);
     const boxes = s.map((x) => boxPermille(x.box));
-    const differs = (a: Box, b: Box) => a.some((v, i) => Math.abs(v - b[i]!) > MOVE_PERMILLE);
-    const first = boxes[0]!;
-    const last = boxes.at(-1)!;
-    const startAt = boxes.findIndex((b) => differs(b, first));
     const colour = faint ? { hex: peak.hex! } : colours[tr.colour]!;
     const out: Element = {
       colour: colour.hex,
@@ -210,67 +254,16 @@ export function createElementBuilder(options: {
       atS: time(peak.f),
       fromS: time(s[0]!.f),
       toS: time(s.at(-1)!.f),
-      keys: [],
+      keys: keySpots(s, boxes).map((i) => ({ t: time(s[i]!.f), box: boxes[i]! })),
     };
     const count = Math.max(...s.map((x) => x.count ?? 0));
     if (count) out.count = count;
     const turns = angles(s);
-    if (turns) {
-      const near = turns.reduce((n, x) =>
-        Math.abs(x.at.f - peak.f) < Math.abs(n.at.f - peak.f) ? x : n,
-      );
-      out.rotation = round(near.deg, 1);
-    }
-    const strongest = Math.max(...s.map((x) => x.opacity)) || 1;
-    const motions = [
-      motion(
-        "position",
-        s.map((x, i) => ({
-          f: x.f,
-          v: [(boxes[i]![0] + boxes[i]![2]) / 2, (boxes[i]![1] + boxes[i]![3]) / 2],
-        })),
-        0,
-        boxes.map((b) => [b[2] - b[0], b[3] - b[1]]),
-      ),
-      motion(
-        "size",
-        s.map((x, i) => ({
-          f: x.f,
-          v: [boxes[i]![2] - boxes[i]![0], boxes[i]![3] - boxes[i]![1]],
-        })),
-        0,
-      ),
-      turns &&
-        motion(
-          "rotation",
-          turns.map((x) => ({ f: x.at.f, v: [x.deg] })),
-          1,
-        ),
-      motion(
-        "opacity",
-        s.map((x) => ({ f: x.f, v: [x.opacity / strongest] })),
-        2,
-      ),
-    ].filter((m): m is Motion => !!m);
+    if (turns) out.rotation = round(angleNear(turns, peak.f), 1);
+    const motions = motionsOf(s, boxes, turns);
     if (motions.length) out.motions = motions;
     const easing = easingFrom(motions);
     if (easing) out.easing = easing;
-    const picks = [0, s.length - 1];
-    if (startAt >= 0) {
-      let endAt = boxes.length - 1;
-      while (endAt > 0 && !differs(boxes[endAt]!, last)) endAt--;
-      const a = Math.max(0, startAt - 1);
-      const b = Math.max(a, Math.min(s.length - 1, endAt + 1));
-      const midF = (s[a]!.f + s[b]!.f) / 2;
-      let mid = a;
-      for (let i = a; i <= b; i++)
-        if (Math.abs(s[i]!.f - midF) < Math.abs(s[mid]!.f - midF)) mid = i;
-      picks.push(a, mid, b);
-    }
-    out.keys = [...new Set(picks)]
-      .sort((x, y) => x - y)
-      .slice(0, MAX_KEYS)
-      .map((i) => ({ t: time(s[i]!.f), box: boxes[i]! }));
     return out;
   }
 
