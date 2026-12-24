@@ -439,6 +439,8 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       rotationMilliDegrees: layerRotationSchema.optional(),
       // The shape this layer turns into as the item's morphPermille goes 0 to 1000.
       morphTo: morphGeometrySchema.optional(),
+      // One shadow for fill and stroke together; a 3D-turned shape casts none.
+      shadow: layerShadowSchema.describe("flat shapes only").optional(),
     })
     .strict()
     .refine((l) => l.morphTo === undefined || l.geometry.type !== "arc", {

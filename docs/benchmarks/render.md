@@ -2318,3 +2318,9 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 4 runs re-done because the machine was busy.
 ```
+
+## GFX-9: shadows on shape layers (2026-12-23), stopped early
+
+`bench run .gg/bench/render-graphics.json` was stopped by the owner in round 3 of 10, so there is no
+tested result. No shape in its fixture has a shadow, so it never runs the new drawing code. Counted
+`renderMs` readings before the stop: fast 162441, 159131, 213943; reference 413409, 413339.

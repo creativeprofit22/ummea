@@ -4,6 +4,7 @@ import { drawCaption } from "./draw-caption";
 import {
   clipToMask,
   drawShape,
+  layerBounds,
   layerBox,
   shapePoints3d,
   strokeDraw,
@@ -119,6 +120,16 @@ export type TexturePaint = ((
   origin: { x: number; y: number },
 ) => unknown) & { opaque?: (texture: FillTexture) => boolean };
 
+// Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
+// (canvas shadows are per draw call). bounds (user space) holds the picture and reach (pixels) its
+// shadow. Injected by the host, like LottieDrawer.
+export type ShadowGroup = (
+  ctx: Canvas2D,
+  bounds: { x: number; y: number; width: number; height: number },
+  reach: number,
+  paint: (c: Canvas2D) => void,
+) => void;
+
 // The Lottie frame shown relFrames sequence frames into the item; rounded to 1/1000 frame so
 // cache keys and the drawn frame agree.
 export function lottieFrame(
@@ -149,6 +160,7 @@ interface LayerScene {
   morph: number;
   view: View | undefined;
   paint: TexturePaint | undefined;
+  group: ShadowGroup | undefined;
 }
 
 type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
@@ -159,7 +171,11 @@ function drawLayer(ctx: Canvas2D, layer: GraphicsLayer, scene: LayerScene, draw:
   const { width, height, palette } = scene;
   if (layer.kind === "shape") {
     const { morph, view, paint } = scene;
-    drawShape(ctx, layer, width, height, draw, palette, morph, view, paint);
+    const paintShape = (c: Canvas2D) =>
+      drawShape(c, layer, width, height, draw, palette, morph, view, paint);
+    // A shape turned in 3D casts no shadow.
+    if (!layer.shadow || view) paintShape(ctx);
+    else drawShadowedShape(ctx, layer, layer.shadow, scene, paintShape);
     return;
   }
   if (layer.kind === "particles") {
@@ -169,6 +185,37 @@ function drawLayer(ctx: Canvas2D, layer: GraphicsLayer, scene: LayerScene, draw:
   const box = layerBox(layer, width, height);
   if (layer.kind === "lottie") drawLottie(ctx, layer, box, scene);
   else drawFilledLayer(ctx, layer, box, scene);
+}
+
+// A shape's pixel bounds with its mitre corners (at most 5 stroke widths out) and own rotation.
+function shadowedBounds(layer: ShapeLayer, width: number, height: number, morph: number) {
+  const b = layerBounds(layer, width, height, morph);
+  const grow = (5 * layer.strokeWidthPermille * height) / 1000;
+  const a = ((layer.rotationMilliDegrees ?? 0) / 1000 / 180) * Math.PI;
+  const [c, s] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))];
+  const [w, h] = [b.width + 2 * grow, b.height + 2 * grow];
+  const [turnedW, turnedH] = [w * c + h * s, w * s + h * c];
+  return {
+    x: b.x + (b.width - turnedW) / 2,
+    y: b.y + (b.height - turnedH) / 2,
+    width: turnedW,
+    height: turnedH,
+  };
+}
+
+function drawShadowedShape(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  shadow: LayerShadow,
+  { width, height, palette, morph, group }: LayerScene,
+  paint: (c: Canvas2D) => void,
+): void {
+  if (!group) throw new Error("Shape shadows need a shadow group");
+  ctx.save();
+  applyShadow(ctx, shadow, height, palette);
+  const reach = 2 * ctx.shadowBlur + Math.abs(ctx.shadowOffsetX) + Math.abs(ctx.shadowOffsetY) + 4;
+  group(ctx, shadowedBounds(layer, width, height, morph), reach, paint);
+  ctx.restore();
 }
 
 function drawLottie(ctx: Canvas2D, layer: LottieLayer, box: Box, scene: LayerScene): void {
@@ -380,13 +427,16 @@ function pivotAndShadow(
     ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
     ctx.translate(-cx, -cy);
   }
-  const shadow = layer.shadow;
-  if (shadow) {
-    ctx.shadowColor = captionColour(shadow.color, palette);
-    ctx.shadowBlur = (shadow.blurPermille * height) / 1000;
-    ctx.shadowOffsetX = (shadow.offsetXPermille * height) / 1000;
-    ctx.shadowOffsetY = (shadow.offsetYPermille * height) / 1000;
-  }
+  if (layer.shadow) applyShadow(ctx, layer.shadow, height, palette);
+}
+
+type LayerShadow = NonNullable<ShapeLayer["shadow"]>;
+
+function applyShadow(ctx: Canvas2D, shadow: LayerShadow, height: number, palette: Palette) {
+  ctx.shadowColor = captionColour(shadow.color, palette);
+  ctx.shadowBlur = (shadow.blurPermille * height) / 1000;
+  ctx.shadowOffsetX = (shadow.offsetXPermille * height) / 1000;
+  ctx.shadowOffsetY = (shadow.offsetYPermille * height) / 1000;
 }
 
 function fillBox(ctx: Canvas2D, box: Box, radius: number) {
@@ -513,6 +563,7 @@ type DrawArgs = [
   palette?: Palette,
   lottie?: LottieDrawer,
   texture?: TexturePaint,
+  group?: ShadowGroup,
 ];
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
@@ -529,6 +580,7 @@ export function drawGraphicsItems(
   palette: Palette = DEFAULT_STYLE_PRESET.colour.palette,
   lottie?: LottieDrawer,
   texture?: TexturePaint,
+  group?: ShadowGroup,
 ): void {
   for (const item of items) {
     ctx.save();
@@ -557,6 +609,7 @@ export function drawGraphicsItems(
         morph,
         view,
         paint: texture,
+        group,
       };
       let shapeIndex = 0;
       for (const layer of item.layers) {

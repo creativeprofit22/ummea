@@ -22,6 +22,7 @@ import {
   type MotionBlur,
   type OverlayItem,
   type ReadonlyStylePreset,
+  type ShadowGroup,
   type TexturePaint,
   textureTile,
 } from "@ummea/core";
@@ -298,6 +299,40 @@ export function graphicsFrames({
       anim.render(sctx, { x: 0, y: 0, width: w, height: h });
       ctx2.drawImage(scratch, box.x, box.y, box.width, box.height);
     };
+    // A shadowed shape is drawn here unshadowed, then stamped once with the shadow on.
+    const shape = createCanvas(1, 1);
+    const shadowGroup: ShadowGroup = (c, bounds, reach, paint) => {
+      const ctx2 = c as SKRSContext2D;
+      const m = ctx2.getTransform();
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (const x of [bounds.x, bounds.x + bounds.width])
+        for (const y of [bounds.y, bounds.y + bounds.height]) {
+          xs.push(m.a * x + m.c * y + m.e);
+          ys.push(m.b * x + m.d * y + m.f);
+        }
+      // Only what can show or cast into the frame.
+      const x0 = Math.floor(Math.max(-reach, Math.min(...xs) - 1));
+      const y0 = Math.floor(Math.max(-reach, Math.min(...ys) - 1));
+      const w = Math.ceil(Math.min(width + reach, Math.max(...xs) + 1)) - x0;
+      const h = Math.ceil(Math.min(height + reach, Math.max(...ys) + 1)) - y0;
+      if (w <= 0 || h <= 0) return;
+      if (shape.width !== w || shape.height !== h) {
+        shape.width = w;
+        shape.height = h;
+      }
+      const sctx = shape.getContext("2d");
+      sctx.save();
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.clearRect(0, 0, w, h);
+      sctx.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
+      paint(sctx);
+      sctx.restore();
+      ctx2.save();
+      ctx2.setTransform(1, 0, 0, 1, 0, 0);
+      ctx2.drawImage(shape, x0, y0);
+      ctx2.restore();
+    };
     const images = new Map<string, Image>();
     for (const [assetId, path] of Object.entries(textures))
       images.set(assetId, await loadImage(path));
@@ -385,6 +420,7 @@ export function graphicsFrames({
         palette,
         drawLottie,
         paint,
+        shadowGroup,
       );
       stats.itemDraws += shown.length;
     };

@@ -539,3 +539,34 @@ test("blurAverage equals the plain premultiplied average on seeded samples", () 
     expect(frame).toEqual(expected);
   }
 });
+
+test("a shadowed shape off frame still casts into it", async () => {
+  const item: OverlayItem = {
+    id: "00000000-0000-4000-8000-000000000009",
+    kind: "graphics",
+    range: { in: t(0), out: t(1) },
+    transform: {
+      positionXPermille: 0,
+      positionYPermille: 0,
+      scaleXPermille: 1_000,
+      scaleYPermille: 1_000,
+      rotationMilliDegrees: 0,
+      opacityPermille: 1_000,
+    },
+    layers: [
+      {
+        kind: "shape",
+        // Wholly left of the frame; only its shadow, 300 permille to the right, reaches in.
+        geometry: { type: "ellipse", centre: [-100, 500], rx: 80, ry: 200 },
+        stroke: "#ff0000",
+        strokeWidthPermille: 10,
+        fill: "#ff0000",
+        shadow: { color: "#000000", blurPermille: 0, offsetXPermille: 500, offsetYPermille: 0 },
+      },
+    ],
+  };
+  const { frames } = await framesOf([item], 1, 160, 90, NO_MOTION_BLUR, false);
+  const at = (x: number) => [...frames[0]!.subarray((45 * 160 + x) * 4, (45 * 160 + x) * 4 + 4)];
+  expect(at(29)).toEqual([0, 0, 0, 255]);
+  expect(at(80)).toEqual([0, 0, 0, 0]);
+});

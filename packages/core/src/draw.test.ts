@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createCanvas } from "@napi-rs/canvas";
+import { createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   DEFAULT_STYLE_PRESET,
   drawGraphicsFrame,
@@ -9,8 +9,9 @@ import {
   type TexturePaint,
   type OverlayItem,
   type ParticlesLayer,
+  type ShadowGroup,
 } from "./index";
-import { drawShape, strokeDraw } from "./draw-shape";
+import { drawShape, strokeDraw, type ShapeLayer } from "./draw-shape";
 import { timelineItemSchema } from "./timeline";
 import type { CaptionItem, GraphicsItem } from "./timeline";
 
@@ -1525,5 +1526,101 @@ describe("texture fills", () => {
     const px = paintWith([{ ...item, layers: [rect, shape] }]);
     expect(px(60, 60)).toEqual([255, 0, 0, 255]);
     expect(px(70, 20)).toEqual([0, 255, 0, 255]);
+  });
+});
+
+describe("shape layer shadows", () => {
+  const S = 100;
+  let calls = 0;
+  const group: ShadowGroup = (ctx, _bounds, _reach, paint) => {
+    calls++;
+    const c = ctx as unknown as SKRSContext2D;
+    const scratch = createCanvas(S, S);
+    const sctx = scratch.getContext("2d");
+    sctx.setTransform(c.getTransform());
+    paint(sctx);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(scratch, 0, 0);
+    c.restore();
+  };
+  const shadow = { color: "#00000080", blurPermille: 0, offsetXPermille: 0, offsetYPermille: 400 };
+  const square: ShapeLayer = {
+    kind: "shape",
+    geometry: {
+      type: "polygon",
+      points: [
+        [200, 100],
+        [800, 100],
+        [800, 400],
+        [200, 400],
+      ],
+    },
+    stroke: "#0000ff",
+    strokeWidthPermille: 100,
+    fill: "#ff0000",
+  };
+  const draw = (layer: ShapeLayer, extra: object = {}) => {
+    const canvas = createCanvas(S, S);
+    const shapes: GraphicsItem = {
+      ...item,
+      layers: [layer],
+      transform: { ...item.transform, ...extra },
+    };
+    const none = undefined;
+    drawGraphicsFrame(
+      canvas.getContext("2d"),
+      [shapes],
+      S,
+      S,
+      "Inter",
+      0,
+      none,
+      none,
+      none,
+      none,
+      none,
+      none,
+      group,
+    );
+    const data = canvas.data();
+    return {
+      data,
+      at: (x: number, y: number) => [...data.subarray((y * S + x) * 4, (y * S + x) * 4 + 4)],
+    };
+  };
+
+  test("fill and stroke cast one shadow, and the stroke does not shade the fill", () => {
+    const plain = draw(square);
+    const { at } = draw({ ...square, shadow });
+    // Where the stroke's and fill's shadows would overlap: one shadow's alpha, not two.
+    expect(at(50, 52)[3]).toBe(128);
+    expect(at(23, 52)[3]).toBe(128);
+    expect(at(50, 25)).toEqual(plain.at(50, 25));
+    expect(at(23, 25)).toEqual(plain.at(23, 25));
+  });
+
+  test("morphing and half-drawn shapes cast", () => {
+    const morphing: ShapeLayer = {
+      ...square,
+      morphTo: { type: "ellipse", centre: [500, 250], rx: 200, ry: 200 },
+    };
+    expect(draw({ ...morphing, shadow }, { morphPermille: 500 }).at(50, 65)[3]).toBe(128);
+    const half = { ...square, fill: undefined, shadow };
+    expect(draw(half, { drawPermille: 500 }).at(50, 50)[3]).toBe(128);
+  });
+
+  test("a shape turned in 3D casts none", () => {
+    const turned = { rotationYMilliDegrees: 30_000 };
+    calls = 0;
+    const with3d = draw({ ...square, shadow }, turned).data;
+    expect(Buffer.compare(with3d, draw(square, turned).data)).toBe(0);
+    expect(calls).toBe(0);
+  });
+
+  test("a shape without a shadow never uses the group", () => {
+    calls = 0;
+    draw(square);
+    expect(calls).toBe(0);
   });
 });

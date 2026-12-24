@@ -140,6 +140,7 @@ export function fixture(seed: number, frames: number, count: number): OverlayIte
                   strokeWidthPermille: int(5, 60),
                   ...(r() < 0.5 ? { fill: colour() } : {}),
                   ...(r() < 0.5 ? { rotationMilliDegrees: int(-90_000, 90_000) } : {}),
+                  ...shadow,
                 },
               ];
     const mask =

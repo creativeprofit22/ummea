@@ -54,7 +54,7 @@ export {
   pickEncoder,
   settingsSchema,
 } from "./media";
-export type { LottieDrawer, LottieLayer, OverlayItem, TexturePaint } from "./draw";
+export type { LottieDrawer, LottieLayer, OverlayItem, ShadowGroup, TexturePaint } from "./draw";
 export type { Particle, ParticlesLayer } from "./particles";
 export { hash32, particlesAt, unit } from "./particles";
 export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";

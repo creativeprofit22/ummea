@@ -778,6 +778,21 @@ describe("graphics text layers", () => {
     expect(ok({ rotationMilliDegrees: 7_000, shadow })).toBe(true);
     expect(ok({ rotationMilliDegrees: 360_001 })).toBe(false);
     expect(ok({ shadow: { ...shadow, blurPermille: 201 } })).toBe(false);
+    const shape = {
+      kind: "shape",
+      geometry: { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 },
+      stroke: "#FFFFFF",
+      strokeWidthPermille: 4,
+    };
+    const shaped = (extra: object) =>
+      projectSchema.safeParse(
+        mutate((p) => {
+          const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+          p.sequences[0].tracks[track].items[0].layers.push({ ...shape, ...extra });
+        }),
+      ).success;
+    expect(shaped({ shadow })).toBe(true);
+    expect(shaped({ shadow: { ...shadow, blurPermille: 201 } })).toBe(false);
   });
 
   test("fill textures are accepted and bounded", () => {
