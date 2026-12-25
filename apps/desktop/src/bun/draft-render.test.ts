@@ -284,7 +284,14 @@ test("exportBlursGraphics is true only for moving graphics an export would blur"
     layers: [{ kind: "text", text: "{count}", count: { from: 0, to: 9 } }],
     transform: { countPermille: 0 },
   };
-  expect(blurs([track([item("a", { ...counter, ...key("countPermille") })])])).toBe(false);
+  const counting = item("a", { ...counter, ...key("countPermille") });
+  expect(blurs([track([counting])])).toBe(false);
+  // A still follower takes its leader's place, not its count or fade.
+  const follower = item("b", { follow: { itemId: "a" } });
+  expect(blurs([track([counting, follower])])).toBe(false);
+  const fading = track([item("a", key("opacityPermille"))], { hidden: true });
+  expect(blurs([fading, track([follower])])).toBe(false);
+  expect(blurs([track([item("a", { ...slide, motionBlur: false }), follower])])).toBe(true);
 });
 
 test("every style group is in the draft name unless listed in NOT_IN_DRAFTS", () => {

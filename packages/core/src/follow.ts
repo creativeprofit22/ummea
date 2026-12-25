@@ -3,7 +3,7 @@
 import { IDENTITY_TRANSFORM, transformAt, type Keyed } from "./keyframes";
 import { pathPose } from "./path-travel";
 import { firstCopy, withCopy, type Copy } from "./repeat";
-import type { TimelineItem, Transform } from "./timeline";
+import type { TimelineItem, Transform, TransformProperty } from "./timeline";
 import type { Follow, PathTravel } from "./timeline-items";
 
 // What a pose needs of an item. Its leader, with its own leader and so on, is attached for drawing.
@@ -84,9 +84,24 @@ export function placements(
   return [{ ...own, x, y }];
 }
 
+// What a follower takes from its leader, as in leaderKey: never its count, fade, drawing or morph.
+const INHERITED: ReadonlySet<TransformProperty> = new Set<TransformProperty>([
+  "positionXPermille",
+  "positionYPermille",
+  "scaleXPermille",
+  "scaleYPermille",
+  "rotationMilliDegrees",
+  "pathPermille",
+]);
+
 export function leaderMoves(item: Leader): boolean {
   const leader = leaderOf(item);
-  return !!leader && (!!leader.keyframes?.length || !!leader.drift || leaderMoves(leader));
+  return (
+    !!leader &&
+    (!!leader.keyframes?.some((k) => INHERITED.has(k.property)) ||
+      !!leader.drift ||
+      leaderMoves(leader))
+  );
 }
 
 // Equal keys mean the whole chain above the item holds the same pose.

@@ -3,6 +3,7 @@ import { leaderAttacher, leaderKey, leaderMoves, placements, type Leader } from 
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { copiesOf } from "./repeat";
 import type { GraphicsItem, Keyframe, Transform } from "./timeline";
+import { TRANSFORM_PROPERTIES } from "./timeline-items";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
@@ -239,6 +240,28 @@ describe("attaching leaders", () => {
       leaderKey(attach([items[1]!, item(1), items[2]!], 3), 5),
     );
     expect(leaderMoves(attach([item(1), item(2, {}, follow(1))], 2))).toBe(false);
+  });
+
+  test("a leader moves its followers only by keys they inherit, at any level", () => {
+    const moves = (property: Keyframe["property"]) => {
+      const keyframes: Keyframe[] = [
+        { property, frame: 0, value: 0 },
+        { property, frame: 10, value: 500 },
+      ];
+      const items = [item(1, {}, { keyframes }), item(2, {}, follow(1)), item(3, {}, follow(2))];
+      const [direct, chained] = [attach(items, 2), attach(items, 3)];
+      expect(leaderMoves(chained)).toBe(leaderMoves(direct));
+      expect(leaderKey(direct, 0) !== leaderKey(direct, 10)).toBe(leaderMoves(direct));
+      return leaderMoves(direct);
+    };
+    expect(TRANSFORM_PROPERTIES.filter(moves)).toEqual([
+      "positionXPermille",
+      "positionYPermille",
+      "scaleXPermille",
+      "scaleYPermille",
+      "rotationMilliDegrees",
+      "pathPermille",
+    ]);
   });
 
   test("an item that follows nothing is returned as it is", () => {
