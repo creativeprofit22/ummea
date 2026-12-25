@@ -157,3 +157,79 @@ The TASTE-4 guess "engine (likely)" for the soft wedges was wrong: they are fill
 How the match was made (read before crediting the app): built from outside the app with ummea's tools, but measured with custom pixel scripts and keyed frame by frame, by Claude Sonnet 5.6. It shows the engine can draw the shot, not that the in-app agent can.
 
 **What changed in the recipe and look:** relay recipe 3 (Tape) now folds three shadowed sheets instead of bending one grey line, cut down from the 72 measured frames to 13 key rows, plus three for the dot's exit. Rendered as written in 16:9 and 9:16 (`.gg/runs/taste-5/recipe/`); the owner has not reviewed these two renders. The look's ground, ink and accent are now `#f5f5f5`, `#000000` and `#fc6000`, sampled at 18, 24, 25, 26, 32.9 and 45 s; the dark band in recipe 5 is its own grey, `#363636`.
+
+## TASTE-6: ummea's own agent builds three reference shots
+
+**Short answer: these runs point to the model first, then to checking tools that mislead it. No visible miss came from a missing motion or shape control.** One run per shot and model is a small sample.
+
+**Method.** ummea's agent ran alone, with its normal prompt, tools and limits (20 turns, 20 images), on a new empty project holding only the cut excerpt. Both models got the same short brief per shot (checksums matched), with no positions, timings or hints. Extra caps: $0.80 of paid images and $5 of model use per run; neither was reached. No crashes, reruns or manual edits. No run opened the `style-relay` recipes or placed reference footage on its timeline. Runner, briefs, logs and videos: git-ignored `.gg/taste-6/`.
+
+| Shot (reference)      | Model             | Turns | Duration | Model cost, estimated | Paid images | Used `compare_reference` |
+| --------------------- | ----------------- | ----- | -------- | --------------------- | ----------- | ------------------------ |
+| Intro (08, 2–4 s)     | claude-sonnet-5-5 | 10    | 73 s     | about $0.31 \*        | $0          | no                       |
+| Intro                 | claude-opus-5-5   | 16    | 289 s    | about $1.07 \*        | $0.025      | yes                      |
+| Marks (08, 11–13.5 s) | claude-sonnet-5-5 | 7     | 164 s    | $0.36                 | $0.025      | no                       |
+| Marks                 | claude-opus-5-5   | 9     | 324 s    | $0.94                 | $0.025      | yes                      |
+| Grow (02, 7.5–10 s)   | claude-sonnet-5-5 | 7     | 90 s     | $0.20                 | $0          | no                       |
+| Grow                  | claude-opus-5-5   | 13    | 156 s    | $0.64                 | $0          | yes, twice               |
+
+Costs are Claude Code's own totals at list prices, not a bill. \* ummea's estimate leaves out most output tokens (gap 2), and the full total was only logged from the third run on. The two intro figures add output tokens guessed from how much the agent wrote, using the grow runs' ratio. Durations include 30–60 s of waiting per generated image.
+
+**Owner's verdicts, word for word.** Shown beside the reference at equal length and frame rate, as A and B in shuffled order with model names hidden.
+
+Intro, Sonnet (A):
+
+> almost perfect, only detail would be that the og seems to come from the upper side from a curve on the track while ours kinda pops outta nowhere and into the track, this ofc could be because we are only recreating a small bit of the whole video so the agent may be missing some context/cues because of the nature of our scoped focus
+
+Intro, Opus (B):
+
+> I'd say this one is better, even the position from where the ball comes into view, but seems OG has a bit more of curvature but that narrow miss could becuase of similar reasons as A
+
+Marks, Opus (A):
+
+> looks almost the same, there may be a few differences but not differences that I'd complain about just slight variations in rythm
+
+Marks, Sonnet (B):
+
+> worse that OG, A is better
+
+Grow, Sonnet (A), with the corner lines marked in red on a screenshot:
+
+> very similar, only exception being those sort of faint curve lines that I highlited in red, they're faint but very noticeable at the same time and could break immersion
+
+Grow, Opus (B):
+
+> B looks almost the same with only a very very narrow difference in speed, which is fine, otherwise we'd be trying to focus on very narrow gains with diminishing returns
+
+**Visible misses and causes.** "Agent" = it had the information and the control and did not use them. "Reader" = the tool did not report it, or reported it wrongly.
+
+| Miss                                                               | Seen by   | Cause            | Proof                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------ | --------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Intro, Sonnet: dot pops in beside the lane, no curved track        | owner     | agent            | `view_frames` at 0 s showed the oval track; its report says it left the "faint outline shape" out. Opus drew it with the same tools. `compare_reference`, run afterwards, reports the dot's wrong travel (8% against 20%) |
+| Intro, Opus: lanes curve less than the reference                   | owner     | reader           | `draft_look` gives faint lines as boxes, with no curve; `compare_reference` says "9 faint reference shapes … not compared". The control exists: Opus used line morphs                                                     |
+| Intro, Sonnet: lanes do not tilt at the end                        | me        | agent            | Shown the tilt at 1.95 s; its report lists it as left out. Opus keyed the rotation                                                                                                                                        |
+| Intro, Sonnet: photo is washed-out grey                            | me        | agent            | It laid grey over a colour photo; Opus generated a black-and-white one                                                                                                                                                    |
+| Intro, both: big "201…" digits missing from the first frame        | me        | brief            | The brief gave no words to replace them. My miss, not the agent's                                                                                                                                                         |
+| Marks, Sonnet: opens empty; reference already has seven bars       | me        | agent            | `view_frames` at 0 s showed the seven bars. `compare_reference` afterwards: "appears 8 frames late", "14 frames late"                                                                                                     |
+| Marks, Sonnet: dot and portrait are ovals                          | me        | agent, see gap 4 | Its own check image showed the ovals and its report says the portrait is narrow; it stopped anyway                                                                                                                        |
+| Marks, Sonnet: thick bars, solid white streaks                     | me        | agent            | Its report names the streaks. Opus used a gradient fill                                                                                                                                                                   |
+| Marks, Opus: slightly different rhythm                             | owner     | reader           | `compare_reference` said "no differences past the note limits". Asked again with `elements: true`, it lists 9, such as 17% travel against 2%                                                                              |
+| Grow, Sonnet: faint curved lines in the top corners                | owner     | agent            | The line is visible in its own check image (frame 50) and its report warns of it. Four shapes end on the same rounded edge; Opus scaled past the frame and has no line                                                    |
+| Grow, Sonnet: shapes start as squares and run late                 | me        | agent            | It viewed 0 s then 0.5 s of a 0.8 s move. `compare_reference` afterwards: middle frame differs on 66% of pixels                                                                                                           |
+| Grow, Opus: slight speed difference; corners leave the frame early | owner, me | agent            | It was told "spread over 2 frames, reference over 5" and stopped. A test render with a normal polygon morph draws the shrinking corners                                                                                   |
+| Grow, Opus: text a little small                                    | me        | agent, limit     | Its 20 images ran out before it could check the last resize                                                                                                                                                               |
+| Intro, marks and grow, mostly Opus: colours slightly off           | me        | reader           | `view_frames` shows wrong colours: reference orange `#fc6000` reached the agent as `#ed5905`, teal `#4f7f8e` as `#54848d`. Opus exported `#ee5903` and `#54858c`                                                          |
+
+**Limits.** Turns never ran out (16 of 20 at most). Opus used all 20 images on intro and grow, so its last fixes there went unseen.
+
+**Model or tools?** Mostly the model, in these six runs. With the same brief and tools, the owner preferred Opus outright on intro and marks, and found the only distracting flaw on grow in Sonnet's version. Sonnet's misses were mostly things it had been shown, and sometimes named in its own report, but did not fix; it never ran the comparison. Opus's remaining misses were small, and several trace to the tools. Opus cost about 3 times as much and took 2 to 4 times as long. These runs cannot say whether Sonnet would close the gap if it always ran the comparison, how much results vary between runs, or how either does on longer videos.
+
+**Gaps for new phases (not built here):**
+
+1. `view_frames` shows agents shifted colours on HD video, so they copy the wrong ones.
+2. ummea's cost estimate misses most output tokens: 78 counted against 21,220 real on one run, $0.15 shown against $0.36.
+3. `compare_reference` can say "no differences" while its own `elements` check finds many; it also skips faint shapes and calls changed corners "missing".
+4. The timeline tool never says that ellipse sizes are both measured against frame height. All three runs that used ellipses drew ovals first.
+5. The default model finishes without comparing against the reference, even when the brief is to match one. Test a prompt change, or a stronger model for reference work.
+6. `draft_look` describes faint lines only as boxes, so curves are lost, and it read the thin orange bar as beige (`#dfc2ae`).
+7. `view_frames` refuses a still image at 0 s; both intro runs wasted a turn on it.
