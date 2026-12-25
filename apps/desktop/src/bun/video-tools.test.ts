@@ -659,6 +659,17 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("draft_look gives its image back when a range holds no frame", async () => {
+    const { call, journal } = setup({ referenceDecode: "cpu", maxImagesPerRun: 1 });
+    // Between the frames at 0.5 and 0.533 s.
+    const failed = await call("draft_look", { path: clip, range: { startS: 0.51, endS: 0.52 } });
+    expect(failed.isError).toBe(true);
+    expect(failed.content).toContain("No video frame between");
+    const plain = await call("draft_look", { path: clip });
+    expect(plain.images).toHaveLength(1);
+    journal.close();
+  }, 30_000);
+
   test("draft_look with a range returns the one move inside it, start to end", async () => {
     const moves = join(dir, "three-moves.mp4");
     const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);

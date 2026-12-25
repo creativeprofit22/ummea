@@ -474,11 +474,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           analyse(path, ["contactSheet"], signal),
         ]);
         if (range) checkTimeWindow(range, measure.durationS);
-        const { project } = load();
-        const { style, notes } = lookDraft(measure);
-        const changed = diffStyle(style, styleOf(project));
-        const images = await sheetImages(sheetResult.contactSheet, budget, notes);
-        if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
+        // Before the sheet takes an image from the budget: this read can fail.
         const close = range && {
           ...range,
           ...(await readReferenceRange(
@@ -488,6 +484,11 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
             await referenceOptions(ctx, signal),
           )),
         };
+        const { project } = load();
+        const { style, notes } = lookDraft(measure);
+        const changed = diffStyle(style, styleOf(project));
+        const images = await sheetImages(sheetResult.contactSheet, budget, notes);
+        if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
         const fields = shapes && elementFields(measure, close, notes);
         const content = JSON.stringify({
           projectId: project.id,
