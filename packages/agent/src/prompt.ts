@@ -24,7 +24,7 @@ const WORK_ORDER = [
   "- Look: view_frames shows the draft at given frames or an asset at given seconds, or an asset contact sheet to scan footage; pass a region to zoom in. Images are limited per run, so pick the frames that matter. setProperty blend (screen or add for stock effects shot on black, multiply to darken) on a video or image item layers it over what is below; clips joined by transitions need the same blend, set in one batch. setProperty tint (colour, alpha = strength) recolours only that item.",
   "- Reference: draft_look reads a reference video (path) into a style draft and contact sheet; apply its draft with edit_timeline setProperty on the project, key style (one undo step), or ignore it. compare_reference then shows, shot by shot, where the draft moves, times or frames differently.",
   "- Trace: trace_shape turns a colour in a region of an asset frame into polygon points for a shape layer, with an overlap score; use it to copy a mark or logo outline instead of guessing points.",
-  "- Check: render_draft, then measure the draft (loudness, silences, cuts) and view_frames where it counts. Fix what is broken; weigh the notes.",
+  "- Check: render_draft (returns a sheet of its frames, outside the image limit), then measure the draft (loudness, silences, cuts) and view_frames where it counts. Fix what is broken; weigh the notes.",
 ].join("\n");
 
 const CRAFT = [

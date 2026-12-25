@@ -22,6 +22,7 @@ export interface VideoToolsContext {
   readonly fetch?: typeof globalThis.fetch;
   readonly log: Log;
   readonly style?: ReadonlyStylePreset;
+  // render_draft's sheets are not counted.
   readonly maxImagesPerRun?: number;
   // The project's own folder; exports go in its exports/ subfolder (else under appDataDir).
   readonly projectFolder?: string | null;

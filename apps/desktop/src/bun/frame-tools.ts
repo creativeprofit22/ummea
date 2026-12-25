@@ -27,7 +27,7 @@ const MAX_IMAGES_PER_CALL = 6;
 const MAX_IMAGES_PER_RUN = 20;
 const FRAME_EDGE = 768;
 
-// One image budget per run, shared by every tool that returns images.
+// One image budget per run, shared by the tools that return images, except render_draft's one sheet per draft.
 export function createImageBudget(limit: number = MAX_IMAGES_PER_RUN) {
   let sent = 0;
   return {
@@ -269,7 +269,11 @@ export function createViewFramesTool(
       guarded(async () => {
         if (budget.left() <= 0)
           return failed(
-            `Image budget used (${imageLimit} per run). Use measure or read_transcript instead.`,
+            `Image budget used (${imageLimit} per run). ${
+              source.kind === "draft"
+                ? "render_draft still returns a sheet for a new draft or range."
+                : "Use measure or read_transcript instead."
+            }`,
           );
         const take = budget.reserve(requested(source));
         let refund = take;

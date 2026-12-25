@@ -1283,7 +1283,11 @@ describe("video tools", () => {
     });
     expect((await call("render_draft", { range })).images).toHaveLength(1);
     const view = await call("view_frames", { source: { kind: "draft", frames: [12] } });
-    expect(view.content).toStartWith("Image budget used (0 per run).");
+    expect(view).toEqual({
+      content:
+        "Image budget used (0 per run). render_draft still returns a sheet for a new draft or range.",
+      isError: true,
+    });
     journal.close();
   }, 30_000);
 

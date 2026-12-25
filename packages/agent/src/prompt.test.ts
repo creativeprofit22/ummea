@@ -74,6 +74,12 @@ describe("video agent prompt", () => {
     expect(section("Craft")).toMatch(/shot-design \([^)]*filmed smoke, fire, liquid\)/);
   });
 
+  it("says render_draft returns a sheet outside the image limit", () => {
+    expect(section("Work order")).toMatch(
+      /render_draft \([^)]*sheet[^)]*outside the image limit\)/,
+    );
+  });
+
   it("names the export tool when finishing", () => {
     expect(section("Finishing")).toContain("export_video");
   });
