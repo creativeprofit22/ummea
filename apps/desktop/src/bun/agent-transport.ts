@@ -44,6 +44,7 @@ export interface AgentTransportOptions {
   readonly claudeCode: Pick<ClaudeCode, "executable" | "env" | "cwd">;
   readonly log: (line: string) => void;
   readonly query?: QueryFn;
+  readonly model?: string;
 }
 
 export function createAgentTransport(options: AgentTransportOptions) {
@@ -59,7 +60,7 @@ export function createAgentTransport(options: AgentTransportOptions) {
         prompt: request.prompt,
         tools: request.tools,
         ...(request.policy ? { policy: request.policy } : {}),
-        model: DEFAULT_AGENT_MODEL,
+        model: options.model ?? DEFAULT_AGENT_MODEL,
         ...(request.signal ? { signal: request.signal } : {}),
         ...(request.onText ? { onText: request.onText } : {}),
         onTurn: (turn) => {

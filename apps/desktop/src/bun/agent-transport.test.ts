@@ -42,6 +42,18 @@ test("runs a tool-call turn through the injected query and logs cost lines", asy
   expect(lines[3]).toMatch(/^agent run done in \d+ ms, ~0\.0073 USD$/);
 });
 
+test("runs on the chosen model instead of the default", async () => {
+  const fake = createFakeClaudeCode([{ text: "ok" }]);
+  const transport = createAgentTransport({
+    claudeCode,
+    log: () => {},
+    query: fake.query,
+    model: "claude-opus-5-5",
+  });
+  await transport.run({ system: "", prompt: "", tools: [appInfo] });
+  expect(fake.runs[0]?.options.model).toBe("claude-opus-5-5");
+});
+
 test("logs a failed run with its reason", async () => {
   const lines: string[] = [];
   const fake = createFakeClaudeCode([{ fail: "Not logged in · Please run /login" }]);
