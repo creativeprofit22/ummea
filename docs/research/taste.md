@@ -241,7 +241,7 @@ Grow, Opus (B):
 4. The timeline tool never says that ellipse sizes are both measured against frame height. All three runs that used ellipses drew ovals first. Fixed 2026-12-25 (AGENT-6): the schema now says equal `rx` and `ry` make a circle.
 5. The default model finishes without comparing against the reference, even when the brief is to match one. Test a prompt change, or a stronger model for reference work.
 6. `draft_look` describes faint lines only as boxes, so curves are lost, and it read the thin orange bar as beige (`#dfc2ae`).
-7. `view_frames` refuses a still image at 0 s; both intro runs wasted a turn on it.
+7. `view_frames` refuses a still image at 0 s; both intro runs wasted a turn on it. Fixed 2026-12-25 (AGENT-6), also in `trace_shape`: FFmpeg's seek to 0 s dropped the only frame of JPEGs over about 2 KB, so a still at 0 s is now read without a seek.
 
 ## TASTE-7: the same tools on clips they were not built around
 

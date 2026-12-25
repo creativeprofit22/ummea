@@ -19,12 +19,12 @@ import {
 } from "@ummea/core";
 import { z } from "zod";
 import { guarded } from "./agent-tools";
-import { videoInput, type Region, type Runner } from "./analyse";
+import { seekArgs, videoInput, type Region, type Runner } from "./analyse";
 import { runFfmpeg, toolsFor, type Log } from "./ffmpeg";
 import { clampRegion } from "./frame-tools";
 import type { analyseMedia } from "./media-cache";
 import { kmeansLab, rgbToLab, samplePixels, type Lab } from "./reference-colour";
-import { pickAsset, round2, uuid, type VideoToolsContext } from "./video-shared";
+import { pickAsset, round2, seekTime, uuid, type VideoToolsContext } from "./video-shared";
 
 const MAX_SHAPES = 4;
 const MIN_AREA_PX = 16;
@@ -74,7 +74,7 @@ type TraceOptions = {
   ffmpeg: string;
   path: string;
   size: { width: number; height: number };
-  seconds: number;
+  seconds: number | null;
   region: Region;
   colour: string;
   palette: Palette;
@@ -118,8 +118,7 @@ async function readCropPixels(options: TraceOptions, region: Region): Promise<Ui
     await run(
       ffmpeg,
       [
-        "-ss",
-        Math.max(0, seconds).toFixed(3),
+        ...seekArgs(seconds),
         ...videoInput(path, filter),
         "-frames:v",
         "1",
@@ -137,7 +136,7 @@ async function readCropPixels(options: TraceOptions, region: Region): Promise<Ui
     rmSync(dir, { recursive: true, force: true });
   }
   if (rgb.length !== w * h * 3)
-    throw new Error(`No frame at ${round2(seconds)} s. Pick a time inside the media.`);
+    throw new Error(`No frame at ${round2(seconds ?? 0)} s. Pick a time inside the media.`);
   return rgb;
 }
 
@@ -269,7 +268,7 @@ export function createTraceShapeTool(
           ffmpeg,
           path: asset.path,
           size,
-          seconds: args.seconds,
+          seconds: seekTime(asset, args.seconds),
           region: args.region,
           colour: args.colour,
           palette: styleOf(project).colour.palette,

@@ -65,6 +65,10 @@ export function pickAsset(project: Project, assetId: string) {
   return asset;
 }
 
+// The seek for an asset frame: none for a still image's start.
+export const seekTime = (asset: Project["assets"][number], seconds: number) =>
+  asset.media === "image" && seconds === 0 ? null : seconds;
+
 // Placement of an asset on a sequence, for candidates, snapping and beats in its frames.
 export function placedItem(project: Project, assetId: string, itemId: string) {
   for (const sequence of project.sequences) {

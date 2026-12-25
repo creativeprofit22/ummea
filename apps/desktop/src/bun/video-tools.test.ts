@@ -910,6 +910,43 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("a still JPEG reads at 0 s, and a time past a video's end is still an error", async () => {
+    const jpg = join(dir, "still.jpg");
+    const canvas = createCanvas(1280, 720);
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#101418";
+    g.fillRect(0, 0, 1280, 720);
+    g.fillStyle = "#e0302a";
+    g.fillRect(400, 160, 480, 400);
+    const bytes = canvas.toBuffer("image/jpeg");
+    // FFmpeg only drops the frame on a seek when the JPEG is larger than its first 2 KB probe.
+    expect(bytes.length).toBeGreaterThan(2_048);
+    writeFileSync(jpg, bytes);
+    const { call } = setup();
+    const still = id(7);
+    await call("edit_timeline", {
+      commands: [
+        { type: "addAsset", asset: { id: still, name: "still", path: jpg, media: "image" } },
+      ],
+    });
+    const seen = await call("view_frames", {
+      source: { kind: "asset", assetId: still, seconds: [0] },
+    });
+    const traced = await call("trace_shape", {
+      assetId: still,
+      seconds: 0,
+      region: { x: 300, y: 100, width: 680, height: 520 },
+      colour: "#e0302a",
+    });
+    expect([seen, traced].filter((r) => r.isError).map((r) => r.content)).toEqual([]);
+    expect(seen.images).toHaveLength(1);
+    const late = await call("view_frames", {
+      source: { kind: "asset", assetId: CLIP, seconds: [5] },
+    });
+    expect(late.isError).toBe(true);
+    expect(late.images).toBeUndefined();
+  }, 30_000);
+
   test("view_frames keeps to the image budget", async () => {
     const calls: string[][] = [];
     const run: Runner = async (_exe, args) => {

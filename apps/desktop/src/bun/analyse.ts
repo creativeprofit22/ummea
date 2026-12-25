@@ -248,12 +248,16 @@ export async function contactSheet(
 
 export type Region = { x: number; y: number; width: number; height: number };
 
+// null = no seek: even -ss 0 makes FFmpeg drop the only frame of most JPEGs.
+export const seekArgs = (tS: number | null) =>
+  tS === null ? [] : ["-ss", Math.max(0, tS).toFixed(3)];
+
 // One JPEG at tS seconds, optionally cropped to a region in the file's own pixels, then fitted in a
 // maxEdge box (a small region is enlarged, which is the point of zooming in).
 export async function grabFrame(
   ffmpeg: string,
   source: string,
-  tS: number,
+  tS: number | null,
   out: string,
   options: VideoPassOptions & { region?: Region; maxEdge: number },
 ): Promise<void> {
@@ -271,17 +275,7 @@ export async function grabFrame(
   );
   await run(
     ffmpeg,
-    [
-      "-ss",
-      Math.max(0, tS).toFixed(3),
-      ...videoInput(source, filter),
-      "-frames:v",
-      "1",
-      "-q:v",
-      "4",
-      "-y",
-      out,
-    ],
+    [...seekArgs(tS), ...videoInput(source, filter), "-frames:v", "1", "-q:v", "4", "-y", out],
     { label: "grab frame", signal, log },
   );
 }

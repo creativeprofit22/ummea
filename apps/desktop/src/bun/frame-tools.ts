@@ -18,6 +18,7 @@ import {
   partReason,
   pickAsset,
   round2,
+  seekTime,
   uuid,
   type VideoToolsContext,
 } from "./video-shared";
@@ -88,7 +89,7 @@ export function createViewFramesTool(
 
   async function grabAll(
     source: string,
-    times: readonly number[],
+    times: readonly (number | null)[],
     region: Region | undefined,
     signal: AbortSignal,
     assumeBt709?: boolean,
@@ -109,7 +110,7 @@ export function createViewFramesTool(
           ...(ctx.run ? { run: ctx.run } : {}),
         });
         if (!existsSync(out))
-          throw new Error(`No frame at ${round2(tS)} s. Pick a time inside the media.`);
+          throw new Error(`No frame at ${round2(tS ?? 0)} s. Pick a time inside the media.`);
         images.push(await jpegImage(out));
       }
       return images;
@@ -206,7 +207,13 @@ export function createViewFramesTool(
     const { size, assumeBt709 } = await analyse(asset.path, [], signal);
     if (region && size) ({ fit, clamped } = fitRegion(region, size.width, size.height));
     return {
-      images: await grabAll(asset.path, wanted, fit, signal, assumeBt709),
+      images: await grabAll(
+        asset.path,
+        wanted.map((s) => seekTime(asset, s)),
+        fit,
+        signal,
+        assumeBt709,
+      ),
       label: `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`,
       clamped,
     };
