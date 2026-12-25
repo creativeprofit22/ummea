@@ -620,6 +620,138 @@ Six were checked by eye at the measured edges, on full-size frames:
 
 Time taken: [detail.md](../benchmarks/detail.md). Scratch: git-ignored `.gg/look-25/`.
 
+## DETAIL-R3: items that overlap or spill out (2026-12-25)
+
+**Recommendation: do not build this note.** DETAIL-9, the phase for it, was removed from the Roadmap on 2026-12-25.
+Every method that caught the two TASTE-7 faults also nagged about overlaps made on purpose. The overlap is easy to measure; whether it was meant is not in the picture.
+
+Two faults were looked for. Spill: something mostly inside an outline or panel crosses its edge. Collision: a later mark
+hides part of some letters.
+
+### What was tried
+
+| Method | How it works                                                                       | Reference needed |
+| ------ | ---------------------------------------------------------------------------------- | ---------------- |
+| A      | Item boxes from the timeline, moved as the renderer moves them, sampled each frame | no               |
+| B      | Every layer drawn alone, its solid pixels compared                                 | no               |
+| C      | B, kept only if the two colours stay apart in the reference at that moment         | yes              |
+| D      | A picks likely pairs, B confirms. Same answers as B on every shot scored with both | no               |
+| E      | A, with C's reference check                                                        | yes              |
+
+On the second set C was run on D's pairs, not B's, to save time. Layers are compared, not whole items: on clip 09 all four windows are one item, so the word stack sits "inside" it.
+
+Skipped: full-frame backgrounds, shadows, layers of one item (collision only), followers and their leader, masked-off
+parts, nearly clear items, under 4 frames, anything fully inside a panel, repeated items, and text on text. Three of
+these were tested on their own: skipping repeats removed false notes on 09's wall of 156 copies; text on text would add
+16 notes to clip 15 with A; A needed to look at outlines only, or it gave 5 false notes on clip 04.
+
+### How it was scored
+
+- Faults and quiet shots were marked by eye before any method was written. Unclear overlaps (clip 15's touching rows of
+  letters, 09's playheads while windows grow) are left out of the counts.
+- Settings were tuned on clips 09, 15 and 04, then frozen.
+- First quiet set: six TASTE-6 shots and six small timelines rebuilt from overlaps in study clips 13, 14 and 17,
+  including a word lock-up and a giant word behind other text. Words and art are our own.
+- Second set, made after freezing and beyond the plan, as E was: four more deliberate overlaps (clips 14 and 16) and two planted faults (a line too
+  long for its card, a ring over a title).
+
+### Results with frozen settings
+
+Each cell is found / missed / false, counted in notes the agent would read.
+
+| Shots                                    | A         | B and D   | C         | E         |
+| ---------------------------------------- | --------- | --------- | --------- | --------- |
+| Clip 09, stack out of its window         | 1 / 0 / 0 | 1 / 0 / 0 | 0 / 1 / 0 | 0 / 1 / 0 |
+| Clip 15, three rings over letters        | 3 / 0 / 0 | 3 / 0 / 0 | 3 / 0 / 0 | 3 / 0 / 0 |
+| Clip 04, quiet                           | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Six TASTE-6 shots, quiet                 | 0 / 0 / 0 | 0 / 0 / 1 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Six rebuilt overlaps, quiet              | 0 / 0 / 0 | 0 / 0 / 5 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Four more overlaps, quiet                | 0 / 0 / 4 | 0 / 0 / 2 | 0 / 0 / 1 | 0 / 0 / 4 |
+| Two planted faults                       | 1 / 1 / 0 | 1 / 1 / 1 | 0 / 2 / 0 | 0 / 2 / 0 |
+| **All**                                  | 5 / 1 / 4 | 5 / 1 / 9 | 3 / 3 / 1 | 3 / 3 / 4 |
+| Quiet shots with a false note, out of 17 | 4         | 6         | 1         | 3         |
+
+By frame, on the frames marked:
+
+| Method | Clip 09, 48-67 | Clip 15, all rings (5-79) | Quiet shots               |
+| ------ | -------------- | ------------------------- | ------------------------- |
+| A      | 19 of 20       | 120 of 120                | 213 false frames, 4 shots |
+| B, D   | 17 of 20       | 120 of 120                | 221 false frames, 6 shots |
+| C      | 0 of 20        | 103 of 120                | 44 false frames, 1 shot   |
+| E      | 0 of 20        | 103 of 120                | 147 false frames, 3 shots |
+
+Moving the stack inside, or the rings clear, silenced A and D. A second run of A, C, D and E gave the same counts. Hits on 09, 15 and the
+noisy shots were checked on overlay pictures: the overlaps are real, they are just meant.
+
+### Why no setting saves it
+
+- A looked perfect at first. Building one of the same pictures with one text item per letter, instead of one for the
+  word, turned it from silent to a note on every frame. Its first clean result was luck.
+- With hindsight, 672 spill and 90 collision settings were tried for A, and 336 and 90 for D. None caught every fault
+  and stayed quiet, for either half alone. Closest: all four collisions with one noisy shot.
+- A ball resting on letters by design hides up to 40% of a text layer. The planted ring, a mistake, up to 47%. Both sit on
+  top and stay for many frames.
+- The reference helps with quiet but misses the owner's own example: on 09 words and outline are both pale grey, so
+  their colours cannot be told apart. It also missed both planted faults; the card has no reference at all.
+- Few real faults exist to learn from (two clips, two planted), so even the "found" side is weakly proven.
+
+### If it is ever revisited
+
+These are the settled answers, not a brief to build.
+
+- **Where:** `render_draft`, once per draft. In the three TASTE-7 runs it was called once each, and it needs no
+  reference. `edit_timeline` was called 4, 4 and 9 times, on half-built shots, and would repeat itself.
+  `compare_reference` needs a reference, and only one of the three runs asked for `elements`.
+- **Wording:** `Frames 51-67: item <id> reaches outside the outline in item <id>, up to 19%. Fine if meant.` and
+  `Frames 39-79: item <id> covers part of the text in item <id>, up to 57%. Fine if meant.` Facts only, never an order.
+- **Limit:** three notes, then `N more overlaps not listed.`
+- **Reply length:** 158 characters on 09, 459 on 15, none on 04. `render_draft` replied with 202 to 207 characters in
+  those runs, so 15 would more than triple it. A deliberate ball on a word also costs 459.
+- **Time on clip 09** (`/bench`, 10 runs each): A 182 ms, D 5.48 s. Peak memory 116 MB and 1,288 MB. Scratch timings: B
+  took over 98 s on one TASTE-6 shot, C about 61 s on clip 09.
+- **What would change the answer:** the author saying what is meant. Other tools rely on that (below), but ummea does
+  not ask the agent for reasons.
+
+The agent already gets a free picture sheet with each draft, so it can look for itself. Whether it would notice these two
+faults there was not tested.
+
+### Can the agent fix clip 09 today?
+
+Yes. Six versions were made with `edit_timeline`, exported, and looked at over frames 48-67.
+
+| Version                                               | Result                                                   |
+| ----------------------------------------------------- | -------------------------------------------------------- |
+| As delivered                                          | Leaves the window                                        |
+| Smaller stack, shorter travel                         | Stays inside, but loses the big cropped look             |
+| Black cover with a window-shaped hole, over the stack | Cropped at the window like the reference                 |
+| Same cover over a gradient background                 | Hides the background everywhere outside the hole         |
+| Mask on the stack                                     | Still leaves: the mask travels with the stack            |
+| Stack following a still item that has the mask        | Still leaves: a leader's mask does not cut its followers |
+
+So the cover works only over one flat colour, and only with the stack and cover placed under the windows.
+
+**Missing control:** a mask that stays still while its item moves. That would crop moving
+words, pictures or lists in a window over any background, with one item. GFX-19 on the Roadmap covers it (not started as of 2026-12-25).
+
+### Outside sources
+
+Found with `/steroids`, then weighed with `/research2` in decision mode. Read for ideas; no code was copied.
+
+- [HyperFrames](https://github.com/heygen-com/hyperframes/blob/d006455cb08531e653f59422e09056450d7ed932/packages/cli/src/commands/layout-audit.browser.js#L1033-L1090)
+  (Apache-2.0): flags content leaving its container and
+  [text covering over 20%](https://github.com/heygen-com/hyperframes/blob/d006455cb08531e653f59422e09056450d7ed932/packages/cli/src/commands/layout-audit.browser.js#L1175-L1177)
+  of other text. Authors mark the deliberate ones with `data-layout-allow-overlap`, `-overflow` or `-occlusion`.
+- [Kinetograph](https://github.com/0xS4N4TG/kinetograph/blob/c7bb40eb9161ff5a22d3e50151483a8ffbfbf65b/packages/cli/src/lint.ts#L116-L198)
+  (Apache-2.0): text on text only, over 25% of the smaller, skipping fades.
+- [lark-slides](https://github.com/FradSer/dotclaude/blob/bd1eb896d15443036a9dfd8764a4c04f565a95d2/lark/skills/lark-slides/scripts/xml_text_overlap_lint.py#L1042-L1064)
+  (MIT): 30% of the smaller, for slides, where overlap is rarely meant.
+- [Viser](https://eprints.whiterose.ac.uk/id/eprint/230100/1/althomali2019.pdf) (Althomali, Kapfhammer and McMinn, 2019;
+  a paper, idea only): boxes propose, pixels confirm, which is method D. Of 117 layout failures it disagreed with people
+  on 28. Its base tool, [ReDeCheck](https://github.com/redecheck/redecheck/blob/master/LICENSE.txt), is MIT.
+
+Searches turned up no project that infers intent. No new repository was added to the search index. Scratch: git-ignored
+`.gg/detail-r3/`.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame
