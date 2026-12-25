@@ -39,8 +39,14 @@ import { createSoundTools } from "./sound-tools";
 import { createStockTools } from "./stock-tools";
 import { createTraceShapeTool } from "./trace-tools";
 import { probeMedia, toolsFor } from "./ffmpeg";
-import { analyseMedia, readReference, type MediaAnalysis } from "./media-cache";
-import { diffStyle, lookDraft, measureElements, mergeStyle } from "./reference";
+import {
+  analyseMedia,
+  readReference,
+  readReferenceRange,
+  type MediaAnalysis,
+  type ReferenceOptions,
+} from "./media-cache";
+import { diffStyle, lookDraft, measureElements, mergeStyle, type RangeReading } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
 import { diffElements, diffStrips } from "./reference-diff";
 import { elementsInRange, rangeElements, topElements, type Easing } from "./reference-elements";
@@ -136,25 +142,33 @@ const REFERENCE_ERRORS: Record<string, string> = {
   duration_unknown: "has no readable duration. Re-encode it or pass another file.",
 };
 
+async function referenceOptions(
+  ctx: VideoToolsContext,
+  signal: AbortSignal,
+): Promise<ReferenceOptions> {
+  return {
+    tools: await toolsFor(DEFAULT_BUILD, ctx.toolsDir),
+    cacheDir: ctx.cacheDir,
+    signal,
+    log: ctx.log,
+    ...(ctx.run ? { run: ctx.run } : {}),
+    ...(ctx.referenceDecode ? { decode: ctx.referenceDecode } : {}),
+  };
+}
+
 async function readToolReference(
   ctx: VideoToolsContext,
   path: string,
   elements: boolean | undefined,
   signal: AbortSignal,
 ) {
-  const tools = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
-  return readReference(path, {
-    ...(elements && { elements }),
-    tools,
-    cacheDir: ctx.cacheDir,
-    signal,
-    log: ctx.log,
-    ...(ctx.run ? { run: ctx.run } : {}),
-    ...(ctx.referenceDecode ? { decode: ctx.referenceDecode } : {}),
-  }).catch((error: Error) => {
-    const fix = REFERENCE_ERRORS[error.message];
-    throw fix ? new Error(`${path} ${fix}`) : error;
-  });
+  const options = await referenceOptions(ctx, signal);
+  return readReference(path, { ...options, ...(elements && { elements }) }).catch(
+    (error: Error) => {
+      const fix = REFERENCE_ERRORS[error.message];
+      throw fix ? new Error(`${path} ${fix}`) : error;
+    },
+  );
 }
 
 // The sheet as a tool image, or none with a note saying why.
@@ -177,13 +191,17 @@ async function sheetImages(
 // camera null = camera pass skipped (no vidstabdetect), not "no moves".
 function elementFields(
   measure: Awaited<ReturnType<typeof readReference>>,
-  range: TimeWindow | undefined,
+  // The range asked for, read closely.
+  range: (TimeWindow & RangeReading) | undefined,
   notes: string[],
 ) {
-  const found = measure.elements ?? [];
   const { shots, total, leftOut } = range
-    ? rangeElements(found, range.startS, range.endS)
-    : topElements(found);
+    ? rangeElements(range.elements, range.startS, range.endS)
+    : topElements(measure.elements ?? []);
+  if (range?.reduced)
+    notes.push(
+      `Long range: shapes read at ${range.rate} frames a second; pass a shorter range for finer steps.`,
+    );
   if (leftOut)
     notes.push(
       `${leftOut} of ${total} shapes left out; pass a ${range ? "shorter " : ""}range {startS, endS} to list more of a stretch.`,
@@ -439,7 +457,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds, shapes only; faint = seen by a shadow or line; its box and colour are that mark's, not the whole shape's; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
+      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds: re-reads shapes closely there, fromS/toS cut to it, camera moves whole-film; faint = seen by a shadow or line; its box and colour are that mark's, not the whole shape's; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
     parameters: z.object({
       path: z.string().min(1),
       elements: z.boolean().optional(),
@@ -461,7 +479,16 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const changed = diffStyle(style, styleOf(project));
         const images = await sheetImages(sheetResult.contactSheet, budget, notes);
         if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
-        const fields = shapes && elementFields(measure, range, notes);
+        const close = range && {
+          ...range,
+          ...(await readReferenceRange(
+            path,
+            range,
+            measure.elementBasis!,
+            await referenceOptions(ctx, signal),
+          )),
+        };
+        const fields = shapes && elementFields(measure, close, notes);
         const content = JSON.stringify({
           projectId: project.id,
           shots: measure.shotsS.length,

@@ -1,12 +1,23 @@
 // Turns a finished track into an element: its keys, per-channel motion and easing.
-import type { Box, Easing, Element, ElementColour, Faint, Motion } from "./reference-elements";
+import type {
+  Box,
+  Easing,
+  Element,
+  ElementColour,
+  ElementKey,
+  Faint,
+  Motion,
+} from "./reference-elements";
 import type { Sample, Track } from "./reference-tracks";
 
 const ROTATE_SHARE = 0.8;
 
 // Smallest change that counts as motion, per channel: permille, permille, degrees, opacity.
 export const THRESHOLD = { position: 3, size: 4, rotation: 5, opacity: 0.08 } as const;
-const MAX_KEYS = 5;
+export const MAX_KEYS = 5;
+// A close reading adds keys until straight lines between them stay this near (permille), up to a limit.
+const CLOSE_KEYS = 12;
+const CLOSE_PERMILLE = 3;
 // A spring-back returns at least this far (permille); a box jumping for one or two frames is taken out first.
 const SPRING_BACK = 15;
 const SPRING_WINDOW = 5;
@@ -83,6 +94,34 @@ function keySpots(s: Sample[], boxes: Box[]): number[] {
   return [...new Set([0, end, a, mid, b])].sort((x, y) => x - y).slice(0, MAX_KEYS);
 }
 
+// Adds the point furthest from the straight lines between `spots`, one at a time, until all are within `off`.
+export function refineKeys(
+  points: ElementKey[],
+  spots: number[],
+  most: number,
+  off: number,
+): number[] {
+  const out = [...spots];
+  while (out.length < most) {
+    let worst = off;
+    let at = -1;
+    for (let k = 1; k < out.length; k++) {
+      const [a, b] = [points[out[k - 1]!]!, points[out[k]!]!];
+      for (let i = out[k - 1]! + 1; i < out[k]!; i++) {
+        const u = (points[i]!.t - a.t) / (b.t - a.t);
+        const d = Math.max(
+          ...points[i]!.box.map((v, j) => Math.abs(v - a.box[j]! - u * (b.box[j]! - a.box[j]!))),
+        );
+        if (d > worst) [worst, at] = [d, i];
+      }
+    }
+    if (at < 0) break;
+    out.push(at);
+    out.sort((x, y) => x - y);
+  }
+  return out;
+}
+
 type Turn = { at: Sample; deg: number };
 
 // The angle read at the frame nearest f, the earlier on a tie.
@@ -94,8 +133,10 @@ export function createElementBuilder(options: {
   height: number;
   rate: number;
   colours: ElementColour[];
+  // More keys where the box bends.
+  close?: boolean;
 }) {
-  const { width: w, height: h, rate, colours } = options;
+  const { width: w, height: h, rate, colours, close } = options;
   const px = w * h;
 
   const permille = (v: number, of: number) => Math.round((v * 1000) / of);
@@ -243,6 +284,8 @@ export function createElementBuilder(options: {
     const s = tr.samples;
     const peak = largest(s);
     const boxes = s.map((x) => boxPermille(x.box));
+    const points = s.map((x, i) => ({ t: time(x.f), box: boxes[i]! }));
+    const spots = keySpots(s, boxes);
     const colour = faint ? { hex: peak.hex! } : colours[tr.colour]!;
     const out: Element = {
       colour: colour.hex,
@@ -254,7 +297,9 @@ export function createElementBuilder(options: {
       atS: time(peak.f),
       fromS: time(s[0]!.f),
       toS: time(s.at(-1)!.f),
-      keys: keySpots(s, boxes).map((i) => ({ t: time(s[i]!.f), box: boxes[i]! })),
+      keys: (close ? refineKeys(points, spots, CLOSE_KEYS, CLOSE_PERMILLE) : spots).map(
+        (i) => points[i]!,
+      ),
     };
     const count = Math.max(...s.map((x) => x.count ?? 0));
     if (count) out.count = count;

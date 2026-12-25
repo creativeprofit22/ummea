@@ -5,6 +5,8 @@ import type { ElementColour } from "./reference-elements";
 // A region over this share of the frame, or touching 3+ edges, is a background plate.
 const PLATE_SHARE = 0.4;
 const PLATE_EDGES = 3;
+// In a close reading, a region over this share of the frame is never grouped with a neighbour.
+const ALONE_SHARE = 0.1;
 // Regions under this share of the frame are anti-aliasing fringes; groups under the speck share are noise.
 // A ring dot on the template is about 15 px of 480x270, so the fringe floor sits well below it.
 const FRINGE_SHARE = 0.00004;
@@ -167,8 +169,10 @@ export function createRegionFinder(options: {
   height: number;
   table: Uint8Array;
   colourCount: number;
+  // Close reading: the background is the outer edge's commonest colour, and big regions of others are kept.
+  close?: boolean;
 }) {
-  const { width: w, height: h, table, colourCount } = options;
+  const { width: w, height: h, table, colourCount, close } = options;
   const px = w * h;
   const side = Math.max(w, h);
   const runStart = new Int32Array(px);
@@ -268,23 +272,34 @@ export function createRegionFinder(options: {
     return [...byRoot.values()];
   }
 
-  // The frame's most common colour is its background, never an element (lowest index on a tie).
-  function groundColour(): number {
+  // Pixels of each colour along the frame's outer edge.
+  function edgeCoverage(n: number): Float64Array {
+    const along = new Float64Array(colourCount);
+    for (let k = 0; k < n; k++) {
+      const [s, e, y] = [runStart[k]!, runEnd[k]!, runRow[k]!];
+      along[runColour[k]!]! += y === 0 || y === h - 1 ? e - s : +(s === 0) + +(e === w);
+    }
+    return along;
+  }
+
+  // The most common colour is the background, never an element (lowest index on a tie).
+  function groundColour(n: number): number {
+    const counts = close ? edgeCoverage(n) : coverage;
     let ground = 0;
-    for (let c = 1; c < colourCount; c++) if (coverage[c]! > coverage[ground]!) ground = c;
+    for (let c = 1; c < colourCount; c++) if (counts[c]! > counts[ground]!) ground = c;
     return ground;
   }
 
+  const touchesMost = (g: Region) =>
+    +(g.x0 === 0) + +(g.y0 === 0) + +(g.x1 === w) + +(g.y1 === h) >= PLATE_EDGES;
+
   // Background, fringe and plate regions are not elements.
-  function isElementRegion(g: Region, ground: number): boolean {
-    const edges = +(g.x0 === 0) + +(g.y0 === 0) + +(g.x1 === w) + +(g.y1 === h);
-    return (
-      g.colour !== ground &&
-      g.area >= minRegion &&
-      g.area <= PLATE_SHARE * px &&
-      edges < PLATE_EDGES
-    );
-  }
+  const isElementRegion = (g: Region, ground: number) =>
+    g.colour !== ground &&
+    g.area >= minRegion &&
+    (close || (g.area <= PLATE_SHARE * px && !touchesMost(g)));
+
+  const staysAlone = (g: Region) => close && (g.area > ALONE_SHARE * px || touchesMost(g));
 
   // Same-colour regions within the gap become one group; kept in the order of their largest region.
   function groups(list: Region[]): Region[] {
@@ -293,7 +308,7 @@ export function createRegionFinder(options: {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i]!;
         const b = list[j]!;
-        if (a.colour !== b.colour) continue;
+        if (a.colour !== b.colour || staysAlone(a) || staysAlone(b)) continue;
         const dx = Math.max(0, a.x0 - b.x1, b.x0 - a.x1);
         const dy = Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
         if (dx <= gap && dy <= gap) parent[root(parent, j)] = root(parent, i);
@@ -317,7 +332,7 @@ export function createRegionFinder(options: {
   } {
     coverage.fill(0);
     const count = labelRuns(rgb);
-    const ground = groundColour();
+    const ground = groundColour(count);
     const found = collectRegions(count).filter((g) => isElementRegion(g, ground));
     const { grids, rest } = dotGrids(found, side);
     // Stable sort, so raster order breaks area ties.

@@ -4,7 +4,13 @@
 // Shapes that match their background are read apart from these, by shadow or line (reference-shading.ts).
 // Regions, shape readings, surface, tracks and element motion each live in their own reference-*.ts file.
 import type { Lab } from "./reference-colour";
-import { createElementBuilder, round, type THRESHOLD } from "./reference-element-motion";
+import {
+  createElementBuilder,
+  MAX_KEYS,
+  refineKeys,
+  round,
+  type THRESHOLD,
+} from "./reference-element-motion";
 import { colourTable, createRegionFinder, root, type Region } from "./reference-regions";
 import { createShadingReader } from "./reference-shading";
 import { createShapeReader } from "./reference-shape";
@@ -190,9 +196,24 @@ export function topElements(shots: ShotElements[]): ShapeList {
   );
 }
 
-// Every shape visible between startS and endS, up to the limits.
+// At most MAX_KEYS keys a shape: the first, the last and those furthest from a straight line.
+const fewerKeys = (shots: ShotElements[]): ShotElements[] =>
+  shots.map((s) => ({
+    ...s,
+    elements: s.elements.map((e) =>
+      e.keys.length <= MAX_KEYS
+        ? e
+        : {
+            ...e,
+            keys: refineKeys(e.keys, [0, e.keys.length - 1], MAX_KEYS, 0).map((i) => e.keys[i]!),
+          },
+    ),
+  }));
+
+// Every shape visible between startS and endS, up to the limits; a list too long loses keys before shapes.
 export function rangeElements(shots: ShotElements[], startS: number, endS: number): ShapeList {
-  return shapeList(compact(elementsInRange(shots, startS, endS)), (some, _faint, limits) =>
+  const visible = compact(elementsInRange(shots, startS, endS));
+  return shapeList(fits(visible) ? visible : fewerKeys(visible), (some, _faint, limits) =>
     fits(some, limits) ? some : biggestThatFit(some, limits),
   );
 }
@@ -227,18 +248,28 @@ export function createElementTracker(options: {
   colours: ElementColour[];
   // Shots to also search for shapes that match their background; none without it.
   faint?: (shot: number) => boolean;
+  // Close reading of a short range: big shapes and brief ones are kept, with more keys.
+  close?: boolean;
 }) {
-  const { width: w, height: h, rate, durationS, cutsS, colours, faint } = options;
+  const { width: w, height: h, rate, durationS, cutsS, colours, faint, close } = options;
   const px = w * h;
   const table = colourTable(colours);
-  const finder = createRegionFinder({ width: w, height: h, table, colourCount: colours.length });
+  const finder = createRegionFinder({
+    width: w,
+    height: h,
+    table,
+    colourCount: colours.length,
+    close,
+  });
   const shapes = createShapeReader({ width: w, height: h, colours, runs: finder.runs });
   const sampler = createSurfaceSampler({ width: w, height: h, table });
   const linker = createTrackLinker(Math.max(w, h));
   const shading = faint && createShadingReader({ width: w, height: h });
   const faintLinker = createTrackLinker(Math.max(w, h));
-  const element = createElementBuilder({ width: w, height: h, rate, colours });
+  const element = createElementBuilder({ width: w, height: h, rate, colours, close });
   const owner = new Uint16Array(px);
+  // Frames read per shot.
+  const seen: number[] = [];
   let frame = 0;
   let shot = 0;
 
@@ -287,6 +318,7 @@ export function createElementTracker(options: {
     while (now < cutsS.length && cutsS[now]! <= t + 0.0005) now++;
     const cut = now !== shot;
     shot = now;
+    seen[shot] = (seen[shot] ?? 0) + 1;
     linker.prune(f, cut);
     faintLinker.prune(f, cut);
     const { list, found: regions, ground, count } = finder.find(rgb);
@@ -339,10 +371,11 @@ export function createElementTracker(options: {
     const joined = linker.joined();
     const faintJoined = faintLinker.joined();
     for (let k = 0; k + 1 < edges.length; k++) {
-      const kept = biggest(joined, k, MIN_FRAMES);
+      const least = (frames: number) => (close ? Math.min(frames, seen[k] ?? 0) : frames);
+      const kept = biggest(joined, k, least(MIN_FRAMES));
       const listed = new Set(kept.flatMap((tr) => tr.samples));
       // A band a listed coloured shape covers in most frames is that shape again.
-      const faintKept = biggest(faintJoined, k, FAINT_FRAMES).filter(
+      const faintKept = biggest(faintJoined, k, least(FAINT_FRAMES)).filter(
         ({ samples }) =>
           samples.filter((x) => x.under && listed.has(x.under)).length <= samples.length / 2,
       );

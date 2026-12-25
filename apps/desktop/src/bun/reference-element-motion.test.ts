@@ -3,7 +3,7 @@ import { createElementBuilder } from "./reference-element-motion";
 import type { Sample } from "./reference-tracks";
 
 // A 1000 px square frame, so pixels and permille are the same number.
-const build = createElementBuilder({
+const options: Parameters<typeof createElementBuilder>[0] = {
   width: 1000,
   height: 1000,
   rate: 10,
@@ -11,7 +11,8 @@ const build = createElementBuilder({
     { hex: "#ff0000", lab: [50, 60, 40], role: "accent" },
     { hex: "#00ff00", lab: [80, -60, 50] },
   ],
-});
+};
+const build = createElementBuilder(options);
 
 const samples = (count: number, at: (f: number) => Partial<Sample> = () => ({})): Sample[] =>
   Array.from({ length: count }, (_, f) => ({
@@ -64,6 +65,22 @@ describe("createElementBuilder", () => {
       },
     ]);
     expect(out.easing).toBe("linear");
+  });
+
+  test("a close reading adds keys where the path bends, up to 12", () => {
+    const close = createElementBuilder({ ...options, close: true });
+    const along = (xs: number[]) => {
+      const moving = samples(xs.length, (f) => ({ box: [xs[f]!, 100, xs[f]! + 100, 200] }));
+      return [build, close].map((b) =>
+        b({ colour: 0, shot: 0, samples: moving }).keys.map((k) => k.box[0]),
+      );
+    };
+    // Out, back and out again: both turns are keyed, straight stretches are not.
+    const [few, more] = along([0, 0, 100, 200, 300, 200, 100, 200, 300, 400, 400]);
+    expect(few).not.toContain(300);
+    expect(more).toEqual([0, 0, 300, 200, 100, 400, 400]);
+    const [, zigzag] = along(Array.from({ length: 40 }, (_, f) => (f % 2) * 100));
+    expect(zigzag).toHaveLength(12);
   });
 
   test("a faint shape takes its band's colour at its largest frame, not a swatch", () => {

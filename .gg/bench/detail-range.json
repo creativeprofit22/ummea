@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "before", "command": "bun", "args": ["scripts/detail-range-bench.ts", "--before"] },
+    { "name": "after", "command": "bun", "args": ["scripts/detail-range-bench.ts"] }
+  ],
+  "items": ["taste-15-7.44-7.74s"],
+  "metric": "rangeMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

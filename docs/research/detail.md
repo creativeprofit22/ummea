@@ -391,6 +391,55 @@ Scratch: git-ignored `.gg/detail-6/` and `.gg/detail-r2/`. They are no longer in
 cleans that folder (oldest first, over 2 GB) and deleted the original during this phase. The hand counts,
 settings and scorer were restored and match their recorded checksums.
 
+## DETAIL-7: reading a time window closely (2026-12-25)
+
+`draft_look` with `range` used to filter the whole-film shapes, so keys covered a shape's whole life (5 at most, on
+steps of 0.07 s). It now reads that stretch again (`measureRange` in `reference.ts`): every source frame up to 30 a
+second, 900 frames at most, with the whole film's colours and cuts. All times lie inside the range. The whole-film
+reading and `compare_reference` are unchanged: outputs without a range on clips 04, 09 and 15 are byte-identical.
+
+### Why the big yellow shape on clip 15 was missed
+
+Three rules dropped it, measured on each frame from 7.44 to 7.71 s:
+
+| Frames      | Share of the frame | Edges touched | Dropped as                                 |
+| ----------- | ------------------ | ------------- | ------------------------------------------ |
+| 7.441-7.508 | 46-49%             | 3-4           | over 40%, and 3 or more edges              |
+| 7.541-7.608 | 65-66%             | 3-4           | the same, and the frame's commonest colour |
+| 7.641-7.675 | 55-64%             | 2             | over 40%, and the commonest colour         |
+
+A finer rate alone would not have found it. A close reading takes the commonest colour along the frame's outer edge
+as the background (orange holds 86-98% of it there), keeps big shapes, and never groups a shape over 10% of the frame
+with its neighbours, so the "C" stays its own shape.
+
+### The seven windows
+
+Boxes drawn on the frames and looked at, before and after:
+
+| Window        | Before                                            | After                                                                                       |
+| ------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 15, 7.44-7.74 | Yellow shape missing; one "C" for one step        | Yellow shape 7.441-7.675 with 7 keys; "C" followed to 7.675                                 |
+| 15, 7.17-7.98 | Yellow shape only from 7.8                        | Yellow shape from 7.174 to 7.941, as two shapes split at the reshape at 7.7; "C" throughout |
+| 15, 4.5-5.2   | Letter groups lag the letters; none at 4.5 or 4.9 | Groups and yellow mark sit on the letters; still groups, not letters                        |
+| 04, 6.4-7.0   | Title boxes about right                           | Title shrink keyed every 1-3 frames; the last photo frame at 6.4 adds 8 shapes              |
+| 04, 7.25-7.5  | Title box drifts off the title before 7.4         | Boxes sit on titles and cards on every frame                                                |
+| 09, 6.72-7.0  | Logo, window and bar boxes far from their shapes  | Logo, windows and bars followed on nearly every frame                                       |
+| 09, 8.4-8.72  | Several boxes on empty space                      | Boxes sit on logos, titles and windows                                                      |
+
+What got worse or is still weak:
+
+- **04, 7.25-7.5:** at 7.27-7.37 s the two strips of backdrop beside the shrinking card are listed as shapes, because
+  the card still holds most of the frame's edge. The card itself is listed only from 7.4 s, as before.
+- **15, 7.44-7.74:** the reshaped yellow ring starts at 7.708 s, one frame before the range ends, so it is not listed.
+  Shapes need 3 frames, or every frame of a shorter shot. A range to 7.98 s lists it.
+- **15, 7.17-7.98 and 04, 6.4-7.0:** a range that takes in one frame of the next or last shot lists that frame's shapes.
+- **15, 4.5-5.2:** letters that touch or nearly touch still merge, and groups change as letters cross. More, shorter
+  tracks than before.
+- **09, 6.72-7.0:** one frame (6.8 s) of the dark window's track jumps between two parts of it.
+
+A 52 s range on clip 04 reads at 17.31 frames a second and says so. The app process peaked at about 165 MB.
+Time taken: [detail.md](../benchmarks/detail.md). Scratch: git-ignored `.gg/detail-7/`.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame

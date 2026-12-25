@@ -17,6 +17,7 @@ import {
   kmeansLab,
   lookDraft,
   mergeStyle,
+  measureRange,
   measureReference,
   mergeCuts,
   motionEnergy,
@@ -1450,6 +1451,43 @@ describe("flat-colour elements", () => {
     expect([total, leftOut]).toEqual([490, 490 - listed]);
   });
 
+  test("a range's list too long loses keys before shapes", () => {
+    // Keys on a bent path, so none can be dropped as straight.
+    const keys = Array.from({ length: 12 }, (_, i): ElementKey => ({
+      t: 10.123 + i,
+      box: [101 + i * i, 202, 303 + i * i, 404],
+    }));
+    const busy = (count: number) => [shotOf(0, 0, 4, count, () => [0, 2], keys)];
+    expect(rangeElements(busy(10), 0, 2).shots).toEqual(busy(10));
+    const count = 60;
+    expect(chars(busy(count))).toBeGreaterThan(MAX_LISTED_CHARS);
+    const { shots, leftOut } = rangeElements(busy(count), 0, 2);
+    expect(leftOut).toBe(0);
+    for (const e of shots[0]!.elements) {
+      expect(e.keys).toHaveLength(5);
+      expect([e.keys[0], e.keys[4]]).toEqual([keys[0], keys[11]]);
+    }
+  });
+
+  test("a close reading keeps a shape seen in every frame of a shot of two", () => {
+    const frames = [square(40), square(60), background, background];
+    const read = (close: boolean) => {
+      const tracker = createElementTracker({
+        width: W,
+        height: H,
+        rate: RATE,
+        durationS: frames.length / RATE,
+        cutsS: [2 / RATE],
+        colours,
+        close,
+      });
+      for (const f of frames) tracker.push(f);
+      return tracker.finish().map((s) => [s.shot, s.elements.length]);
+    };
+    expect(read(false)).toEqual([]);
+    expect(read(true)).toEqual([[0, 1]]);
+  });
+
   test("an element's easing is the easing of the motion that changes it more", () => {
     // Slides 300 px easing out while growing 30 px at a steady rate, then the other way round.
     const clip = (travel: number, growth: number) =>
@@ -1998,5 +2036,130 @@ describe("faint shapes", () => {
     const few = topElements([listed(0, 8, 1, keys), ...colour.slice(1)]);
     expect(only(few.shots, false)).toEqual(topElements(colour).shots);
     expect(counts(few.shots)[1]).toBe(1);
+  });
+});
+
+describe("a range read closely", () => {
+  const [W, H, FRAMES] = [160, 90, 60];
+  const NTSC = 30_000 / 1001;
+  let dir: string;
+  let tools: Tools;
+  const clips = new Map<number, string>();
+  const swatch = (hex: string): Swatch => ({
+    hex,
+    lab: rgbToLab(...([1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as Lab)),
+    share: 0.33,
+  });
+  const basis = {
+    swatches: [swatch("#103060"), swatch("#205020"), swatch("#f0f0f0")],
+    accents: [],
+    cutsS: [],
+    width: W,
+    height: H,
+    rate: 15,
+  };
+
+  // A white square 2 px further right each frame, on blue, then on green from frame 30: its place names the frame.
+  beforeAll(async () => {
+    tools = await resolveTools(DEFAULT_BUILD, toolsDir);
+    dir = mkdtempSync(join(tmpdir(), "ummea-range-"));
+    const raw = join(dir, "frames.rgb");
+    const frames = Array.from({ length: FRAMES }, (_, f) => {
+      const rgb = new Uint8Array(W * H * 3);
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const inside = x >= 4 + 2 * f && x < 20 + 2 * f && y >= 40 && y < 56;
+          rgb.set(inside ? [240, 240, 240] : f < 30 ? [16, 48, 96] : [32, 80, 32], (y * W + x) * 3);
+        }
+      return rgb;
+    });
+    writeFileSync(raw, Buffer.concat(frames));
+    for (const [rate, name] of [
+      [NTSC, "30000/1001"],
+      [60, "60"],
+    ] as const) {
+      const out = join(dir, `${rate}.mp4`);
+      await runFfmpeg(
+        tools.ffmpeg,
+        ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "-r", name, "-i", raw].concat([
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-qp",
+          "4",
+          "-pix_fmt",
+          "yuv420p",
+          out,
+        ]),
+        { label: "fixture" },
+      );
+      clips.set(rate, out);
+    }
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const read = (startS: number, endS: number, rate = NTSC, cutsS: number[] = []) =>
+    measureRange(
+      tools.ffmpeg,
+      clips.get(rate)!,
+      { ...basis, cutsS },
+      { startS, endS },
+      {
+        sourceRate: rate,
+        tmpDir: dir,
+      },
+    );
+  // Each key's frame, by where the square is; checks that its time says the same and is in the range.
+  const framesOf = (shots: ShotElements[], startS: number, endS: number, rate = NTSC) =>
+    shots.map((s) => {
+      const big = s.elements.find((e) => e.colour === "#f0f0f0")!;
+      return big.keys.map((k) => {
+        const frame = Math.round(((k.box[0] / 1000) * W - 4) / 2);
+        expect(Math.abs(k.t - frame / rate)).toBeLessThanOrEqual(0.0015);
+        expect(k.t).toBeGreaterThanOrEqual(startS);
+        expect(k.t).toBeLessThanOrEqual(endS);
+        return frame;
+      });
+    });
+
+  test("starts on the first frame inside the range and ends on the last", async () => {
+    const [startS, endS] = [10.4 / NTSC, 15.2 / NTSC];
+    const { elements, rate, reduced } = await read(startS, endS);
+    const [frames] = framesOf(elements, startS, endS);
+    expect([frames![0], frames!.at(-1)]).toEqual([11, 15]);
+    expect([rate, reduced]).toEqual([29.97, false]);
+  });
+
+  test("a start on a frame, rounded to 3 dp, reads that frame", async () => {
+    const [startS, endS] = [0.234, 0.334];
+    const [frames] = framesOf((await read(startS, endS)).elements, startS, endS);
+    expect([frames![0], frames!.at(-1)]).toEqual([7, 10]);
+  });
+
+  test("a cut inside the range splits shapes there, numbered as in the reference", async () => {
+    const cut = 1.001;
+    const { elements } = await read(0.9, 1.2, NTSC, [0.2, cut]);
+    expect(elements.map((s) => [s.shot, s.startS, s.endS])).toEqual([
+      [1, 0.901, cut],
+      [2, cut, 1.2],
+    ]);
+    const [before, after] = framesOf(elements, 0.9, 1.2);
+    expect([before![0], before!.at(-1), after![0], after!.at(-1)]).toEqual([27, 29, 30, 35]);
+  });
+
+  test("a range to the clip's end stops on its last frame; one past it says what to pass", async () => {
+    const endS = FRAMES / NTSC;
+    const [frames] = framesOf((await read(1.8, endS)).elements, 1.8, endS);
+    expect([frames![0], frames!.at(-1)]).toEqual([54, 59]);
+    await expect(read(1.99, endS)).rejects.toThrow("Pass a longer range");
+    await expect(read(0.51, 0.53)).rejects.toThrow("No video frame between 0.51 and 0.53 s");
+  });
+
+  test("a 60 fps source is read at 30", async () => {
+    const { elements, rate, reduced } = await read(0.1, 0.4, 60);
+    const [frames] = framesOf(elements, 0.1, 0.4, 60);
+    expect([frames![0], frames!.at(-1)]).toEqual([6, 24]);
+    expect([rate, reduced]).toEqual([30, false]);
   });
 });

@@ -15,12 +15,12 @@ const paint = [
 
 type Square = [x: number, y: number, side?: number, colour?: number];
 
-function find(squares: Square[]) {
+function find(squares: Square[], close = false) {
   const rgb = new Uint8Array(width * height * 3);
   for (const [x, y, side = 6, colour = 1] of squares)
     for (let j = y; j < y + side; j++)
       for (let i = x; i < x + side; i++) rgb.set(paint[colour]!, (j * width + i) * 3);
-  return createRegionFinder({ width, height, table, colourCount: 3 }).find(rgb);
+  return createRegionFinder({ width, height, table, colourCount: 3, close }).find(rgb);
 }
 
 const row = (n: number, colours: number[] = []): Square[] =>
@@ -60,4 +60,19 @@ describe("dot grids", () => {
     ]);
     expect(grids(squares).map((g) => g.count)).toEqual([6]);
   });
+});
+
+test("a close reading keeps a shape over most of the frame, apart from a mark beside it", () => {
+  // 79% of the frame in the same colour as the mark 10 px to its right; black runs round the edge.
+  const squares: Square[] = [
+    [20, 10, 250],
+    [180, 10, 250],
+    [440, 100, 12],
+  ];
+  const boxes = (close: boolean) => find(squares, close).list.map((r) => [r.x0, r.y0, r.x1, r.y1]);
+  expect(boxes(false)).toEqual([]);
+  expect(boxes(true)).toEqual([
+    [20, 10, 430, 260],
+    [440, 100, 452, 112],
+  ]);
 });

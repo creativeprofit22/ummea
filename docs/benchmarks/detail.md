@@ -322,3 +322,37 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 5 runs re-done because the machine was busy.
 ```
+
+## Reading a range closely (DETAIL-7)
+
+`bench run .gg/bench/detail-range.json`, 2026-12-25: a 0.3 s range (7.44-7.74 s) of study clip 15, 1920x1080, with the
+whole-film reading already cached. `before` filters the cached shapes, as `draft_look` did; `after` decodes and measures
+the stretch again. The rise is the price of the finer reading; the result is not cached. It was expected to take under 5
+minutes and took about 10, because other programs kept the machine busy.
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**after is 6,700–25,734% higher on rangeMs than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ rangeMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 288 ms | 🔴 **6,700–25,734% higher** |
+| taste-15-7.44-7.74s | 288 ms | 🔴 **15,906% higher** (before 1.8 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 195 ms | 490 ms |
+| CPU time | 297 ms | 984 ms |
+| Peak memory | 69 MB | 187 MB |
+
+Stopped after 10 of 10 runs.
+73 runs re-done because the machine was busy. 18 runs taken on a busy machine were kept because their re-runs ran out.
+```

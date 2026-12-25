@@ -457,25 +457,115 @@ export async function measureElements(
       signal,
       log,
     });
-    const at = (t: number) => round(t + startS, 3);
     const { elements } = trackElements(frames, size, durationS, cutsS, swatches, accents, {
       rate,
     });
-    return elements.map((s) => ({
-      shot: s.shot + firstShot,
-      startS: at(s.startS),
-      endS: at(s.endS),
-      elements: s.elements.map((e) => ({
-        ...e,
-        atS: at(e.atS),
-        fromS: at(e.fromS),
-        toS: at(e.toS),
-        keys: e.keys.map((k) => ({ ...k, t: at(k.t) })),
-        ...(e.motions && {
-          motions: e.motions.map((m) => ({ ...m, fromS: at(m.fromS), toS: at(m.toS) })),
-        }),
-      })),
-    }));
+    return onReferenceClock(elements, firstShot, (t) => round(t + startS, 3));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// Shapes read from a window of the reference, with every time passed through `at` and shots numbered as in it.
+const onReferenceClock = (
+  shots: ShotElements[],
+  firstShot: number,
+  at: (t: number) => number,
+): ShotElements[] =>
+  shots.map((s) => ({
+    shot: s.shot + firstShot,
+    startS: at(s.startS),
+    endS: at(s.endS),
+    elements: s.elements.map((e) => ({
+      ...e,
+      atS: at(e.atS),
+      fromS: at(e.fromS),
+      toS: at(e.toS),
+      keys: e.keys.map((k) => ({ ...k, t: at(k.t) })),
+      ...(e.motions && {
+        motions: e.motions.map((m) => ({ ...m, fromS: at(m.fromS), toS: at(m.toS) })),
+      }),
+    })),
+  }));
+
+const RANGE_RATE = 30;
+
+// `reduced`: the window was too long to read at the source's rate (RANGE_RATE at most).
+export type RangeReading = { elements: ShotElements[]; rate: number; reduced: boolean };
+
+// Reads `window` of the reference again, closely: every frame up to RANGE_RATE a second, ELEMENT_FRAMES in all,
+// with the whole film's colours, cuts and frame size. All times are the reference's and lie in the window.
+export async function measureRange(
+  ffmpeg: string,
+  source: string,
+  basis: ElementBasis,
+  window: { startS: number; endS: number },
+  options: {
+    sourceRate: number;
+    assumeBt709?: boolean;
+    tmpDir: string;
+    run?: Runner;
+    signal?: AbortSignal;
+    log?: Log;
+  },
+): Promise<RangeReading> {
+  const { sourceRate, assumeBt709, tmpDir, run = runFfmpeg, signal, log } = options;
+  const { startS, endS } = window;
+  const { width, height, swatches, accents } = basis;
+  const size = { width, height };
+  const full = Math.min(RANGE_RATE, sourceRate);
+  const rate = Math.min(full, ELEMENT_FRAMES / (endS - startS));
+  // The first source frame in the window; the slack covers times rounded to 3 dp.
+  const firstS = Math.ceil(startS * sourceRate - 0.0005 * sourceRate) / sourceRate;
+  const count = Math.min(ELEMENT_FRAMES, Math.floor((endS - firstS) * rate + 0.0005 * rate) + 1);
+  const none = () =>
+    new Error(
+      `No video frame between ${startS} and ${endS} s. Pass a longer range, at least ${round(2 / sourceRate, 3)} s, before the last frame.`,
+    );
+  if (count < 1) throw none();
+  const cutsS = basis.cutsS
+    .filter((c) => c > firstS + 0.0005 && c <= endS)
+    // Not rounded again, so a frame on a cut stays on the right side of it.
+    .map((c) => c - firstS);
+  const firstShot = basis.cutsS.filter((c) => c <= firstS + 0.0005).length;
+  const work = mkdtempSync(join(tmpDir, "range-"));
+  try {
+    const frames = join(work, "elements.rgb");
+    const small = join(work, "frames.rgb");
+    const scaled = (w: number, h: number) => `scale=${w}:${h}:flags=area,format=rgb24`;
+    const read = sourceFilter(assumeBt709, `fps=${rate.toFixed(6)}:start_time=0,split=2[a][b]`);
+    const graph = `[0:V:0]${read};[a]${scaled(width, height)}[e];[b]${scaled(FRAME_SIDE, FRAME_SIDE)}[s]`;
+    const out = (label: string, path: string) =>
+      ["-map", label, "-frames:v", String(count), "-f", "rawvideo", "-y"].concat(path);
+    await run(
+      ffmpeg,
+      [
+        "-ss",
+        (Math.floor(firstS * 1000 + 1e-6) / 1000).toFixed(3),
+        "-i",
+        inputPath(source),
+        "-an",
+        "-filter_complex",
+        graph,
+        ...out("[e]", frames),
+        ...out("[s]", small),
+      ],
+      { label: "reference range", signal, log },
+    );
+    const rgb = new Uint8Array(readFileSync(small));
+    if (rgb.length < FRAME_BYTES) throw none();
+    const flat = flatShots(rgb, rate, cutsS, [...swatches, ...accents]);
+    const { elements } = trackElements(frames, size, endS - firstS, cutsS, swatches, accents, {
+      rate,
+      faint: (shot) => flat[shot] === true,
+      close: true,
+    });
+    const at = (t: number) => Math.min(endS, Math.max(startS, round(t + firstS, 3)));
+    return {
+      elements: onReferenceClock(elements, firstShot, at),
+      rate: round(rate, 2),
+      reduced: rate < full,
+    };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -490,9 +580,9 @@ function trackElements(
   swatches: Swatch[],
   accents: Swatch[],
   // `faint`: shots to also search for shapes that match their background.
-  options: { rate?: number; faint?: (shot: number) => boolean },
+  options: { rate?: number; faint?: (shot: number) => boolean; close?: boolean },
 ): { elements: ShotElements[]; surface: (keep: (shot: number) => boolean) => SurfaceReading } {
-  const { rate = elementsRate(durationS), faint } = options;
+  const { rate = elementsRate(durationS), faint, close } = options;
   const roles = new Map<string, string>();
   for (const [role, hex] of Object.entries(draftPalette(swatches, accents)))
     if (!roles.has(hex)) roles.set(hex, role);
@@ -502,6 +592,7 @@ function trackElements(
     durationS: round(durationS, 3),
     cutsS,
     ...(faint && { faint }),
+    close,
     colours: [...swatches, ...accents].map((s) => ({
       hex: s.hex,
       lab: s.lab,

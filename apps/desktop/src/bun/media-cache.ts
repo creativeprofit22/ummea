@@ -24,12 +24,14 @@ import { analyseMusic, MUSIC_PIPELINE_VERSION, type MusicAnalysis } from "./audi
 import { BeatError, detectBeats, type Beats } from "./beats";
 import { elapsed, probeMedia, runFfmpeg, type Log } from "./ffmpeg";
 import {
+  measureRange,
   measureReference,
   CUDA_FRAMES,
   REFERENCE_VERSION,
   referenceDecode,
   type Decode,
   type ElementBasis,
+  type RangeReading,
   type ReferenceMeasure,
 } from "./reference";
 import type { ShotCamera } from "./reference-camera";
@@ -440,22 +442,32 @@ const PARTS: { parts: Part[]; start: (ctx: PartContext) => Promise<void> }[] = [
   { parts: ["contactSheet"], start: contactSheetPart },
 ];
 
-export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
-  const started = performance.now();
-  const { tools, cacheDir, signal, log } = options;
-  const want = new Set(options.parts);
+// The source's cache folder and its probe, cached there.
+async function probed(
+  path: string,
+  options: Pick<ReferenceOptions, "tools" | "cacheDir" | "probe" | "signal" | "log">,
+) {
   const digest = await sourceDigest(path);
-  const dir = join(cacheDir, digest);
+  const dir = join(options.cacheDir, digest);
   mkdirSync(dir, { recursive: true });
-
-  const caller = { signal, log };
+  const caller = { signal: options.signal, log: options.log };
   const info = await cached(
     join(dir, CACHE_FILES.probe),
     `${digest}|probe`,
     (signal, log) =>
-      options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
+      options.probe
+        ? options.probe(path)
+        : probeMedia(options.tools.ffprobe, path, { signal, log }),
     caller,
   );
+  return { digest, dir, caller, info };
+}
+
+export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
+  const started = performance.now();
+  const { tools, log } = options;
+  const want = new Set(options.parts);
+  const { digest, dir, caller, info } = await probed(path, options);
   const summary = probeSummary(info);
   const ctx: PartContext = {
     ...summary,
@@ -508,18 +520,8 @@ export async function readReference(
   options: ReferenceOptions,
 ): Promise<ReferenceMeasure> {
   const started = performance.now();
-  const { tools, cacheDir, signal, log } = options;
-  const digest = await sourceDigest(path);
-  const dir = join(cacheDir, digest);
-  mkdirSync(dir, { recursive: true });
-  const caller = { signal, log };
-  const info = await cached(
-    join(dir, CACHE_FILES.probe),
-    `${digest}|probe`,
-    (signal, log) =>
-      options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
-    caller,
-  );
+  const { tools, log } = options;
+  const { digest, dir, caller, info } = await probed(path, options);
   const { durationS, hasVideo, size, assumeBt709 } = probeSummary(info);
   if (!hasVideo) throw new Error("no_video");
   if (durationS === null) throw new Error("duration_unknown");
@@ -574,4 +576,29 @@ export async function readReference(
       `(${measure.shotsS.length} shots, energy ${measure.energy.level}, ${decode})`,
   );
   return elementsHit && !measure.elements ? { ...measure, ...elementsHit } : measure;
+}
+
+// The shapes of a stretch of the reference, read again closely (measureRange). Not cached.
+export async function readReferenceRange(
+  path: string,
+  range: { startS: number; endS: number },
+  basis: ElementBasis,
+  options: ReferenceOptions,
+): Promise<RangeReading> {
+  const started = performance.now();
+  const { digest, dir, info } = await probed(path, options);
+  if (!info.video) throw new Error("no_video");
+  const { rate, assumeBt709 } = info.video;
+  const reading = await measureRange(options.tools.ffmpeg, path, basis, range, {
+    sourceRate: rate.numerator / rate.denominator,
+    assumeBt709,
+    tmpDir: dir,
+    run: options.run,
+    signal: options.signal,
+    log: options.log,
+  });
+  options.log?.(
+    `reference range ${digest.slice(0, 12)} ${range.startS}-${range.endS} s at ${reading.rate} fps done in ${elapsed(started)} ms`,
+  );
+  return reading;
 }

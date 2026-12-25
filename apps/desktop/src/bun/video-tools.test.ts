@@ -39,6 +39,7 @@ import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { CACHE_FILES, sourceDigest } from "./media-cache";
+import { rgbToLab } from "./reference";
 import { resolveTools } from "./toolchain";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 import { clampRegion } from "./frame-tools";
@@ -148,6 +149,29 @@ function setup(overrides: Partial<VideoToolsContext> = {}) {
   };
   return { journal, tools, call, work };
 }
+
+const BARS = ["#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"];
+const rgbOf = (hex: string) =>
+  [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
+// Runs FFmpeg, except a draft_look range read: that gets black frames with `paint` drawn on the large ones.
+const rangeFrames =
+  (paint: (rgb: Uint8Array, t: number) => void): Runner =>
+  async (exe, args, options) => {
+    if (options.label !== "reference range") return runFfmpeg(exe, args, options);
+    const graph = args[args.indexOf("-filter_complex") + 1]!;
+    const count = Number(args[args.indexOf("-frames:v") + 1]);
+    const rate = Number(graph.match(/fps=([\d.]+)/)![1]);
+    const startS = Number(args[args.indexOf("-ss") + 1]);
+    const paths = args.filter((_, i) => args[i - 1] === "-y");
+    const sizes = [...graph.matchAll(/scale=(\d+):(\d+)/g)].map((m) => +m[1]! * +m[2]! * 3);
+    paths.forEach((path, k) => {
+      const all = new Uint8Array(count * sizes[k]!);
+      for (let f = 0; k === 0 && f < count; f++)
+        paint(all.subarray(f * sizes[k]!, (f + 1) * sizes[k]!), startS + f / rate);
+      writeFileSync(path, all);
+    });
+  };
 
 async function listTools(tools: readonly AgentTool[]) {
   const server = createToolServer({ name: "ummea", version: "0.0.0", tools });
@@ -533,11 +557,32 @@ describe("video tools", () => {
   }, 30_000);
 
   test("draft_look lists shapes in a range, says what it left out and refuses a bad range", async () => {
-    const { call, journal, work } = setup({ referenceDecode: "cpu" });
+    // The range read gets frames with the same shapes: 20 white bars up to 0.4 s, then from 0.5 s five sets
+    // of 120, each in its own colour for 0.1 s.
+    const { call, journal, work } = setup({
+      referenceDecode: "cpu",
+      run: rangeFrames((rgb, t) => {
+        const f = Math.round(t * 30);
+        if (f > 12 && f < 15) return;
+        const [bars, hex] =
+          f <= 12 ? [20, BARS[0]!] : [120, BARS[1 + Math.min(4, Math.floor((f - 15) / 3))]!];
+        for (let i = 0; i < bars; i++) {
+          const [x, y] = [10 + (i % 12) * 38, 10 + Math.floor(i / 12) * 23];
+          for (let dy = 0; dy < 5; dy++)
+            for (let dx = 0; dx < 20; dx++) rgb.set(rgbOf(hex), ((y + dy) * 480 + x + dx) * 3);
+        }
+      }),
+    });
     await call("draft_look", { path: clip, elements: true });
     // The measurement is swapped for a busy one: 20 shapes in the first half, 600 in the second.
     const file = join(work, "cache", await sourceDigest(clip), CACHE_FILES.referenceElements);
     const saved = JSON.parse(readFileSync(file, "utf8"));
+    const swatches = ["#000000", ...BARS].map((hex) => ({
+      hex,
+      lab: rgbToLab(...rgbOf(hex)),
+      share: 0.1,
+    }));
+    const elementBasis = { ...saved.elementBasis, width: 480, height: 270, swatches, accents: [] };
     const shape = (i: number) => ({
       colour: "#e03030",
       box: [0, 0, 100, 100],
@@ -565,7 +610,12 @@ describe("video tools", () => {
     const elements = Array.from({ length: 620 }, (_, i) => shape(i));
     writeFileSync(
       file,
-      JSON.stringify({ ...saved, camera, elements: [{ shot: 0, startS: 0, endS: 1, elements }] }),
+      JSON.stringify({
+        ...saved,
+        elementBasis,
+        camera,
+        elements: [{ shot: 0, startS: 0, endS: 1, elements }],
+      }),
     );
     const look = async (args: object) => {
       const { content } = await call("draft_look", { path: clip, ...args });
@@ -606,6 +656,99 @@ describe("video tools", () => {
         /not valid\. Pass startS before endS, both within 0-1(\.\d+)? s\./,
       );
     }
+    journal.close();
+  }, 30_000);
+
+  test("draft_look with a range returns the one move inside it, start to end", async () => {
+    const moves = join(dir, "three-moves.mp4");
+    const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    // Right at 0.3-0.7 s, down at 1.4-1.8 s, left at 2.5-2.9 s.
+    const go = (from: number) => `min(max((t-${from})/0.4\\,0)\\,1)`;
+    await runFfmpeg(
+      exe,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=320x180:r=30:d=3.2",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=white:s=40x40:r=30:d=3.2",
+        "-filter_complex",
+        `overlay=x='20+200*${go(0.3)}-200*${go(2.5)}':y='20+100*${go(1.4)}',format=yuv420p`,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-y",
+        moves,
+      ],
+      { label: "three moves fixture" },
+    );
+    const { call, journal } = setup({ referenceDecode: "cpu" });
+    const { content } = await call("draft_look", {
+      path: moves,
+      range: { startS: 1.3, endS: 1.9 },
+    });
+    type Key = { t: number; box: number[] };
+    const { elements } = JSON.parse(content) as { elements: { elements: { keys: Key[] }[] }[] };
+    // The biggest is the square; blended edges may add thin shades of their own.
+    const { keys } = elements[0]!.elements[0]!;
+    for (const { t } of keys) {
+      expect(t).toBeGreaterThanOrEqual(1.3);
+      expect(t).toBeLessThanOrEqual(1.9);
+    }
+    const near = (box: number[], want: number[]) =>
+      box.forEach((v, i) => expect(Math.abs(v - want[i]!)).toBeLessThanOrEqual(8));
+    // Down only: x stays, y grows by 100 of 180 px.
+    near(keys[0]!.box, [688, 111, 813, 333]);
+    near(keys.at(-1)!.box, [688, 667, 813, 889]);
+    const start = keys.filter((k) => k.box[1]! <= keys[0]!.box[1]! + 3).at(-1)!;
+    const end = keys.find((k) => k.box[1]! >= keys.at(-1)!.box[1]! - 3)!;
+    expect(Math.abs(start.t - 1.4)).toBeLessThanOrEqual(0.04);
+    expect(Math.abs(end.t - 1.8)).toBeLessThanOrEqual(0.04);
+    journal.close();
+  }, 30_000);
+
+  test("draft_look reads a long range at a lower rate, 900 frames at most, and says so", async () => {
+    const asked: string[][] = [];
+    const blank = rangeFrames(() => {});
+    const { call, journal, work } = setup({
+      referenceDecode: "cpu",
+      run: (exe, args, options) => {
+        if (options.label === "reference range") asked.push(args);
+        return blank(exe, args, options);
+      },
+    });
+    await call("draft_look", { path: clip, elements: true });
+    // The clip is made out to be 60 s long, with small frames.
+    const folder = join(work, "cache", await sourceDigest(clip));
+    const edit = (name: string, change: (saved: Record<string, unknown>) => object) => {
+      const file = join(folder, name);
+      const saved = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, JSON.stringify({ ...saved, ...change(saved) }));
+    };
+    edit(CACHE_FILES.reference, () => ({ durationS: 60 }));
+    edit(CACHE_FILES.referenceElements, (saved) => ({
+      elementBasis: { ...(saved.elementBasis as object), width: 32, height: 18 },
+    }));
+    const notes = async (endS: number) => {
+      const { content } = await call("draft_look", { path: clip, range: { startS: 0, endS } });
+      return (JSON.parse(content).notes as string[]).filter((n) => n.includes("Long range"));
+    };
+    expect(await notes(60)).toEqual([
+      "Long range: shapes read at 15 frames a second; pass a shorter range for finer steps.",
+    ]);
+    expect(await notes(1)).toEqual([]);
+    const said = asked.map((args) => [
+      args.join(" ").match(/fps=([\d.]+)/)![1],
+      args[args.indexOf("-frames:v") + 1],
+    ]);
+    expect(said).toEqual([
+      ["15.000000", "900"],
+      ["30.000000", "31"],
+    ]);
     journal.close();
   }, 30_000);
 
