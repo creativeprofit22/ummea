@@ -233,3 +233,90 @@ Grow, Opus (B):
 5. The default model finishes without comparing against the reference, even when the brief is to match one. Test a prompt change, or a stronger model for reference work.
 6. `draft_look` describes faint lines only as boxes, so curves are lost, and it read the thin orange bar as beige (`#dfc2ae`).
 7. `view_frames` refuses a still image at 0 s; both intro runs wasted a turn on it.
+
+## TASTE-7: the same tools on clips they were not built around
+
+**Short answer: the shots mostly hold up, but the new abilities rarely did the work. Of six, only multi-step shapes helped, on one clip and only partly. Five helped on none: time windows, edge and shadow reading, follow, paths and repeats.** Three of those five were never tried by the agent.
+
+**Method.** One unaided run per clip by `claude-opus-5-5` (the better model in TASTE-6; the app's default is still Sonnet), with ummea's normal prompt, tools and limits (20 turns, 20 images) on an empty project holding only the cut excerpt. The span rule and scoring rule were written before the clips were opened. The briefs, a private list of what each span needs, and the commit (`ff4c29f`) were frozen before the first run; the runner refuses to start if app code or craft docs differ. No reruns, manual edits or reference footage on a timeline. Files: git-ignored `.gg/taste-7/`.
+
+| Clip                | Span                     | Turns         | Duration | Model cost, list price | Paid images |
+| ------------------- | ------------------------ | ------------- | -------- | ---------------------- | ----------- |
+| 04, Buck            | 6.43–11.43 s, 150 frames | 16            | 345 s    | $1.79                  | $0          |
+| 09, Never Sit Still | 5.92–10.92 s, 125 frames | 14            | 426 s    | $1.75                  | $0          |
+| 15, Studio Dumbar   | 4.50–7.97 s, 104 frames  | 20, cut short | 452 s    | $2.00                  | $0          |
+
+**Limits on "unseen".**
+
+- TASTE-2 measured these clips for general style figures, so they are unseen for these tools, not for the whole project.
+- `art-direction.md`, which the agent may open, cites 04 at 7–12 s and 15 at 6–25 s, inside two of the spans. Only the clip 15 run opened it. The clip 09 run opened `style-relay`, which does not suit that clip.
+- On 09, 2.80–5.92 s was refused as a 3D scene, because the view orbits solid shaded objects. That was my judgement, and it also skips a hard character drawing.
+- On 15, the opening logo walk was skipped as the title, though the logo returns later as a character.
+- One run per clip is a small sample.
+
+**Owner's verdicts, word for word.** Shown beside the reference at equal length and frame rate, with `OURS` and `REFERENCE` on screen.
+
+Clip 04:
+
+> extremely good
+
+Clip 09:
+
+> it's almost excellent, except for the fact that our versions overflow, know what i mean or not? answer only
+
+(An earlier reply, "nothing is showing, man", was about the review page failing to load the video, not the shot.)
+
+Clip 15:
+
+> the bit where we're trying to replicate comedy central, it looks like those generic assets that fall around, the og version has more variety in terms of letter positioning and angles
+
+> also notice that the yellow assets on the comedy central, never collide with the white letters, they always keep to their own space whereas ours overlap
+
+**What each ability did.** Frames count from 0 in each excerpt (`f`). "Plain" means the reference called for it, but ordinary keys or frame views matched it.
+
+| Ability                 | 04                                                                                            | 09                                                                                                                  | 15                                                                                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Time windows            | Not needed (plain): f30–70 match without it                                                   | Needed but failed, never tried: windows swap at f22, f48 and f68; the reference slides and splits them              | Needed but failed, never tried: the tail turns hollow at f92, the reference's at f97                                                                |
+| Edge and shadow reading | Used without helping: it reported no edges; the rounded corners (f30) were copied from frames | Used without helping: four large merged boxes from 2.6 s on; the thin borders (f10) were copied from frames         | Needed but failed, tried: it reported no edges; the tail is angular, the reference's is smooth (f80–103)                                            |
+| Follow                  | Not needed (plain): words ride their cards on matching keys (f50)                             | Needed but failed, never tried: playheads sit outside their windows at f48; the wall does not zoom as one (f90–124) | Needed but failed, never tried: the mark slips off the end of the tail (f94–96)                                                                     |
+| Multi-step shapes       | Not needed                                                                                    | Used without helping: diamond, square, disc (f2–15); a plain turn and one morph look the same                       | **Used and helped, partly:** fan, tall fan, drop, small drop come in the right order (f80, f91, f97, f103), but angular and about 5 frames early    |
+| Paths                   | Not needed                                                                                    | Not needed                                                                                                          | Needed but failed, never tried: rows of letters are straight (f40–79); the reference's bend                                                         |
+| Repeats                 | Not needed (plain): one item per card (f30–98)                                                | Used without helping: 156 windows enter from the top-left corner, leaving most of the screen black (f90–100)        | Not needed (plain): 16 hand-made half rows arrive in turn (f0–70). Repeats cannot tilt copies one by one, so they would not add the missing variety |
+
+Edge and shadow reading runs inside every `elements` read, so it counts as used on all three clips.
+
+**Tool or agent?** Small test renders with the same tools (`.gg/taste-7/post.ts`, stills in `sheets/tests.png`):
+
+- **Follow and repeats, wall of windows: agent.** The same repeat, following an empty item that shrinks, fills the frame from first to last. The agent keyed the size on the repeat itself, which shrinks each copy but not the gaps. `motion-and-graphics.md` explains this; the 09 and 15 runs never opened it.
+- **Paths, bent rows: agent.** Repeats along a smooth path draw bent rows of letters that enter in turn.
+- **Mark on the tail: agent, with a tool limit.** Follow cannot ride a point on a changing outline. A smooth path timed to the shape gets the mark there at rest, but it drifts off mid-change.
+- **Angular tail: agent, then reader.** More points give a smooth multi-step shape. The reader never described the curve.
+- **Time windows, on the full clips: reader limits.** They list more shapes (10 on 04's first slide, 17 on 09's four-to-nine split). But a shape's keys cover its whole life, not the window, and steps are about 0.07 s apart. On 15's tail (7.44–7.74 s) it reported only the small mark, not the big yellow shape, so using it would not have fixed that shot.
+
+**Recommendations (nothing removed here):**
+
+| Ability                 | Really tested?                                          | Recommendation                                                                                                          |
+| ----------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Time windows            | No: never tried in a run; short excerpts invite it less | Keep, but fix it to read keys inside the window; as it stands it is weak on fast changes                                |
+| Edge and shadow reading | Partly: these spans have thin lines but no soft shadows | Keep for now: it adds nothing to the output when it finds nothing. First to remove if a clip with shadows gains nothing |
+| Follow                  | Not by the agent; the test render worked                | Keep: it fixes the worst fault on 09                                                                                    |
+| Paths                   | Not by the agent; the test render worked                | Keep                                                                                                                    |
+| Repeats                 | Yes, once, used wrongly; the test render worked         | Keep                                                                                                                    |
+| Multi-step shapes       | Yes                                                     | Keep: helped on 15                                                                                                      |
+
+**Gaps on two or more clips (for new phases):**
+
+1. Nothing warns when things leave their own space: on 09 the word stack pokes out of its window (f48–67), and on 15 the mark covers letters (f5–79). The owner raised both.
+2. Agents skip the tools and guide that would help: on 09 and 15 `draft_look` said "pass a range", neither did, and neither opened the motion guide.
+3. `compare_reference` stays mild when a shot is plainly wrong. On 09 it scored the mostly black wall as moving 78% against 80%. On 15 its only note was "middle frame differs on 83% of pixels".
+4. Our fast moves smear where the reference stays sharp: cards (04, f75–95), wall (09, f95–124), tail (15, f92–100). An off switch exists; no reader says whether a reference is blurred.
+5. Images run out before the last changes are checked (04 and 09, also TASTE-6). The broken wall on 09 was never looked at.
+6. Colours are still shifted (TASTE-6 gap 1): green `#29ab4e` came out `#34bd53` on 15, and orange `#fe5c2f` came out `#ee4f31` on 04.
+
+**One-off gaps (noted only):**
+
+- 04: the last colour change (f146) is missing; names are a little small.
+- 09: a mask moves with its item, so it cannot hold a scrolling stack inside a still window (`post/clip`).
+- 15: letters keep one size and near-straight rows; the run ended on its turn limit; repeats have no per-copy angle.
+
+**Project check.** Types, lint, formatting and all 1,871 tests passed, but `bun run check` exited with an error because the tests took 27.8 s against the 25 s limit. An earlier run on a busier machine had two time-outs. No app code changed in this phase. The owner accepted the overrun: "it's fine, the machine is just busy".
