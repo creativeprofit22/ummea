@@ -238,7 +238,7 @@ Grow, Opus (B):
    - Under 720 lines (640x360): BT.601, tagged or not, stays within 4 (strips moved by up to 2 levels from rounding, worst error 3 to 4). Tagged BT.709 went from 20 off to 3.
 2. ummea's cost estimate misses most output tokens: 78 counted against 21,220 real on one run, $0.15 shown against $0.36. Fixed 2026-12-25; the numbers here are as recorded before the fix.
 3. `compare_reference` can say "no differences" while its own `elements` check finds many; it also skips faint shapes and calls changed corners "missing".
-4. The timeline tool never says that ellipse sizes are both measured against frame height. All three runs that used ellipses drew ovals first.
+4. The timeline tool never says that ellipse sizes are both measured against frame height. All three runs that used ellipses drew ovals first. Fixed 2026-12-25 (AGENT-6): the schema now says equal `rx` and `ry` make a circle.
 5. The default model finishes without comparing against the reference, even when the brief is to match one. Test a prompt change, or a stronger model for reference work.
 6. `draft_look` describes faint lines only as boxes, so curves are lost, and it read the thin orange bar as beige (`#dfc2ae`).
 7. `view_frames` refuses a still image at 0 s; both intro runs wasted a turn on it.

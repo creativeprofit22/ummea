@@ -387,7 +387,8 @@ const regularPolygonGeometry = z
   .strict();
 const ellipseGeometry = z
   .object({ type: z.literal("ellipse"), centre: pointSchema, rx: lengthSchema, ry: lengthSchema })
-  .strict();
+  .strict()
+  .describe("rx, ry: permille of frame height; equal = circle");
 const arcGeometry = z
   .object({
     type: z.literal("arc"),
