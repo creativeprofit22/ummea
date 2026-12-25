@@ -137,7 +137,7 @@ export function findPictureItem(sequence: Sequence, itemId: string): PictureItem
   if (item.kind === "graphics" && item.repeat?.startFrame)
     throw new CommandError(
       "invalid_command",
-      `Item ${itemId} is the later piece of a split repeat, so a new move would play before the cut, out of sight. Undo the split and add the move first, or set its repeat without startFrame to start the copies again here.`,
+      `Item ${itemId} is the later piece of a split repeat, so a new move would play before the cut, out of sight. Undo the split and add the move first, or in one edit set its repeat without startFrame and its keyframes to ones that fit this piece, to start the copies again here.`,
     );
   return item as PictureItem;
 }

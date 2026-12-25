@@ -758,5 +758,30 @@ describe("wipes", () => {
     expect(() => motionPresetCommands(sequence({ startFrame: 9 }), id(40), {}, style)).toThrow(
       `Item ${id(40)} is the later piece of a split repeat`,
     );
+
+    // Following the message's advice works even when keys lie past the piece's end.
+    const key = (frame: number, value: number): Keyframe => ({
+      property: "opacityPermille",
+      frame,
+      value,
+    });
+    const keys = [key(0, 0), key(10, 1_000), key(40, 1_000), key(50, 0)];
+    const whole = project([{ ...graphic(60, keys), repeat } as TimelineItem]);
+    const split = applyCommands(whole, [
+      { type: "splitItem", sequenceId: SEQ, itemId: id(40), frame: 30, newItemId: id(41) },
+    ]).project;
+    const preset = (p: Project) =>
+      motionPresetCommands(p.sequences[0]!, id(41), { entrance: "pop", exit: "none" }, style);
+    expect(() => preset(split)).toThrow(/repeat without startFrame and its keyframes/);
+    const set = (name: string, value: unknown) =>
+      ({ type: "setProperty", target: "item", id: id(41), key: name, value }) as const;
+    expect(() => applyCommands(split, [set("repeat", repeat)])).toThrow(
+      "Keyframe must be within the item",
+    );
+    const restarted = applyCommands(split, [
+      set("repeat", repeat),
+      set("keyframes", keys.slice(0, 2)),
+    ]).project;
+    expect(() => applyCommands(restarted, preset(restarted))).not.toThrow();
   });
 });
