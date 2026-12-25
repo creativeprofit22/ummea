@@ -362,11 +362,11 @@ describe("grabFrame", () => {
     await grabFrame("ffmpeg", "C:/media/a.mp4", -1, "C:/out/g.jpg", { run, maxEdge: 768 });
     expect(calls[0]!.slice(0, 4)).toEqual(["-ss", "1.235", "-i", "C:/media/a.mp4"]);
     expect(calls[0]).toContain(
-      "crop=100:2:10:20,scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd",
+      "crop=100:2:10:20,scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd,format=yuvj444p|yuvj422p|yuvj420p",
     );
     expect(calls[1]!.slice(0, 2)).toEqual(["-ss", "0.000"]);
     expect(calls[1]).toContain(
-      "scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd",
+      "scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd,format=yuvj444p|yuvj422p|yuvj420p",
     );
     expect(calls[1]!.at(-1)).toBe("C:/out/g.jpg");
   });

@@ -271,7 +271,8 @@ export async function grabFrame(
   const crop = r ? `crop=${r.w}:${r.h}:${r.x}:${r.y},` : "";
   const filter = sourceFilter(
     assumeBt709,
-    `${crop}scale=${maxEdge}:${maxEdge}:force_original_aspect_ratio=decrease:${JPEG_COLOUR}`,
+    // Full-range formats: with no frame decoded, the JPEG encoder would refuse limited range and fail.
+    `${crop}scale=${maxEdge}:${maxEdge}:force_original_aspect_ratio=decrease:${JPEG_COLOUR},format=yuvj444p|yuvj422p|yuvj420p`,
   );
   await run(
     ffmpeg,

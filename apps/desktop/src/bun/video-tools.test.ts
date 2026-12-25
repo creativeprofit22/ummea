@@ -945,6 +945,29 @@ describe("video tools", () => {
     });
     expect(late.isError).toBe(true);
     expect(late.images).toBeUndefined();
+    expect(late.content).toContain("No frame at 5 s");
+
+    const png = join(dir, "still.png");
+    writeFileSync(png, canvas.toBuffer("image/png"));
+    const broken = join(dir, "broken.png");
+    writeFileSync(broken, "not an image");
+    await call("edit_timeline", {
+      commands: [
+        { type: "addAsset", asset: { id: id(8), name: "png", path: png, media: "image" } },
+        { type: "addAsset", asset: { id: id(9), name: "broken", path: broken, media: "image" } },
+      ],
+    });
+    const latePng = await call("view_frames", {
+      source: { kind: "asset", assetId: id(8), seconds: [1] },
+    });
+    expect(latePng.isError).toBe(true);
+    expect(latePng.content).toContain("No frame at 1 s");
+    // A corrupt file keeps its own error.
+    const corrupt = await call("view_frames", {
+      source: { kind: "asset", assetId: id(9), seconds: [0] },
+    });
+    expect(corrupt.isError).toBe(true);
+    expect(corrupt.content).not.toContain("No frame at");
   }, 30_000);
 
   test("view_frames keeps to the image budget", async () => {
@@ -964,7 +987,7 @@ describe("video tools", () => {
       "asset clip at 0 s, 0.5 s, zoomed. 0 images left this run; the rest were over budget.",
     );
     expect(calls[0]).toContain(
-      "crop=80:45:40:20,scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd",
+      "crop=80:45:40:20,scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd,format=yuvj444p|yuvj422p|yuvj420p",
     );
     const second = await call("view_frames", {
       source: { kind: "asset", assetId: CLIP, seconds: [0] },
