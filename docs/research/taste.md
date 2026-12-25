@@ -226,7 +226,12 @@ Grow, Opus (B):
 
 **Gaps for new phases (not built here):**
 
-1. `view_frames` shows agents shifted colours on HD video, so they copy the wrong ones.
+1. `view_frames` shows agents shifted colours on HD video, so they copy the wrong ones. Fixed 2026-12-25 (LOOK-24), same pixels in the excerpts:
+   - Orange: source `#fa6000`, was `#ed5905`, now `#fb6001`. Teal: source `#4f7f8d`, was `#54848d`, now `#507f8e`.
+   - Cause: JPEGs kept HD's BT.709 colours, but JPEG readers assume BT.601. Frames, contact sheets, stills and comparison strips now convert.
+   - Test stripes `#fc6000`, `#4f7f8e`, `#29ab4e`: HD tagged BT.709 was up to 20 levels off per channel, now 3 (FFmpeg 8.1.2 and 7.1).
+   - **Not fixed: HD files with no colour tag.** Unchanged, still about 20 off (`#eb5703`, `#51838b`, `#31bf4f`), because FFmpeg reads them as BT.601. ummea's own export shifts them the same way (`#e95302`), and so do the raw pixel reads in `reference.ts` and `trace-tools.ts` (`#ec5505`). Raw reads of tagged files are right.
+   - Under 720 lines (640x360): BT.601, tagged or not, stays within 4 (strips moved by up to 2 levels from rounding, worst error 3 to 4). Tagged BT.709 went from 20 off to 3.
 2. ummea's cost estimate misses most output tokens: 78 counted against 21,220 real on one run, $0.15 shown against $0.36. Fixed 2026-12-25; the numbers here are as recorded before the fix.
 3. `compare_reference` can say "no differences" while its own `elements` check finds many; it also skips faint shapes and calls changed corners "missing".
 4. The timeline tool never says that ellipse sizes are both measured against frame height. All three runs that used ellipses drew ovals first.
@@ -311,7 +316,7 @@ Edge and shadow reading runs inside every `elements` read, so it counts as used 
 3. `compare_reference` stays mild when a shot is plainly wrong. On 09 it scored the mostly black wall as moving 78% against 80%. On 15 its only note was "middle frame differs on 83% of pixels".
 4. Our fast moves smear where the reference stays sharp: cards (04, f75–95), wall (09, f95–124), tail (15, f92–100). An off switch exists; no reader says whether a reference is blurred.
 5. Images run out before the last changes are checked (04 and 09, also TASTE-6). The broken wall on 09 was never looked at.
-6. Colours are still shifted (TASTE-6 gap 1): green `#29ab4e` came out `#34bd53` on 15, and orange `#fe5c2f` came out `#ee4f31` on 04.
+6. Colours are still shifted (TASTE-6 gap 1): green `#29ab4e` came out `#34bd53` on 15, and orange `#fe5c2f` came out `#ee4f31` on 04. Fixed 2026-12-25 (LOOK-24, see TASTE-6 gap 1): on 15, source green `#27ac4d` was shown as `#33c151`, now `#29ac4e`.
 
 **One-off gaps (noted only):**
 

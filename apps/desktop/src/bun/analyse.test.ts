@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { DEFAULT_BUILD } from "@ummea/core";
+import { DEFAULT_BUILD, encoderArgs } from "@ummea/core";
 import {
   analyseAudio,
   analyseVideo,
@@ -19,6 +19,8 @@ import {
   type Runner,
 } from "./analyse";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
+import { diffStrips } from "./reference-diff";
+import type { Element } from "./reference-elements";
 import { resolveTools, type Tools } from "./toolchain";
 
 // Recorded from the pinned 8.1.2 build: 2 s tone, 1 s silence, 2 s tone; 3 x 1 s distinct scenes.
@@ -292,6 +294,89 @@ describe("frames with the pinned FFmpeg", () => {
     const info = await probeMedia(tools.ffprobe, stills[0]!.path);
     expect(Math.max(info.video!.width, info.video!.height)).toBeLessThanOrEqual(768);
   });
+
+  test("every image shows an HD clip's true colours", async () => {
+    const colours = [0xfc6000, 0x4f7f8e, 0x29ab4e];
+    const clip = join(dir, "stripes.mp4");
+    const stripes = colours.map(
+      (c, i) => `color=c=0x${c.toString(16)}:s=640x1080:r=25:d=0.2,format=rgb24[s${i}]`,
+    );
+    await runFfmpeg(
+      tools.ffmpeg,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        `${stripes.join(";")};[s0][s1][s2]hstack=3`,
+        // The export's own arguments: converted to BT.709 and tagged.
+        ...encoderArgs("libx264"),
+        clip,
+      ],
+      { label: "fixture" },
+    );
+
+    const grab = join(dir, "stripes-grab.jpg");
+    const sheet = join(dir, "stripes-sheet.jpg");
+    const strip = join(dir, "stripes-strip.jpg");
+    const stillsDir = join(dir, "stripes-stills");
+    mkdirSync(stillsDir);
+    const box: Element["box"] = [0, 0, 999, 999];
+    const whole: Element = {
+      colour: "#000000",
+      box,
+      centroid: [500, 500],
+      area: 1000,
+      atS: 0,
+      fromS: 0,
+      toS: 0.1,
+      keys: [],
+    };
+    const [, , stills, strips] = await Promise.all([
+      grabFrame(tools.ffmpeg, clip, 0, grab, { maxEdge: 768 }),
+      contactSheet(tools.ffmpeg, clip, sheet, { durationS: 0.2 }),
+      sceneStills(tools.ffmpeg, clip, stillsDir, { durationS: 0.2 }),
+      diffStrips(tools.ffmpeg, clip, clip, [{ ref: whole, draft: whole }], {
+        window: { startS: 0, endS: 0.2 },
+        frame: { width: 1920, height: 1080 },
+        rate: 25,
+        tmpDir: dir,
+      }),
+    ]);
+    writeFileSync(strip, strips[0]!);
+
+    // The image's grid of frames; the first and last are read.
+    const images = [
+      { name: "grab", path: grab, cols: 1, rows: 1 },
+      { name: "sheet", path: sheet, cols: 4, rows: 4 },
+      { name: "still", path: stills[0]!.path, cols: 1, rows: 1 },
+      { name: "strip", path: strip, cols: 3, rows: 2 },
+    ];
+    const wrong: string[] = [];
+    for (const { name, path, cols, rows } of images) {
+      const { width, height } = (await probeMedia(tools.ffprobe, path)).video!;
+      const raw = join(dir, "stripes.rgb");
+      // BT.601 full range, stated: what every JPEG reader assumes.
+      const decode = "scale=in_color_matrix=bt601:in_range=pc:out_range=pc,format=rgb24";
+      await runFfmpeg(tools.ffmpeg, ["-i", path, "-vf", decode, "-f", "rawvideo", "-y", raw], {
+        label: "decode",
+      });
+      const rgb = readFileSync(raw);
+      for (const [col, row] of [
+        [0, 0],
+        [cols - 1, rows - 1],
+      ] as const) {
+        colours.forEach((want, i) => {
+          const x = Math.floor(((col + (i + 0.5) / 3) / cols) * width);
+          const y = Math.floor(((row + 0.5) / rows) * height);
+          const got = rgb.readUIntBE((y * width + x) * 3, 3);
+          const off = [16, 8, 0].map((b) => Math.abs(((got >> b) & 255) - ((want >> b) & 255)));
+          if (Math.max(...off) > 4)
+            wrong.push(`${name} ${col},${row}: ${want.toString(16)} read as ${got.toString(16)}`);
+        });
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
 });
 
 describe("grabFrame", () => {
@@ -306,10 +391,12 @@ describe("grabFrame", () => {
     await grabFrame("ffmpeg", "C:/media/a.mp4", -1, "C:/out/g.jpg", { run, maxEdge: 768 });
     expect(calls[0]!.slice(0, 4)).toEqual(["-ss", "1.235", "-i", "C:/media/a.mp4"]);
     expect(calls[0]).toContain(
-      "crop=100:2:10:20,scale=768:768:force_original_aspect_ratio=decrease",
+      "crop=100:2:10:20,scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd",
     );
     expect(calls[1]!.slice(0, 2)).toEqual(["-ss", "0.000"]);
-    expect(calls[1]).toContain("scale=768:768:force_original_aspect_ratio=decrease");
+    expect(calls[1]).toContain(
+      "scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd",
+    );
     expect(calls[1]!.at(-1)).toBe("C:/out/g.jpg");
   });
 });

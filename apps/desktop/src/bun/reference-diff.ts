@@ -3,7 +3,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { inputPath } from "@ummea/core";
-import type { Runner } from "./analyse";
+import { JPEG_COLOUR, type Runner } from "./analyse";
 import { runFfmpeg, type Log } from "./ffmpeg";
 import {
   progressAt,
@@ -472,7 +472,7 @@ export async function diffStrips(
       const tiles = [0, 1, 2, 3, 4, 5].map(
         (i) =>
           `[${i}:V:0]crop=w=iw*${part(c.w)}:h=ih*${part(c.h)}:x=iw*${part(c.x)}:y=ih*${part(c.y)},` +
-          `scale=${TILE_WIDTH}:${c.tile},setsar=1,pad=iw+4:ih+4:2:2:gray[v${i}]`,
+          `scale=${TILE_WIDTH}:${c.tile}:${JPEG_COLOUR},setsar=1,pad=iw+4:ih+4:2:2:gray[v${i}]`,
       );
       const graph = `${tiles.join(";")};[v0][v1][v2]hstack=3[a];[v3][v4][v5]hstack=3[b];[a][b]vstack`;
       const file = join(work, `${n}.jpg`);

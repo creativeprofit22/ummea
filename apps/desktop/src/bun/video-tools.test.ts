@@ -927,7 +927,7 @@ describe("video tools", () => {
       "asset clip at 0 s, 0.5 s, zoomed. 0 images left this run; the rest were over budget.",
     );
     expect(calls[0]).toContain(
-      "crop=80:45:40:20,scale=768:768:force_original_aspect_ratio=decrease",
+      "crop=80:45:40:20,scale=768:768:force_original_aspect_ratio=decrease:out_color_matrix=bt601:flags=bicubic+accurate_rnd",
     );
     const second = await call("view_frames", {
       source: { kind: "asset", assetId: CLIP, seconds: [0] },

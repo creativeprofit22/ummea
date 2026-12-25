@@ -22,6 +22,10 @@ export type Loudness = {
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" | "gradual" };
 export type Still = { path: string; t: number };
 
+// Scale options: JPEG readers assume BT.601, but HD video would keep BT.709 and its colours shift.
+// Without accurate_rnd, converting while shrinking darkens by up to 7 levels.
+export const JPEG_COLOUR = "out_color_matrix=bt601:flags=bicubic+accurate_rnd";
+
 const HARD_CUT_SCORE = 10;
 const SOFT_CUT_SCORE = 6;
 const SILENT_LUFS = -70;
@@ -230,7 +234,7 @@ export async function contactSheet(
   const { cols, rows } = SHEET_GRID;
   const rate = ((cols * rows) / Math.max(durationS, 0.04)).toFixed(6);
   const cell = `${Math.floor(1568 / cols)}:${Math.floor(1568 / rows)}`;
-  const filter = `fps=${rate},scale=${cell}:force_original_aspect_ratio=decrease,tile=${cols}x${rows}`;
+  const filter = `fps=${rate},scale=${cell}:force_original_aspect_ratio=decrease:${JPEG_COLOUR},tile=${cols}x${rows}`;
   await run(ffmpeg, [...videoInput(source, filter), "-frames:v", "1", "-q:v", "4", "-y", out], {
     label: "contact sheet",
     signal,
@@ -257,7 +261,7 @@ export async function grabFrame(
     h: Math.max(2, Math.round(region.height)),
   };
   const crop = r ? `crop=${r.w}:${r.h}:${r.x}:${r.y},` : "";
-  const filter = `${crop}scale=${maxEdge}:${maxEdge}:force_original_aspect_ratio=decrease`;
+  const filter = `${crop}scale=${maxEdge}:${maxEdge}:force_original_aspect_ratio=decrease:${JPEG_COLOUR}`;
   await run(
     ffmpeg,
     [
@@ -307,7 +311,7 @@ export async function sceneStills(
   const { run = runFfmpeg, signal, log, durationS, max = 12 } = options;
   const floor = Math.max(durationS / max, 0.5).toFixed(3);
   const select = `select='gt(scene\\,${SCENE_THRESHOLD})+isnan(prev_selected_t)+gte(t-prev_selected_t\\,${floor})'`;
-  const filter = `${select},showinfo,scale=768:768:force_original_aspect_ratio=decrease`;
+  const filter = `${select},showinfo,scale=768:768:force_original_aspect_ratio=decrease:${JPEG_COLOUR}`;
   let stderr = "";
   const pattern = join(outDir, "still-%06d.jpg");
   await run(
