@@ -5,9 +5,9 @@ import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import { DEFAULT_BUILD, sequenceEndFrame, type Project } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
-import { grabFrame, SHEET_GRID, type Region } from "./analyse";
+import { grabFrame, JPEG_COLOUR, SHEET_GRID, videoInput, type Region } from "./analyse";
 import type { createDraftRenderer } from "./draft-render";
-import { toolsFor } from "./ffmpeg";
+import { runFfmpeg, toolsFor } from "./ffmpeg";
 import type { analyseMedia } from "./media-cache";
 import {
   assetSource,
@@ -45,6 +45,43 @@ export function createImageBudget(limit: number = MAX_IMAGES_PER_RUN) {
   };
 }
 export type ImageBudget = ReturnType<typeof createImageBudget>;
+
+// Up to one sheet of frame offsets, evenly spread, with the first and last always in.
+export function sheetFrames(count: number): number[] {
+  const n = Math.min(SHEET_GRID.cols * SHEET_GRID.rows, count);
+  return Array.from({ length: n }, (_, i) => Math.round((i * (count - 1)) / Math.max(1, n - 1)));
+}
+
+// One JPEG grid of a draft at exact frame offsets (drafts have a constant frame rate).
+export async function draftSheet(
+  ctx: VideoToolsContext,
+  path: string,
+  offsets: readonly number[],
+  signal: AbortSignal,
+): Promise<ToolImage> {
+  const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
+  const { cols, rows } = SHEET_GRID;
+  const cell = `${Math.floor(1568 / cols)}:${Math.floor(1568 / rows)}`;
+  const filter = [
+    `select='${offsets.map((n) => `eq(n,${n})`).join("+")}'`,
+    `scale=${cell}:force_original_aspect_ratio=decrease:force_divisible_by=2:${JPEG_COLOUR}`,
+    `tile=${cols}x${Math.ceil(offsets.length / cols)}`,
+  ].join(",");
+  mkdirSync(ctx.cacheDir, { recursive: true });
+  const dir = mkdtempSync(join(ctx.cacheDir, "sheet-"));
+  try {
+    const out = join(dir, "sheet.jpg");
+    await (ctx.run ?? runFfmpeg)(
+      ffmpeg,
+      [...videoInput(path, filter), "-frames:v", "1", "-q:v", "4", "-y", out],
+      { label: "draft sheet", signal, log: ctx.log },
+    );
+    if (!existsSync(out)) throw new Error("no frames in the draft");
+    return await jpegImage(out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 // Integer region inside a WxH frame, at least 2 px a side (grabFrame's minimum); null if it starts outside.
 export function clampRegion(r: Region, width: number, height: number): Region | null {

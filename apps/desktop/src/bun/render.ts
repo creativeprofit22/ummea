@@ -7,6 +7,7 @@ import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
   itemAssetId,
+  leaderAttacher,
   motionBlurFrom,
   NO_MOTION_BLUR,
   planSize,
@@ -18,6 +19,7 @@ import {
   type Project,
   type RenderPlan,
   type ReadonlyStylePreset,
+  type Sequence,
 } from "@ummea/core";
 import {
   FfmpegError,
@@ -33,6 +35,7 @@ import { registerFonts } from "./render-fonts";
 import { gradeLut } from "./render-grade";
 import { grainFile } from "./render-grain";
 import { graphicsFrames, stackedFrames } from "./render-graphics";
+import { moving, withoutCount } from "./render-graphics-items";
 import { type Calibration, measure } from "./render-measure";
 import { ms, type RenderOptions, STALL_MS } from "./render-shared";
 import { prepareStretch } from "./render-stretch";
@@ -143,6 +146,20 @@ export function graphicsBlurFor(
         blurByDefault: false,
       }
     : { blur, blurByDefault: true };
+}
+
+// Whether an export would blur a moving graphic that a draft shows sharp.
+export function exportBlursGraphics(sequence: Sequence, style: ReadonlyStylePreset): boolean {
+  const withLeader = leaderAttacher(sequence.tracks.flatMap((t) => t.items));
+  const items = sequence.tracks
+    .filter((t) => t.kind !== "audio" && !t.hidden)
+    .flatMap((t) => t.items)
+    .filter((i) => i.kind === "graphics");
+  const { blur, blurByDefault } = graphicsBlurFor({ quality: "export" }, style, items);
+  return (
+    blur.samples > 1 &&
+    items.some((i) => (i.motionBlur ?? blurByDefault) && moving(withoutCount(withLeader(i))))
+  );
 }
 
 async function encodeOnce(

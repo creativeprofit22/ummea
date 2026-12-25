@@ -34,7 +34,14 @@ import { createDraftRenderer } from "./draft-render";
 import { createEditTools } from "./edit-tools";
 import { createExportTool } from "./export-tools";
 import { createGenTools } from "./gen-tools";
-import { createImageBudget, createViewFramesTool, type ImageBudget } from "./frame-tools";
+import {
+  createImageBudget,
+  createViewFramesTool,
+  draftSheet,
+  sheetFrames,
+  type ImageBudget,
+} from "./frame-tools";
+import { exportBlursGraphics } from "./render";
 import { createSoundTools } from "./sound-tools";
 import { createStockTools } from "./stock-tools";
 import { createTraceShapeTool } from "./trace-tools";
@@ -452,6 +459,8 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const readTranscript = createReadTranscriptTool(ctx, { analyse, load });
   const analyseMusic = createAnalyseMusicTool({ analyse, load });
   const budget = createImageBudget(ctx.maxImagesPerRun);
+  // Drafts whose sheet this run already has; a draft's path is unique to its revision and range.
+  const sheetsShown = new Set<string>();
   const viewFrames = createViewFramesTool(ctx, { analyse, draft, load, budget });
 
   const draftLook = defineTool({
@@ -597,10 +606,32 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
 
   const edits = createEditTools(ctx, { load, styleOf });
 
+  // The sheet is a bonus: without one the draft still comes back, with a note saying why.
+  async function sheetOnce(
+    path: string,
+    { inFrame, outFrame }: { inFrame: number; outFrame: number },
+    signal: AbortSignal,
+  ): Promise<{ note: string; images?: ToolImage[] }> {
+    if (sheetsShown.has(path)) return { note: "Sheet already sent for this draft." };
+    // Marked before awaiting so concurrent calls send one sheet.
+    sheetsShown.add(path);
+    const offsets = sheetFrames(outFrame - inFrame);
+    try {
+      const images = [await draftSheet(ctx, path, offsets, signal)];
+      const frames = offsets.map((n) => inFrame + n).join(", ");
+      return { note: `Sheet, left to right, top to bottom: frames ${frames}.`, images };
+    } catch (error) {
+      sheetsShown.delete(path);
+      if (signal.aborted) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      return { note: `No sheet (${message.trim().split("\n")[0]!.slice(0, 200)}).` };
+    }
+  }
+
   const renderDraft = defineTool({
     name: "render_draft",
     description:
-      "Render a draft MP4 of the active (or given) sequence at the current revision, loudness-normalised. Reused until the next edit. range (out exclusive) renders just those frames, fast.",
+      "Render a draft MP4 of the active (or given) sequence at the current revision, loudness-normalised. Reused until the next edit. range (out exclusive) renders just those frames, fast. Returns a contact sheet once per draft, outside the image limit.",
     parameters: z.object({
       sequenceId: uuid.optional(),
       range: z.object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() }).optional(),
@@ -616,7 +647,14 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const span = d.range ? `frames ${r.inFrame}-${r.outFrame} of ${end}` : `${frames} frames`;
         const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
         const notes = d.notes.length ? ` Notes: ${d.notes.join(" ")}` : "";
-        return `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${span} (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.${notes}`;
+        const blur = exportBlursGraphics(d.sequence, styleOf(load().project))
+          ? " Drafts show no motion blur; exports do."
+          : "";
+        const { note, images } = await sheetOnce(d.path, r, signal);
+        return {
+          content: `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${span} (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.${notes}${blur} ${note}`,
+          ...(images ? { images } : {}),
+        };
       }),
   });
 

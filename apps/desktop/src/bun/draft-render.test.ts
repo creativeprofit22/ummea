@@ -247,6 +247,46 @@ test("an item's motionBlur true opts in to export blur when the preset turns it 
   });
 });
 
+test("exportBlursGraphics is true only for moving graphics an export would blur", () => {
+  const at = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  const key = (property: string) => ({
+    keyframes: [
+      { property, frame: 0, value: 0 },
+      { property, frame: 9, value: 500 },
+    ],
+  });
+  const slide = key("positionXPermille");
+  const item = (id: string, extra: object = {}) => ({
+    id,
+    kind: "graphics",
+    range: { in: at(0), out: at(30) },
+    transform: {},
+    layers: [],
+    ...extra,
+  });
+  const track = (items: object[], extra: object = {}) => ({ kind: "graphics", items, ...extra });
+  const blurs = (tracks: object[], style: ReadonlyStylePreset = DEFAULT_STYLE_PRESET) =>
+    renderModule.exportBlursGraphics({ tracks } as unknown as Sequence, style);
+  const off = resolveStylePreset({ motion: { blurSamples: 1 } });
+  expect(blurs([track([item("a", slide)])])).toBe(true);
+  expect(blurs([track([item("a")])])).toBe(false);
+  expect(blurs([track([item("a", { ...slide, motionBlur: false })])])).toBe(false);
+  // The preset is off, but one item opts in; the others stay sharp.
+  expect(blurs([track([item("a", slide)])], off)).toBe(false);
+  expect(blurs([track([item("a", { ...slide, motionBlur: true })])], off)).toBe(true);
+  expect(blurs([track([item("a", slide), item("b", { motionBlur: true })])], off)).toBe(false);
+  // A hidden track draws nothing, yet its item still leads a visible follower.
+  const hidden = track([item("a", slide)], { hidden: true });
+  expect(blurs([hidden])).toBe(false);
+  expect(blurs([hidden, track([item("b", { follow: { itemId: "a" } })])])).toBe(true);
+  // Counting numbers step, so they never blur.
+  const counter = {
+    layers: [{ kind: "text", text: "{count}", count: { from: 0, to: 9 } }],
+    transform: { countPermille: 0 },
+  };
+  expect(blurs([track([item("a", { ...counter, ...key("countPermille") })])])).toBe(false);
+});
+
 test("every style group is in the draft name unless listed in NOT_IN_DRAFTS", () => {
   const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);
   for (const key of Object.keys(stylePresetSchema.shape)) {

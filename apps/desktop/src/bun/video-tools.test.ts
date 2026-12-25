@@ -24,7 +24,7 @@ import {
   type FakeTurn,
   type JsonRpcTransport,
 } from "@ummea/agent/testing";
-import { createCanvas } from "@napi-rs/canvas";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
@@ -42,7 +42,7 @@ import { CACHE_FILES, sourceDigest } from "./media-cache";
 import { rgbToLab } from "./reference";
 import { resolveTools } from "./toolchain";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
-import { clampRegion } from "./frame-tools";
+import { clampRegion, sheetFrames } from "./frame-tools";
 import { beatLabel, beatRows, musicKey, musicSummary } from "./music-tools";
 import type { VideoToolsContext } from "./video-shared";
 import { createVideoTools, notesFor } from "./video-tools";
@@ -153,6 +153,41 @@ function setup(overrides: Partial<VideoToolsContext> = {}) {
 const BARS = ["#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"];
 const rgbOf = (hex: string) =>
   [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
+// A track of full-frame fills, one per frame, cycling through BARS.
+const fills = (frames: number, extra: object = {}) => ({
+  type: "addTrack",
+  sequenceId: SEQ,
+  index: 0,
+  track: {
+    id: id(40),
+    kind: "graphics",
+    items: Array.from({ length: frames }, (_, f) => ({
+      id: id(100 + f),
+      kind: "graphics",
+      range: { in: t(f), out: t(f + 1) },
+      transform,
+      layers: [
+        {
+          kind: "shape",
+          geometry: {
+            type: "polygon",
+            points: [
+              [0, 0],
+              [1_000, 0],
+              [1_000, 1_000],
+              [0, 1_000],
+            ],
+          },
+          fill: BARS[f % BARS.length],
+          stroke: BARS[f % BARS.length],
+          strokeWidthPermille: 1,
+        },
+      ],
+      ...extra,
+    })),
+  },
+});
 
 // Runs FFmpeg, except a draft_look range read: that gets black frames with `paint` drawn on the large ones.
 const rangeFrames =
@@ -1203,8 +1238,122 @@ describe("video tools", () => {
     const paths = results.map((r) => r.content.match(/^Draft r1: (.*?\.mp4),/)?.[1]);
     expect(paths[0]).toBeString();
     expect(paths[1]).toBe(paths[0]);
-    expect(results.filter((r) => r.content.endsWith("reused."))).toHaveLength(1);
+    expect(results.filter((r) => r.content.includes(", reused."))).toHaveLength(1);
+    expect(results.flatMap((r) => r.images ?? [])).toHaveLength(1);
   }, 30_000);
+
+  test("render_draft sends one sheet per draft with no image allowance, cells matching their frames", async () => {
+    const { call, journal } = setup({ maxImagesPerRun: 0 });
+    // Every frame its own colour, so a cell one frame off shows the wrong one.
+    await call("edit_timeline", { commands: [fills(40)] });
+    const range = { inFrame: 10, outFrame: 30 };
+    const first = await call("render_draft", { range });
+    expect(first.isError).toBeUndefined();
+    expect(first.images).toHaveLength(1);
+    const frames = first.content
+      .match(/Sheet, left to right, top to bottom: frames ([\d, ]+)\.$/)![1]!
+      .split(", ")
+      .map(Number);
+    expect(frames).toEqual(sheetFrames(20).map((n) => n + 10));
+    const { data, mimeType } = first.images![0] as { data: string; mimeType: string };
+    expect(mimeType).toBe("image/jpeg");
+    const sheet = await loadImage(Buffer.from(data, "base64"));
+    expect(sheet.width).toBe(1568);
+    const ctx = createCanvas(sheet.width, sheet.height).getContext("2d");
+    ctx.drawImage(sheet, 0, 0);
+    const seen = frames.map((_, i) => {
+      const x = ((i % 4) + 0.5) * (sheet.width / 4);
+      const y = (Math.floor(i / 4) + 0.5) * (sheet.height / 4);
+      const px = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+      const off = (hex: string) => rgbOf(hex).reduce((n, v, k) => n + Math.abs(v - px[k]!), 0);
+      return [...BARS].sort((a, b) => off(a) - off(b))[0];
+    });
+    expect(seen).toEqual(frames.map((f) => BARS[f % BARS.length]));
+
+    const again = await call("render_draft", { range });
+    expect(again.images).toBeUndefined();
+    expect(again.content).toEndWith("reused. Sheet already sent for this draft.");
+    const other = await call("render_draft", { range: { inFrame: 30, outFrame: 33 } });
+    expect(other.images).toHaveLength(1);
+    expect(other.content).toEndWith("frames 30, 31, 32.");
+    await call("edit_timeline", {
+      commands: [
+        { type: "setProperty", target: "project", id: PROJECT, key: "name", value: "Edited" },
+      ],
+    });
+    expect((await call("render_draft", { range })).images).toHaveLength(1);
+    const view = await call("view_frames", { source: { kind: "draft", frames: [12] } });
+    expect(view.content).toStartWith("Image budget used (0 per run).");
+    journal.close();
+  }, 30_000);
+
+  test("a draft sheet leaves the allowance alone, and a failed one is a note, then retried", async () => {
+    let fail: (() => void) | null = () => {
+      throw new Error("ffmpeg exited 1: no space left\nfull stderr here");
+    };
+    const run: Runner = async (exe, args, options) => {
+      if (options.label === "draft sheet") fail?.();
+      return runFfmpeg(exe, args, options);
+    };
+    const { call, journal } = setup({ run, maxImagesPerRun: 1 });
+    await call("edit_timeline", { commands: [fills(3)] });
+    const failed = await call("render_draft", {});
+    expect(failed.isError).toBeUndefined();
+    expect(failed.images).toBeUndefined();
+    expect(failed.content).toMatch(
+      /^Draft r1: .*\. No sheet \(ffmpeg exited 1: no space left\)\.$/,
+    );
+    const stop = new AbortController();
+    fail = () => stop.abort();
+    expect(await call("render_draft", {}, stop.signal)).toEqual({
+      content: "ffmpeg draft sheet cancelled",
+      isError: true,
+    });
+    fail = null;
+    expect((await call("render_draft", {})).images).toHaveLength(1);
+    const view = await call("view_frames", { source: { kind: "draft", frames: [1] } });
+    expect(view.images).toHaveLength(1);
+    journal.close();
+  }, 30_000);
+
+  test("render_draft says when an export will add motion blur, and only then", async () => {
+    const line = "Drafts show no motion blur; exports do.";
+    const off = {
+      ...DEFAULT_STYLE_PRESET,
+      motion: { ...DEFAULT_STYLE_PRESET.motion, blurSamples: 1 },
+    };
+    const slide = {
+      keyframes: [
+        { property: "positionXPermille", frame: 0, value: 0 },
+        { property: "positionXPermille", frame: 2, value: 200 },
+      ],
+    };
+    const reply = async (item: object, style = DEFAULT_STYLE_PRESET) => {
+      const { call, journal } = setup({ style });
+      const edit = await call("edit_timeline", {
+        commands: [fills(1, { range: { in: t(0), out: t(3) }, ...item })],
+      });
+      expect(edit.isError).toBeUndefined();
+      const { content } = await call("render_draft", {});
+      expect(content).toStartWith("Draft r1:");
+      journal.close();
+      return content;
+    };
+    expect(await reply(slide)).toContain(`. ${line} Sheet`);
+    expect(await reply({})).not.toContain(line);
+    expect(await reply({ ...slide, motionBlur: false })).not.toContain(line);
+    expect(await reply(slide, off)).not.toContain(line);
+  }, 30_000);
+
+  test("sheetFrames spreads distinct frames and keeps both ends", () => {
+    for (const count of [1, 5, 16, 17, 150]) {
+      const frames = sheetFrames(count);
+      expect(frames).toHaveLength(Math.min(16, count));
+      expect(frames[0]).toBe(0);
+      expect(frames.at(-1)).toBe(count - 1);
+      expect(frames.every((f, i) => i === 0 || f > frames[i - 1]!)).toBe(true);
+    }
+  });
 
   test("undo reverts this run's steps and stops at the user's edit", async () => {
     const { journal, call } = setup();
@@ -1814,7 +1963,7 @@ describe("video tools", () => {
     // asset source (44,001 measured), to 45,500 for STYLE-1's motion patterns (45,193 measured), to 46,000 for FX-6's item tint (45,615
     // measured), to 46,500 for GFX-10's gradient fills (46,296 measured), to 47,000 for
     // GFX-11's cover-fit image fill (46,534 measured), to 47,500 for GFX-13's counting numbers (47,497 measured), to 48,000
-    // for GFX-14's morphMatch (47,634 measured). GFX-15's follow fits: short names for shared parts save about 3,000. So do GFX-16's list of forms, GFX-17's paths and GFX-18's repeat (47,689 measured) and AGENT-6's ellipse note (47,785 measured).
+    // for GFX-14's morphMatch (47,634 measured). GFX-15's follow fits: short names for shared parts save about 3,000. So do GFX-16's list of forms, GFX-17's paths and GFX-18's repeat (47,689 measured) and AGENT-6's ellipse note (47,785 measured) and AGENT-7's draft sheet (47,913 measured).
     expect(JSON.stringify(listed).length).toBeLessThanOrEqual(48_000);
     expect(JSON.stringify(listed.find((tool) => tool.name === "edit_timeline"))).toContain(
       "rx, ry: permille of frame height; equal = circle",

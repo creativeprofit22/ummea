@@ -48,6 +48,17 @@ export const withCountAt = (i: OverlayItem, frame: number): OverlayItem => {
   };
 };
 
+// Its motion apart from counting, which never blurs.
+export const withoutCount = (i: OverlayItem): OverlayItem => {
+  if (i.kind !== "graphics") return i;
+  const { countPermille: _count, ...transform } = i.transform;
+  return {
+    ...i,
+    transform,
+    keyframes: i.keyframes?.filter((k) => k.property !== "countPermille"),
+  };
+};
+
 export const moving = (i: OverlayItem) =>
   !!i.keyframes?.length ||
   !!i.drift ||
