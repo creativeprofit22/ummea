@@ -42,6 +42,8 @@ if (!refPath || !draftPath) {
 const info = await probeMedia(tools.ffprobe, refPath);
 const durationS = info.durationUs === null ? null : info.durationUs / 1e6;
 if (durationS === null) throw new Error(`${refPath} has no readable duration`);
+const draftRate = (await probeMedia(tools.ffprobe, draftPath)).video?.rate;
+if (!draftRate) throw new Error(`${draftPath} has no video`);
 const dir = mkdtempSync(join(ROOT, ".gg/tmp/compare-"));
 try {
   const { measure } = await measureReference(tools.ffmpeg, refPath, {
@@ -55,6 +57,7 @@ try {
   const result = await compareReference(tools.ffmpeg, refPath, draftPath, {
     cutsS: measure.cutsS,
     durationS: measure.durationS,
+    clock: { fps: draftRate.numerator / draftRate.denominator },
     tmpDir: dir,
     log,
   });

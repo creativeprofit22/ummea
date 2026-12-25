@@ -356,3 +356,97 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 73 runs re-done because the machine was busy. 18 runs taken on a busy machine were kept because their re-runs ran out.
 ```
+
+## Comparing every frame (DETAIL-8)
+
+`bench run .gg/bench/reference-compare.json`, 2026-12-25, before and after `compare_reference` learned to look at every
+frame instead of the middle one. The two runs cannot be set against each other: during the second the PC was busy, and
+`reference-read`, which did not change, slowed down too. A repeat on the final code gave no answer (too noisy), so the
+second run is from just before the last small speed-up.
+
+Before:
+
+```text
+bench: comparing compare with reference-read, up to 10 runs, seed 1
+**compare is 33–80% higher on referenceMs than reference-read (sure).**
+
+🟢 = compare better · ⚪ = about even · 🔴 = compare worse · ❔ = not sure. "67% less" means compare needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | compare | vs reference-read |
+|---|---|---|
+| All items (tested) | 4.02 s | 🔴 **33–80% higher** |
+| reference-60s-1920x1080 | 4.02 s | 🔴 **59% higher** (reference-read 2.54 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference-read | compare |
+|---|---|---|
+| Wall time | 2.67 s | 6.79 s |
+| CPU time | 21 s | 55 s |
+| Peak memory | 194 MB | 330 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+After:
+
+```text
+bench: comparing compare with reference-read, up to 10 runs, seed 1
+**compare is 41–126% higher on referenceMs than reference-read (sure).**
+
+🟢 = compare better · ⚪ = about even · 🔴 = compare worse · ❔ = not sure. "67% less" means compare needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | compare | vs reference-read |
+|---|---|---|
+| All items (tested) | 6.18 s | 🔴 **41–126% higher** |
+| reference-60s-1920x1080 | 6.18 s | 🔴 **80% higher** (reference-read 3.43 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference-read | compare |
+|---|---|---|
+| Wall time | 3.56 s | 9.74 s |
+| CPU time | 25 s | 65 s |
+| Peak memory | 194 MB | 325 MB |
+
+Stopped after 10 of 10 runs.
+9 runs re-done because the machine was busy.
+```
+
+So the changed part was timed alone, old against new in one run on the final code: the same 60 s video with its frames
+already decoded (scratch config, not kept). Decoding did not change.
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**after is 219–240% higher on mathsMs than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ mathsMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 251 ms | 🔴 **219–240% higher** |
+| reference-60s-1920x1080 | 251 ms | 🔴 **227% higher** (before 77 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 700 ms | 1.95 s |
+| CPU time | 766 ms | 2.04 s |
+| Peak memory | 229 MB | 229 MB |
+
+Stopped after 10 of 10 runs.
+```

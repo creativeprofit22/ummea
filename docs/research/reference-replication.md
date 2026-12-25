@@ -203,6 +203,9 @@ exports showed by eye. `bun scripts/compare-reference.ts <reference> <export>` o
 the app's FFmpeg 8.1.2; "r/d" is reference/draft, "spread" is how many frames the biggest change of
 the shot is spread over (1 = hold then pop). Notes are advice only.
 
+Since DETAIL-8 the `pixels` column (middle frame) is `worst` (the frame that differs most, with its draft
+frame number). The outputs below are as recorded.
+
 LoL sting (`v1080.mp4`):
 
 ```

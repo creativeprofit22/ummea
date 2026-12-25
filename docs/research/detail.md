@@ -440,6 +440,130 @@ What got worse or is still weak:
 A 52 s range on clip 04 reads at 17.31 frames a second and says so. The app process peaked at about 165 MB.
 Time taken: [detail.md](../benchmarks/detail.md). Scratch: git-ignored `.gg/detail-7/`.
 
+## DETAIL-8: saying when a shot is plainly wrong (2026-12-25)
+
+`compare_reference` only looked at each shot's middle frame, so the mostly black wall on clip 09 got no picture note.
+It now reads every frame it already decodes, and puts the biggest difference first:
+
+- **Worst moment:** the draft frame that differs most, and how much of the picture differs there. A draft frame is
+  matched to the closest reference frame within 0.1 s, so small timing slips do not count. Noted from 25%.
+- **Mostly empty stretch:** the frame is split into 8x6 areas; an area is filled when a pixel stands out from the
+  frame's commonest grey. A note appears when one side is at most a third filled and the other at least 60%, for
+  0.2 s or more. Counting black pixels would not work: 09's reference wall is mostly black too.
+- **Frame numbers** are the draft's own, also at 25 fps and in a range.
+- **No false all-clear:** with no notes and shapes not checked, it says so and names `elements: true`.
+
+The "full" limit started at two thirds and was lowered: 09's reference wall is 65-71% filled during the gap, so two
+thirds broke it into pieces under 0.2 s. At 60% the gap on 09 is one run of 10 comparison frames; on 04 no run is
+longer than 1, and 6 are needed.
+
+### Before and after
+
+The TASTE-7 exports against their references, `bun scripts/compare-reference.ts`. Clip 09 is 25 fps, so its frame
+numbers are not the comparison's 30 fps ones.
+
+Clip 04, before:
+
+```text
+shot  span s     moving r/d  onset s r/d  peak s r/d  spread r/d  pixels
+1     0.00-0.88  23%/19%     0.03/0.03    0.03/0.87   1/1         4%
+2     0.88-1.38  71%/71%     0.03/0.03    0.03/0.47   2/1         60%
+3     1.38-1.88  64%/71%     0.03/0.03    0.13/0.03   1/3         24%
+4     1.88-2.47  82%/71%     0.03/0.03    0.57/0.57   1/1         10%
+5     2.47-2.77  75%/100%    0.03/0.03    0.27/0.03   1/2         11%
+6     2.77-3.67  69%/65%     0.03/0.03    0.87/0.87   1/1         13%
+7     3.67-4.10  0%/0%       -/-          0.03/0.03   1/2         6%
+8     4.10-4.37  13%/13%     0.27/0.27    0.27/0.27   1/1         6%
+9     4.37-4.70  0%/0%       -/-          0.07/-      8/0         6%
+10    4.70-5.00  13%/0%      0.17/-       0.17/-      1/0         6%
+moving frames 65 reference, 63 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 1: peak at 0.87 s in the draft, 0.03 s in the reference
+- shot 2: draft change spread over 1 frame, reference over 2; peak at 0.47 s in the draft, 0.03 s in the reference; middle frame differs on 60% of pixels
+- shot 5: draft still 0% of frames, reference 25%
+```
+
+Clip 04, after:
+
+```text
+shot  span s     moving r/d  onset s r/d  peak s r/d  spread r/d  worst
+1     0.00-0.88  23%/19%     0.03/0.03    0.03/0.87   1/1         24% f26
+2     0.88-1.38  71%/71%     0.03/0.03    0.03/0.47   2/1         93% f41
+3     1.38-1.88  64%/71%     0.03/0.03    0.13/0.03   1/3         78% f42
+4     1.88-2.47  82%/71%     0.03/0.03    0.57/0.57   1/1         45% f74
+5     2.47-2.77  75%/100%    0.03/0.03    0.27/0.03   1/2         46% f75
+6     2.77-3.67  69%/65%     0.03/0.03    0.87/0.87   1/1         50% f89
+7     3.67-4.10  0%/0%       -/-          0.03/0.03   1/2         6% f111
+8     4.10-4.37  13%/13%     0.27/0.27    0.27/0.27   1/1         6% f131
+9     4.37-4.70  0%/0%       -/-          0.07/-      8/0         6% f132
+10    4.70-5.00  13%/0%      0.17/-       0.17/-      1/0         97% f149
+moving frames 65 reference, 63 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 10: 97% of pixels differ at draft frame 149 (worst)
+- shot 2: 93% of pixels differ at draft frame 41 (worst); draft change spread over 1 frame, reference over 2; peak at 0.47 s in the draft, 0.03 s in the reference
+- shot 3: 78% of pixels differ at draft frame 42 (worst)
+- shot 6: 50% of pixels differ at draft frame 89 (worst)
+- shot 5: 46% of pixels differ at draft frame 75 (worst); draft still 0% of frames, reference 25%
+- shot 4: 45% of pixels differ at draft frame 74 (worst)
+- shot 1: peak at 0.87 s in the draft, 0.03 s in the reference
+```
+
+Clip 09, before:
+
+```text
+shot  span s     moving r/d  onset s r/d  peak s r/d  spread r/d  pixels
+1     0.00-5.00  54%/27%     0.03/0.87    4.43/4.33   3/5         9%
+moving frames 81 reference, 40 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 1: draft still 73% of frames, reference 46%; motion starts at 0.87 s in the draft, 0.03 s in the reference
+```
+
+Clip 09, after:
+
+```text
+shot  span s     moving r/d  onset s r/d  peak s r/d  spread r/d  worst
+1     0.00-5.00  54%/27%     0.03/0.87    4.43/4.33   3/5         35% f108
+moving frames 81 reference, 40 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 1: draft mostly empty at frames 90-97 (16% of the frame filled, reference 67%); 35% of pixels differ at draft frame 108 (worst); draft still 73% of frames, reference 46%; motion starts at 0.87 s in the draft, 0.03 s in the reference
+```
+
+Clip 15, before:
+
+```text
+shot  span s     moving r/d  onset s r/d  peak s r/d  spread r/d  pixels
+1     0.00-2.67  76%/89%     0.03/0.03    2.67/2.67   1/1         62%
+2     2.67-3.47  82%/95%     0.03/0.03    0.5/0.6     1/4         8%
+moving frames 79 reference, 92 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 1: middle frame differs on 62% of pixels
+```
+
+Clip 15, after:
+
+```text
+shot  span s     moving r/d  onset s r/d  peak s r/d  spread r/d  worst
+1     0.00-2.67  76%/89%     0.03/0.03    2.67/2.67   1/1         74% f72
+2     2.67-3.47  82%/95%     0.03/0.03    0.5/0.6     1/4         32% f99
+moving frames 79 reference, 92 draft (30 fps, cuts skipped)
+Notes (advice only):
+- shot 1: 74% of pixels differ at draft frame 72 (worst)
+- shot 2: 32% of pixels differ at draft frame 99 (worst)
+```
+
+Looked at on the frames: on 09, frames 90-97 show a full wall in the reference and black with one corner of windows in
+the draft. On 04, the high shares are real too: cards widen at different moments, and the last background is orange
+in the reference and red in the draft. The six TASTE-6 exports got no mostly-empty note.
+
+### Limits
+
+- Grey only: two colours of the same brightness look alike.
+- A strong gradient backdrop counts as filled.
+- The limits were set on three clips and checked on six more exports.
+- A stretch is measured inside one shot, and one full frame in the middle splits it.
+
+Time taken: [detail.md](../benchmarks/detail.md). Scratch: git-ignored `.gg/detail-8/`.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame

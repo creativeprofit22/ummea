@@ -507,7 +507,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
   const compareRef = defineTool({
     name: "compare_reference",
     description:
-      "Compare the draft (or a frame range of it) with a reference video (asset id or absolute path), per reference shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), middle-frame pixel difference. elements: true adds per-shape differences (missing, still, early/late, easing, travel) with strips, reference over draft. Advice notes only.",
+      "Compare the draft (or a frame range of it) with a reference video (asset id or absolute path), per reference shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), worst frame, empty stretches. elements: true adds per-shape differences (missing, still, early/late, easing, travel) with strips, reference over draft. Advice notes only.",
     parameters: z.object({
       reference: z.string().min(1),
       sequenceId: uuid.optional(),
@@ -530,10 +530,11 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const result = await compareReference(tools.ffmpeg, path, d.path, {
           cutsS: measure.cutsS,
           durationS: measure.durationS,
+          clock: { fps: fps(d.sequence), startFrame: d.range?.inFrame ?? 0 },
           ...(window && { window }),
           ...mediaOptions(ctx, signal),
         });
-        const content = `${compareHeader(d, path)}\n${formatCompare(result)}`;
+        const content = `${compareHeader(d, path)}\n${formatCompare(result, elements)}`;
         if (!elements) return content;
         const diff = await compareElements(ctx, budget, signal, {
           ffmpeg: tools.ffmpeg,

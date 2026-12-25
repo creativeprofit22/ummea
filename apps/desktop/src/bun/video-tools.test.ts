@@ -413,7 +413,9 @@ describe("video tools", () => {
     expect(ranged.content).toStartWith("Draft r1 frames 10-20 vs clip.mp4:");
     const same = await call("compare_reference", { reference: CLIP, elements: true });
     expect(same.isError).toBeUndefined();
-    expect(same.content).toStartWith(byAsset.content);
+    const [plain, unchecked] = byAsset.content.split("; shapes not checked");
+    expect(unchecked).toBe(" (elements: true checks them)");
+    expect(same.content).toStartWith(`${plain}\n`);
     expect(same.content).toContain("Elements (advice only):");
     // The draft against a reference it does not resemble: notes, and strips for the first four.
     const moving = join(dir, "square.mp4");
