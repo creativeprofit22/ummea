@@ -2156,6 +2156,15 @@ describe("a range read closely", () => {
     await expect(read(0.51, 0.53)).rejects.toThrow("No video frame between 0.51 and 0.53 s");
   });
 
+  test("a shape first seen on the range's last frame is still listed", async () => {
+    const [startS, endS] = [0.29, 0.3];
+    const { elements } = await read(startS, endS);
+    expect(framesOf(elements, startS, endS)).toEqual([[9]]);
+    const { shots, leftOut } = rangeElements(elements, startS, endS);
+    expect(framesOf(shots, startS, endS)).toEqual([[9]]);
+    expect(leftOut).toBe(0);
+  });
+
   test("a 60 fps source is read at 30", async () => {
     const { elements, rate, reduced } = await read(0.1, 0.4, 60);
     const [frames] = framesOf(elements, 0.1, 0.4, 60);

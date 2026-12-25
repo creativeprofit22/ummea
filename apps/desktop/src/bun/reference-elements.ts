@@ -210,9 +210,9 @@ const fewerKeys = (shots: ShotElements[]): ShotElements[] =>
     ),
   }));
 
-// Every shape visible between startS and endS, up to the limits; a list too long loses keys before shapes.
+// Every shape visible from startS to endS inclusive (measureRange reads a frame at endS), up to the limits; a list too long loses keys before shapes.
 export function rangeElements(shots: ShotElements[], startS: number, endS: number): ShapeList {
-  const visible = compact(elementsInRange(shots, startS, endS));
+  const visible = compact(onlyThose(shots, (e) => e.toS >= startS && e.fromS <= endS));
   return shapeList(fits(visible) ? visible : fewerKeys(visible), (some, _faint, limits) =>
     fits(some, limits) ? some : biggestThatFit(some, limits),
   );
