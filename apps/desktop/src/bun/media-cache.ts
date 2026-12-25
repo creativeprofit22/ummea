@@ -583,7 +583,7 @@ export async function readReferenceRange(
   path: string,
   range: { startS: number; endS: number },
   basis: ElementBasis,
-  options: ReferenceOptions,
+  options: Omit<ReferenceOptions, "decode" | "elements">,
 ): Promise<RangeReading> {
   const started = performance.now();
   const { digest, dir, info } = await probed(path, options);
