@@ -74,7 +74,7 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
 }
 
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
-const SLICED_KEYS = ["keyframes", "drift", "fades", "words", "text"] as const;
+const SLICED_KEYS = ["keyframes", "drift", "fades", "words", "text", "repeat"] as const;
 
 type Sliceable = Exclude<TimelineItem, { kind: "midi" }>;
 type Caption = Extract<TimelineItem, { kind: "caption" }>;
@@ -94,6 +94,14 @@ function sliceSourceIn(next: Sliceable, item: Sliceable, from: number): void {
 
 function sliceMotion(next: Sliceable, from: number, to: number): void {
   if (next.kind === "audio") return;
+  const repeat = next.kind === "graphics" ? next.repeat : undefined;
+  if (repeat && (repeat.delayFrames || repeat.startFrame)) {
+    // Copies stand at different times, so no one cut fits their keys: note the time played instead.
+    const played = repeat.startFrame ?? 0;
+    if (next.keyframes) next.keyframes = sliceKeys(next.keyframes, 0, played + to);
+    if (played + from > 0) repeat.startFrame = played + from;
+    return;
+  }
   if (next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
   if (next.drift) next.drift = shiftDrift(next.drift, -from);
 }

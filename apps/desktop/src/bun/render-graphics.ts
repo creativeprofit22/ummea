@@ -1,6 +1,7 @@
 // Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin.
 import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
+  copiesOf,
   drawGraphicsItems,
   type MotionBlur,
   type OverlayItem,
@@ -340,11 +341,13 @@ export function graphicsFrames({
       return pixels;
     };
 
+    // Copies start at their own times but all show for as long as their item does.
+    const drawn = items.map((i) => ({ range: i.range, copies: copiesOf(i) }));
     for (let frame = startFrame; frame < endFrame; frame++) {
       if (signal?.aborted) return;
-      const shown = items
-        .filter((i) => i.range.in.value <= frame && frame < i.range.out.value)
-        .map((i) => withCountAt(i, frame));
+      const shown = drawn
+        .filter(({ range }) => range.in.value <= frame && frame < range.out.value)
+        .flatMap(({ copies }) => copies.map((i) => withCountAt(i, frame)));
       yield shown.length === 0 ? empty : pixelsAt(shown, frame);
     }
   }

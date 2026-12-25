@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { leaderAttacher, leaderKey, leaderMoves, placements, type Leader } from "./follow";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
+import { copiesOf } from "./repeat";
 import type { GraphicsItem, Keyframe, Transform } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -250,5 +251,55 @@ describe("attaching leaders", () => {
     const lost = item(2, {}, follow(1));
     expect(() => placements(lost, lost.transform, 0, W, H)).toThrow(`follow, ${id(1)}`);
     expect(() => leaderAttacher([lost])(lost)).toThrow("can't be followed");
+  });
+});
+
+describe("repeat and follow", () => {
+  const turned = item(1, { positionXPermille: 100, rotationMilliDegrees: 90_000 });
+  const row = { repeat: { count: 3, step: [100, 0] as [number, number] } };
+  const places = (upright?: boolean) =>
+    copiesOf(attach([turned, item(2, {}, { ...follow(1, upright), ...row })], 2)).map((copy) => {
+      const [x, y] = lands(copy, 0);
+      const [right, below] = lands(copy, 0, 10);
+      return [x, y, right! - x!, below! - y!];
+    });
+
+  test("copies ride a turning leader as one row, or stay level with upright", () => {
+    expect(places()).toEqual([
+      [100, 0, 0, 10],
+      [100, 100, 0, 10],
+      [100, 200, 0, 10],
+    ]);
+    expect(places(true)).toEqual([
+      [100, 0, 10, 0],
+      [100, 100, 10, 0],
+      [100, 200, 10, 0],
+    ]);
+  });
+
+  test("a follower rides a repeated leader's first copy, at that copy's size and time", () => {
+    const sizes: [number, number][] = [
+      [500, 500],
+      [1_000, 1_000],
+    ];
+    const lead = (startFrame?: number) =>
+      item(
+        1,
+        {},
+        {
+          keyframes: slide,
+          repeat: { ...row.repeat, sizes, delayFrames: 4, ...(startFrame && { startFrame }) },
+        },
+      );
+    const rider = (startFrame?: number) =>
+      attach([lead(startFrame), item(2, { positionYPermille: 100 }, follow(1))], 2);
+    for (const startFrame of [undefined, 5])
+      for (const frame of [0, 3, 8, 59])
+        expect(lands(rider(startFrame), frame)).toEqual(
+          lands(copiesOf(lead(startFrame))[0]!, frame, 0, 50),
+        );
+    expect(lands(rider(), 5)).toEqual([50, 25]);
+    expect(lands(rider(5), 0)).toEqual([50, 25]);
+    expect(leaderKey(rider(5), 0)).toBe(leaderKey(rider(), 5));
   });
 });

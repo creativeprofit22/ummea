@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyCommands,
+  DEFAULT_STYLE_PRESET,
   projectSchema,
   resolveSequence,
   sequenceEndFrame,
+  stylePresetSchema,
   type Project,
 } from "./index";
 import { tailHandleFrames } from "./timeline";
@@ -1339,6 +1341,109 @@ describe("path travel", () => {
     ]);
     expect(messages(on(undefined, 0, { pathPermille: 200 }))).toEqual(["pathPermille needs path"]);
     expect(projectSchema.safeParse(on(undefined, 0, { pathPermille: 0 })).success).toBe(true);
+  });
+});
+
+describe("repeat", () => {
+  const rect = {
+    kind: "rect",
+    box: { xPermille: 0, yPermille: 0, widthPermille: 100, heightPermille: 100 },
+    color: "#ffffff",
+  };
+  const each = { ...rect, color: "each" };
+  const text = { ...rect, kind: "text", text: "Q{each}", fontSizePermille: 50 };
+  const ring = { along: { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 } };
+  const on = (repeat: Loose, layers: Loose[] = [rect], extra: Loose = {}) =>
+    mutate((p) => {
+      const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+      Object.assign(p.sequences[0].tracks[track].items[0], { layers, ...extra });
+      if (repeat) p.sequences[0].tracks[track].items[0].repeat = repeat;
+    });
+  const messages = (input: unknown) => issues(input).map((i) => i.message);
+
+  test("a row, a grid and copies along a path, with a value list per copy", () => {
+    const lists = { colors: ["ink", "#ff0000"], texts: ["1", ""], sizes: [[1_000, 700]] };
+    for (const project of [
+      on({ count: 2, step: [60, 0] }),
+      on({ count: 500, step: [60, -40], columns: 10, delayFrames: 3 }),
+      on({ count: 8 }, [rect], { path: ring }),
+      on({ count: 8, gapPermille: -20 }, [rect], { path: ring }),
+      on({ count: 3, step: [60, 0], ...lists }, [each, text]),
+    ])
+      expect(projectSchema.parse(project)).toEqual(project as Loose);
+  });
+
+  test("the number of copies has a limit", () => {
+    for (const count of [1, 501])
+      expect(messages(on({ count, step: [1, 0] }))).toEqual([
+        `repeat takes 2 to 500 copies, got ${count}`,
+      ]);
+  });
+
+  test("spacing needs a step or a path, not both", () => {
+    const both = "Use step or path for spacing, not both";
+    expect(messages(on({ count: 3 }))).toEqual(["repeat needs step, or a path to spread along"]);
+    expect(messages(on({ count: 3, step: [1, 0], gapPermille: 5 }))).toEqual([
+      "gapPermille needs path",
+    ]);
+    expect(messages(on({ count: 3, step: [1, 0] }, [rect], { path: ring }))).toEqual([both]);
+    expect(messages(on({ count: 3, columns: 2 }, [rect], { path: ring }))).toEqual([both]);
+  });
+
+  test("a mark needs its list, and a list its mark", () => {
+    const row = { count: 3, step: [1, 0] };
+    const colour = ['Colour "each" needs repeat.colors'];
+    expect(messages(on(undefined, [each]))).toEqual(colour);
+    expect(messages(on(row, [rect, each]))).toEqual(colour);
+    expect(messages(on(undefined, [text]))).toEqual(["{each} in text needs repeat.texts"]);
+    expect(messages(on({ ...row, colors: ["ink"] }))).toEqual([
+      'repeat.colors needs a layer with colour "each"',
+    ]);
+    expect(messages(on({ ...row, texts: ["a"] }))).toEqual([
+      "repeat.texts needs {each} in a layer's text",
+    ]);
+  });
+
+  test('"each" works in every layer colour, and nowhere else', () => {
+    const row = { count: 3, step: [1, 0], colors: ["ink"] };
+    const shadow = { color: "each", blurPermille: 1, offsetXPermille: 0, offsetYPermille: 0 };
+    const plainText = { ...text, text: "a" };
+    const shape = { kind: "shape", geometry: ring.along, stroke: "ink", strokeWidthPermille: 1 };
+    for (const layer of [
+      { ...rect, shadow },
+      { ...rect, texture: { kind: "stripes", scalePermille: 9, colors: ["ink", "each"] } },
+      { ...plainText, color: "each" },
+      { ...plainText, outline: { color: "each", widthPermille: 10 } },
+      { ...shape, stroke: "each" },
+      { ...shape, fill: "each" },
+    ])
+      expect(projectSchema.safeParse(on(row, [layer])).success).toBe(true);
+    expect(messages(on({ ...row, colors: ["each"] }, [each]))[0]).toStartWith("Colour must be");
+    const tinted = mutate((p) => (p.sequences[0].tracks[0].items[0].tint = "each"));
+    expect(messages(tinted)[0]).toStartWith("Colour must be");
+    const styled = (color: string) =>
+      stylePresetSchema.safeParse({
+        ...DEFAULT_STYLE_PRESET,
+        shape: { ...DEFAULT_STYLE_PRESET.shape, shadow: { ...shadow, color } },
+      }).success;
+    expect([styled("ink"), styled("each")]).toEqual([true, false]);
+  });
+
+  test("keys may run past the item only by the frames a split already played", () => {
+    const keyframes = (frame: number) => ({
+      keyframes: [{ property: "opacityPermille", frame, value: 0 }],
+    });
+    const row = { count: 3, step: [1, 0], delayFrames: 2 };
+    const length = (p: Loose) => {
+      const track = p.sequences[0].tracks.find((t: Loose) => t.kind === "graphics");
+      return track.items[0].range.out.value - track.items[0].range.in.value;
+    };
+    const end = length(on(row));
+    const played = on({ ...row, startFrame: 7 }, [rect], keyframes(end + 7));
+    expect(projectSchema.safeParse(played).success).toBe(true);
+    const late = ["Keyframe must be within the item"];
+    expect(messages(on({ ...row, startFrame: 7 }, [rect], keyframes(end + 8)))).toEqual(late);
+    expect(messages(on(row, [rect], keyframes(end + 1)))).toEqual(late);
   });
 });
 

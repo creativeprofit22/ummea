@@ -2324,3 +2324,37 @@ Stopped after 10 of 10 runs.
 `bench run .gg/bench/render-graphics.json` was stopped by the owner in round 3 of 10, so there is no
 tested result. No shape in its fixture has a shadow, so it never runs the new drawing code. Counted
 `renderMs` readings before the stop: fast 162441, 159131, 213943; reference 413409, 413339.
+
+## GFX-18: repeated shapes against separate items (2026-12-24)
+
+`bench run .gg/bench/render-repeat.json`: one 3 s 1920x1080 shot of 124 shapes (bars, labels, dot
+grid, ring) with motion blur. `separate` is 124 hand-written items on a copy of the code before the
+change; `repeat` is four repeated items on this code. All 90 frames hash the same (`--hash`). The
+machine was busy, so the tested range is very wide: it rules out little. Output as printed:
+
+```
+**repeat and separate score the same on renderMs: any difference is under 125% (sure).**
+
+🟢 = repeat better · ⚪ = about even · 🔴 = repeat worse · ❔ = not sure. "67% less" means repeat needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | repeat | vs separate |
+|---|---|---|
+| All items (tested) | 12 s | ⚪ about even |
+| 124-shapes-3s-1920x1080 | 12 s | ⚪ about even (separate 13 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | separate | repeat |
+|---|---|---|
+| Wall time | 13 s | 13 s |
+| CPU time | 16 s | 16 s |
+| Peak memory | 1,194 MB | 1,244 MB |
+
+Stopped after 10 of 10 runs.
+32 runs re-done because the machine was busy. 4 runs taken on a busy machine were kept because their re-runs ran out.
+Checked for a busy machine only before each run of separate, repeat after its first 3 runs all looked busy while they ran (likely its own helper processes).
+```

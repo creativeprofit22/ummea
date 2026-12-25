@@ -2249,3 +2249,148 @@ describe("travelling along a path", () => {
     ]);
   });
 });
+
+describe("repeat", () => {
+  type Repeat = NonNullable<GraphicsItem["repeat"]>;
+  // A small mark up and left of centre, tall enough to show a turn.
+  const mark = (color = "#ffffff", text = "7"): GraphicsLayer[] => [
+    {
+      kind: "rect",
+      box: { xPermille: 80, yPermille: 100, widthPermille: 60, heightPermille: 160 },
+      color,
+    },
+    {
+      kind: "text",
+      box: { xPermille: 80, yPermille: 300, widthPermille: 100, heightPermille: 90 },
+      text,
+      color: "#36c5ff",
+      fontSizePermille: 90,
+    },
+  ];
+  const make = (extra: Partial<GraphicsItem>): GraphicsItem => ({
+    ...item,
+    range: { in: t(10), out: t(70) },
+    layers: mark(),
+    ...extra,
+  });
+  const repeated = (repeat: Repeat, extra: Partial<GraphicsItem> = {}) => [
+    make({ ...extra, repeat }),
+  ];
+  const at = (fields: Partial<GraphicsItem["transform"]>, extra: Partial<GraphicsItem> = {}) =>
+    make({ ...extra, transform: { ...item.transform, ...extra.transform, ...fields } });
+  const same = (repeat: GraphicsItem[], byHand: GraphicsItem[], frames: number[] = [10]) => {
+    const drawn = new Set<string>();
+    for (const frame of frames) {
+      const got = Buffer.from(renderAt(repeat, frame, 160, 90));
+      expect(Buffer.compare(got, renderAt(byHand, frame, 160, 90))).toBe(0);
+      expect(Buffer.compare(got, renderAt(repeat, frame, 160, 90))).toBe(0);
+      drawn.add(got.toString("base64"));
+    }
+    return drawn.size;
+  };
+  const grow: GraphicsItem["keyframes"] = [
+    { property: "scaleYPermille", frame: 0, value: 100, easing: "easeOut" },
+    { property: "scaleYPermille", frame: 12, value: 1_000 },
+  ];
+
+  test("a row steps away from where the item is drawn", () => {
+    same(
+      repeated({ count: 4, step: [120, 30] }),
+      [0, 1, 2, 3].map((i) => at({ positionXPermille: 120 * i, positionYPermille: 30 * i })),
+    );
+  });
+
+  test("columns wrap the row into a grid", () => {
+    same(
+      repeated({ count: 5, step: [150, 300], columns: 3 }),
+      [0, 1, 2, 3, 4].map((i) =>
+        at({ positionXPermille: 150 * (i % 3), positionYPermille: i < 3 ? 0 : 300 }),
+      ),
+    );
+  });
+
+  const ring: GraphicsItem["path"] = {
+    along: { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 },
+    face: true,
+  };
+  const line: GraphicsItem["path"] = {
+    along: {
+      type: "line",
+      points: [
+        [300, 500],
+        [900, 600],
+      ],
+    },
+  };
+
+  test("a closed path spaces copies evenly round one lap", () => {
+    same(
+      repeated({ count: 4 }, { path: ring }),
+      [0, 250, 500, 750].map((pathPermille) => at({ pathPermille }, { path: ring })),
+    );
+  });
+
+  test("an open path puts the last copy at its end, unless gapPermille says otherwise", () => {
+    const byHand = (...shares: number[]) =>
+      shares.map((pathPermille) => at({ pathPermille }, { path: line }));
+    same(repeated({ count: 5 }, { path: line }), byHand(0, 250, 500, 750, 1_000));
+    same(repeated({ count: 3, gapPermille: 200 }, { path: line }), byHand(0, 200, 400));
+  });
+
+  test("sizes scale each copy on top of its keys, and cycle", () => {
+    const sizes: Repeat["sizes"] = [
+      [1_000, 700],
+      [500, 1_000],
+    ];
+    const byHand = [0, 1, 2].map((i) =>
+      at(
+        { positionXPermille: 150 * i, scaleXPermille: sizes[i % 2]![0] },
+        { keyframes: grow.map((k) => ({ ...k, value: (k.value * sizes[i % 2]![1]) / 1_000 })) },
+      ),
+    );
+    const row = repeated({ count: 3, step: [150, 0], sizes }, { keyframes: grow });
+    expect(same(row, byHand, [10, 22, 40])).toBe(2);
+  });
+
+  test("colors and texts fill in their marks, copy by copy", () => {
+    const row = repeated(
+      { count: 3, step: [150, 0], colors: ["#ff0000", "#00ff00"], texts: ["1", "$&", ""] },
+      { layers: mark("each", "Q{each}") },
+    );
+    same(
+      row,
+      [
+        ["#ff0000", "Q1"],
+        ["#00ff00", "Q$&"],
+        ["#ff0000", "Q"],
+      ].map(([color, text], i) =>
+        at({ positionXPermille: 150 * i }, { layers: mark(color, text) }),
+      ),
+    );
+    const bare = { layers: mark("#ffffff", "{each}").slice(1) };
+    const labels = renderAt(repeated({ count: 2, step: [150, 0], texts: [""] }, bare), 10, 160, 90);
+    expect(labels.some((b) => b !== 0)).toBe(false);
+  });
+
+  test("delayFrames starts each copy's keys in turn; until then it holds the first key", () => {
+    const byHand = [0, 1, 2].map((i) =>
+      at(
+        { positionXPermille: 150 * i },
+        { keyframes: grow.map((k) => ({ ...k, frame: k.frame + 5 * i })) },
+      ),
+    );
+    const row = repeated({ count: 3, step: [150, 0], delayFrames: 5 }, { keyframes: grow });
+    const frames = Array.from({ length: 40 }, (_, i) => 10 + i);
+    expect(same(row, byHand, frames)).toBe(23);
+  });
+
+  test("a delayed copy's Lottie waits on its first frame", () => {
+    const layer = {
+      kind: "lottie" as const,
+      assetId: "a",
+      box: { xPermille: 0, yPermille: 0, widthPermille: 1, heightPermille: 1 },
+    };
+    expect(lottieFrame({ ...layer, startFrame: 7 }, -12, 30, 30, 60)).toBe(7);
+    expect(lottieFrame({ ...layer, startFrame: 7, loop: true }, -12, 30, 30, 60)).toBe(7);
+  });
+});

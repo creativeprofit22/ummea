@@ -17,6 +17,7 @@ import { particlesAt, type Particle, type ParticlesLayer } from "./particles";
 import { placements, type Leader, type Placement } from "./follow";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { rotation3d, type View } from "./project-3d";
+import { copiesOf, type Copy } from "./repeat";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
 import { hasDepth, MORPH_FORMS_MAX, type FillTexture } from "./timeline-items";
@@ -89,8 +90,8 @@ export interface Canvas2D {
   ): { addColorStop(offset: number, colour: string): void };
 }
 
-// leader is attached when a render collects its items; it is never saved.
-export type OverlayItem = (GraphicsItem & { leader?: Leader }) | CaptionItem;
+// leader is attached when a render collects its items, copy when a repeat is drawn; neither is saved.
+export type OverlayItem = (GraphicsItem & { leader?: Leader; copy?: Copy }) | CaptionItem;
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 type TypeStyle = ReadonlyStylePreset["type"];
@@ -145,7 +146,9 @@ export function lottieFrame(
   lottieFrames: number,
 ): number {
   const speed = (layer.speedPermille ?? 1000) / 1000;
-  const raw = (layer.startFrame ?? 0) + (relFrames / sequenceFps) * lottieFps * speed;
+  // Before its start (a delayed copy) it waits on its first frame.
+  const played = Math.max(0, relFrames) / sequenceFps;
+  const raw = (layer.startFrame ?? 0) + played * lottieFps * speed;
   const total = Math.max(1, lottieFrames);
   const f = layer.loop ? raw % total : Math.min(raw, total - 1);
   return Math.round(Math.max(0, f) * 1000) / 1000;
@@ -614,7 +617,7 @@ export function drawGraphicsItems(
   texture?: TexturePaint,
   group?: ShadowGroup,
 ): void {
-  for (const item of items) {
+  for (const item of items.flatMap(copiesOf)) {
     ctx.save();
     const base = item.kind === "caption" ? IDENTITY_TRANSFORM : item.transform;
     const t = frame === undefined ? base : transformAt(item, frame);

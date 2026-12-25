@@ -749,4 +749,14 @@ describe("wipes", () => {
       motionPresetCommands(p.sequences[0]!, id(40), { entrance: "chevronWipe" }, style),
     ).toThrow("Shrink or move the item's layers into the frame");
   });
+
+  test("the later piece of a split repeat takes no new move, as it would play before the cut", () => {
+    const repeat = { count: 3, step: [50, 0], delayFrames: 4 };
+    const sequence = (extra: object) =>
+      project([{ ...graphic(60), repeat: { ...repeat, ...extra } } as TimelineItem]).sequences[0]!;
+    expect(motionPresetCommands(sequence({}), id(40), {}, style)).toHaveLength(1);
+    expect(() => motionPresetCommands(sequence({ startFrame: 9 }), id(40), {}, style)).toThrow(
+      `Item ${id(40)} is the later piece of a split repeat`,
+    );
+  });
 });

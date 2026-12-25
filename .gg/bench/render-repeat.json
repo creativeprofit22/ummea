@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "separate", "command": "bash", "args": ["-c", "cd .gg/tmp/gfx18-before && bun scripts/render-graphics-bench.ts --shapes separate --shots 1"] },
+    { "name": "repeat", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --shapes repeat --shots 1"] }
+  ],
+  "items": ["124-shapes-3s-1920x1080"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

@@ -996,4 +996,90 @@ describe("followers", () => {
       }
     }
   });
+
+  const fade: Graphics["keyframes"] = [
+    { property: "opacityPermille", frame: 0, value: 0, easing: "linear" },
+    { property: "opacityPermille", frame: 4, value: 1_000 },
+  ];
+  const dots = card(
+    2,
+    behind({
+      keyframes: fade,
+      repeat: { count: 3, step: [150, 0], delayFrames: 3, colors: ["#ff5a36", "#36c5ff"] },
+    }),
+    { color: "each" },
+  );
+
+  test("a staggered repeat following a moving leader equals separate followers", async () => {
+    const separate = [0, 1, 2].map((i) =>
+      card(
+        2 + i,
+        behind({
+          transform: { ...still, positionXPermille: 150 * i },
+          keyframes: fade.map((k) => ({ ...k, frame: k.frame + 3 * i })),
+        }),
+        { color: ["#ff5a36", "#36c5ff"][i % 2] },
+      ),
+    );
+    for (const [, blur] of BLURS) {
+      const byHand = await framesOf(separate, 12, 64, 36, blur, false);
+      const repeated = await framesOf([dots], 12, 64, 36, blur, false);
+      repeated.frames.forEach((f, n) => expect(Buffer.compare(f, byHand.frames[n]!)).toBe(0));
+      expect(
+        new Set(repeated.frames.map((f) => Buffer.from(f).toString("base64"))).size,
+      ).toBeGreaterThan(10);
+    }
+  });
+
+  test("repeats, one played on by a split: fast frames equal reference frames", async () => {
+    const items = [
+      card(4, { repeat: { count: 4, step: [120, 90] } }, { color: "#3ddc84" }),
+      dots,
+      card(
+        5,
+        {
+          path: { along: { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 }, face: true },
+          keyframes: [
+            { property: "pathPermille", frame: 0, value: 0, easing: "linear" },
+            { property: "pathPermille", frame: 9, value: 400 },
+          ],
+          repeat: { count: 5, delayFrames: 2, startFrame: 4, sizes: [[1_000, 500]] },
+        },
+        {
+          shadow: { color: "#000000aa", blurPermille: 20, offsetXPermille: 0, offsetYPermille: 20 },
+        },
+      ),
+    ];
+    for (const [, blur] of BLURS) {
+      const reference = await framesOf(items, 12, 64, 36, blur, true);
+      for (const always of [true, false]) {
+        const fast = await framesOf(items, 12, 64, 36, blur, false, always);
+        fast.frames.forEach((f, n) => expect(Buffer.compare(f, reference.frames[n]!)).toBe(0));
+      }
+    }
+  });
+
+  test("copies counting in turn never show two numbers mixed by blur", async () => {
+    const counting = card(6, {
+      layers: [
+        {
+          kind: "text",
+          box: { xPermille: 50, yPermille: 200, widthPermille: 300, heightPermille: 600 },
+          text: "{count}",
+          color: "#ffffff",
+          fontSizePermille: 500,
+          count: { from: 0, to: 5 },
+        },
+      ],
+      keyframes: [
+        { property: "countPermille", frame: 0, value: 0, easing: "linear" },
+        { property: "countPermille", frame: 5, value: 1_000 },
+      ],
+      repeat: { count: 3, step: [300, 0], delayFrames: 2 },
+    });
+    const plain = await framesOf([counting], 12, 64, 36, NO_MOTION_BLUR, false);
+    const blurred = await framesOf([counting], 12, 64, 36, BLURS[1]![1], false);
+    plain.frames.forEach((f, n) => expect(Buffer.compare(blurred.frames[n]!, f)).toBe(0));
+    expect(new Set(plain.frames.map((f) => Buffer.from(f).toString("base64"))).size).toBe(10);
+  });
 });

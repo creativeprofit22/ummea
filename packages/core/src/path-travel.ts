@@ -52,11 +52,13 @@ function pointAngles(angles: readonly number[], closed: boolean): number[] {
   return turns;
 }
 
+export const isClosedPath = (along: PathTravel["along"]): boolean =>
+  along.type !== "line" && along.type !== "arc";
+
 function buildTrack({ along, smooth }: PathTravel, width: number, height: number): Track {
   const arc = along.type === "arc";
-  const { points: drawn, closed } = arc
-    ? { points: arcPoints(along, width, height), closed: false }
-    : outline(along, width, height);
+  const closed = isClosedPath(along);
+  const drawn = arc ? arcPoints(along, width, height) : outline(along, width, height).points;
   const round = arc || along.type === "ellipse";
   let points = withoutRepeats(closed ? [...drawn, drawn[0]!] : drawn);
   if (smooth && !round)

@@ -26,6 +26,16 @@ Defaults, not rules. The user's choice wins.
 - `smooth: true` curves through the points. `face: true` turns the item to its heading; draw it pointing right. Leave it off for labels and heads.
 - **Override when** the item only slides straight: two position keys are simpler.
 
+## One shape, many copies
+
+- For a row, grid or ring of the same shape, draw it once and set the graphics item's `repeat: { count }` (2–500), instead of one item per copy. `step: [x, y]` makes a row, `columns` wraps it into a grid; with `path`, copies spread along it (a ring is an ellipse path). The first copy sits where the item is drawn.
+- `sizes`, `colors` and `texts` give each copy its value and cycle when short. Mark where they go with colour `"each"` and `{each}` in text. Changing a list is one edit.
+- `delayFrames` starts each copy's keys later, exits too: leave (`count` − 1) × `delayFrames` spare frames after the last key.
+- **A bar chart:** one rect standing on the frame's middle line (sizes scale about the frame centre), `color: "each"`, `scaleYPermille` keyed 1 to 1000, `repeat: { count: 4, step: [60, 0], delayFrames: 3, sizes: [[1000, 700], [1000, 550], [1000, 1000], [1000, 620]], colors: ["ink", "ink", "accent", "ink"] }`. Sizes would squash labels, so put them in a second item with the same `count`, `step` and `delayFrames`, and `texts`.
+- **A ring of marks:** one small rect centred on 500, 500, an ellipse `path` with `face: true`, `repeat: { count: 16 }`; key `pathPermille` to turn the ring.
+- Own keys move each copy. To move the whole set, `follow` a graphics item with no `layers`.
+- **Override when** the copies need different shapes or their own timing: write separate items.
+
 ## Easing and frame rate
 
 - **Default** smooth, deliberate easing (`easeInOut`), with motion blur on fast moves and layers moving at different depths.

@@ -134,6 +134,11 @@ export function findPictureItem(sequence: Sequence, itemId: string): PictureItem
   if (!PICTURE_KINDS.has(item.kind)) {
     throw new CommandError("invalid_command", `A ${item.kind} item has no picture to animate`);
   }
+  if (item.kind === "graphics" && item.repeat?.startFrame)
+    throw new CommandError(
+      "invalid_command",
+      `Item ${itemId} is the later piece of a split repeat, so a new move would play before the cut, out of sight. Undo the split and add the move first, or set its repeat without startFrame to start the copies again here.`,
+    );
   return item as PictureItem;
 }
 

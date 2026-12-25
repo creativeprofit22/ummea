@@ -111,6 +111,7 @@ export {
 export type { GrainPlate } from "./grain";
 export { grainPlate, grainPlateSize } from "./grain";
 export { leaderKey, leaderMoves } from "./follow";
+export { copiesOf } from "./repeat";
 export { sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP, easingSpec } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";

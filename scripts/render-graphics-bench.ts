@@ -20,6 +20,8 @@ import {
 } from "../packages/core/src/index";
 import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import { render } from "../apps/desktop/src/bun/render";
+import { registerFonts } from "../apps/desktop/src/bun/render-fonts";
+import { graphicsFrames } from "../apps/desktop/src/bun/render-graphics";
 
 const reference = process.argv.includes("--reference");
 const ROOT = resolve(import.meta.dir, "..");
@@ -615,15 +617,187 @@ const textureProject: Project = {
 };
 const textures = process.argv.includes("--textures");
 
+// --shapes separate (GFX-18): a graphics-only 1920x1080 project of --shots n three-second shots, each
+// 12 bars growing in turn with 12 labels, a 10x8 grid of dots fading in and a ring of 20 marks going
+// round, every copy written out as its own item. .gg/bench/render-repeat.json runs it on a copy of the
+// code before the change, against --shapes repeat on this one.
+const shapes = arg("--shapes");
+const BARS = [700, 550, 1_000, 620, 480, 830, 910, 400, 760, 590, 680, 870];
+const barColour = (i: number) => (i === 2 ? "#ff5a36" : "#36c5ff");
+const DOTS = ["#ffd400", "#9d7bff", "#3ddc84"];
+const fadeIn = (from: number): NonNullable<GraphicsItem["keyframes"]> => [
+  { property: "opacityPermille", frame: from, value: 0, easing: "easeOut" },
+  { property: "opacityPermille", frame: from + 10, value: 1_000 },
+];
+const bar = (color: string): GraphicsItem["layers"] => [
+  { kind: "rect", box: box(80, 200, 24, 300), color },
+];
+const label = (text: string): GraphicsItem["layers"] => [
+  { kind: "text", box: box(67, 520, 50, 40), text, color: "#ffffff", fontSizePermille: 26 },
+];
+const dot = (fill: string): GraphicsItem["layers"] => [
+  {
+    kind: "shape",
+    geometry: { type: "ellipse", centre: [560, 150], rx: 10, ry: 10 },
+    stroke: fill,
+    strokeWidthPermille: 1,
+    fill,
+  },
+];
+const mark = (color: string): GraphicsItem["layers"] => [
+  { kind: "rect", box: box(495, 485, 10, 30), color, radiusPermille: 5 },
+];
+const ring: NonNullable<GraphicsItem["path"]> = {
+  along: { type: "ellipse", centre: [760, 760], rx: 170, ry: 170 },
+};
+const lap: NonNullable<GraphicsItem["keyframes"]> = [
+  { property: "pathPermille", frame: 0, value: 0, easing: "linear" },
+  { property: "pathPermille", frame: 89, value: 500 },
+];
+
+function separateShot(s: number): GraphicsItem[] {
+  let n = 9000 + s * 200;
+  const item = (rest: Omit<GraphicsItem, "id" | "kind" | "range">): GraphicsItem => ({
+    id: id(n++),
+    kind: "graphics",
+    range: range(s * 90, s * 90 + 90),
+    ...rest,
+  });
+  return [
+    ...BARS.map((size, i) =>
+      item({
+        transform: { ...transform, positionXPermille: i * 32, scaleYPermille: size },
+        layers: bar(barColour(i)),
+        keyframes: [
+          { property: "scaleYPermille", frame: i * 3, value: size / 10, easing: "easeOut" },
+          { property: "scaleYPermille", frame: i * 3 + 15, value: size },
+        ],
+      }),
+    ),
+    ...BARS.map((size, i) =>
+      item({
+        transform: { ...transform, positionXPermille: i * 32 },
+        layers: label(String(size)),
+        keyframes: fadeIn(i * 3),
+      }),
+    ),
+    ...Array.from({ length: 80 }, (_, i) =>
+      item({
+        transform: {
+          ...transform,
+          positionXPermille: (i % 10) * 40,
+          positionYPermille: Math.floor(i / 10) * 50,
+        },
+        layers: dot(DOTS[i % 3]!),
+        keyframes: fadeIn(i),
+      }),
+    ),
+    ...Array.from({ length: 20 }, (_, i) =>
+      item({
+        transform,
+        layers: mark(DOTS[i % 3]!),
+        path: { ...ring, face: true },
+        keyframes: lap.map((k) => ({ ...k, value: k.value + i * 50 })),
+      }),
+    ),
+  ];
+}
+
+// The same shot as four repeated items.
+function repeatShot(s: number): GraphicsItem[] {
+  let n = 9000 + s * 200;
+  const item = (rest: Partial<GraphicsItem> & Pick<GraphicsItem, "layers">): GraphicsItem => ({
+    id: id(n++),
+    kind: "graphics",
+    range: range(s * 90, s * 90 + 90),
+    transform,
+    ...rest,
+  });
+  const row = { count: BARS.length, step: [32, 0] as [number, number], delayFrames: 3 };
+  return [
+    item({
+      layers: bar("each"),
+      keyframes: [
+        { property: "scaleYPermille", frame: 0, value: 100, easing: "easeOut" },
+        { property: "scaleYPermille", frame: 15, value: 1_000 },
+      ],
+      repeat: {
+        ...row,
+        colors: BARS.map((_, i) => barColour(i)),
+        sizes: BARS.map((v) => [1_000, v]),
+      },
+    }),
+    item({
+      layers: label("{each}"),
+      keyframes: fadeIn(0),
+      repeat: { ...row, texts: BARS.map(String) },
+    }),
+    item({
+      layers: dot("each"),
+      keyframes: fadeIn(0),
+      repeat: { count: 80, step: [40, 50], columns: 10, delayFrames: 1, colors: DOTS },
+    }),
+    item({
+      layers: mark("each"),
+      path: { ...ring, face: true },
+      keyframes: lap,
+      repeat: { count: 20, colors: DOTS },
+    }),
+  ];
+}
+
+const shapesProject: Project = {
+  id: id(97),
+  name: "Render repeated shapes bench",
+  assets: [],
+  sequences: [
+    {
+      id: id(12),
+      name: "Shapes",
+      rate: { numerator: 30, denominator: 1 },
+      width: 1920,
+      height: 1080,
+      audioSampleRate: 48_000,
+      tracks: [
+        {
+          id: id(24),
+          kind: "graphics",
+          items: Array.from({ length: Number(arg("--shots") ?? 2) }, (_, s) =>
+            shapes === "repeat" ? repeatShot(s) : separateShot(s),
+          ).flat(),
+        },
+      ],
+    },
+  ],
+  activeSequenceId: id(12),
+};
+
+// --hash prints a hash of every drawn frame instead of rendering, to check both scenes draw the same.
+if (process.argv.includes("--hash")) {
+  registerFonts(log);
+  const [sequence] = shapesProject.sequences;
+  const { frames } = graphicsFrames({
+    items: sequence!.tracks[0]!.items as GraphicsItem[],
+    endFrame: 90 * Number(arg("--shots") ?? 2),
+    width: 1920,
+    height: 1080,
+    blur: motionBlurFrom(DEFAULT_STYLE_PRESET.motion),
+    style: DEFAULT_STYLE_PRESET,
+  });
+  for await (const px of frames) console.log(Bun.hash(px).toString(16));
+  process.exit(0);
+}
+
 const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
 await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
-const result = await render(textures ? textureProject : project, id(textures ? 11 : 10), {
+const scenes = shapes ? shapesProject : textures ? textureProject : project;
+const result = await render(scenes, scenes.activeSequenceId!, {
   quality: "export",
   outPath: join(
     dir,
-    `out${textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
+    `out${shapes ? `-shapes-${shapes}` : textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
   ),
   toolsDir,
   log,

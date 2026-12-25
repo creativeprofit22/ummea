@@ -13,12 +13,21 @@ export const ITEM_GAIN_DB_MIN = -96;
 export const ITEM_GAIN_DB_MAX = 24;
 export const name = z.string().trim().min(1).max(200);
 // A regex, not a refine, so the palette names stay visible to the agent in the tool schema.
-export const colorSchema = z
-  .string()
-  .regex(
-    new RegExp(`^(?:#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|${PALETTE_COLOURS.join("|")})$`),
-    `Colour must be #rrggbb, #rrggbbaa or a palette name (${PALETTE_COLOURS.join(", ")})`,
-  );
+const colourSchema = (names: readonly string[], also = "") =>
+  z
+    .string()
+    .regex(
+      new RegExp(`^(?:#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|${names.join("|")})$`),
+      `Colour must be #rrggbb, #rrggbbaa or a palette name (${PALETTE_COLOURS.join(", ")})${also}`,
+    );
+export const colorSchema = colourSchema(PALETTE_COLOURS);
+// Marks where a repeated item's layers take each copy's own colour and text.
+export const EACH_COLOUR = "each";
+export const EACH_PLACEHOLDER = "{each}";
+const layerColorSchema = colourSchema(
+  [...PALETTE_COLOURS, EACH_COLOUR],
+  `, or ${EACH_COLOUR} for repeat.colors`,
+);
 
 const assetSourceSchema = z.discriminatedUnion("provider", [
   z
@@ -267,14 +276,17 @@ const boxSchema = z
   .strict();
 
 // Blur and offsets are permille of frame height, so draft and full renders match.
-export const layerShadowSchema = z
-  .object({
-    color: colorSchema,
-    blurPermille: z.number().min(0).max(200),
-    offsetXPermille: z.number().min(-500).max(500),
-    offsetYPermille: z.number().min(-500).max(500),
-  })
-  .strict();
+const shadowSchema = (color: typeof colorSchema) =>
+  z
+    .object({
+      color,
+      blurPermille: z.number().min(0).max(200),
+      offsetXPermille: z.number().min(-500).max(500),
+      offsetYPermille: z.number().min(-500).max(500),
+    })
+    .strict();
+export const layerShadowSchema = shadowSchema(colorSchema);
+const itemShadowSchema = shadowSchema(layerColorSchema);
 // Replaces a layer's flat fill. Scales are permille of frame height; colours ramp low to high.
 const textureScale = z.number().min(1).max(1_000);
 const textureAngle = z.number().min(-360).max(360).optional();
@@ -284,7 +296,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
       kind: z.literal("noise"),
       seed: int.min(0).max(2_147_483_647),
       scalePermille: textureScale.describe("grain cell"),
-      colors: z.array(colorSchema).min(2).max(4),
+      colors: z.array(layerColorSchema).min(2).max(4),
       angleDeg: textureAngle,
     })
     .strict(),
@@ -294,7 +306,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
       scalePermille: textureScale.describe("dot spacing"),
       dotPermille: int.min(50).max(1_000).describe("dot diameter share of spacing").optional(),
       angleDeg: textureAngle,
-      colors: z.array(colorSchema).min(1).max(2).describe("[dots, paper]"),
+      colors: z.array(layerColorSchema).min(1).max(2).describe("[dots, paper]"),
     })
     .strict(),
   z
@@ -302,7 +314,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
       kind: z.literal("stripes"),
       scalePermille: textureScale.describe("one period"),
       angleDeg: textureAngle,
-      colors: z.array(colorSchema).min(2).max(4),
+      colors: z.array(layerColorSchema).min(2).max(4),
     })
     .strict(),
   z
@@ -320,7 +332,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("linearGradient"),
-      colors: z.array(colorSchema).min(2).max(4),
+      colors: z.array(layerColorSchema).min(2).max(4),
       angleDeg: textureAngle.describe(
         "0 = left to right, 90 = top to bottom; spans the layer once",
       ),
@@ -489,7 +501,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       kind: z.literal("text"),
       box: boxSchema,
       text: z.string().min(1).max(10_000),
-      color: colorSchema,
+      color: layerColorSchema,
       fontSizePermille: int.positive().max(1_000).optional(),
       // Size from the style's type scale (type-scale.ts) and font from the role, instead of permille.
       role: z.enum(TYPE_ROLES).optional(),
@@ -501,7 +513,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       width: z.enum(FONT_WIDTHS).optional(),
       // widthPermille: of the fitted font size, so it scales as the text shrinks to fit.
       outline: z
-        .object({ color: colorSchema, widthPermille: z.number().positive().max(200) })
+        .object({ color: layerColorSchema, widthPermille: z.number().positive().max(200) })
         .strict()
         .optional(),
       // A smaller unit right after the last line, on its baseline; sizePermille: of the fitted size.
@@ -520,7 +532,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .describe("{count} in text; key countPermille")
         .optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
-      shadow: layerShadowSchema.optional(),
+      shadow: itemShadowSchema.optional(),
       texture: fillTextureSchema.optional(),
     })
     .strict()
@@ -534,11 +546,11 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("rect"),
       box: boxSchema,
-      color: colorSchema,
+      color: layerColorSchema,
       // Corner radius, permille of frame height.
       radiusPermille: z.number().min(0).max(2_000).optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
-      shadow: layerShadowSchema.optional(),
+      shadow: itemShadowSchema.optional(),
       texture: fillTextureSchema.optional(),
     })
     .strict(),
@@ -546,14 +558,14 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("shape"),
       geometry: shapeGeometrySchema,
-      stroke: colorSchema,
+      stroke: layerColorSchema,
       strokeWidthPermille: z.number().positive().max(200),
       dashPermille: z
         .tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)])
         .optional(),
       cap: z.enum(["butt", "round", "square"]).optional(),
       join: z.enum(["miter", "round", "bevel"]).optional(),
-      fill: colorSchema.optional(),
+      fill: layerColorSchema.optional(),
       // Fills the shape even without fill; the stroke stays solid.
       texture: fillTextureSchema.optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
@@ -562,7 +574,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
       morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
       // One shadow for fill and stroke together; none if the item turns in 3D or any of its shapes
       // has z points.
-      shadow: layerShadowSchema
+      shadow: itemShadowSchema
         .describe("none if the item turns in 3D or any of its shapes has z points")
         .optional(),
     })
@@ -612,7 +624,7 @@ const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .tuple([z.number().min(0).max(200), z.number().min(0).max(200)])
         .describe("[at birth, at death]"),
       opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
-      colors: z.array(colorSchema).min(1).max(8),
+      colors: z.array(layerColorSchema).min(1).max(8),
       shape: z
         .enum(["dot", "streak", "shard", "lightning", "glass", "smoke"])
         .describe("lightning: bolt per particle; glass: area shatters into ~rate shards at start"),
@@ -663,6 +675,29 @@ const pathSchema = z
   .describe("key pathPermille: 0 start, 1000 end or one lap");
 export type PathTravel = z.infer<typeof pathSchema>;
 
+const REPEAT_MAX = 500;
+const copyCount = ({ input }: { input?: unknown }) =>
+  `repeat takes 2 to ${REPEAT_MAX} copies, got ${String(input)}`;
+const perCopy = <T extends z.ZodType>(value: T) => z.array(value).min(1).max(REPEAT_MAX);
+// Draws the item's layers many times over (repeat.ts).
+const repeatSchema = z
+  .object({
+    count: int.min(2, { error: copyCount }).max(REPEAT_MAX, { error: copyCount }),
+    step: z.tuple([int, int]).describe("x, y between copies").optional(),
+    columns: int.positive().optional(),
+    gapPermille: int.describe("along path; absent = even").optional(),
+    delayFrames: nonNegativeInt.describe("each copy's keys start later").optional(),
+    // Written by a split: frames already played before the cut.
+    startFrame: nonNegativeInt.optional(),
+    colors: perCopy(colorSchema).describe("layer color each").optional(),
+    texts: perCopy(z.string().max(200)).describe("{each} in text").optional(),
+    sizes: perCopy(z.tuple([int.positive(), int.positive()]))
+      .describe("scale x, y permille")
+      .optional(),
+  })
+  .strict()
+  .describe("lists cycle");
+
 const graphicsItemSchema = z
   .object({
     ...itemBase,
@@ -684,6 +719,7 @@ const graphicsItemSchema = z
     perspectivePermille: int.min(200).max(100_000).optional(),
     follow: followSchema.optional(),
     path: pathSchema.optional(),
+    repeat: repeatSchema.optional(),
   })
   .strict();
 

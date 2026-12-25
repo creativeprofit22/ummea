@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_STYLE_PRESET, type Command, type Project } from "@ummea/core";
+import {
+  copiesOf,
+  DEFAULT_STYLE_PRESET,
+  type Command,
+  type OverlayItem,
+  type Project,
+} from "@ummea/core";
 import { createEditTools } from "./edit-tools";
 import { openJournal } from "./journal";
 
@@ -140,6 +146,68 @@ describe("edit tools", () => {
     expect(item(id(30)).drawStaggerPermille).toBe(250);
     expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
     expect(item(id(30)).drawStaggerPermille).toBeUndefined();
+    journal.close();
+  });
+
+  test("one edit of a repeat's lists updates every copy, and one undo restores them", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const set = (key: string, value: unknown) => ({
+      type: "setProperty",
+      target: "item",
+      id: id(31),
+      key,
+      value,
+    });
+    const bars = (sizes: [number, number][], colors: string[]) => ({
+      count: 3,
+      step: [100, 0],
+      sizes,
+      colors,
+    });
+    const copies = () =>
+      copiesOf(item(id(31)) as unknown as Extract<OverlayItem, { kind: "graphics" }>).map(
+        ({ copy, layers }) => [
+          copy?.sizePermille[1],
+          "color" in layers[0]! ? layers[0].color : undefined,
+        ],
+      );
+    const layers = [{ kind: "rect", box, color: "each" }];
+    const before = bars(
+      [
+        [1_000, 700],
+        [1_000, 300],
+      ],
+      ["ink"],
+    );
+    await call("editTimeline", { commands: [set("layers", layers), set("repeat", before)] });
+    const drawn = [
+      [700, "ink"],
+      [300, "ink"],
+      [700, "ink"],
+    ];
+    expect(copies()).toEqual(drawn);
+    const after = bars(
+      [
+        [1_000, 400],
+        [1_000, 900],
+        [1_000, 100],
+      ],
+      ["accent", "ink"],
+    );
+    const r = await call("editTimeline", { commands: [set("repeat", after)] });
+    expect(r.content).toStartWith("Done.");
+    expect(copies()).toEqual([
+      [400, "accent"],
+      [900, "ink"],
+      [100, "accent"],
+    ]);
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    expect(copies()).toEqual(drawn);
+    const tooMany = await call("editTimeline", {
+      commands: [set("repeat", { ...before, count: 501 })],
+    });
+    expect(tooMany.content).toContain("repeat takes 2 to 500 copies, got 501");
     journal.close();
   });
 

@@ -2,6 +2,7 @@
 // follows another item.
 import { IDENTITY_TRANSFORM, transformAt, type Keyed } from "./keyframes";
 import { pathPose } from "./path-travel";
+import { firstCopy, withCopy, type Copy } from "./repeat";
 import type { TimelineItem, Transform } from "./timeline";
 import type { Follow, PathTravel } from "./timeline-items";
 
@@ -11,12 +12,16 @@ export type Leader = Keyed & {
   follow?: Follow | undefined;
   leader?: Leader | undefined;
   path?: PathTravel | undefined;
+  // On a repeated item's copies, and on a leader standing for its first copy, with that copy's time.
+  copy?: Copy | undefined;
+  startFrame?: number | undefined;
 };
 
 // One step of the canvas transform: centre (pixels), then rotation, then scale.
 export type Placement = { x: number; y: number; radians: number; scaleX: number; scaleY: number };
 
-function placementOf(item: Leader, t: Transform, width: number, height: number): Placement {
+function placementOf(item: Leader, pose: Transform, width: number, height: number): Placement {
+  const t = item.copy ? withCopy(pose, item.copy) : pose;
   const own = {
     x: width / 2 + (width * t.positionXPermille) / 1000,
     y: height / 2 + (height * t.positionYPermille) / 1000,
@@ -46,7 +51,11 @@ function leaderOf(item: Leader): Leader | undefined {
 
 // Keys hold past a leader's range by themselves, but a drift would run on.
 const heldPose = (leader: Leader, frame: number): Transform =>
-  transformAt(leader, Math.min(leader.range.out.value, Math.max(leader.range.in.value, frame)));
+  transformAt(
+    leader,
+    Math.min(leader.range.out.value, Math.max(leader.range.in.value, frame)) +
+      (leader.startFrame ?? 0),
+  );
 
 // Steps from the top leader down to the item, whose own transform is t. Leaders are sampled at the
 // item's frame; outside its own range each holds its first or last pose.
@@ -105,6 +114,7 @@ export function leaderAttacher(items: readonly TimelineItem[]) {
       keyframes,
       drift,
       path,
+      ...(found.kind === "graphics" && firstCopy(found)),
       ...(up && { follow: up, leader: leaderFor(up, new Set([...seen, found.id])) }),
     };
   };

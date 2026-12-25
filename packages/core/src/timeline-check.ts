@@ -1,5 +1,6 @@
 import { IDENTITY_TRANSFORM } from "./keyframes";
 import { EASING_HELP, easingSpec } from "./motion";
+import { marksColour, marksText } from "./repeat";
 import type { Sequence, Track } from "./timeline";
 import {
   type Asset,
@@ -134,7 +135,9 @@ function checkVisualKeyframes(
       }
     });
   }
-  checkKeyframes(item.keyframes, itemLength(item), [...itemPath, "keyframes"], ctx.issue);
+  // A split repeat's later piece keeps the keys from before the cut.
+  const played = item.kind === "graphics" ? (item.repeat?.startFrame ?? 0) : 0;
+  checkKeyframes(item.keyframes, itemLength(item) + played, [...itemPath, "keyframes"], ctx.issue);
 }
 
 // Without a path the value would do nothing, silently.
@@ -144,6 +147,29 @@ function checkPath(item: GraphicsItem, itemPath: Path, issue: Report): void {
   if (key >= 0) issue("pathPermille needs path", [...itemPath, "keyframes", key, "property"]);
   if (item.transform.pathPermille)
     issue("pathPermille needs path", [...itemPath, "transform", "pathPermille"]);
+}
+
+// Spacing that contradicts itself, and marks or lists that would do nothing, silently.
+function checkRepeat(item: GraphicsItem, itemPath: Path, issue: Report): void {
+  const { repeat } = item;
+  const at = [...itemPath, "repeat"];
+  if (repeat) {
+    if (item.path && (repeat.step || repeat.columns !== undefined))
+      issue("Use step or path for spacing, not both", [...at, repeat.step ? "step" : "columns"]);
+    else if (!item.path && !repeat.step) issue("repeat needs step, or a path to spread along", at);
+    if (!item.path && repeat.gapPermille !== undefined)
+      issue("gapPermille needs path", [...at, "gapPermille"]);
+  }
+  const coloured = item.layers.findIndex(marksColour);
+  const lettered = item.layers.findIndex(marksText);
+  if (coloured >= 0 && !repeat?.colors)
+    issue('Colour "each" needs repeat.colors', [...itemPath, "layers", coloured]);
+  if (lettered >= 0 && !repeat?.texts)
+    issue("{each} in text needs repeat.texts", [...itemPath, "layers", lettered, "text"]);
+  if (repeat?.colors && coloured < 0)
+    issue('repeat.colors needs a layer with colour "each"', [...at, "colors"]);
+  if (repeat?.texts && lettered < 0)
+    issue("repeat.texts needs {each} in a layer's text", [...at, "texts"]);
 }
 
 function checkMidi(item: MidiItem, itemPath: Path, issue: ItemContext["issue"]): void {
@@ -193,6 +219,7 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
     case "graphics":
       checkVisualKeyframes(item, itemPath, ctx);
       checkPath(item, itemPath, ctx.issue);
+      checkRepeat(item, itemPath, ctx.issue);
       item.layers.forEach((layer, l) => {
         if (layer.kind === "lottie")
           checkAsset("lottie", layer.assetId, [...itemPath, "layers", l, "assetId"], ctx);
