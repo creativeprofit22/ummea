@@ -13,7 +13,7 @@ export type FakeTurn =
       readonly text?: string;
       // The name as Claude Code sees it: `mcp__ummea__app_info`, or a built-in like `Bash`.
       readonly tool?: { readonly name: string; readonly input?: Record<string, unknown> };
-      // A raw Anthropic usage block.
+      // A raw Anthropic usage block with the turn's final counts.
       readonly usage?: Record<string, unknown>;
     }
   | { readonly fail: string }
@@ -67,6 +67,9 @@ function rpcClient() {
   return { transport, request, notify };
 }
 
+// Real assistant messages carry only a start-of-message output count; `message_delta` has the final one.
+const PLACEHOLDER_OUTPUT_TOKENS = 1;
+
 const aborted = () => new Error("Claude Code process aborted by user");
 
 export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCode {
@@ -117,6 +120,21 @@ export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCod
         return;
       }
       const id = step.id ?? `msg_${turns}`;
+      const finalOutput = step.usage?.output_tokens;
+      const usage =
+        finalOutput === undefined
+          ? (step.usage ?? {})
+          : { ...step.usage, output_tokens: PLACEHOLDER_OUTPUT_TOKENS };
+      const messageEnd =
+        finalOutput === undefined
+          ? []
+          : [
+              {
+                type: "stream_event",
+                parent_tool_use_id: null,
+                event: { type: "message_delta", usage: { output_tokens: finalOutput } },
+              },
+            ];
       const message = (content: unknown) => ({
         type: "assistant",
         parent_tool_use_id: null,
@@ -124,7 +142,7 @@ export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCod
           id,
           model: step.model ?? options.model,
           content: [content],
-          usage: step.usage ?? {},
+          usage,
         },
       });
       if (step.text !== undefined) {
@@ -142,11 +160,13 @@ export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCod
         }
         yield message({ type: "text", text: step.text });
         lastText = step.text;
+        if (!step.tool) yield* messageEnd;
       }
       if (step.tool) {
         const input = step.tool.input ?? {};
         const toolUseId = `toolu_${turns}`;
         yield message({ type: "tool_use", id: toolUseId, name: step.tool.name, input });
+        yield* messageEnd;
         const result = await callTool(run, servers, options, step.tool.name, input, signal);
         run.toolResults.push(result);
         yield {

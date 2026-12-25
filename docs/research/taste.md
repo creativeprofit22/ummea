@@ -227,7 +227,7 @@ Grow, Opus (B):
 **Gaps for new phases (not built here):**
 
 1. `view_frames` shows agents shifted colours on HD video, so they copy the wrong ones.
-2. ummea's cost estimate misses most output tokens: 78 counted against 21,220 real on one run, $0.15 shown against $0.36.
+2. ummea's cost estimate misses most output tokens: 78 counted against 21,220 real on one run, $0.15 shown against $0.36. Fixed 2026-12-25; the numbers here are as recorded before the fix.
 3. `compare_reference` can say "no differences" while its own `elements` check finds many; it also skips faint shapes and calls changed corners "missing".
 4. The timeline tool never says that ellipse sizes are both measured against frame height. All three runs that used ellipses drew ovals first.
 5. The default model finishes without comparing against the reference, even when the brief is to match one. Test a prompt change, or a stronger model for reference work.

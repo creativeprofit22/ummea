@@ -93,14 +93,19 @@ const VERSION = "0.0.0";
 export interface TurnTracker {
   // Feeds one assistant message body; `fallbackModel` is used when it names none.
   see(body: Record<string, unknown>, fallbackModel: string): void;
+  // Sets the open turn's output count from a `message_delta`, which is cumulative for its message.
+  seeOutput(outputTokens: unknown): void;
   close(): void;
   readonly reports: readonly TurnReport[];
 }
 
 // One Claude message id is one turn; its blocks arrive as separate messages, latest usage wins.
+// Their output count is only a placeholder, so one from `seeOutput` beats it.
 export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTracker {
   const reports: TurnReport[] = [];
-  let open: { id: string | undefined; model: string; usage: TokenUsage } | undefined;
+  let open:
+    | { id: string | undefined; model: string; usage: TokenUsage; finalOutput?: number }
+    | undefined;
   const close = () => {
     if (!open) return;
     const report: TurnReport = {
@@ -124,8 +129,15 @@ export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTrac
         close();
         open = { id, model, usage: usageFromApi(body.usage) };
       } else {
-        open.usage = usageFromApi(body.usage);
+        const usage = usageFromApi(body.usage);
+        open.usage = { ...usage, output: open.finalOutput ?? usage.output };
       }
+    },
+    seeOutput(outputTokens) {
+      if (!open || typeof outputTokens !== "number") return;
+      if (!Number.isSafeInteger(outputTokens) || outputTokens < 0) return;
+      open.finalOutput = outputTokens;
+      open.usage = { ...open.usage, output: outputTokens };
     },
   };
 }
@@ -229,6 +241,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
         const delta = asRecord(event.delta);
         if (event.type === "content_block_delta" && delta.type === "text_delta") {
           if (typeof delta.text === "string") notify("onText", options.onText, delta.text);
+        } else if (event.type === "message_start") {
+          // A message with no blocks sends no assistant message; its delta must not hit the last turn.
+          turns.close();
+        } else if (event.type === "message_delta") {
+          turns.seeOutput(asRecord(event.usage).output_tokens);
         }
       } else if (message.type === "assistant") {
         turns.see(asRecord(message.message), options.model);

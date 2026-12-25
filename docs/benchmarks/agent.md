@@ -6,6 +6,10 @@ Code receives them). These are sizes, not timings, so they don't go through `/be
 `apps/desktop/src/bun/video-tools.test.ts` holds the ceilings (it now expects 17 tools): schemas at
 most 28,500 characters, prompt at most 6,000.
 
+**Older token costs are too low.** Until 2026-12-25 ummea counted only a placeholder for each turn's
+output tokens, so every `outputTokens` and `costMicroUsd` figure below from before then is
+undercounted and not comparable with later runs.
+
 ## Per request
 
 | Part                                 | Characters |

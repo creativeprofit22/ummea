@@ -259,6 +259,84 @@ describe("runAgent with a fake Claude Code", () => {
     expect(done.usage).toMatchObject({ input: 3640, output: 136, cacheRead: 1200 });
   });
 
+  const model = "claude-sonnet-4-5";
+  const assistant = (id: string, input: number) => ({
+    type: "assistant",
+    message: { id, model, usage: { input_tokens: input, output_tokens: 3 } },
+  });
+  const messageDelta = (output: unknown, parent: string | null = null) => ({
+    type: "stream_event",
+    parent_tool_use_id: parent,
+    event: { type: "message_delta", usage: { output_tokens: output } },
+  });
+
+  it("takes each turn's final output count from message_delta", async () => {
+    const turns: TurnReport[] = [];
+    const done = await runAgent({
+      ...baseOptions(),
+      onTurn: (turn) => turns.push(turn),
+      query: async function* () {
+        yield messageDelta(999);
+        yield assistant("msg_1", 1000);
+        yield assistant("msg_1", 1000);
+        yield messageDelta(200);
+        yield messageDelta(500);
+        yield messageDelta(9000, "toolu_sub");
+        yield messageDelta("9000");
+        yield assistant("msg_1", 1000);
+        yield assistant("msg_2", 2000);
+        yield messageDelta(700);
+        yield { type: "result", subtype: "success", result: "ok" };
+      },
+    });
+    const usages = [
+      usageFromApi({ input_tokens: 1000, output_tokens: 500 }),
+      usageFromApi({ input_tokens: 2000, output_tokens: 700 }),
+    ];
+    expect(turns.map((turn) => turn.usage)).toEqual(usages);
+    expect(turns.map((turn) => turn.costMicroUsd)).toEqual([
+      1000 * 3 + 500 * 15,
+      2000 * 3 + 700 * 15,
+    ]);
+    expect(done).toMatchObject({ ok: true, turns: 2, costMicroUsd: 3000 * 3 + 1200 * 15 });
+    expect(done.usage).toMatchObject({ input: 3000, output: 1200 });
+  });
+
+  it("does not put an empty message's output count on the turn before it", async () => {
+    const done = await runAgent({
+      ...baseOptions(),
+      query: async function* () {
+        yield assistant("msg_1", 1000);
+        yield messageDelta(500);
+        yield { type: "stream_event", event: { type: "message_start", message: { id: "msg_2" } } };
+        yield messageDelta(2);
+        yield { type: "result", subtype: "success", result: "ok" };
+      },
+    });
+    expect(done).toMatchObject({ turns: 1, usage: { input: 1000, output: 500 } });
+  });
+
+  it("keeps the counts seen so far when a run is aborted", async () => {
+    const controller = new AbortController();
+    const done = await runAgent({
+      ...baseOptions(),
+      signal: controller.signal,
+      query: async function* () {
+        yield assistant("msg_1", 1000);
+        yield messageDelta(500);
+        yield assistant("msg_2", 2000);
+        controller.abort();
+        throw new Error("Claude Code process aborted by user");
+      },
+    });
+    expect(done).toMatchObject({
+      stop: "aborted",
+      turns: 2,
+      usage: { input: 3000, output: 503 },
+      costMicroUsd: 3000 * 3 + 503 * 15,
+    });
+  });
+
   it("names an unknown result instead of reporting undefined", async () => {
     const done = await runAgent({
       ...baseOptions(),
