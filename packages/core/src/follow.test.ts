@@ -157,6 +157,69 @@ describe("placements", () => {
   });
 });
 
+describe("paths", () => {
+  // From the centre, 200 px right, then 200 px down.
+  const bend = {
+    type: "line" as const,
+    points: [
+      [500, 500],
+      [700, 500],
+      [700, 900],
+    ] as [number, number][],
+  };
+  const trip: Keyframe[] = [
+    { property: "pathPermille", frame: 0, value: 0, easing: "linear" },
+    { property: "pathPermille", frame: 10, value: 1_000 },
+  ];
+  const travel = { path: { along: bend }, keyframes: trip };
+  const facing = { path: { along: bend, face: true }, keyframes: trip };
+
+  test("own position, turn and scale apply on top; facing turns the offset too", () => {
+    const own = { positionYPermille: 100, scaleXPermille: 2_000 };
+    const [flat, faced] = [item(1, own, travel), item(1, own, facing)];
+    expect([0, 5, 10].map((f) => lands(flat, f))).toEqual([
+      [0, 50],
+      [200, 50],
+      [200, 250],
+    ]);
+    expect(lands(flat, 10, 10, 0)).toEqual([220, 250]);
+    expect(lands(faced, 0)).toEqual([0, 50]);
+    expect(lands(faced, 10)).toEqual([150, 200]);
+    expect(lands(faced, 10, 10, 0)).toEqual([150, 220]);
+    const turned = item(1, { rotationMilliDegrees: 90_000 }, facing);
+    expect(lands(turned, 10, 10, 0)).toEqual([190, 200]);
+  });
+
+  test("a follower rides a facing leader; upright takes its point only", () => {
+    const items = [
+      item(1, {}, facing),
+      item(2, { positionXPermille: 50 }, follow(1)),
+      item(3, { positionXPermille: 50 }, follow(1, true)),
+    ];
+    const [rider, upright] = [attach(items, 2), attach(items, 3)];
+    expect([0, 10].map((f) => lands(rider, f))).toEqual([
+      [50, 0],
+      [200, 250],
+    ]);
+    expect(lands(rider, 10, 10, 0)).toEqual([200, 260]);
+    expect(lands(upright, 10)).toEqual([200, 250]);
+    expect(lands(upright, 10, 10, 0)).toEqual([210, 250]);
+    expect(leaderMoves(rider)).toBe(true);
+    expect(leaderKey(rider, 4)).not.toBe(leaderKey(rider, 5));
+    expect(leaderKey(rider, 10)).toBe(leaderKey(rider, 20));
+  });
+
+  test("an item can travel inside the leader it follows", () => {
+    const leader = item(1, { rotationMilliDegrees: 90_000, positionXPermille: 100 });
+    const f = attach([leader, item(2, {}, { ...travel, ...follow(1) })], 2);
+    expect([0, 5, 10].map((frame) => lands(f, frame))).toEqual([
+      [100, 0],
+      [100, 200],
+      [-100, 200],
+    ]);
+  });
+});
+
 describe("attaching leaders", () => {
   test("the key follows the whole chain's pose, and only position, scale and angle", () => {
     const fade: Keyframe[] = [

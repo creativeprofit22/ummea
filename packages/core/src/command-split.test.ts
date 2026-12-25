@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sliceItem } from "./command-split";
+import { placements } from "./follow";
 import { applyCommands, projectSchema } from "./index";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import type { Keyframe, TimelineItem } from "./timeline";
@@ -64,6 +65,31 @@ describe("sliceItem", () => {
       expect(Math.abs(at(frame < 130 ? left : right, frame) - at(item, frame))).toBeLessThanOrEqual(
         0.5,
       );
+  });
+
+  test("a cut mid-trip keeps the path and the place on both sides", () => {
+    const path = { along: { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 }, face: true };
+    const item = make({
+      kind: "graphics",
+      layers: [],
+      transform: IDENTITY_TRANSFORM,
+      path,
+      keyframes: [
+        { property: "pathPermille", frame: 0, value: -500, easing: "easeInOut" },
+        { property: "pathPermille", frame: 50, value: 1_500 },
+      ],
+    });
+    const place = (piece: TimelineItem, frame: number) => {
+      const on = piece as Parameters<typeof placements>[0];
+      return placements(on, transformAt(on, frame), frame, 1_000, 1_000)[0]!;
+    };
+    const [left, right] = [sliceItem(item, 0, 20), sliceItem(item, 20, 60)];
+    expect([left, right]).toMatchObject([{ path }, { path }]);
+    for (let frame = 100; frame < 160; frame++) {
+      const [got, want] = [place(frame < 120 ? left : right, frame), place(item, frame)];
+      // Keys hold whole values: half a permille of the 1,885 px lap at most.
+      expect(Math.hypot(got.x - want.x, got.y - want.y)).toBeLessThan(0.95);
+    }
   });
 
   const keyed = (keyframes: Keyframe[]) =>

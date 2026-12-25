@@ -1,25 +1,42 @@
-// Where a graphics item that follows another item is drawn: as one more layer inside its leader.
+// Where an item is drawn: on its path if it has one, and as one more layer inside its leader if it
+// follows another item.
 import { IDENTITY_TRANSFORM, transformAt, type Keyed } from "./keyframes";
+import { pathPose } from "./path-travel";
 import type { TimelineItem, Transform } from "./timeline";
-import type { Follow } from "./timeline-items";
+import type { Follow, PathTravel } from "./timeline-items";
 
 // What a pose needs of an item. Its leader, with its own leader and so on, is attached for drawing.
 export type Leader = Keyed & {
   range: { out: { value: number } };
   follow?: Follow | undefined;
   leader?: Leader | undefined;
+  path?: PathTravel | undefined;
 };
 
 // One step of the canvas transform: centre (pixels), then rotation, then scale.
 export type Placement = { x: number; y: number; radians: number; scaleX: number; scaleY: number };
 
-const placementOf = (t: Transform, width: number, height: number): Placement => ({
-  x: width / 2 + (width * t.positionXPermille) / 1000,
-  y: height / 2 + (height * t.positionYPermille) / 1000,
-  radians: (t.rotationMilliDegrees / 1000 / 180) * Math.PI,
-  scaleX: t.scaleXPermille / 1000,
-  scaleY: t.scaleYPermille / 1000,
-});
+function placementOf(item: Leader, t: Transform, width: number, height: number): Placement {
+  const own = {
+    x: width / 2 + (width * t.positionXPermille) / 1000,
+    y: height / 2 + (height * t.positionYPermille) / 1000,
+    radians: (t.rotationMilliDegrees / 1000 / 180) * Math.PI,
+    scaleX: t.scaleXPermille / 1000,
+    scaleY: t.scaleYPermille / 1000,
+  };
+  if (!item.path) return own;
+  // The path point stands in for the frame centre; facing turns the item's offset with it.
+  const on = pathPose(item.path, t.pathPermille ?? 0, width, height);
+  const heading = item.path.face ? on.radians : 0;
+  const [dx, dy] = [own.x - width / 2, own.y - height / 2];
+  const [cos, sin] = [Math.cos(heading), Math.sin(heading)];
+  return {
+    ...own,
+    x: on.x + dx * cos - dy * sin,
+    y: on.y + dx * sin + dy * cos,
+    radians: own.radians + heading,
+  };
+}
 
 function leaderOf(item: Leader): Leader | undefined {
   if (item.follow && !item.leader)
@@ -40,7 +57,7 @@ export function placements(
   width: number,
   height: number,
 ): Placement[] {
-  const own = placementOf(t, width, height);
+  const own = placementOf(item, t, width, height);
   const leader = leaderOf(item);
   if (!leader) return [own];
   const pose =
@@ -68,7 +85,7 @@ export function leaderKey(item: Leader, frame: number): string {
   const leader = leaderOf(item);
   if (!leader) return "";
   const t = heldPose(leader, frame);
-  return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}${leaderKey(leader, frame)}`;
+  return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}:${t.pathPermille ?? 0}${leaderKey(leader, frame)}`;
 }
 
 // Attaches each follower's chain of leaders, found among all the sequence's items: hidden leaders
@@ -80,12 +97,14 @@ export function leaderAttacher(items: readonly TimelineItem[]) {
     if (!found || seen.has(found.id) || !("transform" in found))
       throw new Error(`Item ${follow.itemId} can't be followed`);
     const { range, transform, keyframes, drift } = found;
-    const up = found.kind === "graphics" ? found.follow : undefined;
+    const { follow: up, path } =
+      found.kind === "graphics" ? found : { follow: undefined, path: undefined };
     return {
       range,
       transform,
       keyframes,
       drift,
+      path,
       ...(up && { follow: up, leader: leaderFor(up, new Set([...seen, found.id])) }),
     };
   };

@@ -1583,7 +1583,7 @@ describe("video tools", () => {
     // asset source (44,001 measured), to 45,500 for STYLE-1's motion patterns (45,193 measured), to 46,000 for FX-6's item tint (45,615
     // measured), to 46,500 for GFX-10's gradient fills (46,296 measured), to 47,000 for
     // GFX-11's cover-fit image fill (46,534 measured), to 47,500 for GFX-13's counting numbers (47,497 measured), to 48,000
-    // for GFX-14's morphMatch (47,634 measured). GFX-15's follow fits: short names for shared parts save about 3,000. So does GFX-16's list of forms (45,414 measured).
+    // for GFX-14's morphMatch (47,634 measured). GFX-15's follow fits: short names for shared parts save about 3,000. So do GFX-16's list of forms and GFX-17's paths (46,123 measured).
     expect(JSON.stringify(listed).length).toBeLessThanOrEqual(48_000);
     for (const { inputSchema } of listed as unknown as { inputSchema: { $defs?: object } }[])
       for (const [, name] of JSON.stringify(inputSchema).matchAll(/"\$ref":"#\/\$defs\/([^"]+)"/g))

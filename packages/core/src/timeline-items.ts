@@ -81,6 +81,8 @@ export const transformSchema = z
     rotationXMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
     rotationYMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
     rotationZMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
+    // How far along its path a graphics item is: 1000 = the end, or one lap. Absent = 0, the start.
+    pathPermille: int.min(-1_000_000).max(1_000_000).optional(),
   })
   .strict();
 
@@ -98,6 +100,7 @@ export const TRANSFORM_PROPERTIES = [
   "rotationXMilliDegrees",
   "rotationYMilliDegrees",
   "rotationZMilliDegrees",
+  "pathPermille",
 ] as const satisfies readonly (keyof Transform)[];
 
 // Keyed properties only graphics items have (their shape layers), with what each drives.
@@ -109,6 +112,7 @@ export const GRAPHICS_ONLY_PROPERTIES = {
   rotationXMilliDegrees: "3D turn",
   rotationYMilliDegrees: "3D turn",
   rotationZMilliDegrees: "3D turn",
+  pathPermille: "path travel",
 } as const satisfies Partial<Record<(typeof TRANSFORM_PROPERTIES)[number], string>>;
 
 export const isGraphicsOnly = (
@@ -329,11 +333,17 @@ const layerRotationSchema = int.min(-360_000).max(360_000);
 // Points are permille of frame width/height; lengths (radius, rx, ry) are permille of frame height.
 const pointSchema = z.tuple([int.min(-500).max(1_500), int.min(-500).max(1_500)]);
 const lengthSchema = z.number().positive().max(2_000);
+// abort: too few points is the whole problem, so later checks add nothing.
+const LINE_POINTS = { error: "A line needs at least 2 points", abort: true };
+const POLYGON_POINTS = { error: "A polygon needs at least 3 points", abort: true };
 const lineGeometry = z
-  .object({ type: z.literal("line"), points: z.array(pointSchema).min(2).max(1_000) })
+  .object({ type: z.literal("line"), points: z.array(pointSchema).min(2, LINE_POINTS).max(1_000) })
   .strict();
 const polygonGeometry = z
-  .object({ type: z.literal("polygon"), points: z.array(pointSchema).min(3).max(1_000) })
+  .object({
+    type: z.literal("polygon"),
+    points: z.array(pointSchema).min(3, POLYGON_POINTS).max(1_000),
+  })
   .strict();
 // Shape layers may give points a depth z (permille of frame height, + = away) for 3D turns.
 const point3Schema = z.tuple([
@@ -343,10 +353,16 @@ const point3Schema = z.tuple([
 ]);
 const shapePointSchema = z.union([pointSchema, point3Schema]);
 const line3Geometry = z
-  .object({ type: z.literal("line"), points: z.array(shapePointSchema).min(2).max(1_000) })
+  .object({
+    type: z.literal("line"),
+    points: z.array(shapePointSchema).min(2, LINE_POINTS).max(1_000),
+  })
   .strict();
 const polygon3Geometry = z
-  .object({ type: z.literal("polygon"), points: z.array(shapePointSchema).min(3).max(1_000) })
+  .object({
+    type: z.literal("polygon"),
+    points: z.array(shapePointSchema).min(3, POLYGON_POINTS).max(1_000),
+  })
   .strict();
 const regularPolygonGeometry = z
   .object({
@@ -625,6 +641,28 @@ const followSchema = z
   .strict();
 export type Follow = z.infer<typeof followSchema>;
 
+function pathLengthProblem(g: z.infer<typeof shapeGeometrySchema>): string | undefined {
+  if (g.type === "arc" && g.startDeg === g.endDeg)
+    return "The path has no length: startDeg and endDeg must differ";
+  if ("points" in g && g.points.every(([x, y]) => x === g.points[0]![0] && y === g.points[0]![1]))
+    return "The path has no length: give at least two different points";
+  return undefined;
+}
+
+// Carries the item along a shape as pathPermille runs (path-travel.ts).
+const pathSchema = z
+  .object({
+    along: shapeGeometrySchema.superRefine((g, ctx) => {
+      const message = pathLengthProblem(g);
+      if (message) ctx.addIssue({ code: "custom", message });
+    }),
+    smooth: z.boolean().optional().describe("curve through the points"),
+    face: z.boolean().optional().describe("turn to its heading"),
+  })
+  .strict()
+  .describe("key pathPermille: 0 start, 1000 end or one lap");
+export type PathTravel = z.infer<typeof pathSchema>;
+
 const graphicsItemSchema = z
   .object({
     ...itemBase,
@@ -645,6 +683,7 @@ const graphicsItemSchema = z
     // Eye distance for 3D-turned shapes, permille of frame height; absent = 2000.
     perspectivePermille: int.min(200).max(100_000).optional(),
     follow: followSchema.optional(),
+    path: pathSchema.optional(),
   })
   .strict();
 

@@ -415,6 +415,26 @@ describe("motion patterns", () => {
     expect(kept(apply(late, "build", {}, [IDS[0]!]))).toEqual(count);
   });
 
+  test("a reversed path trip survives a delayed entrance and its re-run", () => {
+    const trip = [
+      { property: "pathPermille" as const, frame: 0, value: 1_000, easing: "easeOut" },
+      { property: "pathPermille" as const, frame: 40, value: 0 },
+    ];
+    const start = project();
+    start.sequences[0]!.tracks.forEach((track) => {
+      for (const i of track.items)
+        if (i.id === IDS[0] && i.kind === "graphics") {
+          i.path = { along: square(100) };
+          i.keyframes = trip;
+        }
+    });
+    const kept = (p: Project) =>
+      itemOf(p, IDS[0]!).keyframes!.filter((k) => k.property === "pathPermille");
+    const late = apply(start, "build", { delaySeconds: 1 }, [IDS[0]!]);
+    expect(kept(late)).toEqual(trip);
+    expect(kept(apply(late, "build", {}, [IDS[0]!]))).toEqual(trip);
+  });
+
   test("drift with no delay starts once the entrance has landed", () => {
     const built = apply(project(), "build", {}, [IDS[0]!]);
     const done = apply(built, "drift", {}, [IDS[0]!]);

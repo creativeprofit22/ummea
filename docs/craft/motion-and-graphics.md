@@ -18,6 +18,14 @@ Defaults, not rules. The user's choice wins.
 - Before deleting a leader, clear `follow` on its followers in the same edit (`setProperty` with no value).
 - **Override when** the parts should drift apart or land at different times: key them separately.
 
+## Along a path
+
+- To run a dot round a track or a marker along a route, set the graphics item's `path: { along }` (any shape geometry) and key `pathPermille` 0 to 1000 with one easing, instead of many X and Y keys. Speed is even along the whole length.
+- The middle of the frame rides the path, so draw the artwork centred on 500, 500. Its own position keys add an offset, which turns with it under `face`.
+- Open paths stop at their ends. Closed ones go round again: 3000 is three laps, and negative values run backwards.
+- `smooth: true` curves through the points. `face: true` turns the item to its heading; draw it pointing right. Leave it off for labels and heads.
+- **Override when** the item only slides straight: two position keys are simpler.
+
 ## Easing and frame rate
 
 - **Default** smooth, deliberate easing (`easeInOut`), with motion blur on fast moves and layers moving at different depths.

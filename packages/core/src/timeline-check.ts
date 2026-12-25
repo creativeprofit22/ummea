@@ -137,6 +137,15 @@ function checkVisualKeyframes(
   checkKeyframes(item.keyframes, itemLength(item), [...itemPath, "keyframes"], ctx.issue);
 }
 
+// Without a path the value would do nothing, silently.
+function checkPath(item: GraphicsItem, itemPath: Path, issue: Report): void {
+  if (item.path) return;
+  const key = item.keyframes?.findIndex((k) => k.property === "pathPermille") ?? -1;
+  if (key >= 0) issue("pathPermille needs path", [...itemPath, "keyframes", key, "property"]);
+  if (item.transform.pathPermille)
+    issue("pathPermille needs path", [...itemPath, "transform", "pathPermille"]);
+}
+
 function checkMidi(item: MidiItem, itemPath: Path, issue: ItemContext["issue"]): void {
   if (item.tempoMap[0]?.tick !== 0) {
     issue("Tempo map must start at tick 0", [...itemPath, "tempoMap", 0, "tick"]);
@@ -183,6 +192,7 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
       break;
     case "graphics":
       checkVisualKeyframes(item, itemPath, ctx);
+      checkPath(item, itemPath, ctx.issue);
       item.layers.forEach((layer, l) => {
         if (layer.kind === "lottie")
           checkAsset("lottie", layer.assetId, [...itemPath, "layers", l, "assetId"], ctx);

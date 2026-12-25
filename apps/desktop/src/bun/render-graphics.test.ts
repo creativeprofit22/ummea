@@ -919,6 +919,60 @@ describe("followers", () => {
     frames.forEach((f, n) => expect(Buffer.compare(f, alone.frames[n]!)).toBe(0));
   });
 
+  // Along the bottom of the frame and up its right side by frame 8, facing the way it goes.
+  const traveller = card(7, {
+    path: {
+      along: {
+        type: "line",
+        points: [
+          [200, 700],
+          [700, 700],
+          [700, 200],
+        ],
+      },
+      smooth: true,
+      face: true,
+    },
+    keyframes: [
+      { property: "pathPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "pathPermille", frame: 8, value: 1_000 },
+    ],
+  });
+  const rider = card(8, { follow: { itemId: traveller.id }, leader: traveller });
+
+  test("a travelling item and its keyless follower redraw while moving, then hold", async () => {
+    for (const items of [[traveller], [rider]]) {
+      const source = graphicsFrames({
+        items,
+        endFrame: 12,
+        width: 64,
+        height: 36,
+        blur: NO_MOTION_BLUR,
+        style: DEFAULT_STYLE_PRESET,
+      });
+      const frames = new Set<string>();
+      for await (const px of source.frames) frames.add(Buffer.from(px).toString("base64"));
+      expect(frames.size).toBe(9);
+      expect(source.draws()).toBe(9);
+    }
+  });
+
+  test("a travelling item with followers: fast frames equal reference frames", async () => {
+    const items = [
+      card(4, {}, { color: "#36c5ff" }),
+      traveller,
+      { ...rider, transform: { ...still, positionYPermille: 300 } },
+      card(9, { follow: { itemId: traveller.id, upright: true }, leader: traveller }),
+    ];
+    for (const [, blur] of BLURS) {
+      const reference = await framesOf(items, 12, 64, 36, blur, true);
+      for (const always of [true, false]) {
+        const fast = await framesOf(items, 12, 64, 36, blur, false, always);
+        fast.frames.forEach((f, n) => expect(Buffer.compare(f, reference.frames[n]!)).toBe(0));
+      }
+    }
+  });
+
   test("a chain with blur, a sharp link and a shadow: fast frames equal reference frames", async () => {
     const middle = card(3, behind({ transform: { ...still, positionYPermille: 150 } }));
     const shadow = {

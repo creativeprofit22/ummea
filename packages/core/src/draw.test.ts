@@ -2172,3 +2172,80 @@ test("an item that follows nothing is placed with one set of canvas calls", () =
   expect(placed(0)).toEqual([centre, scale, back]);
   expect(placed(180_000)).toEqual([centre, ["rotate", Math.PI], scale, back]);
 });
+
+describe("travelling along a path", () => {
+  type Path = NonNullable<GraphicsItem["path"]>;
+  // A 20 x 8 px bar at the middle of a 100 x 100 frame.
+  const traveller = (path: Path): GraphicsItem => ({
+    ...item,
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 400, yPermille: 460, widthPermille: 200, heightPermille: 80 },
+        color: "#ff0000",
+      },
+    ],
+    path,
+    keyframes: [
+      { property: "pathPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "pathPermille", frame: 20, value: 1_000 },
+    ],
+  });
+  // The painted pixels' box: x, y, width, height.
+  const painted = (path: Path, frame: number) => {
+    const data = renderAt([traveller(path)], frame, 100, 100);
+    const [xs, ys]: [number[], number[]] = [[], []];
+    for (let n = 0; n < 100 * 100; n++)
+      if (data[n * 4 + 3]! > 127) {
+        xs.push(n % 100);
+        ys.push(Math.floor(n / 100));
+      }
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    return [x, y, Math.max(...xs) - x + 1, Math.max(...ys) - y + 1];
+  };
+  // 20 px across, then 60 px down: the middle of the trip is 20 px below the corner.
+  const open: Path = {
+    along: {
+      type: "line",
+      points: [
+        [300, 200],
+        [500, 200],
+        [500, 800],
+      ],
+    },
+  };
+  const ring: Path = { along: { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 } };
+
+  test("it draws at the start, middle and end of an open path, level by default", () => {
+    expect([0, 10, 20, 25].map((f) => painted(open, f))).toEqual([
+      [20, 16, 20, 8],
+      [40, 36, 20, 8],
+      [40, 76, 20, 8],
+      [40, 76, 20, 8],
+    ]);
+  });
+
+  test("it goes round a closed path and ends where it began", () => {
+    expect([0, 5, 10, 15, 20].map((f) => painted(ring, f))).toEqual([
+      [40, 16, 20, 8],
+      [70, 46, 20, 8],
+      [40, 76, 20, 8],
+      [10, 46, 20, 8],
+      [40, 16, 20, 8],
+    ]);
+  });
+
+  test("face turns it to its direction of travel", () => {
+    expect([0, 10, 20].map((f) => painted({ ...open, face: true }, f))).toEqual([
+      [20, 16, 20, 8],
+      [46, 30, 8, 20],
+      [46, 70, 8, 20],
+    ]);
+    expect([0, 5, 10, 15].map((f) => painted({ ...ring, face: true }, f))).toEqual([
+      [40, 16, 20, 8],
+      [76, 40, 8, 20],
+      [40, 76, 20, 8],
+      [16, 40, 8, 20],
+    ]);
+  });
+});

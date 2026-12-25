@@ -24,6 +24,7 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   rotationXMilliDegrees: 0,
   rotationYMilliDegrees: 0,
   rotationZMilliDegrees: 0,
+  pathPermille: 0,
 };
 
 // Shared by the sampler, keyframeRuns and keyframeExpression so preview and export move the same.

@@ -1284,6 +1284,64 @@ describe("graphics shape layers", () => {
   });
 });
 
+describe("path travel", () => {
+  const on = (path: Loose, value = 500, transform: Loose = {}) =>
+    mutate((p) => {
+      const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+      const item = p.sequences[0].tracks[track].items[0];
+      if (path) item.path = path;
+      if (value) item.keyframes = [{ property: "pathPermille", frame: 0, value }];
+      item.transform = { ...item.transform, ...transform };
+    });
+  const messages = (input: unknown) => issues(input).map((i) => i.message);
+  const points = (type: string, ...list: number[][]) => ({ along: { type, points: list } });
+  const arc = { type: "arc", centre: [500, 500], radius: 100, startDeg: 90 };
+
+  test("any shape can be a path, on graphics items", () => {
+    for (const path of [
+      { ...points("line", [0, 0], [500, 500]), smooth: true, face: true },
+      points("polygon", [0, 0], [500, 500], [0, 500, 100]),
+      { along: { type: "regularPolygon", centre: [500, 500], radius: 200, sides: 6 } },
+      { along: { type: "ellipse", centre: [500, 500], rx: 100, ry: 50 }, face: false },
+      { along: { ...arc, endDeg: -90 } },
+    ])
+      for (const value of [500, -3_000]) {
+        const project = on(path, value);
+        expect(projectSchema.parse(project)).toEqual(project as Loose);
+      }
+    const onVideo = mutate((p) => {
+      p.sequences[0].tracks[0].items[0].keyframes = [
+        { property: "pathPermille", frame: 0, value: 500 },
+      ];
+    });
+    expect(messages(onVideo)).toEqual(["Only graphics items can key pathPermille (path travel)"]);
+  });
+
+  test("too few points or no length is a clear error", () => {
+    expect(messages(on(points("line", [1, 1])))).toEqual(["A line needs at least 2 points"]);
+    expect(messages(on(points("polygon", [1, 1], [2, 2])))).toEqual([
+      "A polygon needs at least 3 points",
+    ]);
+    const flat = ["The path has no length: give at least two different points"];
+    expect(messages(on(points("line", [1, 1], [1, 1, 50])))).toEqual(flat);
+    expect(messages(on(points("polygon", [1, 1], [1, 1], [1, 1])))).toEqual(flat);
+    expect(messages(on({ along: { ...arc, endDeg: 90 } }))).toEqual([
+      "The path has no length: startDeg and endDeg must differ",
+    ]);
+  });
+
+  test("pathPermille without a path is an error, except at rest", () => {
+    expect(issues(on(undefined))).toMatchObject([
+      {
+        message: "pathPermille needs path",
+        path: expect.arrayContaining(["keyframes", 0, "property"]),
+      },
+    ]);
+    expect(messages(on(undefined, 0, { pathPermille: 200 }))).toEqual(["pathPermille needs path"]);
+    expect(projectSchema.safeParse(on(undefined, 0, { pathPermille: 0 })).success).toBe(true);
+  });
+});
+
 describe("lottie layers", () => {
   const FX = id(4);
   const lottieLayer = {
