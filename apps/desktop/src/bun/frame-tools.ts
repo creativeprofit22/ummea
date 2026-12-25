@@ -247,8 +247,10 @@ export function createViewFramesTool(
           refund = 0;
           const dropped = requested(source) > images.length;
           const left = `${budget.left()} images left this run`;
+          const zoom =
+            source.kind === "sheet" ? " (region ignored: use seconds to zoom)" : ", zoomed";
           return {
-            content: `${label}${region ? ", zoomed" : ""}${clamped ? " (region clamped to the frame)" : ""}. ${left}${dropped ? "; the rest were over budget" : ""}.`,
+            content: `${label}${region ? zoom : ""}${clamped ? " (region clamped to the frame)" : ""}. ${left}${dropped ? "; the rest were over budget" : ""}.`,
             images,
           };
         } finally {

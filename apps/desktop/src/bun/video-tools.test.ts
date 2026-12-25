@@ -938,6 +938,17 @@ describe("video tools", () => {
     });
   });
 
+  test("view_frames says a region is ignored on a contact sheet", async () => {
+    const { call } = setup();
+    const sheet = await call("view_frames", {
+      source: { kind: "sheet", assetId: CLIP },
+      region: { x: 40, y: 20, width: 80, height: 45 },
+    });
+    expect(sheet.images).toHaveLength(1);
+    expect(sheet.content).not.toContain(", zoomed");
+    expect(sheet.content).toContain("region ignored: use seconds to zoom");
+  }, 30_000);
+
   test("view_frames budget holds across concurrent calls", async () => {
     const run: Runner = async (_exe, args) => {
       await Bun.sleep(5);
