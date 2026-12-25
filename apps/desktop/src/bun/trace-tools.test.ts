@@ -57,6 +57,18 @@ describe("traceShape", () => {
     expect(result.notes[2]).toMatch(/^\d shape\(s\) under 40 px/);
   });
 
+  test("an untagged HD source is read as BT.709; others keep the plain crop", async () => {
+    const filters: string[] = [];
+    const run: Runner = async (exe, args, options) => {
+      filters.push(args[args.indexOf("-vf") + 1]!);
+      await fakeRun(frame())(exe, args, options);
+    };
+    await traceShape({ ...base, run });
+    await traceShape({ ...base, run, assumeBt709: true });
+    const plain = "crop=100:60:0:0,format=rgb24";
+    expect(filters).toEqual([plain, `setparams=colorspace=bt709,${plain}`]);
+  });
+
   test("rejects an unknown colour, a region off the frame, a missing frame and no match", async () => {
     const run = fakeRun(frame());
     await expect(traceShape({ ...base, colour: "nope", run })).rejects.toThrow(

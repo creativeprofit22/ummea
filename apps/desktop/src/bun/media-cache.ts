@@ -1,16 +1,8 @@
 // Per-source analysis cache for the video tools in video-tools.ts: each part runs once per source
 // digest and is stored under <cacheDir>/<digest>/. Parts fail independently; a failed part returns
 // { error } and isn't cached.
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DEFAULT_BUILD,
   ONSET_DETECTOR_VERSION,
@@ -23,12 +15,10 @@ import {
   analyseAudio,
   analyseVideo,
   contactSheet,
-  sceneStills,
   type Loudness,
   type Runner,
   type SceneCut,
   type Silence,
-  type Still,
 } from "./analyse";
 import { analyseMusic, MUSIC_PIPELINE_VERSION, type MusicAnalysis } from "./audio-analysis";
 import { BeatError, detectBeats, type Beats } from "./beats";
@@ -62,7 +52,6 @@ export type Part =
   | "loudness"
   | "sceneCuts"
   | "contactSheet"
-  | "stills"
   | "music"
   | "beats";
 type PartErrorCode =
@@ -76,12 +65,13 @@ export type MediaAnalysis = {
   digest: string;
   durationS: number | null;
   size: { width: number; height: number } | null;
+  // As in MediaInfo.video.assumeBt709.
+  assumeBt709?: true;
   transcript?: Transcript | PartError;
   silences?: Silence[] | PartError;
   loudness?: Loudness | PartError;
   sceneCuts?: SceneCut[] | PartError;
   contactSheet?: { path: string } | PartError;
-  stills?: Still[] | PartError;
   music?: MusicAnalysis | PartError;
   beats?: Beats | PartError;
 };
@@ -232,21 +222,22 @@ export const CACHE_INPUTS = {
 
 export function cacheFiles(v: typeof CACHE_INPUTS) {
   const ff = `ffmpeg-${v.ffmpeg}`;
+  // The probe decides how a source's colours are read, so parts made of its pixels carry its version.
+  const px = `p${v.probe}-${ff}`;
   return {
     probe: `probe-v${v.probe}-${ff}.json`,
     // The FLAC sent is lossless, so the FFmpeg build can't change a transcript; keeping it out avoids a paid re-run.
     transcript: `transcript-v${v.transcript}.json`,
     audio: `audio-${v.analyse}-${ff}.json`,
-    video: `video-${v.analyse}-${v.gradual}-${ff}.json`,
-    contactSheet: `contact-sheet-${v.analyse}-${ff}.jpg`,
-    stills: `stills-${v.analyse}-${ff}.json`,
+    video: `video-${v.analyse}-${v.gradual}-${px}.json`,
+    contactSheet: `contact-sheet-${v.analyse}-${px}.jpg`,
     music: `music-${v.music}-${ff}.json`,
     beats: `beats-${v.beats}-${ff}.json`,
-    reference: `reference-v${v.reference}-${ff}.json`,
+    reference: `reference-v${v.reference}-${px}.json`,
     // GPU-decoded results are kept apart so cpu and cuda measurements are never mixed.
-    referenceCuda: `reference-v${v.reference}-cuda-${v.cudaFrames}-${ff}.json`,
+    referenceCuda: `reference-v${v.reference}-cuda-${v.cudaFrames}-${px}.json`,
     // Elements decode on the CPU on every path, so one file serves both.
-    referenceElements: `reference-elements-v${v.reference}-${ff}.json`,
+    referenceElements: `reference-elements-v${v.reference}-${px}.json`,
   } as const;
 }
 
@@ -265,7 +256,8 @@ function probeSummary(info: MediaInfo) {
   // Timed parts need a known length; guessing one would cache squashed timings for good.
   const timedAudio = hasAudio && durationS !== null;
   const timedVideo = hasVideo && durationS !== null;
-  return { durationS, size, hasAudio, hasVideo, timedAudio, timedVideo };
+  const assumeBt709 = info.video?.assumeBt709;
+  return { durationS, size, assumeBt709, hasAudio, hasVideo, timedAudio, timedVideo };
 }
 
 // Everything a part needs, built once after the probe.
@@ -364,14 +356,21 @@ function audioPart(ctx: PartContext) {
 }
 
 function sceneCutsPart(ctx: PartContext) {
-  const { tools, path, dir, run, durationS } = ctx;
+  const { tools, path, dir, run, durationS, assumeBt709 } = ctx;
   return cachedPart(ctx, {
     name: "sceneCuts",
     file: "video",
     needs: ctx.hasVideo,
     missing: "no_video",
     work: (signal, log) =>
-      analyseVideo(tools.ffmpeg, path, { durationS, tmpDir: dir, run, signal, log }),
+      analyseVideo(tools.ffmpeg, path, {
+        durationS,
+        assumeBt709,
+        tmpDir: dir,
+        run,
+        signal,
+        log,
+      }),
   }).then((v) => void (ctx.result.sceneCuts = "error" in v ? v : v.sceneCuts));
 }
 
@@ -406,7 +405,7 @@ function beatsPart(ctx: PartContext) {
   }).then((v) => void (ctx.result.beats = v));
 }
 
-// The sheet and stills manage files beside their cache entry, so they skip cachedPart.
+// The sheet is an image, not JSON, so it skips cachedPart.
 function contactSheetPart(ctx: PartContext) {
   const { tools, path, dir, digest, run } = ctx;
   return runPart(ctx, "contactSheet", ctx.timedVideo, ctx.noVideo, async () => {
@@ -421,6 +420,7 @@ function contactSheetPart(ctx: PartContext) {
             signal,
             log,
             durationS: knownS(ctx),
+            assumeBt709: ctx.assumeBt709,
           });
           renameSync(part, sheet);
         },
@@ -428,35 +428,6 @@ function contactSheetPart(ctx: PartContext) {
       );
     return { path: sheet };
   }).then((v) => void (ctx.result.contactSheet = v));
-}
-
-function stillsPart(ctx: PartContext) {
-  const { tools, path, dir, digest, run } = ctx;
-  return runPart(ctx, "stills", ctx.timedVideo, ctx.noVideo, async () => {
-    const stillsDir = join(dir, "stills");
-    const saved = await cached(
-      join(dir, CACHE_FILES.stills),
-      `${digest}|stills`,
-      async (signal, log) => {
-        const work = mkdtempSync(join(dir, "stills-part-"));
-        try {
-          const stills = await sceneStills(tools.ffmpeg, path, work, {
-            run,
-            signal,
-            log,
-            durationS: knownS(ctx),
-          });
-          rmSync(stillsDir, { recursive: true, force: true });
-          renameSync(work, stillsDir);
-          return stills.map((s) => ({ file: basename(s.path), t: s.t }));
-        } finally {
-          rmSync(work, { recursive: true, force: true });
-        }
-      },
-      ctx.caller,
-    );
-    return saved.map((s) => ({ path: join(stillsDir, s.file), t: s.t }));
-  }).then((v) => void (ctx.result.stills = v));
 }
 
 // Start order is log order; a builder runs when any of its parts is wanted.
@@ -467,7 +438,6 @@ const PARTS: { parts: Part[]; start: (ctx: PartContext) => Promise<void> }[] = [
   { parts: ["music"], start: musicPart },
   { parts: ["beats"], start: beatsPart },
   { parts: ["contactSheet"], start: contactSheetPart },
-  { parts: ["stills"], start: stillsPart },
 ];
 
 export async function analyseMedia(path: string, options: AnalyseOptions): Promise<MediaAnalysis> {
@@ -499,7 +469,12 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
     want,
     noAudio: summary.hasAudio ? "duration_unknown" : "no_audio",
     noVideo: summary.hasVideo ? "duration_unknown" : "no_video",
-    result: { digest, durationS: summary.durationS, size: summary.size },
+    result: {
+      digest,
+      durationS: summary.durationS,
+      size: summary.size,
+      ...(summary.assumeBt709 && { assumeBt709: summary.assumeBt709 }),
+    },
     outcomes: [],
   };
 
@@ -545,7 +520,7 @@ export async function readReference(
       options.probe ? options.probe(path) : probeMedia(tools.ffprobe, path, { signal, log }),
     caller,
   );
-  const { durationS, hasVideo, size } = probeSummary(info);
+  const { durationS, hasVideo, size, assumeBt709 } = probeSummary(info);
   if (!hasVideo) throw new Error("no_video");
   if (durationS === null) throw new Error("duration_unknown");
   const first = options.decode ?? referenceDecode();
@@ -583,6 +558,7 @@ export async function readReference(
               signal,
               log,
               decode: first,
+              assumeBt709,
               ...(options.elements && size && { elements: size }),
             });
             const { elements, camera, elementBasis, ...main } = result.measure;

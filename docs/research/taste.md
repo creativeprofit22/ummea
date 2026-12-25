@@ -230,7 +230,11 @@ Grow, Opus (B):
    - Orange: source `#fa6000`, was `#ed5905`, now `#fb6001`. Teal: source `#4f7f8d`, was `#54848d`, now `#507f8e`.
    - Cause: JPEGs kept HD's BT.709 colours, but JPEG readers assume BT.601. Frames, contact sheets, stills and comparison strips now convert.
    - Test stripes `#fc6000`, `#4f7f8e`, `#29ab4e`: HD tagged BT.709 was up to 20 levels off per channel, now 3 (FFmpeg 8.1.2 and 7.1).
-   - **Not fixed: HD files with no colour tag.** Unchanged, still about 20 off (`#eb5703`, `#51838b`, `#31bf4f`), because FFmpeg reads them as BT.601. ummea's own export shifts them the same way (`#e95302`), and so do the raw pixel reads in `reference.ts` and `trace-tools.ts` (`#ec5505`). Raw reads of tagged files are right.
+   - **HD files with no colour tag: fixed 2026-12-25.** FFmpeg reads them as BT.601. YUV files with a shorter side of 720 or more and no tag are now read as BT.709 everywhere (`assumeBt709` in `media.ts`), so they give the same values as tagged files on FFmpeg 8.1.2 and 7.1. Test stripes `#fc6000`, `#4f7f8e`, `#29ab4e`, on 8.1.2:
+     - Agent images: were `#eb5703`, `#51838b`, `#31bf4f`; now `#fa5f00`, `#4e7d8c`, `#26a94b`.
+     - Export filters: were `#ea5403`, `#4f808a`, `#30bc4f`; now `#fa5e00`, `#4c7c8b`, `#26a84b`.
+     - Raw pixel reads: were `#ec5505`, `#51818b`, `#31bd4f`; now `#fb5f00`, `#4d7d8c`, `#27a94c`.
+     - Still off: a file whose container says BT.709 but whose video stream says "unspecified". `ffprobe` reports it as tagged, while FFmpeg decodes it as BT.601.
    - Under 720 lines (640x360): BT.601, tagged or not, stays within 4 (strips moved by up to 2 levels from rounding, worst error 3 to 4). Tagged BT.709 went from 20 off to 3.
 2. ummea's cost estimate misses most output tokens: 78 counted against 21,220 real on one run, $0.15 shown against $0.36. Fixed 2026-12-25; the numbers here are as recorded before the fix.
 3. `compare_reference` can say "no differences" while its own `elements` check finds many; it also skips faint shapes and calls changed corners "missing".

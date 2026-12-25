@@ -284,9 +284,11 @@ async function compareElements(
     window: TimeWindow | undefined;
     // view_frames can show the reference: it takes asset ids, not paths.
     viewable: boolean;
+    // The reference's, as in MediaInfo.video.
+    assumeBt709: boolean | undefined;
   },
 ) {
-  const { ffmpeg, path, draft, measure, window, viewable } = input;
+  const { ffmpeg, path, draft, measure, window, viewable, assumeBt709 } = input;
   const started = performance.now();
   const rate = fps(draft.sequence);
   const basis = measure.elementBasis!;
@@ -308,6 +310,7 @@ async function compareElements(
       frame: basis,
       rate: basis.rate,
       limit,
+      assumeBt709,
     }),
   );
   ctx.log(`element diff done in ${Math.round(performance.now() - started)} ms`);
@@ -511,6 +514,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           measure,
           window,
           viewable: isAssetId(reference),
+          assumeBt709: (await analyse(path, [], signal)).assumeBt709,
         });
         return withImages([content, ...diff.lines].join("\n"), diff.images);
       }),

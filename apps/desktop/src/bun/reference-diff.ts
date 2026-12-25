@@ -2,7 +2,7 @@
 // Both sides are tracked with the reference's colours and cuts (measureElements); this file only compares.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { inputPath } from "@ummea/core";
+import { inputPath, sourceFilter } from "@ummea/core";
 import { JPEG_COLOUR, type Runner } from "./analyse";
 import { runFfmpeg, type Log } from "./ffmpeg";
 import {
@@ -449,9 +449,12 @@ export async function diffStrips(
     signal?: AbortSignal;
     log?: Log;
     limit?: number;
+    // The reference's MediaInfo.video.assumeBt709; ummea's own drafts are always tagged.
+    assumeBt709?: boolean;
   },
 ): Promise<Buffer[]> {
   const { window, frame, rate, tmpDir, run = runFfmpeg, signal, log, limit = STRIPS } = options;
+  const { assumeBt709 } = options;
   const shapes = noted.slice(0, Math.min(STRIPS, limit));
   if (!shapes.length) return [];
   const work = mkdtempSync(join(tmpDir, "strips-"));
@@ -471,7 +474,11 @@ export async function diffStrips(
       const part = (v: number) => (v / 1000).toFixed(4);
       const tiles = [0, 1, 2, 3, 4, 5].map(
         (i) =>
-          `[${i}:V:0]crop=w=iw*${part(c.w)}:h=ih*${part(c.h)}:x=iw*${part(c.x)}:y=ih*${part(c.y)},` +
+          `[${i}:V:0]` +
+          sourceFilter(
+            i < 3 && assumeBt709,
+            `crop=w=iw*${part(c.w)}:h=ih*${part(c.h)}:x=iw*${part(c.x)}:y=ih*${part(c.y)},`,
+          ) +
           `scale=${TILE_WIDTH}:${c.tile}:${JPEG_COLOUR},setsar=1,pad=iw+4:ih+4:2:2:gray[v${i}]`,
       );
       const graph = `${tiles.join(";")};[v0][v1][v2]hstack=3[a];[v3][v4][v5]hstack=3[b];[a][b]vstack`;

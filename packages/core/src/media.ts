@@ -32,6 +32,11 @@ const COLOR = [
 export const colorFilter = (pix: string) =>
   `scale=out_color_matrix=bt709:out_range=tv,format=${pix},setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709`;
 
+// Wraps a source video's filters: names BT.709 before the first scale or RGB conversion when
+// MediaInfo.video.assumeBt709 is set. Part of the caches PROBE_VERSION names, so bump it if this changes.
+export const sourceFilter = (assumeBt709: boolean | undefined, filter: string) =>
+  assumeBt709 ? `setparams=colorspace=bt709,${filter}` : filter;
+
 export const encoderPixFmt = (encoder: Encoder) => (encoder === "h264_mf" ? "nv12" : "yuv420p");
 
 // Codec and colour tags without -vf: FFmpeg refuses -vf on a -filter_complex output.
@@ -167,6 +172,8 @@ export type MediaInfo = {
     rotation?: number;
     // FFmpeg's native VP8/VP9 decoders drop the alpha side channel; libvpx keeps it.
     alphaDecoder?: "libvpx" | "libvpx-vp9";
+    // HD YUV with no colour tag: nearly always BT.709, but FFmpeg would read it as BT.601.
+    assumeBt709?: true;
   } | null;
   // index counts audio streams only, as in FFmpeg's `0:a:<index>`.
   audio: { index: number }[];
@@ -180,6 +187,8 @@ const probeSchema = z.object({
       codec_name: z.string().optional(),
       width: z.number().optional(),
       height: z.number().optional(),
+      pix_fmt: z.string().optional(),
+      color_space: z.string().optional(),
       avg_frame_rate: z.string().optional(),
       r_frame_rate: z.string().optional(),
       disposition: z.object({ attached_pic: z.number().optional() }).optional(),
@@ -202,9 +211,16 @@ const rate = (text: string | undefined): FrameRate | null => {
     : null;
 };
 
+const HD_SHORT_SIDE = 720;
+const YUV_FORMAT = /^(yuv|yuyv|uyvy|ayuv|vuy|nv\d|p[024]1|y21|xv|v30)/;
+const untaggedHd = (s: z.infer<typeof probeSchema>["streams"][number]) =>
+  (s.color_space ?? "unknown") === "unknown" &&
+  YUV_FORMAT.test(s.pix_fmt ?? "") &&
+  Math.min(s.width ?? 0, s.height ?? 0) >= HD_SHORT_SIDE;
+
 // ffprobe -print_format json -show_format -show_streams output → what the timeline needs.
 // Part of the probe cache name: bump when MediaInfo or this parser changes.
-export const PROBE_VERSION = 3;
+export const PROBE_VERSION = 4;
 export function parseProbe(json: unknown): MediaInfo {
   const probe = probeSchema.parse(json);
   const seconds = num(probe.format?.duration);
@@ -224,6 +240,7 @@ export function parseProbe(json: unknown): MediaInfo {
     const alpha = (v.tags?.alpha_mode ?? v.tags?.ALPHA_MODE) === "1";
     if (alpha && v.codec_name === "vp9") video.alphaDecoder = "libvpx-vp9";
     else if (alpha && v.codec_name === "vp8") video.alphaDecoder = "libvpx";
+    if (untaggedHd(v)) video.assumeBt709 = true;
   }
   const audio = probe.streams
     .filter((s) => s.codec_type === "audio")

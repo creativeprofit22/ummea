@@ -2,6 +2,7 @@
 import { captionColour } from "./caption-style";
 import { driftMoves, IDENTITY_TRANSFORM, keyframeExpression, keyframeRuns } from "./keyframes";
 import { shiftDrift, type Drift } from "./timeline-items";
+import { sourceFilter } from "./media";
 import { between, filterPath, frameRanges, permille, quote, seconds } from "./render-format";
 import type { RenderQuality } from "./render-plan";
 import type { Palette } from "./style-preset";
@@ -250,6 +251,8 @@ export type VideoContext = {
   quality: RenderQuality;
   us: (frames: number) => number;
   input: string[];
+  // As in MediaInfo.video.assumeBt709, for `input`.
+  assumeBt709?: boolean;
   last: string;
   // Grade LUT file applied to every branch, or null for no grade.
   lut: string | null;
@@ -365,7 +368,7 @@ function branchFilters(
   return [
     "setpts=PTS-STARTPTS",
     ...select,
-    ...fitFilters(W, H, fit, ctx.focus),
+    sourceFilter(ctx.assumeBt709, fitFilters(W, H, fit, ctx.focus).join(",")),
     ...(branch.zoom ? [branch.zoom] : []),
     "format=rgba",
     ...tint,
@@ -552,6 +555,8 @@ export type ChainMember = {
   into: Transition | null;
   // Decoder forced before -i (libvpx for alpha WebM), as in MediaInfo.video.alphaDecoder.
   decoder?: string;
+  // As in MediaInfo.video.assumeBt709.
+  assumeBt709?: boolean;
 };
 
 // Items joined by transitions (from supa 7de30c35 placed-video.ts, mechanics only): each is drawn
@@ -586,7 +591,12 @@ export function transitionChains(
     };
     const input = itemInput(item.kind, m.path, m.sourceInUs, extUs, m.decoder);
     chains.push(blankCanvas(ctx, extUs, `tk${at}`));
-    const built = videoItemChains(stretched, at, { ...ctx, input, last: `tk${at}` });
+    const built = videoItemChains(stretched, at, {
+      ...ctx,
+      input,
+      assumeBt709: m.assumeBt709,
+      last: `tk${at}`,
+    });
     inputs.push(...built.inputs);
     chains.push(...built.chains, `[${built.last}]${conform}[tp${at}]`);
     if (!m.into || !current) {

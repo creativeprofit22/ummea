@@ -160,6 +160,19 @@ describe("parseProbe", () => {
     expect(parseProbe({ streams: [stream] }).video?.rotation).toBeUndefined();
   });
 
+  test("only HD YUV with no colour tag is assumed BT.709", () => {
+    const hd = { ...stream, width: 1920, height: 1080 };
+    const assumed = (s: object) => parseProbe({ streams: [s] }).video?.assumeBt709;
+    expect(assumed(hd)).toBe(true);
+    expect(assumed({ ...hd, color_space: "unknown", pix_fmt: "yuv422p10le" })).toBe(true);
+    expect(assumed({ ...hd, width: 720, height: 1280, pix_fmt: "nv12" })).toBe(true);
+    for (const color_space of ["bt709", "smpte170m", "bt470bg", "bt2020nc"])
+      expect(assumed({ ...hd, color_space })).toBeUndefined();
+    expect(assumed({ ...hd, width: 1278, height: 718 })).toBeUndefined();
+    for (const pix_fmt of ["rgb24", "gbrp", "pal8", "gray", undefined])
+      expect(assumed({ ...hd, pix_fmt })).toBeUndefined();
+  });
+
   test("alpha WebM picks the libvpx decoder; plain VP9 and H.264 don't", () => {
     const vp9 = { ...stream, codec_name: "vp9" };
     const alpha = (s: object) => parseProbe({ streams: [s] }).video?.alphaDecoder;

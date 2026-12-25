@@ -62,6 +62,7 @@ export {
   parseProgress,
   pickEncoder,
   settingsSchema,
+  sourceFilter,
 } from "./media";
 export type { LottieDrawer, LottieLayer, OverlayItem, ShadowGroup, TexturePaint } from "./draw";
 export type { Particle, ParticlesLayer } from "./particles";

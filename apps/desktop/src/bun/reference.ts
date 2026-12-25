@@ -3,7 +3,7 @@
 // The maths lives in reference-colour.ts, reference-motion.ts and reference-look.ts; this file runs FFmpeg.
 import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { filterPath, inputPath } from "@ummea/core";
+import { filterPath, inputPath, sourceFilter } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 import { cameraMoves, fitSimilarity, parseTrf, type ShotCamera } from "./reference-camera";
@@ -68,7 +68,7 @@ export {
 // Part of the reference cache name: bump when the filter, sampling or any maths here or in reference-colour.ts,
 // reference-motion.ts, reference-camera.ts, reference-elements.ts or the files it is built from (such as
 // reference-shading.ts) changes.
-export const REFERENCE_VERSION = 16;
+export const REFERENCE_VERSION = 17;
 const SCENE_THRESHOLD = 0.3;
 const MAX_RATE = 4;
 const MAX_FRAMES = 1200;
@@ -121,8 +121,12 @@ export type CudaFrames = "shrink" | "exact";
 export const CUDA_FRAMES: CudaFrames = "shrink";
 
 // The small-frame branch shared with the measure tool's video pass (analyse.ts), so both find the same boundaries.
-export const framesFilter = (durationS: number, afterFps = "") =>
-  `fps=${sampleRate(durationS).toFixed(6)},${afterFps}scale=${FRAME_SIDE}:${FRAME_SIDE}:flags=area,format=rgb24`;
+export const framesFilter = (
+  durationS: number,
+  { afterFps = "", assumeBt709 }: { afterFps?: string; assumeBt709?: boolean } = {},
+) =>
+  `fps=${sampleRate(durationS).toFixed(6)},${afterFps}` +
+  sourceFilter(assumeBt709, `scale=${FRAME_SIDE}:${FRAME_SIDE}:flags=area,format=rgb24`);
 
 // One decode, two outputs: scene cuts logged on stderr, small RGB frames written to `frames`.
 // cuda decodes with NVDEC; cudaFrames picks where the GPU shrink goes (see CUDA_FRAMES).
@@ -132,6 +136,7 @@ export function referenceArgs(
   frames: string,
   decode: Decode = "cpu",
   cudaFrames: CudaFrames = CUDA_FRAMES,
+  assumeBt709?: boolean,
 ): string[] {
   const gpu = decode === "cuda";
   const exact = gpu && cudaFrames === "exact";
@@ -141,7 +146,7 @@ export function referenceArgs(
     `[0:V:0]${gpu && !exact ? shrink : ""}split=2[a][b];[a]${exact ? shrink : ""}` +
     // Frame 0 always passes so a clip with no cuts still feeds the null output; mergeCuts drops it.
     `scale=160:-2,select='gt(scene\\,${SCENE_THRESHOLD})+eq(n\\,0)',metadata=print[c];` +
-    `[b]${framesFilter(durationS, exact ? download : "")}[d]`;
+    `[b]${framesFilter(durationS, { afterFps: exact ? download : "", assumeBt709 })}[d]`;
   return [
     ...(gpu ? ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] : []),
     "-i",
@@ -187,8 +192,12 @@ function elementsArgs(
   size: { width: number; height: number },
   camera?: CameraPass,
   rate = elementsRate(durationS),
+  assumeBt709?: boolean,
 ): string[] {
-  const filter = `fps=${rate.toFixed(6)},scale=${size.width}:${size.height}:flags=area,format=rgb24`;
+  const filter = sourceFilter(
+    assumeBt709,
+    `fps=${rate.toFixed(6)},scale=${size.width}:${size.height}:flags=area,format=rgb24`,
+  );
   const out = ["-f", "rawvideo", "-y", frames];
   if (!camera) return ["-i", inputPath(source), "-vf", filter, ...out];
   const graph = `[0:V:0]split=2[a][b];[a]${filter}[e];[b]${cameraFilter(durationS, camera)}[c]`;
@@ -254,6 +263,8 @@ type MeasureOptions = {
   log?: Log;
   // The path to try first; cuda falls back to cpu once on failure.
   decode?: Decode;
+  // The source's MediaInfo.video.assumeBt709.
+  assumeBt709?: boolean;
 };
 
 export async function measureReference(
@@ -280,7 +291,7 @@ async function measureOnce(
   options: MeasureOptions,
   decode: Decode,
 ): Promise<ReferenceMeasure> {
-  const { durationS, tmpDir, run = runFfmpeg, signal, log } = options;
+  const { durationS, tmpDir, run = runFfmpeg, signal, log, assumeBt709 } = options;
   const work = mkdtempSync(join(tmpDir, "reference-"));
   try {
     const frames = join(work, "frames.rgb");
@@ -292,7 +303,7 @@ async function measureOnce(
     const gpu = decode === "cuda";
     // Both decodes finish before anything throws, so the work folder is never removed under a running FFmpeg.
     const [main, side] = await Promise.allSettled([
-      run(ffmpeg, referenceArgs(source, durationS, frames, decode), {
+      run(ffmpeg, referenceArgs(source, durationS, frames, decode, CUDA_FRAMES, assumeBt709), {
         label: "reference",
         logLevel: "info",
         onStderr: (text) => (stderr += text),
@@ -303,7 +314,19 @@ async function measureOnce(
       }),
       size &&
         camSize &&
-        runElements(ffmpeg, source, durationS, elementFrames, size, trf, camSize, run, signal, log),
+        runElements(
+          ffmpeg,
+          source,
+          durationS,
+          elementFrames,
+          size,
+          trf,
+          camSize,
+          run,
+          signal,
+          log,
+          assumeBt709,
+        ),
     ]);
     if (main.status === "rejected") throw main.reason;
     if (side.status === "rejected") {
@@ -378,13 +401,14 @@ async function runElements(
   run: Runner,
   signal: AbortSignal | undefined,
   log: Log | undefined,
+  assumeBt709: boolean | undefined,
 ): Promise<string | null> {
   const attempt = (camera?: CameraPass) =>
-    run(ffmpeg, elementsArgs(source, durationS, frames, size, camera), {
-      label: "reference elements",
-      signal,
-      log,
-    });
+    run(
+      ffmpeg,
+      elementsArgs(source, durationS, frames, size, camera, elementsRate(durationS), assumeBt709),
+      { label: "reference elements", signal, log },
+    );
   const skip = (reason: string) => {
     log?.(`reference camera skipped: ${reason}`);
     return null;

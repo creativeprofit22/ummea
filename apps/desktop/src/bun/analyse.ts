@@ -1,14 +1,16 @@
 // FFmpeg media analysis for the video tools in video-tools.ts (docs/research/agent.md "Media understanding"):
 // silences + loudness in one audio pass, scene cuts in one low-size video pass, and frames.
 // Cache names hash this file (media-cache.ts CACHE_INPUTS), so any edit here re-runs analysis.
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { inputPath } from "@ummea/core";
+import { inputPath, sourceFilter } from "@ummea/core";
 import { runFfmpeg, type Log, type RunOptions } from "./ffmpeg";
 import { findGradual, framesFilter, mergeCuts, sampleRate } from "./reference";
 
 export type Runner = (exe: string, args: string[], options: RunOptions) => Promise<void>;
 type PassOptions = { run?: Runner; signal?: AbortSignal; log?: Log };
+// assumeBt709: the source's MediaInfo.video.assumeBt709.
+type VideoPassOptions = PassOptions & { assumeBt709?: boolean };
 
 export type Silence = { startS: number; endS: number };
 export type Loudness = {
@@ -20,7 +22,6 @@ export type Loudness = {
 };
 // gradual: a wipe, slide or dissolve found the way references find them (reference.ts findGradual); score 0.
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" | "gradual" };
-export type Still = { path: string; t: number };
 
 // Scale options: JPEG readers assume BT.601, but HD video would keep BT.709 and its colours shift.
 // Without accurate_rnd, converting while shrinking darkens by up to 7 levels.
@@ -168,9 +169,9 @@ export function shotCuts(cuts: SceneCut[], durationS: number): number[] {
 export async function analyseVideo(
   ffmpeg: string,
   source: string,
-  options: PassOptions & { durationS?: number | null; tmpDir?: string } = {},
+  options: VideoPassOptions & { durationS?: number | null; tmpDir?: string } = {},
 ): Promise<{ sceneCuts: SceneCut[] }> {
-  const { run = runFfmpeg, signal, log, durationS, tmpDir } = options;
+  const { run = runFfmpeg, signal, log, durationS, tmpDir, assumeBt709 } = options;
   const sink = stderrSink();
   const scdet = `scale=320:-2,scdet=threshold=${SOFT_CUT_SCORE}`;
   const pass = (args: string[]) =>
@@ -188,7 +189,7 @@ export async function analyseVideo(
   const work = mkdtempSync(join(tmpDir, "video-"));
   try {
     const frames = join(work, "frames.rgb");
-    const filter = `[0:V:0]split=2[a][b];[a]${scdet}[c];[b]${framesFilter(durationS)}[d]`;
+    const filter = `[0:V:0]split=2[a][b];[a]${scdet}[c];[b]${framesFilter(durationS, { assumeBt709 })}[d]`;
     await pass([
       "-i",
       inputPath(source),
@@ -228,13 +229,16 @@ export async function contactSheet(
   ffmpeg: string,
   source: string,
   out: string,
-  options: PassOptions & { durationS: number },
+  options: VideoPassOptions & { durationS: number },
 ): Promise<void> {
-  const { run = runFfmpeg, signal, log, durationS } = options;
+  const { run = runFfmpeg, signal, log, durationS, assumeBt709 } = options;
   const { cols, rows } = SHEET_GRID;
   const rate = ((cols * rows) / Math.max(durationS, 0.04)).toFixed(6);
   const cell = `${Math.floor(1568 / cols)}:${Math.floor(1568 / rows)}`;
-  const filter = `fps=${rate},scale=${cell}:force_original_aspect_ratio=decrease:${JPEG_COLOUR},tile=${cols}x${rows}`;
+  const filter = sourceFilter(
+    assumeBt709,
+    `fps=${rate},scale=${cell}:force_original_aspect_ratio=decrease:${JPEG_COLOUR},tile=${cols}x${rows}`,
+  );
   await run(ffmpeg, [...videoInput(source, filter), "-frames:v", "1", "-q:v", "4", "-y", out], {
     label: "contact sheet",
     signal,
@@ -251,9 +255,9 @@ export async function grabFrame(
   source: string,
   tS: number,
   out: string,
-  options: PassOptions & { region?: Region; maxEdge: number },
+  options: VideoPassOptions & { region?: Region; maxEdge: number },
 ): Promise<void> {
-  const { run = runFfmpeg, signal, log, region, maxEdge } = options;
+  const { run = runFfmpeg, signal, log, region, maxEdge, assumeBt709 } = options;
   const r = region && {
     x: Math.round(region.x),
     y: Math.round(region.y),
@@ -261,7 +265,10 @@ export async function grabFrame(
     h: Math.max(2, Math.round(region.height)),
   };
   const crop = r ? `crop=${r.w}:${r.h}:${r.x}:${r.y},` : "";
-  const filter = `${crop}scale=${maxEdge}:${maxEdge}:force_original_aspect_ratio=decrease:${JPEG_COLOUR}`;
+  const filter = sourceFilter(
+    assumeBt709,
+    `${crop}scale=${maxEdge}:${maxEdge}:force_original_aspect_ratio=decrease:${JPEG_COLOUR}`,
+  );
   await run(
     ffmpeg,
     [
@@ -277,61 +284,4 @@ export async function grabFrame(
     ],
     { label: "grab frame", signal, log },
   );
-}
-
-export function parseShowinfoTimes(stderr: string): number[] {
-  const out: number[] = [];
-  for (const line of lines(stderr)) {
-    const m = line.match(/\[Parsed_showinfo[^\]]*\] n:\s*\d+ .*?pts_time:\s*(-?[\d.]+)/);
-    if (m) out.push(round3(Number(m[1])));
-  }
-  return out;
-}
-
-// Indexes to keep: drop stills closer than minGapS to the last kept one, then thin evenly to max.
-export function pickStills(times: number[], max: number, minGapS: number): number[] {
-  const spaced: number[] = [];
-  for (let i = 0; i < times.length; i++) {
-    const last = spaced.at(-1);
-    if (last === undefined || times[i]! - times[last]! >= minGapS) spaced.push(i);
-  }
-  if (spaced.length <= max) return spaced;
-  return Array.from({ length: max }, (_, k) => spaced[Math.floor((k * spaced.length) / max)]!);
-}
-
-const SCENE_THRESHOLD = 0.3;
-
-// Scene-aware stills at 768 px: every scene change plus a density floor, near-duplicates dropped.
-export async function sceneStills(
-  ffmpeg: string,
-  source: string,
-  outDir: string,
-  options: PassOptions & { durationS: number; max?: number },
-): Promise<Still[]> {
-  const { run = runFfmpeg, signal, log, durationS, max = 12 } = options;
-  const floor = Math.max(durationS / max, 0.5).toFixed(3);
-  const select = `select='gt(scene\\,${SCENE_THRESHOLD})+isnan(prev_selected_t)+gte(t-prev_selected_t\\,${floor})'`;
-  const filter = `${select},showinfo,scale=768:768:force_original_aspect_ratio=decrease:${JPEG_COLOUR}`;
-  let stderr = "";
-  const pattern = join(outDir, "still-%06d.jpg");
-  await run(
-    ffmpeg,
-    [...videoInput(source, filter), "-fps_mode", "vfr", "-q:v", "4", "-y", pattern],
-    { label: "scene stills", logLevel: "info", onStderr: (t) => (stderr += t), signal, log },
-  );
-  const times = parseShowinfoTimes(stderr);
-  const files = readdirSync(outDir)
-    .filter((f) => /^still-\d+\.jpg$/.test(f))
-    // FFmpeg widens the number past the pattern's width, so sort by value, not name.
-    .sort((a, b) => Number(a.slice(6, -4)) - Number(b.slice(6, -4)));
-  if (files.length !== times.length)
-    throw new Error(`scene stills: ${files.length} files but ${times.length} showinfo times`);
-  const keep = new Set(pickStills(times, max, Math.max(durationS / (max * 4), 0.25)));
-  const stills: Still[] = [];
-  files.forEach((file, i) => {
-    const path = join(outDir, file);
-    if (keep.has(i)) stills.push({ path, t: times[i]! });
-    else rmSync(path, { force: true });
-  });
-  return stills;
 }

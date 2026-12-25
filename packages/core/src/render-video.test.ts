@@ -56,6 +56,29 @@ describe("videoItemChains, unkeyed", () => {
     });
   });
 
+  test("an untagged HD source is named BT.709 before every branch's first scale or crop", () => {
+    const named = { ...ctx, assumeBt709: true };
+    const keyframes = [0, 20].map((frame, i) => ({
+      frame,
+      property: "scaleXPermille" as const,
+      value: 1_000 + i * 200,
+      easing: "linear" as const,
+    }));
+    for (const [item, fit] of [
+      [video(), "pad"],
+      [video(), "crop"],
+      [video({ keyframes }), "pad"],
+    ] as const) {
+      const plain = videoItemChains(item, 1, { ...ctx, fit }).chains;
+      const chains = videoItemChains(item, 1, { ...named, fit }).chains;
+      const first = fit === "crop" ? "crop=" : "scale=1920:1080:";
+      expect(chains).toEqual(
+        plain.map((c) => c.replace(`,${first}`, `,setparams=colorspace=bt709,${first}`)),
+      );
+      expect(chains).not.toEqual(plain);
+    }
+  });
+
   test("an empty keyframe list draws like no keyframes", () => {
     expect(videoItemChains(video({ keyframes: [] }), 1, ctx)).toEqual(
       videoItemChains(video(), 1, ctx),

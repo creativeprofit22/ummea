@@ -91,6 +91,7 @@ export function createViewFramesTool(
     times: readonly number[],
     region: Region | undefined,
     signal: AbortSignal,
+    assumeBt709?: boolean,
   ): Promise<ToolImage[]> {
     const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
     mkdirSync(ctx.cacheDir, { recursive: true });
@@ -101,6 +102,7 @@ export function createViewFramesTool(
         const out = join(dir, `f${n}.jpg`);
         await grabFrame(ffmpeg, source, tS, out, {
           maxEdge: FRAME_EDGE,
+          assumeBt709,
           signal,
           log: ctx.log,
           ...(region ? { region } : {}),
@@ -201,12 +203,10 @@ export function createViewFramesTool(
     const wanted = source.seconds.slice(0, take);
     let fit = region;
     let clamped = false;
-    if (region) {
-      const size = (await analyse(asset.path, [], signal)).size;
-      if (size) ({ fit, clamped } = fitRegion(region, size.width, size.height));
-    }
+    const { size, assumeBt709 } = await analyse(asset.path, [], signal);
+    if (region && size) ({ fit, clamped } = fitRegion(region, size.width, size.height));
     return {
-      images: await grabAll(asset.path, wanted, fit, signal),
+      images: await grabAll(asset.path, wanted, fit, signal, assumeBt709),
       label: `asset ${asset.name} at ${wanted.map((s) => `${s} s`).join(", ")}`,
       clamped,
     };

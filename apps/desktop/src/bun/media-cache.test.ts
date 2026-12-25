@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DEFAULT_BUILD, type MediaInfo } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { MUSIC_PIPELINE_VERSION } from "./audio-analysis";
@@ -24,15 +24,7 @@ import { TranscriptError } from "./transcribe";
 const KEY = "fake-key-77e1c0d2";
 const fixture = (dir: string, name: string) =>
   Bun.file(join(import.meta.dir, "fixtures", dir, name)).text();
-const ALL: Part[] = [
-  "transcript",
-  "silences",
-  "loudness",
-  "sceneCuts",
-  "contactSheet",
-  "stills",
-  "music",
-];
+const ALL: Part[] = ["transcript", "silences", "loudness", "sceneCuts", "contactSheet", "music"];
 const info: MediaInfo = {
   durationUs: 5_000_000,
   video: {
@@ -64,9 +56,6 @@ const run: Runner = async (_exe, args, options) => {
     // Two raw f32 outputs; silence reads as no tone, no onsets and no sections.
     for (const file of args.filter((a) => a.endsWith(".f32")))
       writeFileSync(file, new Uint8Array(new Float32Array(44_100).buffer));
-  } else if (options.label === "scene stills") {
-    for (let i = 1; i <= 6; i++) writeFileSync(join(dirname(out), `still-00${i}.jpg`), "jpg");
-    emit(await fixture("ffmpeg", "stills-pass.txt"));
   }
 };
 
@@ -114,7 +103,6 @@ test("each part runs once per source; the second call reads the cache", async ()
     "analyse video",
     "contact sheet",
     "extract flac",
-    "scene stills",
   ]);
   expect(fetches).toBe(4); // upload, submit, one poll, delete
   expect(first.durationS).toBe(5);
@@ -123,9 +111,6 @@ test("each part runs once per source; the second call reads the cache", async ()
   expect(first.loudness).toMatchObject({ integratedLufs: -21.9 });
   expect(first.sceneCuts).toHaveLength(2);
   expect(existsSync((first.contactSheet as { path: string }).path)).toBe(true);
-  const stills = first.stills as { path: string; t: number }[];
-  expect(stills.length).toBeGreaterThan(0);
-  expect(stills.every((s) => existsSync(s.path))).toBe(true);
   expect(first.music).toEqual({ tone: null, onsetsUs: [], sectionsUs: [] });
   expect(lines.at(-1)).toMatch(/^analyse [0-9a-f]{12} \[transcript,.*\] done in \d+ ms$/);
 
@@ -191,14 +176,12 @@ test("unknown length: timed parts fail without running or caching, untimed parts
   const out = await analyseMedia(source, options({ probe: async () => unknown }));
   expect(out.transcript).toEqual({ error: "duration_unknown" });
   expect(out.contactSheet).toEqual({ error: "duration_unknown" });
-  expect(out.stills).toEqual({ error: "duration_unknown" });
   expect(out.sceneCuts).toHaveLength(2);
   expect(fetches).toBe(0);
   expect(runs).not.toContain("extract flac");
   expect(runs).not.toContain("contact sheet");
-  expect(runs).not.toContain("scene stills");
   const cache = join(dir, "cache", out.digest);
-  for (const file of [CACHE_FILES.transcript, CACHE_FILES.contactSheet, CACHE_FILES.stills])
+  for (const file of [CACHE_FILES.transcript, CACHE_FILES.contactSheet])
     expect(existsSync(join(cache, file))).toBe(false);
 });
 
@@ -283,23 +266,9 @@ test("size is the upright frame, so a quarter-turned clip swaps width and height
 test("each part is cached under its versioned file name", async () => {
   const out = await analyseMedia(source, options());
   const cache = join(dir, "cache", out.digest);
-  for (const part of [
-    "probe",
-    "transcript",
-    "audio",
-    "video",
-    "contactSheet",
-    "stills",
-    "music",
-  ] as const)
+  for (const part of ["probe", "transcript", "audio", "video", "contactSheet", "music"] as const)
     expect(existsSync(join(cache, CACHE_FILES[part]))).toBe(true);
-  for (const file of [
-    "transcript.json",
-    "audio.json",
-    "video.json",
-    "stills.json",
-    "probe-v2.json",
-  ])
+  for (const file of ["transcript.json", "audio.json", "video.json", "probe-v2.json"])
     expect(existsSync(join(cache, file))).toBe(false);
 });
 
@@ -350,9 +319,9 @@ test("changing any analysis input renames exactly the cache files it feeds", () 
   const all = Object.keys(CACHE_FILES);
   const feeds: Record<keyof typeof CACHE_INPUTS, string[]> = {
     ffmpeg: all.filter((part) => part !== "transcript"),
-    probe: ["probe"],
+    probe: ["probe", "video", "contactSheet", "reference", "referenceCuda", "referenceElements"],
     transcript: ["transcript"],
-    analyse: ["audio", "video", "contactSheet", "stills"],
+    analyse: ["audio", "video", "contactSheet"],
     gradual: ["video"],
     music: ["music"],
     beats: ["beats"],
@@ -388,7 +357,7 @@ test("analysis cache names follow the analyse.ts and reference maths source", ()
   expect(CACHE_INPUTS.gradual).toBe(
     hash("reference.ts", "reference-motion.ts", "reference-colour.ts"),
   );
-  for (const part of ["audio", "video", "contactSheet", "stills"] as const)
+  for (const part of ["audio", "video", "contactSheet"] as const)
     expect(CACHE_FILES[part]).toContain(CACHE_INPUTS.analyse);
   expect(CACHE_FILES.video).toContain(CACHE_INPUTS.gradual);
   // A hand-kept version beside the hash would be the old drift again.

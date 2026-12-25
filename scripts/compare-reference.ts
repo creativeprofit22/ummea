@@ -48,6 +48,7 @@ try {
     durationS,
     tmpDir: dir,
     decode: "cpu",
+    assumeBt709: info.video?.assumeBt709,
     log,
   });
   const started = performance.now();

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, encoderArgs } from "@ummea/core";
 import {
   analyseAudio,
@@ -11,14 +11,12 @@ import {
   keepLine,
   parseLoudness,
   parseSceneCuts,
-  parseShowinfoTimes,
   parseSilences,
-  pickStills,
-  sceneStills,
   shotCuts,
   type Runner,
 } from "./analyse";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
+import { framesFilter } from "./reference";
 import { diffStrips } from "./reference-diff";
 import type { Element } from "./reference-elements";
 import { resolveTools, type Tools } from "./toolchain";
@@ -109,13 +107,6 @@ describe("parsers on recorded stderr", () => {
       parseSceneCuts("[Parsed_scdet_1 @ 0] lavfi.scd.score: 7.2, lavfi.scd.time: 4.4"),
     ).toEqual([{ t: 4.4, score: 7.2, kind: "soft" }]);
   });
-
-  test("showinfo times and still picking", async () => {
-    const times = parseShowinfoTimes(await read("stills-pass.txt"));
-    expect(times).toEqual([0, 0.52, 1, 1.52, 2, 2.52]);
-    expect(pickStills(times, 12, 0.75)).toEqual([0, 2, 4]);
-    expect(pickStills(times, 2, 0.25)).toEqual([0, 3]);
-  });
 });
 
 describe("passes with a recorded runner", () => {
@@ -128,52 +119,6 @@ describe("passes with a recorded runner", () => {
     expect(out.silences).toEqual([{ startS: 2, endS: 3 }]);
     expect(out.loudness.integratedLufs).toBe(-21.9);
     expect(out.loudness.shortTerm).toHaveLength(5);
-  });
-
-  test("scene stills throw when showinfo times and files disagree", async () => {
-    const outDir = mkdtempSync(join(tmpdir(), "ummea-stills-"));
-    try {
-      const stderr = await read("stills-pass.txt");
-      const calls: string[][] = [];
-      const run: Runner = async (exe, args, options) => {
-        for (let i = 1; i <= 7; i++) await Bun.write(join(outDir, `still-00${i}.jpg`), "x");
-        await replay(stderr, calls)(exe, args, options);
-      };
-      await expect(
-        sceneStills("ffmpeg", "C:/media/v.mp4", outDir, { run, durationS: 3 }),
-      ).rejects.toThrow("scene stills: 7 files but 6 showinfo times");
-    } finally {
-      rmSync(outDir, { recursive: true, force: true });
-    }
-  });
-
-  test("scene stills whose numbers outgrow the pattern's width stay in frame order", async () => {
-    const outDir = mkdtempSync(join(tmpdir(), "ummea-stills-"));
-    try {
-      // The last two numbers are wider than the pattern, as FFmpeg writes them; by name they'd sort first.
-      const frames = Array.from({ length: 16 }, (_, i) => 999_986 + i);
-      const run: Runner = async (_exe, args, options) => {
-        const pattern = args.at(-1)!;
-        const width = Number(pattern.match(/%0(\d+)d/)![1]);
-        expect(String(frames.at(-1)).length).toBeGreaterThan(width);
-        const lines = frames.map((f, i) => {
-          writeFileSync(pattern.replace(/%0\d+d/, String(f).padStart(width, "0")), "x");
-          return `[Parsed_showinfo_1 @ 0] n:${i} pts:${f} pts_time:${(f - 1) / 2} fmt:yuv420p`;
-        });
-        options.onStderr?.(lines.join("\n") + "\n");
-      };
-      const stills = await sceneStills("ffmpeg", "C:/media/v.mp4", outDir, { run, durationS: 8 });
-      expect(stills).toHaveLength(12);
-      for (const s of stills) {
-        const frame = Number(s.path.match(/still-(\d+)\.jpg$/)![1]);
-        expect(s.t).toBe((frame - 1) / 2);
-      }
-      expect(stills.map((s) => s.t)).toEqual(stills.map((s) => s.t).sort((a, b) => a - b));
-      expect(stills.at(-1)!.path).toEndWith("still-1000000.jpg");
-      expect(readdirSync(outDir).sort()).toEqual(stills.map((s) => basename(s.path)).sort());
-    } finally {
-      rmSync(outDir, { recursive: true, force: true });
-    }
   });
 
   test("video pass scales to 320 px before scdet", async () => {
@@ -283,100 +228,126 @@ describe("frames with the pinned FFmpeg", () => {
     expect(info.video!.height).toBeLessThanOrEqual(1568);
   });
 
-  test("scene stills keep timed JPEGs at most 768 px", async () => {
-    const outDir = join(dir, "stills");
-    mkdirSync(outDir);
-    const stills = await sceneStills(tools.ffmpeg, source, outDir, { durationS: 3, max: 4 });
-    expect(stills.length).toBeGreaterThan(0);
-    expect(stills.length).toBeLessThanOrEqual(4);
-    expect(stills[0]!.t).toBe(0);
-    expect(readdirSync(outDir).length).toBe(stills.length);
-    const info = await probeMedia(tools.ffprobe, stills[0]!.path);
-    expect(Math.max(info.video!.width, info.video!.height)).toBeLessThanOrEqual(768);
-  });
-
-  test("every image shows an HD clip's true colours", async () => {
-    const colours = [0xfc6000, 0x4f7f8e, 0x29ab4e];
-    const clip = join(dir, "stripes.mp4");
-    const stripes = colours.map(
-      (c, i) => `color=c=0x${c.toString(16)}:s=640x1080:r=25:d=0.2,format=rgb24[s${i}]`,
-    );
-    await runFfmpeg(
-      tools.ffmpeg,
-      [
-        "-f",
-        "lavfi",
-        "-i",
-        `${stripes.join(";")};[s0][s1][s2]hstack=3`,
-        // The export's own arguments: converted to BT.709 and tagged.
-        ...encoderArgs("libx264"),
-        clip,
-      ],
-      { label: "fixture" },
-    );
-
-    const grab = join(dir, "stripes-grab.jpg");
-    const sheet = join(dir, "stripes-sheet.jpg");
-    const strip = join(dir, "stripes-strip.jpg");
-    const stillsDir = join(dir, "stripes-stills");
-    mkdirSync(stillsDir);
-    const box: Element["box"] = [0, 0, 999, 999];
-    const whole: Element = {
-      colour: "#000000",
-      box,
-      centroid: [500, 500],
-      area: 1000,
-      atS: 0,
-      fromS: 0,
-      toS: 0.1,
-      keys: [],
-    };
-    const [, , stills, strips] = await Promise.all([
-      grabFrame(tools.ffmpeg, clip, 0, grab, { maxEdge: 768 }),
-      contactSheet(tools.ffmpeg, clip, sheet, { durationS: 0.2 }),
-      sceneStills(tools.ffmpeg, clip, stillsDir, { durationS: 0.2 }),
-      diffStrips(tools.ffmpeg, clip, clip, [{ ref: whole, draft: whole }], {
-        window: { startS: 0, endS: 0.2 },
-        frame: { width: 1920, height: 1080 },
-        rate: 25,
-        tmpDir: dir,
-      }),
-    ]);
-    writeFileSync(strip, strips[0]!);
-
-    // The image's grid of frames; the first and last are read.
-    const images = [
-      { name: "grab", path: grab, cols: 1, rows: 1 },
-      { name: "sheet", path: sheet, cols: 4, rows: 4 },
-      { name: "still", path: stills[0]!.path, cols: 1, rows: 1 },
-      { name: "strip", path: strip, cols: 3, rows: 2 },
-    ];
-    const wrong: string[] = [];
-    for (const { name, path, cols, rows } of images) {
-      const { width, height } = (await probeMedia(tools.ffprobe, path)).video!;
-      const raw = join(dir, "stripes.rgb");
-      // BT.601 full range, stated: what every JPEG reader assumes.
-      const decode = "scale=in_color_matrix=bt601:in_range=pc:out_range=pc,format=rgb24";
-      await runFfmpeg(tools.ffmpeg, ["-i", path, "-vf", decode, "-f", "rawvideo", "-y", raw], {
-        label: "decode",
-      });
-      const rgb = readFileSync(raw);
-      for (const [col, row] of [
-        [0, 0],
-        [cols - 1, rows - 1],
-      ] as const) {
-        colours.forEach((want, i) => {
-          const x = Math.floor(((col + (i + 0.5) / 3) / cols) * width);
-          const y = Math.floor(((row + 0.5) / rows) * height);
-          const got = rgb.readUIntBE((y * width + x) * 3, 3);
-          const off = [16, 8, 0].map((b) => Math.abs(((got >> b) & 255) - ((want >> b) & 255)));
-          if (Math.max(...off) > 4)
-            wrong.push(`${name} ${col},${row}: ${want.toString(16)} read as ${got.toString(16)}`);
-        });
+  test.each(["tagged", "untagged"])(
+    "every image shows an HD clip's true colours: %s",
+    async (kind) => {
+      const colours = [0xfc6000, 0x4f7f8e, 0x29ab4e];
+      const work = join(dir, kind);
+      mkdirSync(work);
+      const tagged = join(work, "tagged.mp4");
+      const clip = join(work, `${kind}.mp4`);
+      const stripes = colours.map(
+        (c, i) => `color=c=0x${c.toString(16)}:s=640x1080:r=25:d=0.2,format=rgb24[s${i}]`,
+      );
+      await runFfmpeg(
+        tools.ffmpeg,
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          `${stripes.join(";")};[s0][s1][s2]hstack=3`,
+          // The export's own arguments: converted to BT.709 and tagged.
+          ...encoderArgs("libx264"),
+          tagged,
+        ],
+        { label: "fixture" },
+      );
+      // The same BT.709 pixels with the tags taken out.
+      if (kind === "untagged") {
+        const none = "setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown";
+        await runFfmpeg(
+          tools.ffmpeg,
+          [
+            "-i",
+            tagged,
+            "-vf",
+            none,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "10",
+            clip,
+          ],
+          { label: "fixture" },
+        );
       }
-    }
-    expect(wrong).toEqual([]);
-  });
+      const { assumeBt709 } = (await probeMedia(tools.ffprobe, clip)).video!;
+      expect(assumeBt709).toBe(kind === "untagged" ? true : undefined);
+
+      const grab = join(work, "grab.jpg");
+      const sheet = join(work, "sheet.jpg");
+      const strip = join(work, "strip.jpg");
+      const box: Element["box"] = [0, 0, 999, 999];
+      const whole: Element = {
+        colour: "#000000",
+        box,
+        centroid: [500, 500],
+        area: 1000,
+        atS: 0,
+        fromS: 0,
+        toS: 0.1,
+        keys: [],
+      };
+      const [, , strips] = await Promise.all([
+        grabFrame(tools.ffmpeg, clip, 0, grab, { maxEdge: 768, assumeBt709 }),
+        contactSheet(tools.ffmpeg, clip, sheet, { durationS: 0.2, assumeBt709 }),
+        diffStrips(tools.ffmpeg, clip, tagged, [{ ref: whole, draft: whole }], {
+          window: { startS: 0, endS: 0.2 },
+          frame: { width: 1920, height: 1080 },
+          rate: 25,
+          tmpDir: work,
+          assumeBt709,
+        }),
+      ]);
+      writeFileSync(strip, strips[0]!);
+
+      // The image's grid of frames; the first and last are read.
+      const images = [
+        { name: "grab", path: grab, cols: 1, rows: 1 },
+        { name: "sheet", path: sheet, cols: 4, rows: 4 },
+        { name: "strip", path: strip, cols: 3, rows: 2 },
+      ];
+      const wrong: string[] = [];
+      for (const { name, path, cols, rows } of images) {
+        const { width, height } = (await probeMedia(tools.ffprobe, path)).video!;
+        const raw = join(work, "image.rgb");
+        // BT.601 full range, stated: what every JPEG reader assumes.
+        const decode = "scale=in_color_matrix=bt601:in_range=pc:out_range=pc,format=rgb24";
+        await runFfmpeg(tools.ffmpeg, ["-i", path, "-vf", decode, "-f", "rawvideo", "-y", raw], {
+          label: "decode",
+        });
+        const rgb = readFileSync(raw);
+        for (const [col, row] of [
+          [0, 0],
+          [cols - 1, rows - 1],
+        ] as const) {
+          colours.forEach((want, i) => {
+            const x = Math.floor(((col + (i + 0.5) / 3) / cols) * width);
+            const y = Math.floor(((row + 0.5) / rows) * height);
+            const got = rgb.readUIntBE((y * width + x) * 3, 3);
+            const off = [16, 8, 0].map((b) => Math.abs(((got >> b) & 255) - ((want >> b) & 255)));
+            if (Math.max(...off) > 4)
+              wrong.push(`${name} ${col},${row}: ${want.toString(16)} read as ${got.toString(16)}`);
+          });
+        }
+      }
+      // The raw frames the reference and scene-cut measurements read.
+      const frames = join(work, "frames.rgb");
+      const filter = framesFilter(0.2, { assumeBt709 });
+      await runFfmpeg(tools.ffmpeg, ["-i", clip, "-vf", filter, "-f", "rawvideo", "-y", frames], {
+        label: "frames",
+      });
+      colours.forEach((want, i) => {
+        const got = readFileSync(frames).readUIntBE((32 * 64 + [10, 32, 53][i]!) * 3, 3);
+        const off = [16, 8, 0].map((b) => Math.abs(((got >> b) & 255) - ((want >> b) & 255)));
+        if (Math.max(...off) > 4)
+          wrong.push(`raw: ${want.toString(16)} read as ${got.toString(16)}`);
+      });
+      expect(wrong).toEqual([]);
+    },
+  );
 });
 
 describe("grabFrame", () => {

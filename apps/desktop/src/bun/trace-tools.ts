@@ -9,6 +9,7 @@ import {
   captionColour,
   drawShape,
   maskScore,
+  sourceFilter,
   toPermillePoints,
   traceField,
   type Point,
@@ -78,6 +79,8 @@ type TraceOptions = {
   colour: string;
   palette: Palette;
   tolerance?: number;
+  // The source's MediaInfo.video.assumeBt709.
+  assumeBt709?: boolean;
   tmpDir: string;
   run?: Runner;
   log?: Log;
@@ -111,7 +114,7 @@ async function readCropPixels(options: TraceOptions, region: Region): Promise<Ui
   let rgb: Uint8Array;
   try {
     const out = join(dir, "frame.rgb");
-    const filter = `crop=${w}:${h}:${x}:${y},format=rgb24`;
+    const filter = sourceFilter(options.assumeBt709, `crop=${w}:${h}:${x}:${y},format=rgb24`);
     await run(
       ffmpeg,
       [
@@ -259,7 +262,7 @@ export function createTraceShapeTool(
       guarded(async () => {
         const { project } = load();
         const asset = pickAsset(project, args.assetId);
-        const size = (await analyse(asset.path, [], signal)).size;
+        const { size, assumeBt709 } = await analyse(asset.path, [], signal);
         if (!size) throw new Error(`Asset ${asset.name} has no picture. Pick an image or video.`);
         const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
         const result = await traceShape({
@@ -271,6 +274,7 @@ export function createTraceShapeTool(
           colour: args.colour,
           palette: styleOf(project).colour.palette,
           ...(args.tolerance !== undefined ? { tolerance: args.tolerance } : {}),
+          assumeBt709,
           tmpDir: ctx.cacheDir,
           ...(ctx.run ? { run: ctx.run } : {}),
           log: ctx.log,

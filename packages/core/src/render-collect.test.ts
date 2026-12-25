@@ -180,6 +180,31 @@ describe("alpha video", () => {
   });
 });
 
+describe("untagged HD video", () => {
+  const LOGO_CLIP = { ...clip(31, 30, 60), source: { kind: "asset", assetId: LOGO } };
+  const untagged = new Map(media).set(CLIP, {
+    ...video,
+    video: { ...video.video!, assumeBt709: true },
+  });
+  const named = (out: ReturnType<typeof collect>) =>
+    out.chains.filter((c) => /^\[\d+:v:0\]/.test(c)).map((c) => c.includes("colorspace=bt709"));
+
+  test("only the untagged clip's chain names BT.709, alone or in a transition", () => {
+    const items = [clip(30, 0, 30), LOGO_CLIP as TimelineItem];
+    const info = untagged.set(LOGO, video);
+    expect(named(collect([videoTrack(20, items)], null, info))).toEqual([true, false]);
+    const joined: Track = {
+      id: id(20),
+      kind: "video",
+      items,
+      transitions: [
+        { id: id(60), fromItemId: id(30), toItemId: id(31), kind: "fade", durationFrames: 10 },
+      ],
+    };
+    expect(named(collect([joined], null, info))).toEqual([true, false]);
+  });
+});
+
 describe("frame range", () => {
   const chain = (): Track => ({
     id: id(20),
