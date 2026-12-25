@@ -36,6 +36,7 @@ import {
 import { cameraMoves, fitSimilarity, parseTrf, type Step } from "./reference-camera";
 import { beatShotTiming, gradualMidpoint, gradualWindow, isBeatStep } from "./reference-motion";
 import {
+  busiestStretch,
   createElementTracker,
   elementsInRange,
   fitEasing,
@@ -1475,6 +1476,37 @@ describe("flat-colour elements", () => {
     expect(chars(shots)).toBeLessThanOrEqual(MAX_LISTED_CHARS);
     expect(chars([busy(listed + 1)])).toBeGreaterThan(MAX_LISTED_CHARS);
     expect([total, leftOut]).toEqual([490, 490 - listed]);
+  });
+
+  describe("busiestStretch", () => {
+    const film = (...groups: [count: number, fromS: number, toS: number][]) =>
+      groups.map(([count, fromS, toS]) => shotOf(0, 0, 10, count, () => [fromS, toS]));
+
+    test("picks a burst over a bigger group that stays", () => {
+      const at = busiestStretch(film([30, 0, 10], [10, 6.1, 6.6]), 0, 10)!;
+      expect(at.startS).toBeLessThanOrEqual(6.1);
+      expect(at.endS).toBeGreaterThanOrEqual(6.6);
+      expect(at.endS - at.startS).toBeCloseTo(1);
+    });
+
+    test("stays inside the span at both ends", () => {
+      expect(busiestStretch(film([5, 0, 0.2]), 0, 10)).toEqual({ startS: 0, endS: 1 });
+      const late = busiestStretch(film([5, 9.9, 10.123]), 0.004, 10.123)!;
+      expect(late.endS).toBeLessThanOrEqual(10.123);
+      expect(late.startS).toBeCloseTo(9.12);
+      expect(busiestStretch(film([5, 0, 0.1]), 0.004, 0.9)!.startS).toBe(0.004);
+    });
+
+    test("takes the earliest of equals and counts a shape seen in one frame", () => {
+      expect(busiestStretch(film([5, 2, 2.5], [5, 7, 7.5]), 0, 10)!.endS).toBeLessThan(4);
+      expect(busiestStretch(film([1, 8, 8]), 0, 10)).toEqual({ startS: 7, endS: 8 });
+    });
+
+    test("names nothing when the span is already short", () => {
+      expect(busiestStretch(film([5, 1, 1.2]), 1, 1.2)).toBeUndefined();
+      expect(busiestStretch(film([5, 0.6, 0.8]), 0.6, 0.8)).toBeUndefined();
+      expect(busiestStretch(film([5, 1, 1.2]), 1, 1.3)).toEqual({ startS: 1, endS: 1.2 });
+    });
   });
 
   test("a range's list too long loses keys before shapes", () => {

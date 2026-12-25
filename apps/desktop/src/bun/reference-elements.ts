@@ -36,6 +36,9 @@ const FAINT_PER_STRETCH = 4;
 const FAINT_SHARE = 0.25;
 const STRETCH_S = 5;
 const MAX_LISTED = 480;
+// Longest and shortest stretch named for a closer read, in seconds.
+const BUSY_S = 1;
+const MIN_BUSY_S = 0.2;
 // Characters of shape JSON. Claude Code cuts or withholds a tool reply over 25,000 tokens; this text runs
 // about 0.6 tokens a character; the rest is left for camera moves, style, notes and the contact sheet.
 export const MAX_LISTED_CHARS = 28_000;
@@ -216,6 +219,42 @@ export function rangeElements(shots: ShotElements[], startS: number, endS: numbe
   return shapeList(fits(visible) ? visible : fewerKeys(visible), (some, _faint, limits) =>
     fits(some, limits) ? some : biggestThatFit(some, limits),
   );
+}
+
+// The short stretch most shapes live in, for the agent to read next: up to BUSY_S, or half the span. Each
+// shape adds the share of its life inside, so brief ones outweigh those that stay. None when the span is short.
+export function busiestStretch(
+  shots: ShotElements[],
+  startS: number,
+  endS: number,
+): { startS: number; endS: number } | undefined {
+  const span = endS - startS;
+  // 0.8 - 0.6 is a hair over 0.2.
+  if (span <= MIN_BUSY_S + 1e-6) return undefined;
+  const length = Math.max(MIN_BUSY_S, Math.min(BUSY_S, span / 2));
+  const shapes = shots.flatMap((s) => s.elements);
+  const score = (from: number) => {
+    const to = from + length;
+    let sum = 0;
+    for (const { fromS, toS } of shapes) {
+      if (toS < from || fromS > to) continue;
+      sum += toS > fromS ? (Math.min(to, toS) - Math.max(from, fromS)) / (toS - fromS) : 1;
+    }
+    return sum;
+  };
+  const last = endS - length;
+  let best = startS;
+  let most = score(startS);
+  for (let i = 1, from = startS; from < last; i++) {
+    from = Math.min(last, startS + (i * length) / 4);
+    const now = score(from);
+    // Rounding noise must not beat an earlier tie.
+    if (now <= most + 1e-6) continue;
+    best = from;
+    most = now;
+  }
+  const inside = (t: number) => Math.min(endS, Math.max(startS, round(t, 2)));
+  return { startS: inside(best), endS: inside(best + length) };
 }
 
 // Elements visible between startS and endS (times stay absolute); shots left with none are dropped.

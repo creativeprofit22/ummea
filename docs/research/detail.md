@@ -206,7 +206,7 @@ once each. Shots under 10 s list what they did before.
   450: in a live run its 119,420-character reply reached the agent as a 2 KB preview, with no camera
   moves or contact sheet. Clips 03, 08 and 18 list what the table shows.
 - `range: { startS, endS }` lists every shape visible in those seconds, up to the same limit. A note
-  gives the number left out.
+  gives the number left out and, since AGENT-8, names the busiest short stretch to read next.
 
 ## DETAIL-R2: shapes that match their background (2026-12-24)
 

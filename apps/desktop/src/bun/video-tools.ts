@@ -56,7 +56,13 @@ import {
 import { diffStyle, lookDraft, measureElements, mergeStyle, type RangeReading } from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
 import { diffElements, diffStrips } from "./reference-diff";
-import { elementsInRange, rangeElements, topElements, type Easing } from "./reference-elements";
+import {
+  busiestStretch,
+  elementsInRange,
+  rangeElements,
+  topElements,
+  type Easing,
+} from "./reference-elements";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTranscriptTool } from "./transcript-tools";
 import {
@@ -73,6 +79,9 @@ import {
 } from "./video-shared";
 
 const HISTORY_SHOWN = 10;
+
+const MOTION_GUIDE_NOTE =
+  "Before building: read_craft_doc motion-and-graphics covers moving things together (follow), paths, repeats and shapes with several forms.";
 
 // Measured easing labels as keyframe descriptors. No curve or spring matches bounce, so it stays a label.
 const EDITOR_EASING: Record<Easing, string> = {
@@ -209,10 +218,15 @@ function elementFields(
     notes.push(
       `Long range: shapes read at ${range.rate} frames a second; pass a shorter range for finer steps.`,
     );
-  if (leftOut)
-    notes.push(
-      `${leftOut} of ${total} shapes left out; pass a ${range ? "shorter " : ""}range {startS, endS} to list more of a stretch.`,
-    );
+  if (leftOut) {
+    const next = range
+      ? busiestStretch(range.elements, range.startS, range.endS)
+      : busiestStretch(measure.elements ?? [], 0, measure.durationS);
+    const advice = next
+      ? `to list more, pass the busiest stretch next: range ${JSON.stringify(next)}.`
+      : "the biggest that fit are listed.";
+    notes.push(`${leftOut} of ${total} shapes left out; ${advice}`);
+  }
   return {
     elements: shots.map((s) => ({
       ...s,
@@ -440,6 +454,8 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       }),
   });
 
+  // The motion guide was opened or pointed at in this run.
+  let motionGuideKnown = false;
   const readCraftDoc = defineTool({
     name: "read_craft_doc",
     description: "Load a craft doc of taste defaults (advice) and matching preset values.",
@@ -452,6 +468,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       const presets = doc.presets.map(
         (group) => `\n\nStyle preset ${group}: ${JSON.stringify(style[group])}`,
       );
+      if (name === "motion-and-graphics") motionGuideKnown = true;
       return `${doc.text.trim()}${presets.join("")}`;
     },
   });
@@ -499,6 +516,10 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
         const images = await sheetImages(sheetResult.contactSheet, budget, notes);
         if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
         const fields = shapes && elementFields(measure, close, notes);
+        if (shapes && !motionGuideKnown) {
+          notes.push(MOTION_GUIDE_NOTE);
+          motionGuideKnown = true;
+        }
         const content = JSON.stringify({
           projectId: project.id,
           shots: measure.shotsS.length,

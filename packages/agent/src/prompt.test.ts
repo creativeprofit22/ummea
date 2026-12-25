@@ -80,6 +80,12 @@ describe("video agent prompt", () => {
     );
   });
 
+  it("says when to compare against a reference it should match", () => {
+    expect(section("Work order")).toMatch(
+      /- Reference: .*compare_reference .*match a reference, run it after building and again after big fixes\./,
+    );
+  });
+
   it("names the export tool when finishing", () => {
     expect(section("Finishing")).toContain("export_video");
   });

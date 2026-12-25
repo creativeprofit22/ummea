@@ -588,6 +588,7 @@ describe("video tools", () => {
     };
     expect(Array.isArray(elements)).toBe(true);
     expect(Array.isArray(camera)).toBe(true);
+    expect(rest.notes.pop()).toContain("read_craft_doc motion-and-graphics");
     expect(rest.notes.pop()).toMatch(/^\d+ of \d+ shapes left out; /);
     // The clip has no trackable fast move, so only the note on motion blur differs.
     const unclear = "can't tell if fast moves are sharp or blurred (0 read); blur unchanged";
@@ -672,8 +673,17 @@ describe("video tools", () => {
     const whole = await look({ elements: true });
     expect(whole.listed).toHaveLength(8);
     expect(whole.note).toEqual([
-      "612 of 620 shapes left out; pass a range {startS, endS} to list more of a stretch.",
+      expect.stringMatching(
+        /^612 of 620 shapes left out; to list more, pass the busiest stretch next: /,
+      ),
     ]);
+    const named = (note: string[]) =>
+      JSON.parse(note[0]!.match(/range (\{.*\})\.$/)![1]!) as { startS: number; endS: number };
+    const busiest = named(whole.note);
+    expect(busiest.startS).toBeGreaterThan(0.4);
+    expect(busiest.startS).toBeLessThanOrEqual(0.6);
+    expect(busiest.endS).toBeGreaterThanOrEqual(0.9);
+    expect((await look({ range: busiest })).listed.length).toBeGreaterThan(20);
     const early = await look({ range: { startS: 0, endS: 0.5 } });
     expect(early.listed).toHaveLength(20);
     expect(early.listed.every((e) => e.toS === 0.4)).toBe(true);
@@ -682,7 +692,18 @@ describe("video tools", () => {
     expect(late.listed.length).toBeGreaterThan(20);
     expect(late.listed.length).toBeLessThan(480);
     expect(late.note).toEqual([
-      `${600 - late.listed.length} of 600 shapes left out; pass a shorter range {startS, endS} to list more of a stretch.`,
+      expect.stringMatching(
+        new RegExp(`^${600 - late.listed.length} of 600 shapes left out; to list more, pass the`),
+      ),
+    ]);
+    const closer = named(late.note);
+    expect(closer.startS).toBeGreaterThanOrEqual(0.5);
+    expect(closer.endS).toBeLessThanOrEqual(1);
+    expect(closer.endS - closer.startS).toBeCloseTo(0.25, 1);
+    expect((await look({ range: closer })).listed.length).toBeGreaterThan(20);
+    const shortest = await look({ range: { startS: 0.6, endS: 0.8 } });
+    expect(shortest.note).toEqual([
+      expect.stringMatching(/^\d+ of \d+ shapes left out; the biggest that fit are listed\.$/),
     ]);
     for (const [startS, endS] of [
       [0.5, 0.2],
@@ -698,6 +719,22 @@ describe("video tools", () => {
       );
     }
     journal.close();
+  }, 30_000);
+
+  test("draft_look points at the motion guide once, and not after it was opened", async () => {
+    const hinted = async (call: ReturnType<typeof setup>["call"], args: object) =>
+      (await call("draft_look", { path: clip, ...args })).content.includes("motion-and-graphics");
+    const first = setup({ referenceDecode: "cpu" });
+    expect(await hinted(first.call, {})).toBe(false);
+    const failed = await first.call("draft_look", { path: clip, range: { startS: 8, endS: 9 } });
+    expect(failed.isError).toBe(true);
+    expect(await hinted(first.call, { elements: true })).toBe(true);
+    expect(await hinted(first.call, { elements: true })).toBe(false);
+    first.journal.close();
+    const opened = setup({ referenceDecode: "cpu", cacheDir: join(first.work, "cache") });
+    await opened.call("read_craft_doc", { name: "motion-and-graphics" });
+    expect(await hinted(opened.call, { elements: true })).toBe(false);
+    opened.journal.close();
   }, 30_000);
 
   test("draft_look gives its image back when a range holds no frame", async () => {
