@@ -18,6 +18,7 @@ import {
   withoutHeldEntrance,
   withoutRuns,
 } from "./motion-presets";
+import { repeatSpread, spreadHint } from "./repeat";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { Sequence, Transform } from "./timeline";
 import { MAX_KEYFRAMES, morphForms, type Drift } from "./timeline-items";
@@ -253,6 +254,10 @@ function itemsFor(
 
 const lengthOf = (item: PictureItem) => item.range.out.value - item.range.in.value;
 
+// Frames kept free so a repeated item's last copy lands too. A drift is a hold: cut short, it is fine.
+const spreadOf = (pattern: MotionPatternName, item: PictureItem) =>
+  pattern === "drift" ? 0 : repeatSpread(item);
+
 // The move's length before it is turned into frames; "item" fills the rest of the item.
 function moveLength(
   pattern: MotionPatternName,
@@ -294,7 +299,12 @@ function timingOf(
   const overlap = overrides.overlap ?? feel.overlap ?? d.overlap;
   const gap = overrides.gapSeconds ?? feel.gapSeconds ?? d.gapSeconds;
   const wanted = Math.max(0, frames(Math.min(gap, (1 - overlap) * moveSeconds)));
-  return { chosen, spanOf, delay, step: fitStep(items, wanted, (i) => spanOf * legs[i]! + delay) };
+  const step = fitStep(
+    items,
+    wanted,
+    (i) => spanOf * legs[i]! + delay + spreadOf(pattern, items[i]!),
+  );
+  return { chosen, spanOf, delay, step };
 }
 
 // Shrink the step until the last move still fits its item.
@@ -348,9 +358,10 @@ function moveOf(run: Run, original: PictureItem, index: number): Move {
   const span =
     chosen === "item" ? Math.max(spanOf, length - 1 - start) : spanOf * legsOf(pattern, item);
   const end = start + span;
-  if (end > length - 1)
+  const spread = spreadOf(pattern, item);
+  if (end + spread > length - 1)
     fail(
-      `The ${pattern} move on item ${item.id} needs ${end + 1} frames; the item has ${length}. Lengthen the item, or lower seconds or delaySeconds.`,
+      `The ${pattern} move on item ${item.id} needs ${end + spread + 1} frames; the item has ${length}. Lengthen the item, or lower seconds or delaySeconds.${spreadHint(spread)}`,
     );
   const box = pictureBox(item, frame.width, frame.height, run.style);
   return { item, original, box, start, span, end };

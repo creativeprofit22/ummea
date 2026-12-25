@@ -1,6 +1,6 @@
 // Turns one repeated graphics item into the items it stands for, in memory only.
 import { isClosedPath } from "./path-travel";
-import type { GraphicsItem, GraphicsLayer, Transform } from "./timeline";
+import type { GraphicsItem, GraphicsLayer, TimelineItem, Transform } from "./timeline";
 import { EACH_COLOUR, EACH_PLACEHOLDER } from "./timeline-items";
 
 // What sets a copy apart from its item once the item's own keys are read.
@@ -71,6 +71,18 @@ export const withCopy = (t: Transform, copy: Copy): Transform => ({
 // What a follower of a repeated item rides: its first copy, whose time a split may have moved on.
 export const firstCopy = (item: GraphicsItem): { copy: Copy; startFrame: number } | undefined =>
   item.repeat && { copy: copyOf(item, 0), startFrame: item.repeat.startFrame ?? 0 };
+
+// Frames the last copy runs behind the first.
+export const repeatSpread = (item: TimelineItem): number =>
+  item.kind === "graphics" && item.repeat
+    ? (item.repeat.count - 1) * (item.repeat.delayFrames ?? 0)
+    : 0;
+
+// Added to a "needs N frames" error whose N includes the spread.
+export const spreadHint = (spread: number): string =>
+  spread === 0
+    ? ""
+    : ` ${spread} of the frames needed are the copies' stagger: lowering the repeat's delayFrames also helps.`;
 
 // Every copy, first at the bottom, or the item itself when it isn't repeated. A copy's range starts
 // when its own keys do, so whether it shows is up to the item's range.

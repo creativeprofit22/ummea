@@ -18,6 +18,7 @@ import {
   wipeMask,
   type PixelBox,
 } from "./motion-preset-pose";
+import { repeatSpread, spreadHint } from "./repeat";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { FrameRate } from "./time";
 import {
@@ -174,22 +175,31 @@ function pickChoice(
   return d;
 }
 
-// The entrance's last frame and the exit's first frame (-1 frames when a side is "none").
+// The entrance's last frame and the exit's first frame (-1 frames when a side is "none"), on the
+// first copy's clock: `spread` frames stay free at the end for the last copy to finish.
 function presetWindows(
   entrance: MotionPresetChoice,
   exit: MotionPresetChoice,
   rate: FrameRate,
   length: number,
+  spread: number,
 ): { inFrames: number; exitStart: number } {
   const inFrames = entrance === "none" ? -1 : motionPresetFrames(entrance, rate);
   const outFrames = exit === "none" ? -1 : motionPresetFrames(exit, rate);
-  if (inFrames >= 0 && outFrames >= 0 && inFrames + outFrames > length - 1) {
+  if (inFrames >= 0 && outFrames >= 0 && inFrames + outFrames + spread > length - 1) {
     throw new CommandError(
       "invalid_command",
-      `The ${entrance} entrance and ${exit} exit need ${inFrames + outFrames + 1} frames; the item has ${length}. Lengthen the item or set entrance or exit to "none".`,
+      `The ${entrance} entrance and ${exit} exit need ${inFrames + outFrames + spread + 1} frames; the item has ${length}. Lengthen the item or set entrance or exit to "none".${spreadHint(spread)}`,
     );
   }
-  return { inFrames, exitStart: length - 1 - outFrames };
+  const frames = Math.max(inFrames, outFrames);
+  if (spread > 0 && frames >= 0 && frames + spread > length - 1) {
+    throw new CommandError(
+      "invalid_command",
+      `The ${inFrames >= 0 ? `${entrance} entrance` : `${exit} exit`} needs ${frames + spread + 1} frames; the item has ${length}. Lengthen the item or pick a shorter preset.${spreadHint(spread)}`,
+    );
+  }
+  return { inFrames, exitStart: length - spread - 1 - outFrames };
 }
 
 // The mask (and maskInvert reset) a wipe needs, before its keys are set.
@@ -432,7 +442,8 @@ export function motionPresetCommands(
   const exit = pickChoice(choice.exit, style.motion.exit, item, drawable);
   if (entrance !== "none") item = withoutHeldEntrance(item);
   const length = item.range.out.value - item.range.in.value;
-  const windows = presetWindows(entrance, exit, sequence.rate, length);
+  const spread = repeatSpread(item);
+  const windows = presetWindows(entrance, exit, sequence.rate, length, spread);
   const commands = wipeCommands(item, entrance, exit, windows, box, frame);
   if (choice.stagger !== undefined) {
     if (entrance !== "drawOn" && exit !== "drawOn") {
@@ -451,7 +462,7 @@ export function motionPresetCommands(
       });
     }
   }
-  const base = { box, frame, rate: sequence.rate, length };
+  const base = { box, frame, rate: sequence.rate, length: length - spread };
   const presetKeys = (name: MotionPresetChoice, offset: number, direction: "in" | "out") =>
     name === "none"
       ? []

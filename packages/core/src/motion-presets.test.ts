@@ -3,6 +3,7 @@ import {
   DEFAULT_STYLE_PRESET,
   applyCommands,
   compileRenderPlan,
+  copiesOf,
   motionPresetCommands,
   punchInCommands,
   transformAt,
@@ -783,5 +784,44 @@ describe("wipes", () => {
       set("keyframes", keys.slice(0, 2)),
     ]).project;
     expect(() => applyCommands(restarted, preset(restarted))).not.toThrow();
+  });
+});
+
+describe("a repeat with delayed copies", () => {
+  const repeated = (length: number, repeat: object) =>
+    project([{ ...graphic(length), repeat: { step: [60, 0], ...repeat } } as TimelineItem]);
+  const run = (p: Project, entrance: "pop" | "none", exit: "pop" | "none") =>
+    applyCommands(p, motionPresetCommands(p.sequences[0]!, id(40), { entrance, exit }, style))
+      .project;
+  const copies = (p: Project) =>
+    copiesOf(p.sequences[0]!.tracks[0]!.items[0] as Extract<TimelineItem, { kind: "graphics" }>);
+
+  test("every copy finishes the exit by the item's last frame, the last one exactly on it", () => {
+    const all = copies(run(repeated(60, { count: 6, delayFrames: 4 }), "none", "pop"));
+    expect(all).toHaveLength(6);
+    for (const copy of all) expect(transformAt(copy, 59).scaleXPermille).toBe(546);
+    expect(transformAt(all[5]!, 58).scaleXPermille).toBeGreaterThan(546);
+    // 6-frame pop, 20 frames of stagger: the first copy leaves rest at frame 33.
+    expect(transformAt(all[0]!, 33)).toEqual(identity);
+  });
+
+  test("a too-short item names the total with the stagger; one frame more fits", () => {
+    const at = (length: number, entrance: "pop" | "none", exit: "pop" | "none") => () =>
+      run(repeated(length, { count: 6, delayFrames: 4 }), entrance, exit);
+    expect(at(26, "none", "pop")).toThrow("pop exit needs 27 frames; the item has 26");
+    expect(at(26, "pop", "none")).toThrow("pop entrance needs 27 frames; the item has 26");
+    expect(at(32, "pop", "pop")).toThrow("need 33 frames; the item has 32");
+    expect(at(32, "pop", "pop")).toThrow("lowering the repeat's delayFrames");
+    // Stagger longer than the item.
+    expect(at(10, "none", "pop")).toThrow("needs 27 frames; the item has 10");
+    for (const copy of copies(at(27, "pop", "none")()))
+      expect(transformAt(copy, 26)).toEqual(identity);
+    expect(at(33, "pop", "pop")).not.toThrow();
+    expect(at(10, "none", "none")).not.toThrow();
+  });
+
+  test("a repeat without a delay gets the same keys as a plain item", () => {
+    const plain = keysOf(run(project([graphic(60)]), "pop", "pop"));
+    expect(keysOf(run(repeated(60, { count: 6 }), "pop", "pop"))).toEqual(plain);
   });
 });

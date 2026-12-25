@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyCommands,
+  copiesOf,
   DEFAULT_STYLE_PRESET,
   resolveStylePreset,
   MOTION_PATTERN_NAMES,
@@ -794,5 +795,53 @@ describe("motion patterns", () => {
       expect(keys(project())).toContain(key);
       expect(keys(apply(project(), name, {}, [IDS[0]!]))).not.toContain(key);
     }
+  });
+});
+
+describe("patterns on a repeat with delayed copies", () => {
+  const repeated = (length: number, repeat: object, starts = [0]) => {
+    const p = project(starts, length);
+    for (const track of p.sequences[0]!.tracks)
+      track.items = track.items.map((i) => ({ ...i, repeat }) as TimelineItem);
+    return p;
+  };
+  const only = [IDS[0]!];
+
+  test("build and morph land every copy, or name the frames needed", () => {
+    // 21 frames of move and 57 of stagger.
+    const repeat = { count: 20, step: [30, 0], delayFrames: 3 };
+    const built = copiesOf(itemOf(apply(repeated(79, repeat), "build", {}, only), IDS[0]!));
+    expect(built).toHaveLength(20);
+    for (const copy of built)
+      expect(transformAt(copy, 78)).toMatchObject({ scaleXPermille: 1000, opacityPermille: 1000 });
+    const short = () => commands(repeated(78, repeat), "build");
+    expect(short).toThrow("needs 79 frames; the item has 78");
+    expect(short).toThrow("lowering the repeat's delayFrames");
+    expect(() => commands(repeated(30, repeat), "build")).toThrow("needs 79 frames");
+
+    const morphed = copiesOf(itemOf(apply(repeated(79, repeat), "morph", {}, only), IDS[0]!));
+    for (const copy of morphed) expect(transformAt(copy, 78).morphPermille).toBe(1000);
+    expect(() => commands(repeated(30, repeat), "morph")).toThrow("lowering the repeat's");
+  });
+
+  test("the step between items shrinks to leave room for the stagger", () => {
+    // 21-frame move, 10 of stagger, 2 spare: 1 frame apart.
+    const p = repeated(34, { count: 6, step: [30, 0], delayFrames: 2 }, [0, 0, 0]);
+    const done = apply(p, "build");
+    expect(at(done, 2, 2).scaleXPermille).toBe(800);
+    for (const itemId of IDS)
+      for (const copy of copiesOf(itemOf(done, itemId)))
+        expect(transformAt(copy, 33)).toMatchObject({
+          scaleXPermille: 1000,
+          opacityPermille: 1000,
+        });
+  });
+
+  test("drift, and any pattern without a delay, are the same as on a plain item", () => {
+    const late = repeated(30, { count: 20, step: [30, 0], delayFrames: 3 });
+    expect(commands(late, "drift")).toEqual(commands(project([0], 30), "drift"));
+    const together = repeated(90, { count: 20, step: [30, 0] });
+    for (const name of MOTION_PATTERN_NAMES)
+      expect(commands(together, name)).toEqual(commands(project([0]), name));
   });
 });
