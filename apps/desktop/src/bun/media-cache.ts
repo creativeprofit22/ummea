@@ -34,8 +34,6 @@ import {
   type RangeReading,
   type ReferenceMeasure,
 } from "./reference";
-import type { ShotCamera } from "./reference-camera";
-import type { ShotElements } from "./reference-elements";
 import { sourceHash } from "./source-hash" with { type: "macro" };
 import { BEAT_RUNTIME, sha256File, type BeatRunner, type Tools } from "./toolchain";
 import {
@@ -514,6 +512,9 @@ export type ReferenceOptions = {
 const referenceFile = (decode: Decode) =>
   decode === "cuda" ? CACHE_FILES.referenceCuda : CACHE_FILES.reference;
 
+// Read only with elements, so kept in their file: the main file may come from a read without them.
+type ElementField = "elements" | "camera" | "elementBasis" | "surface" | "timing" | "fastEdges";
+
 // Reference-video measurements (reference.ts), cached per source digest beside the other parts.
 export async function readReference(
   path: string,
@@ -523,16 +524,13 @@ export async function readReference(
   const { tools, log } = options;
   const { digest, dir, caller, info } = await probed(path, options);
   const { durationS, hasVideo, size, assumeBt709 } = probeSummary(info);
-  if (!hasVideo) throw new Error("no_video");
+  if (!hasVideo || !info.video) throw new Error("no_video");
+  const { rate } = info.video;
   if (durationS === null) throw new Error("duration_unknown");
   const first = options.decode ?? referenceDecode();
   const elementsFile = join(dir, CACHE_FILES.referenceElements);
   const elementsHit = options.elements
-    ? await readJson<{
-        elements: ShotElements[];
-        camera?: ShotCamera[];
-        elementBasis: ElementBasis;
-      }>(elementsFile)
+    ? await readJson<Pick<ReferenceMeasure, ElementField>>(elementsFile)
     : null;
   // Asked for elements and none cached: measure again with them, whatever the main file holds.
   const wantMain = !options.elements || elementsHit !== null;
@@ -562,11 +560,20 @@ export async function readReference(
               decode: first,
               assumeBt709,
               ...(options.elements && size && { elements: size }),
+              sourceRate: rate.numerator / rate.denominator,
             });
-            const { elements, camera, elementBasis, ...main } = result.measure;
+            const { elements, camera, elementBasis, surface, timing, fastEdges, ...main } =
+              result.measure;
             writeJson(join(dir, referenceFile(result.decode)), main);
             if (elements)
-              writeJson(elementsFile, { elements, elementBasis, ...(camera && { camera }) });
+              writeJson(elementsFile, {
+                elements,
+                elementBasis,
+                camera,
+                surface,
+                timing,
+                fastEdges,
+              } satisfies Record<ElementField, unknown>);
             return result;
           },
           caller,

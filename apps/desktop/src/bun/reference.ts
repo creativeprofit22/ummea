@@ -8,6 +8,15 @@ import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 import { cameraMoves, fitSimilarity, parseTrf, type ShotCamera } from "./reference-camera";
 import {
+  EDGE_SIDE,
+  edgeVerdict,
+  edgeWindows,
+  readEdges,
+  type EdgeReading,
+  type EdgeWindow,
+  type FastEdges,
+} from "./reference-edges";
+import {
   createElementTracker,
   elementsSize,
   type ShotElements,
@@ -24,6 +33,7 @@ import {
   type GradeHints,
   type Swatch,
 } from "./reference-colour";
+import type { Track } from "./reference-tracks";
 import { draftPalette, motionTiming, type MotionTiming } from "./reference-look";
 import {
   beatSpacing,
@@ -66,9 +76,9 @@ export {
 } from "./reference-motion";
 
 // Part of the reference cache name: bump when the filter, sampling or any maths here or in reference-colour.ts,
-// reference-motion.ts, reference-camera.ts, reference-elements.ts or the files it is built from (such as
-// reference-shading.ts) changes.
-export const REFERENCE_VERSION = 17;
+// reference-motion.ts, reference-camera.ts, reference-edges.ts, reference-elements.ts or the files it is built
+// from (such as reference-shading.ts) changes.
+export const REFERENCE_VERSION = 19;
 const SCENE_THRESHOLD = 0.3;
 const MAX_RATE = 4;
 const MAX_FRAMES = 1200;
@@ -105,6 +115,8 @@ export type ReferenceMeasure = {
   // With elements: stroke width, grain and motion timing of the flat shots, where measurable.
   surface?: SurfaceReading;
   timing?: MotionTiming;
+  // With elements and a source frame rate: whether fast moves are sharp or motion-blurred, in any shot.
+  fastEdges?: FastEdges;
   // With elements: whole-frame moves of footage and textured shots; flat and still shots are left out.
   camera?: ShotCamera[];
 };
@@ -257,6 +269,8 @@ type MeasureOptions = {
   durationS: number;
   // Upright source size; when set, the measure also lists each shot's flat-colour elements and camera moves.
   elements?: { width: number; height: number };
+  // The source's frame rate; the sharp-or-blurred reading (with elements) needs it.
+  sourceRate?: number;
   tmpDir: string;
   run?: Runner;
   signal?: AbortSignal;
@@ -291,7 +305,7 @@ async function measureOnce(
   options: MeasureOptions,
   decode: Decode,
 ): Promise<ReferenceMeasure> {
-  const { durationS, tmpDir, run = runFfmpeg, signal, log, assumeBt709 } = options;
+  const { durationS, tmpDir, run = runFfmpeg, signal, log, assumeBt709, sourceRate } = options;
   const work = mkdtempSync(join(tmpDir, "reference-"));
   try {
     const frames = join(work, "frames.rgb");
@@ -351,6 +365,22 @@ async function measureOnce(
     const tracked =
       size &&
       trackElements(elementFrames, size, durationS, cutsS, swatches, accents, { faint: isFlat });
+    const fastEdges =
+      options.elements &&
+      size &&
+      tracked &&
+      sourceRate &&
+      (await measureEdges(ffmpeg, source, {
+        windows: edgeWindows(tracked.tracks, { rate: elementsRate(durationS), cutsS, durationS }),
+        size: options.elements,
+        rate: Math.min(EDGE_RATE, sourceRate),
+        colours: [...swatches, ...accents],
+        assumeBt709,
+        work,
+        run,
+        signal,
+        log,
+      }));
     return {
       durationS: round(durationS, 3),
       cutsS,
@@ -367,6 +397,7 @@ async function measureOnce(
           elements: tracked.elements,
           surface: tracked.surface(isFlat),
           timing: motionTiming(withoutFaint(tracked.elements).filter((s) => isFlat(s.shot))),
+          ...(fastEdges && { fastEdges }),
           elementBasis: { swatches, accents, cutsS, ...size, rate: elementsRate(durationS) },
         }),
       ...(camSize &&
@@ -386,6 +417,69 @@ async function measureOnce(
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+const EDGE_RATE = 60;
+
+// Reads each window again at the source's rate and says whether its fast edges are sharp or blurred.
+async function measureEdges(
+  ffmpeg: string,
+  source: string,
+  options: {
+    windows: EdgeWindow[];
+    // Upright source size.
+    size: { width: number; height: number };
+    rate: number;
+    colours: Swatch[];
+    assumeBt709?: boolean;
+    work: string;
+    run: Runner;
+    signal?: AbortSignal;
+    log?: Log;
+  },
+): Promise<FastEdges> {
+  const { windows, rate, colours, assumeBt709, work, run, signal, log } = options;
+  const { width, height } = options.size;
+  const started = performance.now();
+  const size = elementsSize(width, height, Math.min(EDGE_SIDE, Math.max(width, height)));
+  const path = join(work, "edges.rgb");
+  const filter = sourceFilter(
+    assumeBt709,
+    `fps=${rate.toFixed(6)}:start_time=0,scale=${size.width}:${size.height}:flags=area,format=rgb24`,
+  );
+  const read: EdgeReading[][] = [];
+  for (const { startS, endS } of windows) {
+    // Whole frames inside the window; the slack covers times rounded to 3 dp.
+    const first = Math.ceil((startS - 0.0005) * rate);
+    const count = Math.ceil((endS - 0.0005) * rate) - first;
+    if (count < 3) continue;
+    const seek = (Math.floor((first * 1000) / rate + 1e-6) / 1000).toFixed(3);
+    const out = ["-frames:v", String(count), "-f", "rawvideo", "-y", path];
+    try {
+      await run(ffmpeg, ["-ss", seek, "-i", inputPath(source), "-an", "-vf", filter, ...out], {
+        label: "reference edges",
+        signal,
+        log,
+      });
+    } catch (error) {
+      // Not a decode-path failure: a plain error so it never sends later references to the CPU.
+      throw error instanceof FfmpegError && error.code === "failed"
+        ? new Error(error.message)
+        : error;
+    }
+    const rgb = new Uint8Array(readFileSync(path));
+    const bytes = size.width * size.height * 3;
+    const frames = Array.from({ length: Math.floor(rgb.length / bytes) }, (_, i) =>
+      rgb.subarray(i * bytes, (i + 1) * bytes),
+    );
+    read.push(readEdges(frames, size, colours));
+  }
+  const edges = edgeVerdict(read);
+  log?.(
+    `reference edges ${edges.verdict}: ${edges.moves} moves in ${read.length} windows, ` +
+      `${Math.round(performance.now() - started)} ms`,
+  );
+  return edges;
 }
 
 // The elements decode with the camera pass on it. Returns the vidstab result text, or null (logged) when this
@@ -581,7 +675,11 @@ function trackElements(
   accents: Swatch[],
   // `faint`: shots to also search for shapes that match their background.
   options: { rate?: number; faint?: (shot: number) => boolean; close?: boolean },
-): { elements: ShotElements[]; surface: (keep: (shot: number) => boolean) => SurfaceReading } {
+): {
+  elements: ShotElements[];
+  tracks: Track[];
+  surface: (keep: (shot: number) => boolean) => SurfaceReading;
+} {
   const { rate = elementsRate(durationS), faint, close } = options;
   const roles = new Map<string, string>();
   for (const [role, hex] of Object.entries(draftPalette(swatches, accents)))
@@ -607,5 +705,5 @@ function trackElements(
   } finally {
     closeSync(fd);
   }
-  return { elements: tracker.finish(), surface: tracker.surface };
+  return { elements: tracker.finish(), tracks: tracker.tracks(), surface: tracker.surface };
 }

@@ -807,6 +807,28 @@ describe("lookDraft", () => {
     energy: { level: "high", meanDiff: 14 },
   };
 
+  const notRead = "motion blur not read; pass elements: true to read it";
+
+  test("sharp fast moves turn motion blur off; blurred, unclear and unread leave it, each with a note", () => {
+    const draft = (verdict: "sharp" | "blurred" | "unclear") => {
+      const { style, notes } = lookDraft({ ...measure, fastEdges: { verdict, moves: 7 } });
+      return [style.motion, notes];
+    };
+    expect(draft("sharp")).toEqual([
+      { entrance: "slam", blurSamples: 1 },
+      ["fast moves stay sharp (7 read), so motion blur is off (blurSamples 1)"],
+    ]);
+    expect(draft("blurred")).toEqual([
+      { entrance: "slam" },
+      ["fast moves are motion-blurred (7 read); blur unchanged"],
+    ]);
+    expect(draft("unclear")).toEqual([
+      { entrance: "slam" },
+      ["can't tell if fast moves are sharp or blurred (7 read); blur unchanged"],
+    ]);
+    expect(lookDraft(measure).notes).toEqual([notRead]);
+  });
+
   test("maps shots, swatches, grade and energy to preset fields", () => {
     const { style, notes } = lookDraft(measure);
     expect(style.pacing).toEqual({
@@ -831,7 +853,7 @@ describe("lookDraft", () => {
       tint: 0,
     });
     expect(style.motion).toEqual({ entrance: "slam" });
-    expect(notes).toEqual([]);
+    expect(notes).toEqual([notRead]);
     // The draft always resolves through the strict preset schema.
     expect(() => resolveStylePreset(style)).not.toThrow();
   });
@@ -899,6 +921,7 @@ describe("lookDraft", () => {
     expect(notes).toEqual([
       "pacing unchanged: 1 shot(s) is too few to read",
       "palette keeps current surface, sub, accent, accent2",
+      notRead,
     ]);
   });
 
@@ -909,7 +932,10 @@ describe("lookDraft", () => {
       beatS: { p10: 0.9, median: 1.65, p90: 1.75 },
     };
     const { style, notes } = lookDraft(beats);
-    expect(notes).toEqual(["new element about every 1.7 s inside shots (0.9-1.8 s, 4 beats)"]);
+    expect(notes).toEqual([
+      notRead,
+      "new element about every 1.7 s inside shots (0.9-1.8 s, 4 beats)",
+    ]);
     expect(style).toEqual(lookDraft(measure).style);
   });
 

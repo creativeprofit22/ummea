@@ -554,7 +554,11 @@ describe("video tools", () => {
     expect(Array.isArray(elements)).toBe(true);
     expect(Array.isArray(camera)).toBe(true);
     expect(rest.notes.pop()).toMatch(/^\d+ of \d+ shapes left out; /);
-    expect(JSON.stringify(rest)).toBe(plain.content);
+    // The clip has no trackable fast move, so only the note on motion blur differs.
+    const unclear = "can't tell if fast moves are sharp or blurred (0 read); blur unchanged";
+    const notRead = "motion blur not read; pass elements: true to read it";
+    expect(rest.notes).toContain(unclear);
+    expect(JSON.stringify(rest).replace(unclear, notRead)).toBe(plain.content);
     journal.close();
   }, 30_000);
 

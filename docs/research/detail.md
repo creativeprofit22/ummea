@@ -564,6 +564,62 @@ in the reference and red in the draft. The six TASTE-6 exports got no mostly-emp
 
 Time taken: [detail.md](../benchmarks/detail.md). Scratch: git-ignored `.gg/detail-8/`.
 
+## LOOK-25: sharp or blurred motion (2026-12-25)
+
+`draft_look` with `elements` or `range` now says whether a reference's fast moves have sharp edges. Sharp drafts
+`motion.blurSamples: 1`; blurred and unclear leave blur alone. A note says which, or that it was not read. Code:
+`reference-edges.ts`.
+
+### Method
+
+1. Pick up to 8 moments (0.7 s each, spread over the film, never across a cut) with the fastest shapes.
+2. Read them again at the source's frame rate (60 at most), up to 960 px wide. Repeated frames are dropped.
+3. Measure how many pixels each moving side takes to go from 10% to 90% between shape and background colour.
+4. Ratio = (width at speed - width at rest) / travel per frame. Our half-frame blur gives about 0.4 or more, sharp about 0.
+5. Sharp: 5 or more moves in 3 or more moments, 85% under 0.1. Blurred: 3 or more moves, 60% over 0.15. Else unclear.
+
+Two changes from the plan. Moments come from each shape's box in every frame, not its saved keys, which miss moves that
+go back and forth. Shots that are not flat are read too: the flat-shot filter dropped most of clips 04 and 15, and each
+edge already needs flat colour on both sides.
+
+### TASTE-7 pairs
+
+All three exports were checked by eye and are blurred. The limits were set on these six files.
+
+| Clip        | Reference        | Our export   |
+| ----------- | ---------------- | ------------ |
+| 04 swatches | sharp (18 moves) | blurred (9)  |
+| 09 windows  | sharp (13)       | blurred (16) |
+| 15 letters  | sharp (8)        | blurred (13) |
+
+None was unclear, and no blurred file was called sharp.
+
+### The 17 kept clips
+
+Whole clips, read once after the limits were fixed. Nothing was tuned to them.
+
+| Answer  | Clips (moves read)                                                          |
+| ------- | --------------------------------------------------------------------------- |
+| Sharp   | 08 (10), 14 (31), 15 (28), 17 (9), 18 (10), 19 (7)                          |
+| Blurred | 04 (10), 13 (16)                                                            |
+| Unclear | 02 (26), 03 (85), 05 (25), 09 (57), 10 (8), 11 (5), 12 (10), 20 (0), 21 (7) |
+
+Six were checked by eye at the measured edges, on full-size frames:
+
+- 08, 18, 19: right. The measured edges are crisp.
+- 17: the edges are crisp, but every reading is text typing on, not a shape moving.
+- 04: wrong. The "blur" is mostly soft colour gradients in the artwork. Its 5 s excerpt above reads sharp.
+- 13: not reliable. 7 of its 16 readings are gradients.
+
+### Limits
+
+- Gradients that move can read as blurred. That only leaves blur on, as before.
+- Typed-on text counts as a sharp move, so a film with typed text and few other readable moves could be called sharp
+  while its shapes are blurred. Not seen in this set.
+- Half the kept clips are unclear: too few flat shapes, or mixed answers.
+
+Time taken: [detail.md](../benchmarks/detail.md). Scratch: git-ignored `.gg/look-25/`.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame

@@ -318,7 +318,7 @@ Edge and shadow reading runs inside every `elements` read, so it counts as used 
 1. Nothing warns when things leave their own space: on 09 the word stack pokes out of its window (f48–67), and on 15 the mark covers letters (f5–79). The owner raised both.
 2. Agents skip the tools and guide that would help: on 09 and 15 `draft_look` said "pass a range", neither did, and neither opened the motion guide.
 3. `compare_reference` stays mild when a shot is plainly wrong. On 09 it scored the mostly black wall as moving 78% against 80%. On 15 its only note was "middle frame differs on 83% of pixels".
-4. Our fast moves smear where the reference stays sharp: cards (04, f75–95), wall (09, f95–124), tail (15, f92–100). An off switch exists; no reader says whether a reference is blurred.
+4. Our fast moves smear where the reference stays sharp: cards (04, f75–95), wall (09, f95–124), tail (15, f92–100). An off switch exists; no reader says whether a reference is blurred. Fixed 2026-12-25 (LOOK-25, [detail.md](detail.md)): `draft_look` with shapes reads it and drafts `blurSamples: 1` when sharp.
 5. Images run out before the last changes are checked (04 and 09, also TASTE-6). The broken wall on 09 was never looked at.
 6. Colours are still shifted (TASTE-6 gap 1): green `#29ab4e` came out `#34bd53` on 15, and orange `#fe5c2f` came out `#ee4f31` on 04. Fixed 2026-12-25 (LOOK-24, see TASTE-6 gap 1): on 15, source green `#27ac4d` was shown as `#33c151`, now `#29ac4e`.
 

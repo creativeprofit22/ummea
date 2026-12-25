@@ -1,6 +1,7 @@
 // Reference measure → style preset draft, plus the diff and merge used to layer it over a project's style.
 import type { ReadonlyStylePreset, StylePresetOverrides } from "@ummea/core";
 import type { ReferenceMeasure } from "./reference";
+import type { FastEdges } from "./reference-edges";
 import type { ShotElements } from "./reference-elements";
 import { byAccentTie, round, VIVID_CHROMA, type Swatch } from "./reference-colour";
 
@@ -92,6 +93,16 @@ export function motionTiming(shots: ShotElements[]): MotionTiming {
   };
 }
 
+// Says what was read about motion blur; only a sharp reading changes the draft.
+function blurNote(edges: FastEdges | undefined): string {
+  if (!edges) return "motion blur not read; pass elements: true to read it";
+  const { verdict, moves } = edges;
+  if (verdict === "sharp")
+    return `fast moves stay sharp (${moves} read), so motion blur is off (blurSamples 1)`;
+  if (verdict === "blurred") return `fast moves are motion-blurred (${moves} read); blur unchanged`;
+  return `can't tell if fast moves are sharp or blurred (${moves} read); blur unchanged`;
+}
+
 // Preset fields a reference suggests, before diffing against the current preset.
 export function lookDraft(measure: ReferenceMeasure): {
   style: StylePresetOverrides;
@@ -124,6 +135,8 @@ export function lookDraft(measure: ReferenceMeasure): {
   if (missing.length > 0) notes.push(`palette keeps current ${missing.join(", ")}`);
   const entrance = { high: "slam", medium: "pop", calm: "tiltIn" } as const;
   style.motion = { entrance: entrance[measure.energy.level] };
+  if (measure.fastEdges?.verdict === "sharp") style.motion.blurSamples = 1;
+  notes.push(blurNote(measure.fastEdges));
   if (measure.timing && Object.keys(measure.timing).length > 0) style.motionFeel = measure.timing;
   const { strokeWidthPermille, grain } = measure.surface ?? {};
   if (strokeWidthPermille !== undefined) style.shape = { strokeWidthPermille };

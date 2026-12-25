@@ -95,6 +95,8 @@ const SIZE = video
   ? { width: turned ? video.height : video.width, height: turned ? video.width : video.height }
   : { width: 1920, height: 1080 };
 
+const RATE = video ? video.rate.numerator / video.rate.denominator : 30;
+
 const DECODES = ["auto", "cpu", "cuda-shrink", "cuda-exact", "cuda-full"] as const;
 type Decode = (typeof DECODES)[number];
 const decodeArg = flag("--decode") ?? "auto";
@@ -133,7 +135,7 @@ async function measure(d: Decode, dir: string): Promise<ReferenceMeasure> {
     durationS: DURATION_S,
     tmpDir: dir,
     log,
-    ...(process.argv.includes("--elements") && { elements: SIZE }),
+    ...(process.argv.includes("--elements") && { elements: SIZE, sourceRate: RATE }),
   };
   if (d === "auto") return (await measureReference(tools.ffmpeg, source, base)).measure;
   if (d === "cuda-full")

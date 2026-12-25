@@ -472,6 +472,9 @@ test("readReference with elements measures them once, caches them apart and leav
     camera: [],
     // What a draft is measured with, so both sides are tracked alike.
     elementBasis: withElements.elementBasis,
+    surface: {},
+    timing: {},
+    fastEdges: { verdict: "unclear", moves: 0 },
   });
   expect(withElements.elementBasis).toMatchObject({ width: 480, height: 270, cutsS: [] });
 
@@ -481,5 +484,32 @@ test("readReference with elements measures them once, caches them apart and leav
   expect(plain).not.toHaveProperty("elements");
   expect(plain).not.toHaveProperty("camera");
   expect(plain).not.toHaveProperty("elementBasis");
+  for (const field of ["surface", "timing", "fastEdges"]) expect(plain).not.toHaveProperty(field);
+  expect(runs).toEqual([]);
+
+  // A plain cuda read, then an elements read that falls back to cpu: the next launch reads the older cuda
+  // file, which knows nothing about shapes, and must still give all that was read with them.
+  let gpuWorks = true;
+  const cuda = {
+    ...opts,
+    cacheDir: join(dir, "cache-elements-cuda"),
+    decode: "cuda" as const,
+    run: (async (exe, args, options) => {
+      if (args.includes("-hwaccel") && !gpuWorks)
+        throw new FfmpegError("failed", "ffmpeg reference failed (exit 1): no CUDA", "", "exit");
+      return reference(exe, args, options);
+    }) satisfies Runner,
+  };
+  await readReference(source, cuda);
+  gpuWorks = false;
+  let read;
+  try {
+    read = await readReference(source, { ...cuda, elements: true });
+  } finally {
+    resetReferenceDecode();
+  }
+  expect(read.fastEdges).toEqual({ verdict: "unclear", moves: 0 });
+  runs.length = 0;
+  expect(await readReference(source, { ...cuda, elements: true })).toEqual(read);
   expect(runs).toEqual([]);
 });

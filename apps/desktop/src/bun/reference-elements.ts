@@ -398,6 +398,8 @@ export function createElementTracker(options: {
     frameBytes: px * 3,
     push,
     finish,
+    // Coloured shapes' boxes frame by frame; faint ones are left out.
+    tracks: linker.joined,
     surface: sampler.surface,
   };
 }

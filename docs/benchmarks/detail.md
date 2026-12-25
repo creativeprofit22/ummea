@@ -450,3 +450,67 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## Sharp or blurred motion (LOOK-25)
+
+The bench `.gg/bench/reference.json` before and after. Only `reference-elements` runs the new code. In a separate run
+of the same command the log read `reference edges sharp: 11 moves in 8 windows, 2977 ms`, so the bench clip does exercise it.
+
+Before:
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 90–208% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 88–191% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 6.63 s | 🔴 **90–208% higher** | 🔴 **88–191% higher** |
+| reference-60s-1920x1080 | 6.63 s | 🔴 **157% higher** (ffmpeg-pass 2.58 s) | 🔴 **136% higher** (reference 2.81 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.77 s | 2.96 s | 6.8 s |
+| CPU time | 2 s | 2.16 s | 28 s |
+| Peak memory | 236 MB | 237 MB | 375 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+37 runs re-done because the machine was busy. 6 runs taken on a busy machine were kept because their re-runs ran out.
+```
+
+After:
+
+```text
+bench: comparing reference-elements with ffmpeg-pass, reference, up to 10 runs, seed 1
+**reference-elements is 226–243% higher on referenceMs than ffmpeg-pass (sure). reference-elements is 205–221% higher on referenceMs than reference (sure).**
+
+🟢 = reference-elements better · ⚪ = about even · 🔴 = reference-elements worse · ❔ = not sure. "67% less" means reference-elements needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | reference-elements | vs ffmpeg-pass | vs reference |
+|---|---|---|---|
+| All items (tested) | 8.41 s | 🔴 **226–243% higher** | 🔴 **205–221% higher** |
+| reference-60s-1920x1080 | 8.41 s | 🔴 **234% higher** (ffmpeg-pass 2.52 s) | 🔴 **212% higher** (reference 2.7 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | ffmpeg-pass | reference | reference-elements |
+|---|---|---|---|
+| Wall time | 2.64 s | 2.82 s | 8.56 s |
+| CPU time | 1.45 s | 1.66 s | 40 s |
+| Peak memory | 236 MB | 236 MB | 374 MB |
+
+vs ffmpeg-pass: Stopped after 10 of 10 runs.
+vs reference: Stopped after 10 of 10 runs.
+```
