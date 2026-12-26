@@ -213,10 +213,44 @@ const rate = (text: string | undefined): FrameRate | null => {
 
 const HD_SHORT_SIDE = 720;
 const YUV_FORMAT = /^(yuv|yuyv|uyvy|ayuv|vuy|nv\d|p[024]1|y21|xv|v30)/;
-const untaggedHd = (s: z.infer<typeof probeSchema>["streams"][number]) =>
+type ProbeStream = z.infer<typeof probeSchema>["streams"][number];
+const untaggedHd = (s: ProbeStream) =>
   (s.color_space ?? "unknown") === "unknown" &&
   YUV_FORMAT.test(s.pix_fmt ?? "") &&
   Math.min(s.width ?? 0, s.height ?? 0) >= HD_SHORT_SIDE;
+
+const isPicture = (s: ProbeStream) => s.codec_type === "video" && s.disposition?.attached_pic !== 1;
+
+// Display rotation as 0, 90, 180 or 270: side data first, then the legacy rotate tag.
+function displayRotation(s: ProbeStream): number {
+  const side = s.side_data_list?.find((d) => d.rotation !== undefined)?.rotation;
+  const degrees = side ?? num(s.tags?.rotate) ?? 0;
+  return (((Math.round(degrees / 90) * 90) % 360) + 360) % 360;
+}
+
+const ALPHA_DECODERS = new Map([
+  ["vp8", "libvpx"],
+  ["vp9", "libvpx-vp9"],
+] as const);
+function alphaDecoder(s: ProbeStream) {
+  if ((s.tags?.alpha_mode ?? s.tags?.ALPHA_MODE) !== "1") return undefined;
+  return ALPHA_DECODERS.get(s.codec_name as "vp8" | "vp9");
+}
+
+function videoInfo(s: ProbeStream): NonNullable<MediaInfo["video"]> {
+  const r = rate(s.avg_frame_rate) ?? rate(s.r_frame_rate);
+  if (!s.width || !s.height || !r) throw new Error("video stream without size or frame rate");
+  const rotation = displayRotation(s);
+  const decoder = alphaDecoder(s);
+  return {
+    width: s.width,
+    height: s.height,
+    rate: r,
+    ...(rotation && { rotation }),
+    ...(decoder && { alphaDecoder: decoder }),
+    ...(untaggedHd(s) && { assumeBt709: true }),
+  };
+}
 
 // ffprobe -print_format json -show_format -show_streams output → what the timeline needs.
 // Part of the probe cache name: bump when MediaInfo or this parser changes.
@@ -224,28 +258,15 @@ export const PROBE_VERSION = 4;
 export function parseProbe(json: unknown): MediaInfo {
   const probe = probeSchema.parse(json);
   const seconds = num(probe.format?.duration);
-  const v = probe.streams.find(
-    (s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1,
-  );
-  let video: MediaInfo["video"] = null;
-  if (v) {
-    const r = rate(v.avg_frame_rate) ?? rate(v.r_frame_rate);
-    if (!v.width || !v.height || !r) throw new Error("video stream without size or frame rate");
-    video = { width: v.width, height: v.height, rate: r };
-    const raw =
-      v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? num(v.tags?.rotate);
-    const rotation =
-      raw === null || raw === undefined ? 0 : (((Math.round(raw / 90) * 90) % 360) + 360) % 360;
-    if (rotation) video.rotation = rotation;
-    const alpha = (v.tags?.alpha_mode ?? v.tags?.ALPHA_MODE) === "1";
-    if (alpha && v.codec_name === "vp9") video.alphaDecoder = "libvpx-vp9";
-    else if (alpha && v.codec_name === "vp8") video.alphaDecoder = "libvpx";
-    if (untaggedHd(v)) video.assumeBt709 = true;
-  }
+  const picture = probe.streams.find(isPicture);
   const audio = probe.streams
     .filter((s) => s.codec_type === "audio")
     .map((_, index) => ({ index }));
-  return { durationUs: seconds === null ? null : Math.round(seconds * 1e6), video, audio };
+  return {
+    durationUs: seconds === null ? null : Math.round(seconds * 1e6),
+    video: picture ? videoInfo(picture) : null,
+    audio,
+  };
 }
 
 // Only absolute paths reach FFmpeg as inputs, so a file named `-y` can never become an option.

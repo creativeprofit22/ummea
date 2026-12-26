@@ -160,6 +160,30 @@ describe("parseProbe", () => {
     expect(parseProbe({ streams: [stream] }).video?.rotation).toBeUndefined();
   });
 
+  test("rotation snaps to quarter turns, side data beats the tag, upright leaves no key", () => {
+    const video = (s: object) => parseProbe({ streams: [{ ...stream, ...s }] }).video!;
+    const side = (rotation: number) => [{}, { rotation }];
+    expect(video({ side_data_list: side(89.6), tags: { rotate: "180" } }).rotation).toBe(90);
+    expect(video({ side_data_list: [{}], tags: { rotate: "450" } }).rotation).toBe(90);
+    for (const upright of [
+      { side_data_list: side(0), tags: { rotate: "180" } },
+      { side_data_list: side(-360) },
+      { tags: { rotate: "sideways" } },
+    ])
+      expect(Object.keys(video(upright))).toEqual(["width", "height", "rate"]);
+  });
+
+  test("a video stream without size or frame rate is an error", () => {
+    for (const bad of [
+      { width: undefined },
+      { height: 0 },
+      { avg_frame_rate: "0/0", r_frame_rate: undefined },
+    ])
+      expect(() => parseProbe({ streams: [{ ...stream, ...bad }] })).toThrow(
+        "video stream without size or frame rate",
+      );
+  });
+
   test("only HD YUV with no colour tag is assumed BT.709", () => {
     const hd = { ...stream, width: 1920, height: 1080 };
     const assumed = (s: object) => parseProbe({ streams: [s] }).video?.assumeBt709;
@@ -180,6 +204,7 @@ describe("parseProbe", () => {
     expect(alpha({ ...vp9, codec_name: "vp8", tags: { ALPHA_MODE: "1" } })).toBe("libvpx");
     expect(alpha(vp9)).toBeUndefined();
     expect(alpha({ ...stream, tags: { alpha_mode: "1" } })).toBeUndefined();
+    expect(alpha({ ...vp9, tags: { alpha_mode: "0", ALPHA_MODE: "1" } })).toBeUndefined();
   });
 });
 
