@@ -355,7 +355,7 @@ test("analysis cache names follow the analyse.ts and reference maths source", ()
   };
   expect(CACHE_INPUTS.analyse).toBe(hash("analyse.ts"));
   expect(CACHE_INPUTS.gradual).toBe(
-    hash("reference.ts", "reference-motion.ts", "reference-colour.ts"),
+    hash("reference-decode.ts", "reference-motion.ts", "reference-colour.ts"),
   );
   for (const part of ["audio", "video", "contactSheet"] as const)
     expect(CACHE_FILES[part]).toContain(CACHE_INPUTS.analyse);
@@ -393,6 +393,42 @@ test("readReference measures once per source; the second call reads the cache", 
     probe: async () => Promise.reject(new Error("probed again")),
   });
   expect(second).toEqual(first);
+  expect(runs).toEqual([]);
+});
+
+test("readReference refuses a source without video or a known duration, before measuring", async () => {
+  const opts = { tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" }, run };
+  const read = (name: string, probe: MediaInfo) =>
+    readReference(source, { ...opts, cacheDir: join(dir, name), probe: async () => probe });
+  const audioOnly = { ...info, video: null };
+  const endless = { ...info, durationUs: null };
+  await expect(read("cache-audio", audioOnly)).rejects.toThrow("no_video");
+  await expect(read("cache-endless", endless)).rejects.toThrow("duration_unknown");
+  expect(runs).toEqual([]);
+});
+
+test("readReference takes the cuda file first when both are cached, and only cpu's when asked for cpu", async () => {
+  const lines: string[] = [];
+  const opts = {
+    tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
+    cacheDir: join(dir, "cache"),
+    run: (async (_exe, args) => {
+      runs.push(args.includes("-hwaccel") ? "cuda" : "cpu");
+      writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+    }) satisfies Runner,
+    probe: async () => info,
+    log: (l: string) => lines.push(l),
+  };
+  await readReference(source, { ...opts, decode: "cuda" });
+  // A cuda file alone never answers a cpu read.
+  await readReference(source, { ...opts, decode: "cpu" });
+  expect(runs).toEqual(["cuda", "cpu"]);
+
+  runs.length = 0;
+  for (const decode of ["cuda", "cpu"] as const) {
+    await readReference(source, { ...opts, decode });
+    expect(lines.at(-1)).toEndWith(`, ${decode})`);
+  }
   expect(runs).toEqual([]);
 });
 

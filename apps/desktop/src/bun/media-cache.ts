@@ -211,8 +211,8 @@ export const CACHE_INPUTS = {
   transcript: TRANSCRIPT_VERSION,
   // Hashes of the code itself: hand-bumped versions here kept missing filter, parser and maths changes.
   analyse: sourceHash("analyse.ts"),
-  // Gradual cuts come from the reference maths (filter in reference.ts), so they also name the scene-cut cache.
-  gradual: sourceHash("reference.ts", "reference-motion.ts", "reference-colour.ts"),
+  // Gradual cuts come from the reference maths (filter in reference-decode.ts), so they also name the scene-cut cache.
+  gradual: sourceHash("reference-decode.ts", "reference-motion.ts", "reference-colour.ts"),
   music: `${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}`,
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
   beats: `${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}`,
@@ -515,70 +515,85 @@ const referenceFile = (decode: Decode) =>
 // Read only with elements, so kept in their file: the main file may come from a read without them.
 type ElementField = "elements" | "camera" | "elementBasis" | "surface" | "timing" | "fastEdges";
 
+type ReferenceRead = { measure: ReferenceMeasure; decode: Decode };
+
+function referenceSource(info: MediaInfo) {
+  const { durationS, hasVideo, size, assumeBt709 } = probeSummary(info);
+  if (!hasVideo || !info.video) throw new Error("no_video");
+  if (durationS === null) throw new Error("duration_unknown");
+  const { rate } = info.video;
+  return { durationS, size, assumeBt709, sourceRate: rate.numerator / rate.denominator };
+}
+
+// A cuda run that fell back is saved under the cpu name: the file always names the path that ran.
+// cudaFailed is in memory only, so a later launch tries cuda first and must reuse that cpu file.
+async function cachedReference(dir: string, first: Decode): Promise<ReferenceRead | null> {
+  const order: Decode[] = first === "cuda" ? ["cuda", "cpu"] : ["cpu"];
+  for (const decode of order) {
+    const measure = await readJson<ReferenceMeasure>(join(dir, referenceFile(decode)));
+    if (measure) return { measure, decode };
+  }
+  return null;
+}
+
+function saveReference(dir: string, { measure, decode }: ReferenceRead) {
+  const { elements, camera, elementBasis, surface, timing, fastEdges, ...main } = measure;
+  writeJson(join(dir, referenceFile(decode)), main);
+  if (!elements) return;
+  writeJson(join(dir, CACHE_FILES.referenceElements), {
+    elements,
+    elementBasis,
+    camera,
+    surface,
+    timing,
+    fastEdges,
+  } satisfies Record<ElementField, unknown>);
+}
+
+function measureAndSave(
+  path: string,
+  { digest, dir, caller }: Pick<Awaited<ReturnType<typeof probed>>, "digest" | "dir" | "caller">,
+  { size, ...source }: ReturnType<typeof referenceSource>,
+  decode: Decode,
+  options: ReferenceOptions,
+): Promise<ReferenceRead> {
+  return once(
+    `${digest}|reference${options.elements ? "|elements" : ""}`,
+    async (signal, log) => {
+      const result = await measureReference(options.tools.ffmpeg, path, {
+        ...source,
+        tmpDir: dir,
+        run: options.run,
+        signal,
+        log,
+        decode,
+        ...(options.elements && size && { elements: size }),
+      });
+      saveReference(dir, result);
+      return result;
+    },
+    caller,
+  );
+}
+
 // Reference-video measurements (reference.ts), cached per source digest beside the other parts.
 export async function readReference(
   path: string,
   options: ReferenceOptions,
 ): Promise<ReferenceMeasure> {
   const started = performance.now();
-  const { tools, log } = options;
-  const { digest, dir, caller, info } = await probed(path, options);
-  const { durationS, hasVideo, size, assumeBt709 } = probeSummary(info);
-  if (!hasVideo || !info.video) throw new Error("no_video");
-  const { rate } = info.video;
-  if (durationS === null) throw new Error("duration_unknown");
+  const entry = await probed(path, options);
+  const { digest, dir, info } = entry;
+  const source = referenceSource(info);
   const first = options.decode ?? referenceDecode();
-  const elementsFile = join(dir, CACHE_FILES.referenceElements);
   const elementsHit = options.elements
-    ? await readJson<Pick<ReferenceMeasure, ElementField>>(elementsFile)
+    ? await readJson<Pick<ReferenceMeasure, ElementField>>(join(dir, CACHE_FILES.referenceElements))
     : null;
   // Asked for elements and none cached: measure again with them, whatever the main file holds.
-  const wantMain = !options.elements || elementsHit !== null;
-  // A cuda run that fell back is saved under the cpu name: the file always names the path that ran.
-  // cudaFailed is in memory only, so a later launch tries cuda first and must reuse that cpu file.
-  const cudaHit =
-    wantMain && first === "cuda"
-      ? await readJson<ReferenceMeasure>(join(dir, CACHE_FILES.referenceCuda))
-      : null;
-  const cpuHit =
-    cudaHit || !wantMain
-      ? null
-      : await readJson<ReferenceMeasure>(join(dir, CACHE_FILES.reference));
-  const { measure, decode } = cudaHit
-    ? { measure: cudaHit, decode: "cuda" as Decode }
-    : cpuHit
-      ? { measure: cpuHit, decode: "cpu" as Decode }
-      : await once(
-          `${digest}|reference${options.elements ? "|elements" : ""}`,
-          async (signal, log) => {
-            const result = await measureReference(tools.ffmpeg, path, {
-              durationS,
-              tmpDir: dir,
-              run: options.run,
-              signal,
-              log,
-              decode: first,
-              assumeBt709,
-              ...(options.elements && size && { elements: size }),
-              sourceRate: rate.numerator / rate.denominator,
-            });
-            const { elements, camera, elementBasis, surface, timing, fastEdges, ...main } =
-              result.measure;
-            writeJson(join(dir, referenceFile(result.decode)), main);
-            if (elements)
-              writeJson(elementsFile, {
-                elements,
-                elementBasis,
-                camera,
-                surface,
-                timing,
-                fastEdges,
-              } satisfies Record<ElementField, unknown>);
-            return result;
-          },
-          caller,
-        );
-  log?.(
+  const mustMeasure = options.elements && !elementsHit;
+  const hit = mustMeasure ? null : await cachedReference(dir, first);
+  const { measure, decode } = hit ?? (await measureAndSave(path, entry, source, first, options));
+  options.log?.(
     `reference ${digest.slice(0, 12)} done in ${elapsed(started)} ms ` +
       `(${measure.shotsS.length} shots, energy ${measure.energy.level}, ${decode})`,
   );
