@@ -10,15 +10,11 @@ import {
   findPictureItem,
   mergeKeys,
   pictureBox,
+  replaceEntrance,
   restAt,
   restStart,
-  runLandings,
   type PictureItem,
   wipeCommands,
-  wipeRestAt,
-  withFullMaskKeys,
-  withoutHeldEntrance,
-  withoutRuns,
 } from "./motion-presets";
 import { repeatSpread, spreadHint } from "./repeat";
 import type { ReadonlyStylePreset } from "./style-preset";
@@ -337,8 +333,6 @@ type Run = Timing & {
 // One item's move, in frames from the item's start.
 type Move = {
   readonly item: PictureItem;
-  // The item before an old hidden wait was taken off.
-  readonly original: PictureItem;
   readonly box: PixelBox;
   readonly start: number;
   readonly span: number;
@@ -348,9 +342,8 @@ type Move = {
 // Entrances hide until their turn; drift and morph stay visible.
 const hides = (pattern: MotionPatternName) => pattern !== "drift" && pattern !== "morph";
 
-function moveOf(run: Run, original: PictureItem, index: number): Move {
+function moveOf(run: Run, item: PictureItem, index: number): Move {
   const { pattern, chosen, spanOf, frame } = run;
-  const item = hides(pattern) ? withoutHeldEntrance(original) : original;
   const length = lengthOf(item);
   // drift starts once the entrance has landed.
   const landed = pattern === "drift" ? restStart(item) : 0;
@@ -366,7 +359,7 @@ function moveOf(run: Run, original: PictureItem, index: number): Move {
       `The ${pattern} move on item ${item.id} needs ${end + spread + 1} frames; the item has ${length}. Lengthen the item, or lower seconds or delaySeconds.${spreadHint(spread)}`,
     );
   const box = pictureBox(item, frame.width, frame.height, run.style);
-  return { item, original, box, start, span, end };
+  return { item, box, start, span, end };
 }
 
 function setItem(item: PictureItem, key: string, value: unknown): Command {
@@ -434,31 +427,31 @@ const SETUP: Partial<Record<MotionPatternName, (run: Run, move: Move) => Command
 
 function entranceCommands(run: Run, move: Move): Command[] {
   const { pattern, rate, frame } = run;
-  const { original, box, start, span, end } = move;
-  const length = lengthOf(original);
+  const { box, start, span, end } = move;
+  const length = lengthOf(move.item);
   const hidden = hides(pattern);
   // Computed as presetDataKeyframes computes its sample times, so stepped easings land on the frame.
-  const legs = legsOf(pattern, original);
+  const legs = legsOf(pattern, move.item);
   const landings = Array.from(
     { length: legs },
     (_, i) => ((((i + 1) * span) / legs) * rate.denominator) / rate.numerator,
   );
-  const past = runLandings(original);
-  const keys = presetDataKeyframes(entranceData(pattern, landings, run.easing, run.overrides), {
-    direction: "in",
-    box,
-    frame,
-    rate,
-    length,
-    rest: (pattern === "wipe" ? wipeRestAt : restAt)(withoutRuns(move.item, past, end), end),
-    start,
-    hidden,
-  });
-  // Only what this run keys is replaced; another entrance's properties stay.
-  const keyed = new Set(keys.map((k) => k.property));
-  const replaced = new Map([...past].filter(([property]) => keyed.has(property)));
-  const cleared = withoutRuns(move.item, replaced, end);
-  const item = pattern === "wipe" ? withFullMaskKeys(cleared) : cleared;
+  const data = entranceData(pattern, landings, run.easing, run.overrides);
+  const { item, keys } = replaceEntrance(
+    move.item,
+    { end, hides: hidden, wipe: pattern === "wipe" },
+    (rest) =>
+      presetDataKeyframes(data, {
+        direction: "in",
+        box,
+        frame,
+        rate,
+        length,
+        rest,
+        start,
+        hidden,
+      }),
+  );
   const setup = SETUP[pattern]?.(run, { ...move, item }) ?? [];
   const merged = mergeKeys(item.keyframes ?? [], keys, [], end, length, hidden ? 0 : start);
   if (merged.length > MAX_KEYFRAMES)

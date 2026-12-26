@@ -853,6 +853,93 @@ describe("motion patterns", () => {
   });
 });
 
+describe("any new move plays as if the earlier one was never there", () => {
+  type Edit = readonly [name: string, run: (p: Project) => Project];
+  const long = project([0], 150);
+  const one = [IDS[0]!];
+  const preset =
+    (choice: Parameters<typeof motionPresetCommands>[2]) =>
+    (p: Project): Project =>
+      applyCommands(p, motionPresetCommands(p.sequences[0]!, IDS[0]!, choice, DEFAULT_STYLE_PRESET))
+        .project;
+  const ENTERING = MOTION_PATTERN_NAMES.filter((name) => name !== "drift");
+  // The pairs whose picture differs from the second move alone, over what that move keys.
+  const leftovers = (firsts: readonly Edit[], seconds: readonly Edit[]) => {
+    const moved = firsts.map(([name, run]) => [name, run(long)] as const);
+    return seconds.flatMap(([second, run]) => {
+      const alone = run(long);
+      const keyed = [...new Set(itemOf(alone, IDS[0]!).keyframes!.map((k) => k.property))];
+      const poses = (p: Project) =>
+        JSON.stringify(
+          Array.from({ length: 50 }, (_, i) => {
+            const pose = at(p, i * 3);
+            return keyed.map((property) => pose[property]);
+          }),
+        );
+      const wanted = poses(alone);
+      return moved
+        .filter(([, p]) => poses(run(p)) !== wanted)
+        .map(([first]) => `${first} then ${second}`);
+    });
+  };
+
+  test("entrances, across patterns and presets", () => {
+    const presets = MOTION_PRESET_NAMES.map((name): Edit => [
+      `preset ${name}`,
+      preset({ entrance: name, exit: "none" }),
+    ]);
+    const patterns = (o: MotionPatternOverrides) =>
+      ENTERING.map((name): Edit => [name, (p) => apply(p, name, o, one)]);
+    const firsts = [...patterns({ seconds: 2 }), ...patterns({ delaySeconds: 1 }), ...presets];
+    expect(leftovers(firsts, [...patterns({}), ...presets])).toEqual([]);
+  });
+
+  test("exits", () => {
+    const exits = MOTION_PRESET_NAMES.map((name): Edit => [
+      name,
+      preset({ entrance: "none", exit: name }),
+    ]);
+    expect(leftovers(exits, exits)).toEqual([]);
+  });
+
+  test("an entrance and exit set together, after a move that lands past the exit's start", () => {
+    const short = project([0], 60);
+    const poses = (p: Project) =>
+      JSON.stringify(Array.from({ length: 60 }, (_, frame) => at(p, frame)));
+    const wrong = ENTERING.flatMap((first) => {
+      const moved = apply(short, first, { delaySeconds: 1.6, seconds: 0.3 }, one);
+      const keyed = new Set(itemOf(moved, IDS[0]!).keyframes!.map((k) => k.property));
+      return MOTION_PRESET_NAMES.filter((name) => {
+        const both = preset({ entrance: name, exit: name });
+        const alone = both(short);
+        // Only presets that key everything the first move did replace all of it.
+        const keys = new Set(itemOf(alone, IDS[0]!).keyframes!.map((k) => k.property));
+        return [...keyed].every((k) => keys.has(k)) && poses(both(moved)) !== poses(alone);
+      }).map((name) => `${first} then ${name}`);
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  test("a slow zoom keyed by hand is no earlier move", () => {
+    const zoomed = (from: number, to: number) => {
+      const next = structuredClone(long);
+      itemOf(next, IDS[0]!).keyframes = (["scaleXPermille", "scaleYPermille"] as const).flatMap(
+        (property) => [
+          { property, frame: 0, value: from, easing: "linear" },
+          { property, frame: 149, value: to, easing: "linear" },
+        ],
+      );
+      return next;
+    };
+    // Whole permille: a move lands on a rounded value.
+    const size = (p: Project) => Math.round(at(p, 75).scaleXPermille);
+    const out = zoomed(1_200, 1_000);
+    const push = zoomed(1_000, 1_200);
+    expect(size(preset({ entrance: "pop", exit: "none" })(out))).toBe(size(out));
+    expect(size(preset({ entrance: "none", exit: "pop" })(push))).toBe(size(push));
+  });
+});
+
 describe("patterns on a repeat with delayed copies", () => {
   const repeated = (length: number, repeat: object, starts = [0]) => {
     const p = project(starts, length);

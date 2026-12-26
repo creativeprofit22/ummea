@@ -8,6 +8,7 @@ import { captionBox, captionLookFor, layerBounds } from "./draw";
 import { transformAt, IDENTITY_TRANSFORM } from "./keyframes";
 import {
   MOTION_PRESETS,
+  MOTION_PRESET_NAMES,
   type MotionPresetChoice,
   type MotionPresetData,
   type MotionPresetName,
@@ -266,7 +267,7 @@ export function restAt(item: PictureItem, offset: number): Transform {
 }
 
 // A wipe swaps in a mask that only covers the item at full size, so the old mask's size is no rest.
-export function wipeRestAt(item: PictureItem, offset: number): Transform {
+function wipeRestAt(item: PictureItem, offset: number): Transform {
   return {
     ...restAt(item, offset),
     maskScalePermille: IDENTITY_TRANSFORM.maskScalePermille,
@@ -275,7 +276,7 @@ export function wipeRestAt(item: PictureItem, offset: number): Transform {
 
 // Mask keys that never reach full size, scaled so the size they hold longest becomes full: a wipe
 // kept at the item's other end then meets the new one without the mask creeping between them.
-export function withFullMaskKeys(item: PictureItem): PictureItem {
+function withFullMaskKeys(item: PictureItem): PictureItem {
   const full = IDENTITY_TRANSFORM.maskScalePermille;
   const own = (item.keyframes ?? []).filter((k) => k.property === "maskScalePermille");
   const top = Math.max(0, ...own.map((k) => k.value));
@@ -375,13 +376,16 @@ function morphLanding(own: readonly Keyframe[]): Keyframe | undefined {
 
 // Per property, the key an earlier run landed on. Runs are sampled with linear keys, so a move
 // keyed by hand with another easing is not taken for one.
-export function runLandings(item: PictureItem): Map<TransformProperty, Keyframe> {
+function runLandings(item: PictureItem): Map<TransformProperty, Keyframe> {
   const ownKeys = (property: TransformProperty) =>
     (item.keyframes ?? []).filter((k) => k.property === property);
   const landings = new Map<TransformProperty, Keyframe>();
+  const lastFrame = item.range.out.value - item.range.in.value - 1;
   for (const [property, frame] of entranceLandings(item)) {
     if (property === "morphPermille") continue;
     const own = ownKeys(property);
+    // A straight ramp over the whole item is a slow zoom or pan, not an entrance.
+    if (own.length === 2 && frame >= lastFrame) continue;
     const landed = own.findIndex((k) => k.frame === frame);
     if (own.slice(0, landed).some((k) => k.easing !== "linear")) continue;
     const move = Math.abs(own[0]!.value - own[landed]!.value);
@@ -394,7 +398,7 @@ export function runLandings(item: PictureItem): Map<TransformProperty, Keyframe>
 
 // The item without those earlier runs. Each landing key moves to `end`, where the new run lands, so
 // the rest value and the easing out of it carry over; a later key already before `end` replaces it.
-export function withoutRuns(
+function withoutRuns(
   item: PictureItem,
   landings: ReadonlyMap<TransformProperty, Keyframe>,
   end: number,
@@ -412,6 +416,71 @@ export function withoutRuns(
     kept.push(...rest);
   }
   return { ...item, keyframes: kept.sort((a, b) => a.frame - b.frame) };
+}
+
+type EntranceWindow = { end: number; hides: boolean; wipe: boolean };
+
+// Every entrance, pattern or preset, goes through here, so none can meet leftovers of an earlier
+// one: the item without the moves the new keys replace, and those keys, landing on `end`.
+export function replaceEntrance(
+  original: PictureItem,
+  { end, hides, wipe }: EntranceWindow,
+  keysFor: (rest: Transform) => Keyframe[],
+): { item: PictureItem; keys: Keyframe[] } {
+  const past = runLandings(original);
+  const shown = hides ? withoutHeldEntrance(original) : original;
+  const keys = keysFor((wipe ? wipeRestAt : restAt)(withoutRuns(shown, past, end), end));
+  // Only what this move keys is replaced; another entrance's properties stay.
+  const keyed = new Set(keys.map((k) => k.property));
+  const replaced = new Map([...past].filter(([property]) => keyed.has(property)));
+  const cleared = withoutRuns(shown, replaced, end);
+  return { item: wipe ? withFullMaskKeys(cleared) : cleared, keys };
+}
+
+type ExitOptions = Omit<Parameters<typeof motionPresetKeyframes>[1], "rest" | "direction">;
+
+const exitKeys = (name: MotionPresetName, item: PictureItem, offset: number, o: ExitOptions) =>
+  motionPresetKeyframes(name, {
+    ...o,
+    rest: (presetMask(name) ? wipeRestAt : restAt)(item, offset),
+    direction: "out",
+  }).filter((k) => keyRenders(item, k));
+
+// Per property, the frame an earlier preset's exit starts on. Only presets make exits, so one is
+// known by its exact keys and a slow push to the item's end is never taken for one.
+function exitStarts(item: PictureItem, o: ExitOptions): Map<TransformProperty, number> {
+  const starts = new Map<TransformProperty, number>();
+  const shape = (keys: readonly Keyframe[]) => keys.map((k) => `${k.frame}=${k.value}`).join(" ");
+  for (const name of MOTION_PRESET_NAMES) {
+    const start = o.length - 1 - motionPresetFrames(name, o.rate);
+    if (start < 0) continue;
+    const keys = exitKeys(name, item, start, o);
+    for (const property of new Set(keys.map((k) => k.property))) {
+      const of = (list: readonly Keyframe[]) =>
+        list.filter((k) => k.property === property && k.frame >= start);
+      if (shape(of(keys)) === shape(of(item.keyframes ?? []))) starts.set(property, start);
+    }
+  }
+  return starts;
+}
+
+// As replaceEntrance, for the exit starting on `exitStart`.
+function replaceExit(
+  item: PictureItem,
+  name: MotionPresetName,
+  exitStart: number,
+  o: ExitOptions,
+): { item: PictureItem; keys: Keyframe[] } {
+  const past = exitStarts(item, o);
+  const without = (only?: ReadonlySet<TransformProperty>): PictureItem => ({
+    ...item,
+    keyframes: (item.keyframes ?? []).filter(
+      (k) => (only && !only.has(k.property)) || k.frame <= (past.get(k.property) ?? Infinity),
+    ),
+  });
+  const keys = exitKeys(name, without(), exitStart, o);
+  const cleared = without(new Set(keys.map((k) => k.property)));
+  return { item: presetMask(name) ? withFullMaskKeys(cleared) : cleared, keys };
 }
 
 // Only graphics items have strokes to draw on and the other graphics-only properties.
@@ -474,11 +543,23 @@ export function motionPresetCommands(
   assertChoicesFit(item, choice, drawable);
   const entrance = pickChoice(choice.entrance, style.motion.entrance, item, drawable);
   const exit = pickChoice(choice.exit, style.motion.exit, item, drawable);
-  if (entrance !== "none") item = withoutHeldEntrance(item);
-  if (presetMask(entrance) || presetMask(exit)) item = withFullMaskKeys(item);
   const length = item.range.out.value - item.range.in.value;
   const spread = repeatSpread(item);
   const windows = presetWindows(entrance, exit, sequence.rate, length, spread);
+  const base = { box, frame, rate: sequence.rate, length: length - spread };
+  let enter: Keyframe[] = [];
+  let leave: Keyframe[] = [];
+  // First, or the exit would rest on a pose the old entrance is still moving through.
+  if (entrance !== "none") item = withoutHeldEntrance(item);
+  if (exit !== "none") ({ item, keys: leave } = replaceExit(item, exit, windows.exitStart, base));
+  if (entrance !== "none") {
+    const window = { end: windows.inFrames, hides: true, wipe: !!presetMask(entrance) };
+    ({ item, keys: enter } = replaceEntrance(item, window, (rest) =>
+      motionPresetKeyframes(entrance, { ...base, rest, direction: "in" }).filter((k) =>
+        keyRenders(item, k),
+      ),
+    ));
+  }
   const commands = wipeCommands(item, entrance, exit, windows, box, frame);
   if (choice.stagger !== undefined) {
     if (entrance !== "drawOn" && exit !== "drawOn") {
@@ -497,17 +578,6 @@ export function motionPresetCommands(
       });
     }
   }
-  const base = { box, frame, rate: sequence.rate, length: length - spread };
-  const presetKeys = (name: MotionPresetChoice, offset: number, direction: "in" | "out") =>
-    name === "none"
-      ? []
-      : motionPresetKeyframes(name, {
-          ...base,
-          rest: (presetMask(name) ? wipeRestAt : restAt)(item, offset),
-          direction,
-        }).filter((k) => keyRenders(item, k));
-  const enter = presetKeys(entrance, windows.inFrames, "in");
-  const leave = presetKeys(exit, windows.exitStart, "out");
   const existing = item.keyframes ?? [];
   const keys = mergeKeys(existing, enter, leave, windows.inFrames, windows.exitStart);
   commands.push({
