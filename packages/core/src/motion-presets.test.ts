@@ -720,6 +720,47 @@ describe("wipes", () => {
     expect(pixels(next, 0).some((b) => b !== 0)).toBe(false);
   });
 
+  const window = {
+    type: "polygon" as const,
+    points: [
+      [100, 100],
+      [300, 100],
+      [300, 400],
+      [100, 400],
+    ] as [number, number][],
+  };
+  const heldAway = (keyframes?: Keyframe[]) =>
+    ({
+      ...graphic(60, keyframes),
+      transform: { ...identity, positionXPermille: -450, positionYPermille: 300 },
+      mask: window,
+      maskStill: true,
+    }) as TimelineItem;
+
+  for (const entrance of ["circleWipe", "chevronWipe"] as const)
+    test(`${entrance} on an item away from its start lets go of a still mask and reveals it all`, () => {
+      const p = project([heldAway()]);
+      const { project: done, inverse } = applyCommands(
+        p,
+        motionPresetCommands(p.sequences[0]!, id(40), { entrance, exit: "none" }, style),
+      );
+      const next = graphicsAt(done);
+      expect(next.maskStill).toBeUndefined();
+      expect(pixels(next, 0).some((b) => b !== 0)).toBe(false);
+      const span = motionPresetFrames(entrance, createFrameRate(30, 1));
+      const { mask: _mask, ...plain } = next;
+      expect(pixels(next, span).some((b) => b !== 0)).toBe(true);
+      expect(pixels(next, span).equals(pixels(plain, span))).toBe(true);
+      expect(applyCommands(done, inverse).project).toEqual(p);
+    });
+
+  test("a wipe on a still mask with its own size keys names the keys to remove", () => {
+    const p = project([heldAway([{ property: "maskScalePermille", frame: 40, value: 500 }])]);
+    expect(() =>
+      motionPresetCommands(p.sequences[0]!, id(40), { entrance: "circleWipe" }, style),
+    ).toThrow("Remove its maskScalePermille keys first");
+  });
+
   test("explicit wipes on a video item fail; from the style default they are skipped", () => {
     const p = project([clip(90)], "video");
     expect(() =>

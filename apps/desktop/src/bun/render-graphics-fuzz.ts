@@ -188,6 +188,29 @@ export function fixture(seed: number, frames: number, count: number): OverlayIte
       },
     ],
   });
+  // Moves across a mask held still in the frame; inverted on one seed of each size.
+  items.push({
+    id: id(98),
+    kind: "graphics",
+    range: { in: t(0), out: t(frames) },
+    transform: IDENTITY,
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 300, yPermille: 350, widthPermille: 400, heightPermille: 300 },
+        color: "#36c5ff",
+      },
+    ],
+    keyframes: [
+      { property: "positionXPermille", frame: 0, value: -400 },
+      { property: "positionXPermille", frame: frames - 1, value: 400 },
+      { property: "rotationMilliDegrees", frame: 0, value: 0 },
+      { property: "rotationMilliDegrees", frame: frames - 1, value: 60_000 },
+    ],
+    mask: { type: "ellipse", centre: [450, 500], rx: 350, ry: 250 },
+    maskStill: true,
+    ...(seed % 4 >= 2 ? { maskInvert: true } : {}),
+  });
   return items;
 }
 

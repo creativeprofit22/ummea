@@ -12,6 +12,7 @@ import {
   type ShadowGroup,
 } from "./index";
 import { drawShape, strokeDraw, type ShapeLayer } from "./draw-shape";
+import { leaderAttacher } from "./follow";
 import { linearGradient } from "./texture";
 import { timelineItemSchema } from "./timeline";
 import type { CaptionItem, GraphicsItem, GraphicsLayer } from "./timeline";
@@ -1373,6 +1374,186 @@ describe("shape masks", () => {
     expect(timelineItemSchema.safeParse({ ...white, mask: line }).success).toBe(false);
     const arc = { type: "arc", centre: [500, 500], radius: 100, startDeg: 0, endDeg: 90 };
     expect(timelineItemSchema.safeParse({ ...white, mask: arc }).success).toBe(false);
+  });
+});
+
+describe("a mask held still", () => {
+  const S = 200;
+  const key = (property: string, value: number, frame = 0) => ({ property, frame, value });
+  const keys = (...list: [string, number][]) =>
+    list.flatMap(([property, value]) => [
+      key(property, 0),
+      key(property, value, 20),
+    ]) as unknown as NonNullable<GraphicsItem["keyframes"]>;
+  const square = (from: number, to: number): [number, number][] => [
+    [from, from],
+    [to, from],
+    [to, to],
+    [from, to],
+  ];
+  // A wide bar, so every move below leaves part of it outside the window.
+  const bar: GraphicsItem = {
+    ...item,
+    layers: [
+      {
+        kind: "shape",
+        geometry: {
+          type: "polygon",
+          points: [
+            [100, 400],
+            [900, 400],
+            [900, 600],
+            [100, 600],
+          ],
+        },
+        fill: "#ff8800",
+        stroke: "#ff8800",
+        strokeWidthPermille: 10,
+      },
+    ],
+  };
+  // The window: pixels 50 to 150 both ways.
+  const mask = { type: "polygon" as const, points: square(250, 750) };
+  const held = (it: GraphicsItem): GraphicsItem => ({ ...it, mask, maskStill: true });
+  const draw = (it: OverlayItem, frame = 10) => {
+    const canvas = createCanvas(S, S);
+    drawGraphicsFrame(canvas.getContext("2d"), [it], S, S, "Inter", frame);
+    return canvas.data();
+  };
+  // The unmasked picture with everything outside (or inside) pixels lo..hi removed.
+  const cropped = (data: Uint8Array, lo = 50, hi = 150, invert = false) => {
+    const out = Buffer.from(data);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const inside = x >= lo && x < hi && y >= lo && y < hi;
+        if (inside === invert) out.fill(0, (y * S + x) * 4, (y * S + x) * 4 + 4);
+      }
+    return out;
+  };
+  const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+
+  const leader: GraphicsItem = {
+    ...bar,
+    id: "00000000-0000-4000-8000-000000000002",
+    layers: [],
+    transform: { ...bar.transform, scaleXPermille: 800, rotationMilliDegrees: 20_000 },
+    keyframes: keys(["positionXPermille", 300], ["positionYPermille", 200]),
+  };
+  const following = (upright: boolean, lead: GraphicsItem, it: GraphicsItem) =>
+    leaderAttacher([lead, it])({
+      ...it,
+      follow: { itemId: lead.id, ...(upright ? { upright } : {}) },
+    }) as GraphicsItem;
+  const route = { type: "line" as const, points: [square(200, 700)[0]!, square(200, 700)[2]!] };
+  const cases: [string, (it: GraphicsItem) => GraphicsItem][] = [
+    ["moving", (it) => ({ ...it, keyframes: keys(["positionXPermille", 300]) })],
+    [
+      "scaling",
+      (it) => ({
+        ...it,
+        transform: { ...it.transform, scaleYPermille: 3_000 },
+        keyframes: keys(["scaleXPermille", 1_600]),
+      }),
+    ],
+    ["turning", (it) => ({ ...it, keyframes: keys(["rotationMilliDegrees", 90_000]) })],
+    ["following", (it) => following(false, leader, it)],
+    ["following upright", (it) => following(true, leader, it)],
+    [
+      "on a path",
+      (it) => ({
+        ...it,
+        path: { along: route, face: true },
+        keyframes: keys(["pathPermille", 900]),
+      }),
+    ],
+    [
+      "repeated",
+      (it) => ({
+        ...it,
+        repeat: {
+          count: 3,
+          step: [90, 220],
+          sizes: [
+            [1_000, 1_000],
+            [500, 700],
+          ],
+        },
+      }),
+    ],
+    [
+      "drifting",
+      (it) => ({
+        ...it,
+        drift: {
+          startFrame: 0,
+          endFrame: 20,
+          easing: "linear",
+          scalePermille: 1_500,
+          xPermille: 200,
+          yPermille: 100,
+          pivotXPermille: 0,
+          pivotYPermille: 0,
+        },
+      }),
+    ],
+    [
+      "turning in 3D",
+      (it) => ({
+        ...it,
+        keyframes: keys(["rotationYMilliDegrees", 80_000], ["rotationXMilliDegrees", 60_000]),
+      }),
+    ],
+  ];
+  for (const [name, moved] of cases)
+    test(`${name}: the item moves and the window stays`, () => {
+      const plain = draw(moved(bar));
+      const window = cropped(plain);
+      expect(window.some((b) => b !== 0)).toBe(true);
+      expect(same(window, plain)).toBe(false);
+      const shown = draw(moved(held(bar)));
+      expect(same(cropped(shown), shown)).toBe(true);
+      // Skia smooths slanted edges a little differently under a clip (27 of 255 at most).
+      expect(shown.every((b, i) => Math.abs(b - window[i]!) <= 32)).toBe(true);
+    });
+
+  test("its size keys and maskInvert work about its own centre in the frame", () => {
+    const moved = { ...bar, keyframes: keys(["positionXPermille", 300]) };
+    const sized = {
+      ...held(moved),
+      keyframes: [...moved.keyframes, ...keys(["maskScalePermille", 1_000])],
+    };
+    const plain = draw(moved);
+    expect(same(draw(sized), cropped(plain, 75, 125))).toBe(true);
+    expect(same(draw({ ...sized, maskInvert: true }), cropped(plain, 75, 125, true))).toBe(true);
+    // Closed: nothing shows, or everything when inverted.
+    expect(draw(sized, 0).every((b) => b === 0)).toBe(true);
+    expect(same(draw({ ...sized, maskInvert: true }, 0), draw(moved, 0))).toBe(true);
+  });
+
+  test("delayed copies open the shared window on their own time", () => {
+    const own = { ...held(bar), keyframes: keys(["maskScalePermille", 1_000]) };
+    const two = {
+      ...own,
+      repeat: { count: 2, step: [0, 200] as [number, number], delayFrames: 10 },
+    };
+    // At frame 10 the first copy's window is half open and the second's still closed.
+    expect(same(draw(two), draw(own))).toBe(true);
+    expect(same(draw(two, 20), draw(own, 20))).toBe(false);
+  });
+
+  test("a leader's held mask does not cut its follower", () => {
+    const follower = following(false, held(leader), bar);
+    expect(same(draw(follower), draw(following(false, leader, bar)))).toBe(true);
+  });
+
+  test("without it a mask travels with its item, and it does nothing without a mask", () => {
+    const moved = { ...bar, keyframes: keys(["positionXPermille", 300]) };
+    const travelling = draw({ ...moved, mask });
+    // Halfway: the window has moved 150 permille, 30 pixels.
+    const alpha = (x: number) => travelling[(100 * S + x) * 4 + 3];
+    expect([79, 80, 179, 180].map(alpha)).toEqual([0, 255, 255, 0]);
+    expect(same(draw({ ...moved, mask, maskStill: false }), travelling)).toBe(true);
+    expect(same(draw({ ...moved, maskStill: true }), draw(moved))).toBe(true);
   });
 });
 

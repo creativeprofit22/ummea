@@ -621,12 +621,14 @@ export function drawGraphicsItems(
     ctx.save();
     const base = item.kind === "caption" ? IDENTITY_TRANSFORM : item.transform;
     const t = frame === undefined ? base : transformAt(item, frame);
+    const held = item.kind === "graphics" && item.maskStill;
+    const heldShows = !held || clipToMask(ctx, item, t, width, height);
     for (const p of placements(item, t, frame, width, height))
       applyPlacement(ctx, p, width, height);
     ctx.globalAlpha = t.opacityPermille / 1000;
     if (item.kind === "caption")
       drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
-    else if (clipToMask(ctx, item, t, width, height)) {
+    else if (held ? heldShows : clipToMask(ctx, item, t, width, height)) {
       const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
       const morph = Math.min(MORPH_FORMS_MAX * 1000, Math.max(0, t.morphPermille ?? 0));
       const count = t.countPermille ?? 1000;

@@ -202,7 +202,7 @@ function presetWindows(
   return { inFrames, exitStart: length - spread - 1 - outFrames };
 }
 
-// The mask (and maskInvert reset) a wipe needs, before its keys are set.
+// The mask (and maskInvert and maskStill resets) a wipe needs, before its keys are set.
 export function wipeCommands(
   item: PictureItem,
   entrance: MotionPresetChoice,
@@ -233,21 +233,17 @@ export function wipeCommands(
     if (kept) {
       throw new CommandError(
         "invalid_command",
-        `This item's other wipe uses a different mask than ${wipe}. Use the same wipe for both, or set that one to "none" first.`,
+        item.maskStill
+          ? `${wipe} replaces this item's still mask, but the mask has its own size keys. Remove its maskScalePermille keys first.`
+          : `This item's other wipe uses a different mask than ${wipe}. Use the same wipe for both, or set that one to "none" first.`,
       );
     }
     commands.push({ type: "setProperty", target: "item", id: item.id, key: "mask", value: mask });
   }
-  // A wipe always reveals the inside, so it clears an inverted mask in the same undo step.
-  if (item.maskInvert) {
-    commands.push({
-      type: "setProperty",
-      target: "item",
-      id: item.id,
-      key: "maskInvert",
-      value: undefined,
-    });
-  }
+  // A wipe reveals the inside of a mask that rides the item, so both switches go in the same undo step.
+  for (const key of ["maskInvert", "maskStill"] as const)
+    if (item[key])
+      commands.push({ type: "setProperty", target: "item", id: item.id, key, value: undefined });
   return commands;
 }
 

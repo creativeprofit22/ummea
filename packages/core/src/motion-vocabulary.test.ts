@@ -671,6 +671,18 @@ describe("motion patterns", () => {
     expect(at(drawn, 45).drawPermille).toBe(1000);
   });
 
+  test("wipe lets go of a mask held still", () => {
+    const p = structuredClone(project());
+    Object.assign(itemOf(p, IDS[0]!), { mask: square(50), maskStill: true });
+    itemOf(p, IDS[0]!).transform.positionXPermille = 300;
+    const wiped = itemOf(apply(p, "wipe", { shape: "rect" }, [IDS[0]!]), IDS[0]!);
+    expect(wiped.maskStill).toBeUndefined();
+    // The new mask goes round the shape where it was drawn, so it only fits once it rides along.
+    expect(wiped.mask).toEqual(
+      itemOf(apply(project(), "wipe", { shape: "rect" }, [IDS[0]!]), IDS[0]!).mask!,
+    );
+  });
+
   describe("morph over a list of forms", () => {
     // Gives item n a second layer whose morphTo holds `counts[n]` forms.
     const withForms = (counts: number[], length = 90) => {

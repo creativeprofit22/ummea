@@ -301,6 +301,35 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("edit_timeline holds a mask still and lets it go, one undo step each", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const mask = { type: "ellipse", centre: [500, 500], rx: 200, ry: 200 };
+    const set = (key: string, value?: unknown) => ({
+      type: "setProperty",
+      target: "item",
+      id: id(31),
+      key,
+      value,
+    });
+    const still = () => item(id(31)).maskStill;
+    const on = await call("editTimeline", {
+      commands: [set("mask", mask), set("maskStill", true)],
+    });
+    expect(on.content).toStartWith("Done.");
+    expect(still()).toBe(true);
+    expect((await call("editTimeline", { commands: [set("maskStill")] })).content).toStartWith(
+      "Done.",
+    );
+    expect("maskStill" in item(id(31))).toBe(false);
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    expect(still()).toBe(true);
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    expect(still()).toBeUndefined();
+    expect(item(id(31)).mask).toBeUndefined();
+    journal.close();
+  });
+
   test("edit_timeline sets and clears follow, and says how to fix a bad one", async () => {
     const { call, item, journal } = setup();
     await call("editTimeline", { commands: items });

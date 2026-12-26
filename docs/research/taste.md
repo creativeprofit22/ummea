@@ -325,7 +325,7 @@ Edge and shadow reading runs inside every `elements` read, so it counts as used 
 **One-off gaps (noted only):**
 
 - 04: the last colour change (f146) is missing; names are a little small.
-- 09: a mask moves with its item, so it cannot hold a scrolling stack inside a still window (`post/clip`). GFX-19 on the Roadmap covers this (not started as of 2026-12-25).
+- 09: a mask moves with its item, so it cannot hold a scrolling stack inside a still window (`post/clip`). Fixed 2026-12-25 (GFX-19, [detail.md](detail.md)): `maskStill: true` holds the window still.
 - 15: letters keep one size and near-straight rows; the run ended on its turn limit; repeats have no per-copy angle.
 
 **Project check.** Types, lint, formatting and all 1,871 tests passed, but `bun run check` exited with an error because the tests took 27.8 s against the 25 s limit. An earlier run on a busier machine had two time-outs. No app code changed in this phase. The owner accepted the overrun: "it's fine, the machine is just busy".

@@ -731,7 +731,7 @@ Yes. Six versions were made with `edit_timeline`, exported, and looked at over f
 So the cover works only over one flat colour, and only with the stack and cover placed under the windows.
 
 **Missing control:** a mask that stays still while its item moves. That would crop moving
-words, pictures or lists in a window over any background, with one item. GFX-19 on the Roadmap covers it (not started as of 2026-12-25).
+words, pictures or lists in a window over any background, with one item. Added 2026-12-25 (GFX-19) as `maskStill` on a graphics item: the original full-size stack stays inside its window over frames 48-67, on a flat and on a gradient background.
 
 ### Outside sources
 

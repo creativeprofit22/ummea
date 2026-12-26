@@ -711,6 +711,8 @@ const graphicsItemSchema = z
     mask: maskGeometrySchema.optional(),
     // Shows only what lies outside the mask.
     maskInvert: z.boolean().optional(),
+    // Clips in frame coordinates, before anything that moves the item.
+    maskStill: z.boolean().describe("mask stays put as item moves").optional(),
     // Export motion blur for this item: false draws it once at the frame time, true blurs it
     // even when the style preset doesn't; absent follows the preset.
     motionBlur: z.boolean().optional(),
