@@ -1,0 +1,171 @@
+// The draft tools: render_draft renders the timeline, measure checks a draft or asset against the preset.
+import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
+import {
+  framesToSeconds,
+  sequenceEndFrame,
+  type Project,
+  type ReadonlyStylePreset,
+} from "@ummea/core";
+import { z } from "zod";
+import { guarded } from "./agent-tools";
+import { shotCuts } from "./analyse";
+import { draftSheet, sheetFrames, type ViewFramesDeps } from "./frame-tools";
+import type { MediaAnalysis } from "./media-cache";
+import { exportBlursGraphics } from "./render";
+import {
+  assetSource,
+  draftSource,
+  fps,
+  isPartError,
+  partReason,
+  pickAsset,
+  round2,
+  uuid,
+  type VideoToolsContext,
+} from "./video-shared";
+
+export function notesFor(
+  style: ReadonlyStylePreset,
+  result: MediaAnalysis,
+  cutsS: number[],
+  durationS: number | null,
+): string[] {
+  const notes: string[] = [];
+  const target = style.mix.integratedLufs;
+  const loudness = result.loudness;
+  if (loudness && !isPartError(loudness)) {
+    const lufs = loudness.integratedLufs;
+    if (lufs !== null && Math.abs(lufs - target) > 1)
+      notes.push(`Loudness ${lufs} LUFS; the preset target is ${target} LUFS.`);
+    const peak = loudness.truePeakDbfs;
+    if (peak !== null && peak > style.mix.truePeakDbtp)
+      notes.push(`Peak ${peak} dBFS is over the preset ${style.mix.truePeakDbtp} dBTP.`);
+  }
+  if (durationS !== null && cutsS.length > 0) {
+    const bounds = [0, ...cutsS, durationS];
+    const shots = bounds.slice(1).map((end, i) => end - bounds[i]!);
+    const long = shots.filter((s) => s > style.pacing.shotMaxS).length;
+    const short = shots.filter((s) => s < style.pacing.shotMinS).length;
+    const mean = round2(durationS / shots.length);
+    notes.push(
+      `Mean shot ${mean} s (preset ${style.pacing.shotMinS}-${style.pacing.shotMaxS} s, default ${style.pacing.shotDefaultS} s).`,
+    );
+    if (long)
+      notes.push(
+        `${long} shots run past ${style.pacing.shotMaxS} s; fine if the hold is the point.`,
+      );
+    if (short) notes.push(`${short} shots are under ${style.pacing.shotMinS} s; fine for a burst.`);
+  }
+  return notes;
+}
+
+export interface DraftToolsDeps extends Pick<ViewFramesDeps, "analyse" | "draft" | "load"> {
+  readonly styleOf: (project: Project) => ReadonlyStylePreset;
+}
+
+export function createDraftTools(
+  ctx: VideoToolsContext,
+  { analyse, draft, load, styleOf }: DraftToolsDeps,
+): { measure: AgentTool; renderDraft: AgentTool } {
+  // Drafts whose sheet this run already has; a draft's path is unique to its revision and range.
+  const sheetsShown = new Set<string>();
+
+  const sourceSchema = z.discriminatedUnion("kind", [draftSource, assetSource]);
+
+  const measure = defineTool({
+    name: "measure",
+    description:
+      "Measure the draft (rendered first if needed) or an asset: loudness, silences and scene cuts, with advice notes against the style preset.",
+    parameters: z.object({ source: sourceSchema }),
+    effect: "read",
+    tier: "auto",
+    execute: ({ source }, { signal }) =>
+      guarded(async () => {
+        let path: string;
+        let rate: number | null = null;
+        if (source.kind === "draft") {
+          const d = await draft(source.sequenceId, signal);
+          path = d.path;
+          rate = fps(d.sequence);
+        } else {
+          path = pickAsset(load().project, source.assetId).path;
+        }
+        const result = await analyse(path, ["loudness", "silences", "sceneCuts"], signal);
+        const at = (t: number) => (rate === null ? `${t}s` : `${t}s/f${Math.round(t * rate)}`);
+        const out: Record<string, unknown> = { durationS: result.durationS };
+        const { loudness, silences, sceneCuts } = result;
+        out.loudness = isPartError(loudness)
+          ? partReason(loudness)
+          : loudness && {
+              integratedLufs: loudness.integratedLufs,
+              lraLu: loudness.lraLu,
+              truePeakDbfs: loudness.truePeakDbfs,
+            };
+        out.silences = isPartError(silences)
+          ? partReason(silences)
+          : (silences ?? []).map((s) => `${at(s.startS)}-${at(s.endS)}`);
+        const cuts = sceneCuts && !isPartError(sceneCuts) ? sceneCuts : [];
+        out.cuts = isPartError(sceneCuts)
+          ? partReason(sceneCuts)
+          : cuts.map((c) => `${at(c.t)} ${c.kind}`);
+        const durationS = result.durationS;
+        const shots = durationS === null ? [] : shotCuts(cuts, durationS);
+        out.notes = notesFor(styleOf(load().project), result, shots, durationS);
+        return JSON.stringify(out);
+      }),
+  });
+
+  // The sheet is a bonus: without one the draft still comes back, with a note saying why.
+  async function sheetOnce(
+    path: string,
+    { inFrame, outFrame }: { inFrame: number; outFrame: number },
+    signal: AbortSignal,
+  ): Promise<{ note: string; images?: ToolImage[] }> {
+    if (sheetsShown.has(path)) return { note: "Sheet already sent for this draft." };
+    // Marked before awaiting so concurrent calls send one sheet.
+    sheetsShown.add(path);
+    const offsets = sheetFrames(outFrame - inFrame);
+    try {
+      const images = [await draftSheet(ctx, path, offsets, signal)];
+      const frames = offsets.map((n) => inFrame + n).join(", ");
+      return { note: `Sheet, left to right, top to bottom: frames ${frames}.`, images };
+    } catch (error) {
+      sheetsShown.delete(path);
+      if (signal.aborted) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      return { note: `No sheet (${message.trim().split("\n")[0]!.slice(0, 200)}).` };
+    }
+  }
+
+  const renderDraft = defineTool({
+    name: "render_draft",
+    description:
+      "Render a draft MP4 of the active (or given) sequence at the current revision, loudness-normalised. Reused until the next edit. range (out exclusive) renders just those frames, fast. Returns a contact sheet once per draft, outside the image limit.",
+    parameters: z.object({
+      sequenceId: uuid.optional(),
+      range: z.object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() }).optional(),
+    }),
+    effect: "read",
+    tier: "auto",
+    execute: ({ sequenceId, range }, { signal }) =>
+      guarded(async () => {
+        const d = await draft(sequenceId, signal, { range });
+        const end = sequenceEndFrame(d.sequence);
+        const r = d.range ?? { inFrame: 0, outFrame: end };
+        const frames = r.outFrame - r.inFrame;
+        const span = d.range ? `frames ${r.inFrame}-${r.outFrame} of ${end}` : `${frames} frames`;
+        const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
+        const notes = d.notes.length ? ` Notes: ${d.notes.join(" ")}` : "";
+        const blur = exportBlursGraphics(d.sequence, styleOf(load().project))
+          ? " Drafts show no motion blur; exports do."
+          : "";
+        const { note, images } = await sheetOnce(d.path, r, signal);
+        return {
+          content: `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${span} (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.${notes}${blur} ${note}`,
+          ...(images ? { images } : {}),
+        };
+      }),
+  });
+
+  return { measure, renderDraft };
+}
