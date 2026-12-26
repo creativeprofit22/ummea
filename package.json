@@ -8,7 +8,7 @@
   "type": "module",
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
-    "typecheck": "bun run --filter '*' typecheck && tsc --noEmit -p scripts",
+    "typecheck": "bun run --filter \"*\" typecheck && tsc --noEmit -p scripts",
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
