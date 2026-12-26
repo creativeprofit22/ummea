@@ -390,3 +390,218 @@ Clip 15:
 **Recommendation: TASTE-8 should wait.** The rule written before the runs says to wait if the agent again skipped the tools meant to prevent a fault. It skipped the time range on both clips, and the owner prefers the old orange part. Fix gaps 1 and 2 first: gap 1 looks small and would affect any shot, and gap 2 is behind the only part that got worse. The rest need not hold TASTE-8 up.
 
 **Project check: not passed.** Types, lint and formatting pass. `bun run check` exited with an error on every full run. The first three runs had time-outs, in different tests each time; those test files all passed when run alone. In the last two, all 1,943 tests passed but took 62 s and 36 s against the 25 s limit. Another project's tests were loading the machine for part of this time, but the 36 s run was mostly clear of them, so they may not be the whole cause. No app code changed in this phase.
+
+## TASTE-8: the whole of clip 08
+
+Clip 08 is 1,320 frames at 24 fps (55 s), 1920x1080. Scene list and run plan written before any building, from sheets of every 8th frame and every 2nd frame at the changes, so boundaries are good to about 2 frames. `f` = frame on both clocks: ours and the clip's are the same.
+
+### Scene list
+
+From f144 to the end a small round portrait sits top left with the scene's heading beside it. Each heading slides out from behind the portrait and fades over about 6 frames before the next. Soft shadows on off-white, one orange, black, two greys, white.
+
+| #   | Frames    | Seconds   | What it shows                                                                                                                                         | Handover to the next                                                                   |
+| --- | --------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1   | 0-49      | 0-2.1     | Big black year with inline strokes; its zero stretches at once into a white running track, an orange dot laps it; tag top left, mark top right        | Fast push in on the dot (f44-49), cut on the dot                                       |
+| 2   | 50-97     | 2.1-4.0   | Dot in a white lane running down the frame, thin lane lines; a photo opens inside it (f70-80), two-line title at its left                             | Photo closes, the whole lane turns 90 degrees (f92-104), its trail wipes the title     |
+| 3   | 97-143    | 4.0-6.0   | Orange, dark and grey dots race in sideways lanes, trading places                                                                                     | Cut; the dot carries on                                                                |
+| 4   | 144-169   | 6.0-7.1   | Smaller dot with a fading orange trail drives to the centre                                                                                           | Dot bursts into the ring                                                               |
+| 5   | 170-225   | 7.1-9.4   | 365 small dots spiral out round a counting number; the active days light up orange                                                                    | Number fades, ring shrinks in, becomes one large dot (f226)                            |
+| 6   | 226-237   | 9.4-9.9   | That dot dips left, then shoots right with a trail                                                                                                    | Becomes the knob of the highlighted bar                                                |
+| 7   | 238-333   | 9.9-13.9  | Twelve monthly bars spread and grow from the left on faint white guides; one is orange with a round knob                                              | Other bars sink (f320-330), the orange one stays, its knob grows                       |
+| 8   | 334-379   | 13.9-15.8 | Orange disc on a white column: month, counting value, unit                                                                                            | Disc rises and leaves at the top                                                       |
+| 9   | 380-405   | 15.8-16.9 | Dot with a trail comes in, stops; the trail bends at the centre and swings round                                                                      | The two halves of the trail become clock hands                                         |
+| 10  | 406-511   | 16.9-21.3 | White clock disc grows, hands swing; the time beside it changes three times (f406, f446-454, f482-492), the last two with a small label               | Clock shrinks as the hub dot grows (f511-516)                                          |
+| 11  | 512-523   | 21.3-21.8 | The hub, now a big orange dot, dips left and shoots right with a trail                                                                                | Cut into the lanes                                                                     |
+| 12  | 524-591   | 21.8-24.7 | View follows a wide curving band of lanes; orange dot carries a rising distance, dark and pale dots race it; the band straightens into a diagonal     | Orange dot leaves at the bottom; a dark band slides across from the right (f592)       |
+| 13  | 592-667   | 24.7-27.8 | View pulls back: both bands become a medal ribbon, the disc with the distance rolls into its point and swings level; small route outline, two lines   | Texts fade, medal shrinks upwards to a small dot                                       |
+| 14  | 668-705   | 27.8-29.4 | Dot rides a white wavy path up and down, passing small icon discs, then stops on an arch; icon discs of all sizes burst upwards                       | One orange disc grows over the burst; the rest falls away                              |
+| 15  | 706-749   | 29.4-31.2 | Large orange icon disc over a tiny date line and a two-line statement; last discs fall past                                                           | Cut into a sideways lane                                                               |
+| 16  | 750-812   | 31.2-33.8 | Finish line: the dot pushes thin paper folds, slips back, snaps forward three times; two counts with badges arrive behind it (f768, f780)             | The folds let go (f796-806); the dot recoils left and leaves                           |
+| 17  | 813-899   | 33.8-37.5 | View pans over many thin distance lines, each with an orange tip; then all tips slide to one column (f876-888), leaving grey ghosts                   | The column squeezes together (f894-899) into one dot                                   |
+| 18  | 900-957   | 37.5-39.9 | Big dot with a white trail drifts, then shoots right (f922), uncovering a large value and unit                                                        | Value fades                                                                            |
+| 19  | 958-973   | 39.9-40.5 | Dot runs along a white lane that curves down at its right end                                                                                         | View pulls back: the lane is the edge of a capsule                                     |
+| 20  | 974-1095  | 40.6-45.6 | Stepped capsule with a white and a dark disc; both values count up in two bursts (f990-1016, f1022-1046) as the dark disc and the capsule's end grow  | Dark disc shrinks back (f1076), capsule narrows, the dot shoots off right (f1096)      |
+| 21  | 1096-1134 | 45.7-47.3 | View flies back from close-up steps to about ten stacked, shadowed contour rings (f1101-1124); the stack then tilts in depth until seen from the side | Paper rings turn to thin coloured outlines (f1135)                                     |
+| 22  | 1135-1219 | 47.3-50.8 | Outlines flatten to lines that form a peak, white, black and orange; total counts up, dot pops on top (f1148), three-row breakdown (f1164-1180)       | Peak tips over to the left, texts fade, the whole turns into the next row (f1202-1220) |
+| 23  | 1220-1291 | 50.8-53.8 | A row of twelve monthly dots swings level as the total runs right and counts up; value above, month below each dot                                    | Dots slide together (f1284-1291); the end dot flies to the total                       |
+| 24  | 1292-1319 | 53.8-55.0 | Three touching discs, dark, large orange, white, each with an icon, growing; same three-row breakdown under the total                                 | End                                                                                    |
+
+### Run plan
+
+One saved project, 1,320 frames at 24 fps. Each run may only add to its own frames; anything else is a listed revision.
+
+| Run | Frames    | Scenes | Also                                                          |
+| --- | --------- | ------ | ------------------------------------------------------------- |
+| 1   | 1096-1134 | 21     | Shared style, ground, portrait and all headings for f144-1319 |
+| 2   | 0-97      | 1, 2   | Must land on scene 3's lanes                                  |
+| 3   | 97-237    | 3-6    |                                                               |
+| 4   | 238-379   | 7, 8   |                                                               |
+| 5   | 380-523   | 9-11   |                                                               |
+| 6   | 524-667   | 12, 13 |                                                               |
+| 7   | 668-749   | 14, 15 |                                                               |
+| 8   | 750-812   | 16     |                                                               |
+| 9   | 813-957   | 17, 18 |                                                               |
+| 10  | 958-1095  | 19, 20 | Must land on run 1's first frame                              |
+| 11  | 1135-1219 | 22     | Must start from run 1's last frame                            |
+| 12  | 1220-1319 | 23, 24 |                                                               |
+
+### Our content
+
+An invented cyclist's year. Units and month initials are ordinary words both clips need; everything else is ours.
+
+| Scene  | Ours                                                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------ |
+| 1, 2   | 2026; tag SEASON REVIEW; two small overlapping rings as the mark; title "Twelve Months / On Two Wheels"      |
+| 4-6    | "Rides Out": 214 of 365 dots                                                                                 |
+| 7, 8   | "Biggest Month": hours 31 34 37 52 36 27 24 29 25 22 33 35; APRIL 52 H (fourth bar; the clip's is the third) |
+| 9-11   | "Usual Start": 7:15 AM; FIRST OUT 5:40 AM; LAST HOME 9:25 PM                                                 |
+| 12, 13 | "Big Event": 4 to 96 MI, then 100 MI; snail-shaped route; "Lakeside Hundred. / Third place, first cramp."    |
+| 14, 15 | "Most Cheered Ride": hearts; SEP 12, 74 MI; "Headwind all day... / and one very rude goose."                 |
+| 16     | "Personal Bests": 186 with a star badge, 41 with a flag badge                                                |
+| 17, 18 | "Average Ride": 34 mi                                                                                        |
+| 19, 20 | "Errands By Bike": 612 MI; 96 L FUEL SAVED                                                                   |
+| 21, 22 | "Metres Climbed": 48,920 M; road 37,400, gravel 9,870, indoor 1,650                                          |
+| 23, 24 | "Hours In The Saddle": the same twelve months, 385 H; road 301, gravel 62, indoor 22                         |
+
+Never used: the source's name, logo, tag, "My Year In Sport", its headings, 2018, 336, March and 46, 11:30, 6:30, 11:50, 42 km, its race and activity lines, 337, 54, 18 km, 1523, 0.61, 71,663 and its breakdown, 359 and its breakdown, its photo, thumbs, rabbit route and shoe icons.
+
+### Runs
+
+All on one saved project, `claude-opus-5-5`, code at a55bc35. Cost is list price. 27 runs, 384 turns, 234 minutes, $56.05; images $0.05 of the $0.80 budget. The plan guessed $24 for twelve runs plus $2 per repair.
+
+| Run         | Frames                      | Turns | Stop      | Time   | Cost  | What it was                                                               |
+| ----------- | --------------------------- | ----- | --------- | ------ | ----- | ------------------------------------------------------------------------- |
+| 01-rings    | 1096-1134 + shared parts    | 18    | done      | 538 s  | $2.28 | First build; also style, ground, portrait, headings                       |
+| 01b-rings   | 1096-1134                   | 20    | max_turns | 1049 s | $4.34 | Repair; also changed the headings                                         |
+| 02-open     | 0-97                        | 15    | done      | 609 s  | $2.32 | First build; also changed the shared accent and ground colour, as briefed |
+| 02b-open    | 0-97                        | 13    | done      | 375 s  | $1.05 | Repair                                                                    |
+| 03-dots     | 97-237                      | 14    | done      | 581 s  | $2.01 | First build                                                               |
+| 04-bars     | 238-379                     | 16    | done      | 433 s  | $1.87 | First build                                                               |
+| 03b-dots    | 0-237                       | 13    | done      | 255 s  | $1.11 | Repair, including scenes 1-2                                              |
+| 05-clock    | 380-523                     | 10    | done      | 360 s  | $1.34 | First build                                                               |
+| 04b-bars    | 238-379                     | 10    | done      | 460 s  | $1.39 | Repair                                                                    |
+| 06-lanes    | 524-667                     | 17    | done      | 719 s  | $2.55 | First build; the lanes moved the wrong way                                |
+| 06b-lanes   | 524-591                     | 8     | done      | 390 s  | $1.50 | Lanes rebuilt                                                             |
+| 06c-medal   | 592-667                     | 9     | done      | 348 s  | $1.28 | Medal repaired                                                            |
+| 07-cheers   | 668-749                     | 13    | done      | 572 s  | $2.49 | First build                                                               |
+| 07b-cheers  | 668-749                     | 17    | done      | 759 s  | $3.03 | Repair                                                                    |
+| 08-tape     | 750-812                     | 10    | done      | 381 s  | $1.38 | First build                                                               |
+| 09-average  | 813-957                     | 11    | done      | 509 s  | $1.96 | First build                                                               |
+| 09b-average | 813-957                     | 13    | done      | 326 s  | $1.77 | Repair                                                                    |
+| 10-capsule  | 958-1095                    | 16    | done      | 758 s  | $2.60 | First build                                                               |
+| 10b-capsule | 958-1095                    | 15    | done      | 564 s  | $2.21 | Repair                                                                    |
+| 11-peak     | 1135-1219                   | 20    | max_turns | 802 s  | $2.49 | First build                                                               |
+| 10c-capsule | 958-1095                    | 15    | done      | 435 s  | $1.66 | Second repair                                                             |
+| 12-hours    | 1220-1319                   | 11    | done      | 502 s  | $1.96 | First build                                                               |
+| 13-fixes    | 0-523                       | 17    | done      | 371 s  | $2.02 | Revision of scenes 1-11                                                   |
+| 14-fixes    | 668-813                     | 20    | done      | 460 s  | $2.36 | Revision of scenes 14-16                                                  |
+| 15-fixes    | 1135-1319                   | 13    | done      | 409 s  | $2.04 | Revision of scenes 22-24                                                  |
+| 16-rings    | 1101-1134                   | 19    | done      | 698 s  | $3.42 | Revision of scene 21: smooth ring edges                                   |
+| 17-fixes    | 393-409, 796-806, 1292-1319 | 11    | done      | 403 s  | $1.63 | Revision of scenes 9, 16, 24                                              |
+
+`max_turns` means the run hit the 20-turn limit. Every later change to finished scenes is one of the repairs or revisions above; none was undone.
+
+Departures from the plan:
+
+- Some runs were queued before the previous one had been checked in full.
+- Frames 0-97 had three repair runs, not the planned two at most.
+- Group 6 was split in two after its first build went the wrong way.
+- The change list printed wrong frames during runs 01, 01b and 02, so it could not warn about items added outside their span. Fixed after that.
+
+### Help given
+
+- Each brief gave the frame span, our content, what to leave alone and the frame to join.
+- The common brief named the `draft_look` range, `follow`, paths, repeats, multi-step shapes, `maskStill` and `motionBlur: false`.
+- Repair briefs listed faults found by eye, with frame numbers and often target sizes or positions. The agent did not find most of these itself.
+- Some positions in the briefs were misread (the medal's point, the snail, the hub's dip). Later briefs corrected them.
+
+### Manual corrections
+
+- Scene 10, f447-449: a passing clock value read 6:30, one of the clip's own times. Changed by hand to 6:35 through the undo history. Nothing else was edited by hand.
+
+### Tool gaps seen
+
+- **Shapes have no smooth curves.** Outlines are straight pieces between whole-number points, so hand-listed curves show corners at full size. The agent used 36 points for a large heart and 72 per ring. Small check sheets hid it; full-size frames showed it. Run 16 fixed the rings with many more points drawn large and scaled down.
+- A shadow does not grow with a zooming item and cannot change over time.
+- `count` text has no thousands comma, so the climbing total is a row of stepped texts.
+- Text has no right alignment.
+- The tilting rings did not need an engine change: flat squashing with multi-step shapes keeps the shadows.
+
+### Export
+
+Final export v3, from the run log: `render export done in 323600 ms, 1920x1080, encoder h264_nvenc, 1233 graphics draws`. ffprobe: 1920x1080, 24/1, 1,320 frames, 55.000000 s, video stream only, so silent. No black frames. All 24 scenes are present in order. The clip's own hard cuts at f523, f667 and f749 come one frame before ours.
+
+The saved project uses only our generated portrait on the timeline, never the clip. A scan of its texts for the source's words and numbers found the 6:30 above and nothing else; running counts pass through every value on the way, so a source number can flash by.
+
+### Remaining differences
+
+From one or more full-size frames per scene, side-by-side pairs across the whole length, and the handover frames.
+
+| Scene  | Ours against the clip                                                                                                                                                                          |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| All    | Archivo is wider than the clip's lettering; headings sit slightly higher                                                                                                                       |
+| 1      | Thin lines inside the digits show corners                                                                                                                                                      |
+| 2      | Lane lines slightly angular at f49-51; the lane is straight where the clip's is still curving                                                                                                  |
+| 5      | The count climbs later; the dot pattern is more regular                                                                                                                                        |
+| 7      | At f322-325 the bars slide off their white guides and the orange stem ends above the frame's bottom                                                                                            |
+| 10, 11 | The clock stands fully still for about 1 s twice where the clip still moves; hub and disc sizes lag slightly at f511-514                                                                       |
+| 12     | Lane lines show corners, where the clip's are smooth                                                                                                                                           |
+| 13     | Lines and shadow darken in one frame at f592; the disc is too big and has no number at f607; 100 MI nearly fills it; the medal leaves towards the middle, not the right; about 1 s fully still |
+| 14     | The path has another shape, and a faint seam where it fades                                                                                                                                    |
+| 15     | The big heart has visible corners and a blunt tip; hearts fall slower                                                                                                                          |
+| 16     | Numbers and lane lines leave about a frame early at f796-798                                                                                                                                   |
+| 19, 20 | Dot further right, bend later, first view of the capsule smaller; the small dot jumps about 430 px at f1074                                                                                    |
+| 21     | All rings share one shape; the clip's differ a little and look more triangular                                                                                                                 |
+| 22     | The first frame shows 7,338, the clip's 0; two orange lines appear a frame or so early; breakdown rows count without commas                                                                    |
+| 23     | Dot row smaller at f1220-1224                                                                                                                                                                  |
+| 24     | Icons fade in later; a gap of up to 2 px beside the big disc                                                                                                                                   |
+
+### Owner's verdict on v3 (2026-12-26)
+
+Word for word, seen as the full-length side-by-side:
+
+```text
+Address every point below and tell me whether you understand what I'm getting at. Don't code anything.
+
+**Issues in our version**
+- **About 0:02, white stripe:** There is a sort of white stripe right where the ball is going through. It is a straight line throughout, instead of conforming to the track's curvature.
+- **About 0:02, track lines:** The track has jagged linework. In the original, the lines are smooth.
+- **0:22, track lines:** Similar issue. Our track lines look jagged and should be smooth.
+- **0:30, heart shape:** The heart's lines are jagged. This is strange, because the multiple hearts in the previous scene look perfect.
+- **About 0:47, orange ball:** Almost perfect. When the orange ball comes out of what I suppose is a sort of mountain, the original has bounce easing. Our version's motion is extremely plain and doesn't match that bounciness.
+
+**Mistake in the reference video (0:17, clock scene)**
+- The orange clock hand overflows. This is the reference's mistake, not yours: the task was to replicate it with our own flavor, and you did that perfectly.
+- It does raise another layer. Whether we are replicating something and giving it our own spin or working from scratch, we should strive to detect these mistakes with our tooling, in both the reference and our own output, and then correct them: in effect, visual quality control (QC).
+
+**What worked well**
+- **About 0:20, snail:** You created a snail as a visual metaphor for the mini racing track, whereas the reference uses an actual mini track. I like this approach of yours a lot.
+ - Why did you make that decision? Was it our methodology, your training data, or a hybrid?
+ - This matters beyond this video: this is meant to be a domain-agnostic agentic video editor, so the learnings will be useful for future implementations.
+ - I think we should consider a way to codify this learning, whether in the code or by creating documentation. if there's a code layer, as usual, we should strive for agnosticism and general use so the editor and the agent can adapt to any use case and style
+- **0:28:** All of it is perfect. The lines here are practically the same as the reference video's, unlike the jagged track lines in the other scenes. I'm not sure what you did differently here to nail it.
+- **About 0:45–0:46:** I think our visuals came out better than the original's. I don't know whether that was intentional. Either way, it's good that it came up, because one purpose of this video editor is to notice such details and improve on them in our version, where possible and relevant.
+
+**Who produced the video**
+Was this whole thing created by the application and the agents inside it, or was there also manual intervention from you in the video output? This is very important, because we'll be using the app itself, and it has to be the one capable of doing all of this. We also have access to that in case we need to make corrections, which is fine, but it's something to consider.
+
+**Overall**
+I'm very pleased, and most of it was on point. The remaining issues are a matter of polish, and nothing breaks things. We still have to strive for correction and learnings. Once again, you did fantastic.
+```
+
+What the project shows about each point:
+
+- **0:02 stripe:** a plain rectangle, so it cannot bend with the track.
+- **0:02 and 0:22 lines:** straight pieces between listed points: 10 per line at 0:02, 77 at 0:22, rounded to whole thousandths of the frame. Thin lines show the corners.
+- **0:30 heart:** the same 36-point outline as the small hearts, about three times larger.
+- **0:28 path:** true arcs with 21 points per curve on a wide ribbon.
+- **0:47 ball:** measured on both videos. The clip's ball hangs near y 188 until f1159, falls ever faster to y 298 at f1166, below its resting point, then springs back up. Ours eases from y 183 to y 284 and stops.
+- **0:17 clock hand:** ours sticks out of the growing clock face too (f409, f412). To be corrected in ours, not copied.
+- **0:45:** looking better than the clip was not a stated aim. The briefs asked for clearly visible shadows.
+
+### Lessons
+
+- **The app's agent built the video; it did not direct it.** The story, words, icons, 27 briefs and most fault-finding came from outside the app.
+- **The snail was not the app's idea.** The clip's route is a rabbit shape. The outside agent chose a slow animal to suit "Third place, first cramp", mostly from general model knowledge; no craft doc says how to do this. The app's first snail read as a spiky helmet until a brief told it to generate a silhouette and trace it.
+- **Small check sheets hide faults.** The corners were found only on full-size frames of an export.
+- **The agent rarely reported these faults itself**, which is close to the "ignoring correct notes" reason in [detail.md](detail.md) for looking at a second agent again.
