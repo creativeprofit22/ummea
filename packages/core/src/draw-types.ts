@@ -1,0 +1,107 @@
+// The types every drawing module shares: the canvas, what is drawn on it and what the host injects.
+import type { Leader } from "./follow";
+import type { Copy } from "./repeat";
+import type { ReadonlyStylePreset } from "./style-preset";
+import type { CaptionItem, GraphicsItem, GraphicsLayer } from "./timeline";
+import type { FillTexture } from "./timeline-items";
+
+// The few Canvas 2D members used here; @napi-rs/canvas and the browser both satisfy it.
+export interface Canvas2D {
+  globalAlpha: number;
+  fillStyle: unknown;
+  font: string;
+  textAlign: string;
+  textBaseline: string;
+  letterSpacing?: string;
+  fontStretch?: string;
+  strokeStyle: unknown;
+  lineWidth: number;
+  lineJoin: string;
+  lineCap: string;
+  shadowColor: string;
+  shadowBlur: number;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
+  save(): void;
+  restore(): void;
+  translate(x: number, y: number): void;
+  rotate(radians: number): void;
+  scale(x: number, y: number): void;
+  clearRect(x: number, y: number, width: number, height: number): void;
+  fillRect(x: number, y: number, width: number, height: number): void;
+  fillText(text: string, x: number, y: number): void;
+  strokeText(text: string, x: number, y: number): void;
+  beginPath(): void;
+  roundRect(x: number, y: number, width: number, height: number, radius: number): void;
+  fill(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  closePath(): void;
+  arc(x: number, y: number, radius: number, start: number, end: number, ccw?: boolean): void;
+  ellipse(
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    rotation: number,
+    start: number,
+    end: number,
+  ): void;
+  stroke(): void;
+  rect(x: number, y: number, width: number, height: number): void;
+  clip(fillRule?: "nonzero" | "evenodd"): void;
+  setLineDash(segments: number[]): void;
+  measureText(text: string): { width: number; actualBoundingBoxAscent: number };
+  getTransform?(): { a: number; b: number; c: number; d: number; e: number; f: number };
+  setTransform?(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  createLinearGradient(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ): { addColorStop(offset: number, colour: string): void };
+  createRadialGradient(
+    x0: number,
+    y0: number,
+    r0: number,
+    x1: number,
+    y1: number,
+    r1: number,
+  ): { addColorStop(offset: number, colour: string): void };
+}
+
+// leader is attached when a render collects its items, copy when a repeat is drawn; neither is saved.
+export type OverlayItem = (GraphicsItem & { leader?: Leader; copy?: Copy }) | CaptionItem;
+
+export type Palette = ReadonlyStylePreset["colour"]["palette"];
+
+export type LottieLayer = Extract<GraphicsLayer, { kind: "lottie" }>;
+
+// Draws a lottie layer into box (pixels) at relFrame sequence frames after its item's start.
+// Injected by the host so core stays free of any canvas package.
+export type LottieDrawer = (
+  ctx: Canvas2D,
+  layer: LottieLayer,
+  box: { x: number; y: number; width: number; height: number },
+  relFrame: number,
+) => void;
+
+// A fill style for texture over bounds (pixels, in the layer's own space), so it moves with its
+// layer: a tile is anchored at their top-left, a gradient or cover image spans them. Injected by the
+// host, like LottieDrawer.
+// opaque says every texel is, so a card's shadow can be cast by a flat rect instead.
+export type TexturePaint = ((
+  ctx: Canvas2D,
+  texture: FillTexture,
+  bounds: { x: number; y: number; width: number; height: number },
+) => unknown) & { opaque?: (texture: FillTexture) => boolean };
+
+// Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
+// (canvas shadows are per draw call). bounds (user space) holds the picture and reach (pixels) its
+// shadow. Injected by the host, like LottieDrawer.
+export type ShadowGroup = (
+  ctx: Canvas2D,
+  bounds: { x: number; y: number; width: number; height: number },
+  reach: number,
+  paint: (c: Canvas2D) => void,
+) => void;

@@ -1,6 +1,6 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
-import type { Canvas2D, TexturePaint } from "./draw";
+import type { Canvas2D, TexturePaint } from "./draw-types";
 import { particleSourceBounds, type ParticlesLayer } from "./particles";
 import { project, type Pt3, type View } from "./project-3d";
 import {

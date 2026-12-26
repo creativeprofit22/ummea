@@ -6,7 +6,7 @@ import {
   type CaptionLook,
   type CaptionWordState,
 } from "./caption-style";
-import type { Canvas2D } from "./draw";
+import type { Canvas2D } from "./draw-types";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem } from "./timeline";
 import { typeSize } from "./type-scale";

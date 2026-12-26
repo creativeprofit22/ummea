@@ -164,3 +164,105 @@ describe("drawing one layer", () => {
     expect(calls(particles)).toContain('fillStyle="#0000ff"');
   });
 });
+
+describe("drawing one item", () => {
+  const at = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  const transform = {
+    positionXPermille: 100,
+    positionYPermille: 0,
+    scaleXPermille: 1_000,
+    scaleYPermille: 1_000,
+    rotationMilliDegrees: 0,
+    opacityPermille: 500,
+  };
+  const line = (y: number) => ({
+    kind: "shape",
+    geometry: {
+      type: "line",
+      points: [
+        [0, y],
+        [1000, y],
+      ],
+    },
+    stroke: "#00ff00",
+    strokeWidthPermille: 4,
+  });
+  const graphics = (extra: object = {}) =>
+    ({
+      id: "00000000-0000-4000-8000-000000000001",
+      kind: "graphics",
+      range: { in: at(10), out: at(40) },
+      transform,
+      layers: [rect],
+      ...extra,
+    }) as unknown as GraphicsItem;
+  const itemCalls = (item: GraphicsItem, frame?: number) => {
+    const { ctx, log } = recorder();
+    drawGraphicsItems(ctx, [item], 1000, 1000, "Inter", frame);
+    return log;
+  };
+  const first = (log: string[], name: string) => log.findIndex((c) => c.startsWith(name));
+  const mask = { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 };
+
+  test("a still mask clips before the item is placed, a travelling one after", () => {
+    const still = itemCalls(graphics({ mask, maskStill: true }));
+    const travelling = itemCalls(graphics({ mask }));
+    const placed = "translate(600,500)";
+    for (const log of [still, travelling]) {
+      expect(count(log, "clip(")).toBe(1);
+      expect(count(log, "fillRect(")).toBe(1);
+      expect(first(log, placed)).toBeGreaterThan(0);
+    }
+    expect(first(still, "clip(")).toBeLessThan(first(still, placed));
+    expect(first(travelling, "clip(")).toBeGreaterThan(first(travelling, "globalAlpha=0.5"));
+  });
+
+  test("a closed mask draws no layers but still restores", () => {
+    const closed = { ...transform, maskScalePermille: 0 };
+    for (const maskStill of [true, false]) {
+      const log = itemCalls(graphics({ mask, maskStill, transform: closed }));
+      expect(count(log, "fillRect(")).toBe(0);
+      expect([log[0], log.at(-1)]).toEqual(["save()", "restore()"]);
+    }
+  });
+
+  test("draw and morph past their ends draw as at their ends", () => {
+    const layers = [
+      { ...line(500), geometry: mask, morphTo: { ...mask, rx: 200 }, fill: "#ff0000" },
+    ];
+    const drawn = (extra: object) =>
+      itemCalls(graphics({ layers, transform: { ...transform, ...extra } }));
+    expect(drawn({ drawPermille: 1_500 })).toEqual(drawn({}));
+    expect(drawn({ drawPermille: -5 })).toEqual(drawn({ drawPermille: 0 }));
+    expect(drawn({ drawPermille: 0 })).not.toEqual(drawn({}));
+    expect(drawn({ morphPermille: -5 })).toEqual(drawn({}));
+    expect(drawn({ morphPermille: 1_000 })).not.toEqual(drawn({}));
+  });
+
+  test("stagger counts shapes only, whatever lies between them", () => {
+    const staggered = (layers: object[]) =>
+      itemCalls(
+        graphics({
+          layers,
+          drawStaggerPermille: 1_000,
+          transform: { ...transform, drawPermille: 500 },
+        }),
+      );
+    const plain = staggered([line(200), line(800)]);
+    const mixed = staggered([line(200), rect, line(800)]);
+    expect(count(plain, "stroke()")).toBe(1);
+    expect(mixed.filter((c) => !c.startsWith("fill"))).toEqual(plain);
+  });
+
+  test("layer time counts from the item's in point, and is 0 without a frame", () => {
+    const seen: number[] = [];
+    const lottie: LottieDrawer = (_ctx, _layer, _at, relFrame) => seen.push(relFrame);
+    const item = graphics({ layers: [{ kind: "lottie", box, mediaId: "m" }] });
+    for (const frame of [undefined, 25]) {
+      const { ctx } = recorder();
+      const none = undefined;
+      drawGraphicsItems(ctx, [item], 1000, 1000, "Inter", frame, none, none, none, none, lottie);
+    }
+    expect(seen).toEqual([0, 15]);
+  });
+});

@@ -2,7 +2,7 @@
 // repeats seamlessly and comes from the texture settings and frame height alone. Linear gradients
 // and cover images are the exceptions: they span their layer once.
 import { captionColour } from "./caption-style";
-import type { Canvas2D } from "./draw";
+import type { Canvas2D } from "./draw-types";
 import { hash32 } from "./particles";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { FillTexture } from "./timeline-items";

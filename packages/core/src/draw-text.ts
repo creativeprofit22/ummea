@@ -1,6 +1,6 @@
 // Text graphics layers: wrapping, shrink-to-fit and drawing.
 import { captionColour } from "./caption-style";
-import type { Canvas2D } from "./draw";
+import type { Canvas2D } from "./draw-types";
 import type { Box, BoxLayer } from "./draw-shape";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsLayer } from "./timeline";

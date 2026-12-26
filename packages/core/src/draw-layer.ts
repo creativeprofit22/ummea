@@ -1,0 +1,185 @@
+// Draws one layer of a graphics item, with its own rotation, shadow and fill.
+import { captionColour } from "./caption-style";
+import { drawParticles } from "./draw-particles";
+import {
+  applyShadow,
+  castShadowApart,
+  clipShadowedFill,
+  fillBox,
+  shadowedBounds,
+  shadowReach,
+  type LayerShadow,
+} from "./draw-shadow";
+import { drawShape, layerBox, type Box, type BoxLayer, type ShapeLayer } from "./draw-shape";
+import { drawText, needsSave } from "./draw-text";
+import type {
+  Canvas2D,
+  LottieDrawer,
+  LottieLayer,
+  Palette,
+  ShadowGroup,
+  TexturePaint,
+} from "./draw-types";
+import type { View } from "./project-3d";
+import type { ReadonlyStylePreset } from "./style-preset";
+import type { GraphicsLayer } from "./timeline";
+
+type TypeStyle = ReadonlyStylePreset["type"];
+type LayoutStyle = ReadonlyStylePreset["layout"];
+type StyledLayer = Exclude<BoxLayer, LottieLayer>;
+type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
+type RectLayer = Extract<GraphicsLayer, { kind: "rect" }>;
+
+// What every layer of one item is drawn with.
+export interface LayerScene {
+  width: number;
+  height: number;
+  font: string;
+  type: TypeStyle;
+  layout: LayoutStyle;
+  palette: Palette;
+  relFrame: number;
+  seconds: number;
+  lottie: LottieDrawer | undefined;
+  morph: number;
+  count: number;
+  view: View | undefined;
+  paint: TexturePaint | undefined;
+  group: ShadowGroup | undefined;
+}
+
+// draw is the layer's own stroke progress, 0..1000.
+export function drawLayer(
+  ctx: Canvas2D,
+  layer: GraphicsLayer,
+  scene: LayerScene,
+  draw: number,
+): void {
+  const { width, height, palette } = scene;
+  if (layer.kind === "shape") {
+    const { morph, view, paint } = scene;
+    const paintShape = (c: Canvas2D) =>
+      drawShape(c, layer, width, height, draw, palette, morph, view, paint);
+    // No shadow if the item turns in 3D or any of its shapes has z points.
+    if (!layer.shadow || view) paintShape(ctx);
+    else drawShadowedShape(ctx, layer, layer.shadow, scene, paintShape);
+    return;
+  }
+  if (layer.kind === "particles") {
+    drawParticles(ctx, layer, scene.seconds, width, height, palette);
+    return;
+  }
+  const box = layerBox(layer, width, height);
+  if (layer.kind === "lottie") drawLottie(ctx, layer, box, scene);
+  else drawFilledLayer(ctx, layer, box, scene);
+}
+
+function drawShadowedShape(
+  ctx: Canvas2D,
+  layer: ShapeLayer,
+  shadow: LayerShadow,
+  { width, height, palette, morph, group }: LayerScene,
+  paint: (c: Canvas2D) => void,
+): void {
+  if (!group) throw new Error("Shape shadows need a shadow group");
+  ctx.save();
+  applyShadow(ctx, shadow, height, palette);
+  group(ctx, shadowedBounds(layer, width, height, morph), shadowReach(ctx), paint);
+  ctx.restore();
+}
+
+// A count is drawn digit by digit, so its shadow is cast once by the whole layer, or each digit's
+// would darken its neighbour. ctx already carries the layer's tilt and shadow.
+function drawShadowedCount(ctx: Canvas2D, layer: TextLayer, box: Box, scene: LayerScene): void {
+  if (!scene.group) throw new Error("Counting text shadows need a shadow group");
+  const { width, height } = scene;
+  // Text can run past its box, but the group keeps only what can show or cast into the frame.
+  const bounds = {
+    x: box.x - width,
+    y: box.y - height,
+    width: box.w + 2 * width,
+    height: box.h + 2 * height,
+  };
+  scene.group(ctx, bounds, shadowReach(ctx), (c) => {
+    c.fillStyle = layerFill(c, layer, box, scene);
+    drawTextLayer(c, layer, box, scene, needsSave(layer));
+  });
+}
+
+function drawLottie(ctx: Canvas2D, layer: LottieLayer, box: Box, scene: LayerScene): void {
+  scene.lottie?.(ctx, layer, { x: box.x, y: box.y, width: box.w, height: box.h }, scene.relFrame);
+}
+
+// A rect or text: its rotation and shadow, then its fill, then its own marks.
+function drawFilledLayer(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: LayerScene): void {
+  const styled = !!layer.rotationMilliDegrees || layer.shadow !== undefined;
+  if (styled) {
+    ctx.save();
+    pivotAndShadow(ctx, layer, box, scene.height, scene.palette);
+  }
+  if (layer.kind === "text" && layer.count && layer.shadow) {
+    drawShadowedCount(ctx, layer, box, scene);
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = layerFill(ctx, layer, box, scene);
+  if (layer.kind === "rect") drawRect(ctx, layer, box, scene);
+  else drawTextLayer(ctx, layer, box, scene, !styled && needsSave(layer));
+  if (styled) ctx.restore();
+}
+
+// Only fills take the texture: a text outline keeps its own strokeStyle.
+function layerFill(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: LayerScene): unknown {
+  if (layer.texture && scene.paint)
+    return scene.paint(ctx, layer.texture, { x: box.x, y: box.y, width: box.w, height: box.h });
+  return captionColour(layer.color, scene.palette);
+}
+
+function drawRect(ctx: Canvas2D, layer: RectLayer, box: Box, scene: LayerScene): void {
+  const radius = ((layer.radiusPermille ?? 0) * scene.height) / 1000;
+  boundTextureShadow(ctx, layer, box, radius, scene);
+  fillBox(ctx, box, radius);
+}
+
+// A shadowed texture is costly to draw: cast the shadow from a flat rect, or else clip it.
+function boundTextureShadow(
+  ctx: Canvas2D,
+  layer: RectLayer,
+  box: Box,
+  radius: number,
+  { paint, width, height }: LayerScene,
+): void {
+  if (!layer.shadow || !layer.texture || !paint) return;
+  if (paint.opaque?.(layer.texture) && castShadowApart(ctx, box, radius, width, height)) return;
+  clipShadowedFill(ctx, box);
+}
+
+function drawTextLayer(
+  ctx: Canvas2D,
+  layer: TextLayer,
+  box: Box,
+  { width, height, font, type, layout, palette, count }: LayerScene,
+  isolate: boolean,
+): void {
+  if (isolate) ctx.save();
+  drawText(ctx, layer, box, width, height, font, type, layout, palette, count);
+  if (isolate) ctx.restore();
+}
+
+// Canvas shadow offsets ignore the transform: a tilted card's shadow still falls straight down.
+function pivotAndShadow(
+  ctx: Canvas2D,
+  layer: StyledLayer,
+  box: Box,
+  height: number,
+  palette: Palette,
+) {
+  if (layer.rotationMilliDegrees) {
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
+    ctx.translate(-cx, -cy);
+  }
+  if (layer.shadow) applyShadow(ctx, layer.shadow, height, palette);
+}
