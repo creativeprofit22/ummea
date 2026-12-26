@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  lookPreset,
+  projectStyle,
   copiesOf,
   DEFAULT_STYLE_PRESET,
   type Command,
@@ -346,6 +348,79 @@ describe("edit tools", () => {
     expect(item(id(31)).follow).toEqual(follow);
     await set();
     expect(Object.hasOwn(item(id(31)), "follow")).toBe(false);
+    journal.close();
+  });
+
+  test("edit_timeline merges style edits, clears with null or no value, and undo restores", async () => {
+    const { call, journal } = setup();
+    const set = (value?: unknown) => ({
+      type: "setProperty",
+      target: "project",
+      id: PROJECT,
+      key: "style",
+      ...(value === undefined ? {} : { value }),
+    });
+    const edit = async (...commands: object[]) =>
+      expect((await call("editTimeline", { commands })).content).toStartWith("Done.");
+    const style = () => journal.load(PROJECT).project.style;
+    const roles = { display: DEFAULT_STYLE_PRESET.type.roles.text };
+
+    await edit(set({ motion: { blurSamples: 1 }, colour: { palette: { bg: "#101010" } } }));
+    await edit(set({ type: { roles } }));
+    await edit(set({ colour: { palette: { ink: "#fafafa" } } }));
+    const full = {
+      motion: { blurSamples: 1 },
+      colour: { palette: { bg: "#101010", ink: "#fafafa" } },
+      type: { roles },
+    };
+    expect(style()).toEqual(full);
+
+    await edit(
+      set({ motion: { blurShutter: 0.25 } }),
+      set({ motion: { blurSamples: null }, type: null, grain: { amount: null } }),
+    );
+    const cleared = { motion: { blurShutter: 0.25 }, colour: full.colour, grain: {} };
+    expect(style()).toEqual(cleared);
+    await call("undo", {});
+    expect(style()).toEqual(full);
+
+    await edit(set());
+    expect(Object.hasOwn(journal.load(PROJECT).project, "style")).toBe(false);
+    await call("undo", {});
+    expect(style()).toEqual(full);
+
+    // Clearing first in one call starts the next edit from nothing.
+    await edit(set(), set({ motion: { blurSamples: 4 } }));
+    expect(style()).toEqual({ motion: { blurSamples: 4 } });
+    await call("undo", {});
+    expect(style()).toEqual(full);
+
+    expect(await call("editTimeline", { commands: [set("loud")] })).toMatchObject({
+      isError: true,
+    });
+    expect(style()).toEqual(full);
+    journal.close();
+  });
+
+  test("a null shadow or dash in a style edit turns the look's own off", async () => {
+    const { call, journal } = setup();
+    const set = (key: string, value: unknown) => ({
+      type: "setProperty",
+      target: "project",
+      id: PROJECT,
+      key,
+      value,
+    });
+    const shape = () => projectStyle(journal.load(PROJECT).project).shape;
+    await call("editTimeline", { commands: [set("look", "collage")] });
+    expect(shape().shadow).not.toBeNull();
+    expect(shape().dashPermille).not.toBeNull();
+    const off = { shadow: null, dashPermille: null };
+    await call("editTimeline", { commands: [set("style", { shape: off })] });
+    expect(shape()).toMatchObject(off);
+    // Clearing the group brings the look's own back.
+    await call("editTimeline", { commands: [set("style", { shape: null })] });
+    expect(shape()).toEqual(lookPreset("collage").shape);
     journal.close();
   });
 

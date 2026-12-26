@@ -1,5 +1,10 @@
 // Reference measure → style preset draft, plus the diff and merge used to layer it over a project's style.
-import type { ReadonlyStylePreset, StylePresetOverrides } from "@ummea/core";
+import {
+  stylePresetSchema,
+  type ReadonlyStylePreset,
+  type StylePresetOverrides,
+} from "@ummea/core";
+import { z } from "zod";
 import type { ReferenceMeasure } from "./reference";
 import type { FastEdges } from "./reference-edges";
 import type { ShotElements } from "./reference-elements";
@@ -176,4 +181,24 @@ export function mergeStyle(a: Tree, b: Tree): Tree {
   for (const [key, value] of Object.entries(b))
     out[key] = isTree(value) && isTree(out[key]) ? mergeStyle(out[key] as Tree, value) : value;
   return out;
+}
+
+function dropNulls(merged: Tree, patch: Tree, schema?: unknown): Tree {
+  const out: Tree = { ...merged };
+  const fields: Tree = schema instanceof z.ZodObject ? schema.shape : {};
+  for (const [key, value] of Object.entries(patch)) {
+    const field = fields[key];
+    // Some settings (a shape's shadow, dashes) take null as "none", which must override the look.
+    if (value === null) {
+      if (!(field instanceof z.ZodNullable)) delete out[key];
+    } else if (isTree(value)) out[key] = dropNulls(out[key] as Tree, value, field);
+  }
+  return out;
+}
+
+// The style to save after an edit: the patch over the saved style, where null removes a setting or group
+// unless the setting itself takes null.
+export function patchStyle(saved: Tree, patch: unknown): unknown {
+  // Not an object: hand it on so the project schema rejects it.
+  return isTree(patch) ? dropNulls(mergeStyle(saved, patch), patch, stylePresetSchema) : patch;
 }

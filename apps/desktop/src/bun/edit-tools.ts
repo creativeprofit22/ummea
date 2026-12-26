@@ -21,11 +21,26 @@ import { z } from "zod";
 import { failed, guarded, journaledTool } from "./agent-tools";
 import { probeMedia, toolsFor } from "./ffmpeg";
 import { importMedia } from "./projects";
+import { patchStyle } from "./reference";
 import { notFound, round2, uuid, type VideoToolsContext } from "./video-shared";
 
 interface Deps {
   readonly load: () => { project: Project; revision: number };
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
+}
+
+// Style edits carry only what changes; the journal needs the whole value, because undo and redo replay it.
+function withFullStyle(commands: Command[], project: Project): Command[] {
+  let style: unknown = project.style;
+  return commands.map((command) => {
+    if (command.type !== "setProperty" || command.target !== "project" || command.key !== "style")
+      return command;
+    style =
+      command.value === undefined
+        ? undefined
+        : patchStyle((style ?? {}) as Record<string, unknown>, command.value);
+    return { ...command, value: style };
+  });
 }
 
 const MAX_NOTED_ITEMS = 5;
@@ -80,7 +95,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
     parameters: z.object({ commands: z.array(commandSchema).min(1).max(100) }),
     // addAsset carries a file path, so it gets the same folder check as import_media.
     paths: ({ commands }) => commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
-    toCommands: ({ commands }) => commands,
+    toCommands: ({ commands }, project) => withFullStyle(commands, project),
     notes: ({ commands }, before, after) => foldNote(commands, before, after),
   });
 

@@ -61,7 +61,7 @@ export {
   type Pixels,
   type Swatch,
 } from "./reference-colour";
-export { diffStyle, draftPalette, lookDraft, mergeStyle } from "./reference-look";
+export { diffStyle, draftPalette, lookDraft, mergeStyle, patchStyle } from "./reference-look";
 export {
   beatSpacing,
   findBeats,
