@@ -77,6 +77,9 @@
       "say": "Gives the agent tools to read the project, measure media, look at exact frames, edit the timeline and render drafts.",
       "files": [
         "apps/desktop/src/bun/video-tools.ts",
+        "apps/desktop/src/bun/read-tools.ts",
+        "apps/desktop/src/bun/draft-tools.ts",
+        "apps/desktop/src/bun/reference-tools.ts",
         "apps/desktop/src/bun/video-shared.ts",
         "apps/desktop/src/bun/edit-tools.ts",
         "apps/desktop/src/bun/agent-tools.ts",
@@ -117,6 +120,11 @@
       "files": [
         "packages/core/src/timeline.ts",
         "packages/core/src/timeline-items.ts",
+        "packages/core/src/item-fields.ts",
+        "packages/core/src/item-transform.ts",
+        "packages/core/src/shape-geometry.ts",
+        "packages/core/src/graphics-layer.ts",
+        "packages/core/src/graphics-item.ts",
         "packages/core/src/timeline-transitions.ts",
         "packages/core/src/timeline-check.ts",
         "packages/core/src/commands.ts",
@@ -342,6 +350,10 @@
       "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements (even faint shapes seen by their shadow or outline), edge blur and motion energy and drafts a style from it.",
       "files": [
         "apps/desktop/src/bun/reference.ts",
+        "apps/desktop/src/bun/reference-decode.ts",
+        "apps/desktop/src/bun/reference-elements-pass.ts",
+        "apps/desktop/src/bun/reference-edges-pass.ts",
+        "apps/desktop/src/bun/reference-range.ts",
         "apps/desktop/src/bun/reference-colour.ts",
         "apps/desktop/src/bun/reference-motion.ts",
         "apps/desktop/src/bun/reference-look.ts",
