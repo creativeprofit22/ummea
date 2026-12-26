@@ -200,17 +200,24 @@ const between = ({ a, b }: Pair, t: number): Pt[] =>
     return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
   });
 
-const FOLD_SAMPLE_PERMILLE = 50;
+const FOLD_SAMPLE_PERMILLE = 10;
+// Large outlines keep a coarser step: at 1,000 points the fine one can take over half a second.
+const LARGE_OUTLINE_POINTS = 300;
+const LARGE_FOLD_SAMPLE_PERMILLE = 50;
 
 // Whether a closed outline crosses itself on the way, though neither end form does.
 function folds(pair: Pair): boolean {
   if (!pair.closed || crossesItself(pair.a) || crossesItself(pair.b)) return false;
-  for (let t = FOLD_SAMPLE_PERMILLE; t < 1000; t += FOLD_SAMPLE_PERMILLE)
-    if (crossesItself(between(pair, t))) return true;
+  const step =
+    pair.a.length > LARGE_OUTLINE_POINTS ? LARGE_FOLD_SAMPLE_PERMILLE : FOLD_SAMPLE_PERMILLE;
+  for (let t = step; t < 1000; t += step) if (crossesItself(between(pair, t))) return true;
   return false;
 }
 
-const cache = new Map<string, Pair>();
+// `switched`: a "points" pair that folded and is drawn with nearest points instead.
+type DrawnPair = Pair & { switched: boolean };
+
+const cache = new Map<string, DrawnPair>();
 const CACHE_LIMIT = 64;
 
 export type MorphMatch = "points";
@@ -247,15 +254,15 @@ function alignedPair(
   width: number,
   height: number,
   match?: MorphMatch,
-): Pair {
+): DrawnPair {
   const key = JSON.stringify([from, to, width, height, match]);
   const hit = cache.get(key);
   if (hit) return hit;
-  let pair = matchedPair(from, to, width, height, match);
+  let pair: DrawnPair = { ...matchedPair(from, to, width, height, match), switched: false };
   // Corners listed in another order around the form drag the outline through itself.
   if (match === "points" && folds(pair)) {
     const nearest = matchedPair(from, to, width, height);
-    if (!folds(nearest)) pair = nearest;
+    if (!folds(nearest)) pair = { ...nearest, switched: true };
   }
   if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(key, pair);
@@ -276,16 +283,21 @@ export function morphPoints(
   return { points: between(pair, Math.min(1000, Math.max(0, t))), closed: pair.closed };
 }
 
-// The morph steps (1 = geometry to the first form) that fold with the layer's own matching.
+// `drawn` "nearest": a "points" step switched to nearest points, which doesn't fold; "folded": the
+// step folds as drawn. Step 1 is geometry to the first form.
+export type MorphFold = { step: number; drawn: "nearest" | "folded" };
+
 export function foldingMorphSteps(
   layer: Pick<ShapeLayer, "geometry" | "morphTo" | "morphMatch">,
   width: number,
   height: number,
-): number[] {
+): MorphFold[] {
   const forms = [layer.geometry, ...morphForms(layer)];
-  return forms.slice(1).flatMap((to, i) => {
+  return forms.slice(1).flatMap((to, i): MorphFold[] => {
     const from = forms[i]!;
     if (from.type === "arc" || to.type === "arc") return [];
-    return folds(matchedPair(from, to, width, height, layer.morphMatch)) ? [i + 1] : [];
+    const pair = alignedPair(from, to, width, height, layer.morphMatch);
+    if (pair.switched) return [{ step: i + 1, drawn: "nearest" }];
+    return folds(pair) ? [{ step: i + 1, drawn: "folded" }] : [];
   });
 }

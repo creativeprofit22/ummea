@@ -304,9 +304,68 @@ const letters = (
   ] as Pt[][]
 ).map((points) => ({ type: "polygon" as const, points }));
 
-test("folding steps are reported for points match only", () => {
+// Folds with listed corners and with nearest points alike.
+type Polygon = { type: "polygon"; points: Pt[] };
+const alwaysFolds: [Polygon, Polygon] = [
+  {
+    type: "polygon",
+    points: [
+      [886, 505],
+      [665, 625],
+      [638, 753],
+      [562, 887],
+      [425, 775],
+      [221, 797],
+      [271, 553],
+      [93, 449],
+      [254, 288],
+      [396, 272],
+      [503, 326],
+      [688, 126],
+      [836, 226],
+      [633, 455],
+    ],
+  },
+  {
+    type: "polygon",
+    points: [
+      [233, 747],
+      [288, 542],
+      [95, 459],
+      [285, 326],
+      [410, 353],
+      [498, 237],
+      [566, 321],
+      [654, 364],
+      [653, 464],
+      [791, 565],
+      [843, 719],
+      [579, 611],
+      [484, 941],
+      [328, 826],
+    ],
+  },
+];
+
+test("a step that folds with either matching is reported as folded, and is drawn folded", () => {
+  const [geometry, morphTo] = alwaysFolds;
+  for (const morphMatch of ["points", undefined] as const) {
+    expect(foldingMorphSteps({ geometry, morphTo, morphMatch }, 1000, 1000)).toEqual([
+      { step: 1, drawn: "folded" },
+    ]);
+    const frames = Array.from({ length: 19 }, (_, i) =>
+      morphPoints(geometry, morphTo, (i + 1) * 50, 1000, 1000, morphMatch),
+    );
+    expect(frames.some(({ points }) => crossesItself(points))).toBe(true);
+  }
+});
+
+test("points steps switched to nearest points are reported as such", () => {
   const [geometry, ...morphTo] = letters as [(typeof letters)[0], ...typeof letters];
-  expect(foldingMorphSteps({ geometry, morphTo, morphMatch: "points" }, W, H)).toEqual([2, 3]);
+  expect(foldingMorphSteps({ geometry, morphTo, morphMatch: "points" }, W, H)).toEqual([
+    { step: 2, drawn: "nearest" },
+    { step: 3, drawn: "nearest" },
+  ]);
   expect(foldingMorphSteps({ geometry, morphTo }, W, H)).toEqual([]);
   const wide = {
     type: "polygon" as const,
@@ -339,9 +398,56 @@ test("open lines and forms that already cross themselves are not reported", () =
   const fold = (geometry: Layer["geometry"], morphTo: Layer["morphTo"]) =>
     foldingMorphSteps({ geometry, morphTo, morphMatch: "points" }, W, H);
   const [, a, b] = letters;
-  expect(fold(a!, b!)).toEqual([1]);
+  expect(fold(a!, b!)).toEqual([{ step: 1, drawn: "nearest" }]);
   expect(fold({ ...a!, type: "line" }, { ...b!, type: "line" })).toEqual([]);
   const points = [...a!.points];
   [points[3], points[12]] = [points[12]!, points[3]!];
   expect(fold({ type: "polygon", points }, b!)).toEqual([]);
+});
+
+test("a points step that folds only briefly is caught too", () => {
+  // Crosses itself for about 1% of the step.
+  const from: Polygon = {
+    type: "polygon",
+    points: [
+      [862, 518],
+      [763, 711],
+      [642, 784],
+      [523, 751],
+      [377, 785],
+      [233, 713],
+      [275, 556],
+      [288, 464],
+      [136, 259],
+      [430, 397],
+      [505, 107],
+      [621, 101],
+      [772, 279],
+      [664, 463],
+    ],
+  };
+  const to: Polygon = {
+    type: "polygon",
+    points: [
+      [408, 671],
+      [321, 713],
+      [191, 577],
+      [138, 424],
+      [368, 427],
+      [313, 245],
+      [461, 234],
+      [638, 225],
+      [810, 206],
+      [691, 431],
+      [739, 542],
+      [748, 632],
+      [689, 737],
+      [566, 844],
+    ],
+  };
+  for (let t = 10; t < 1000; t += 10)
+    expect(crossesItself(morphPoints(from, to, t, 1000, 1000, "points").points)).toBe(false);
+  expect(
+    foldingMorphSteps({ geometry: from, morphTo: to, morphMatch: "points" }, 1000, 1000),
+  ).toEqual([{ step: 1, drawn: "nearest" }]);
 });

@@ -13,6 +13,7 @@ import {
   punchInCommands,
   resolveSequence,
   type Command,
+  type MorphFold,
   type Project,
   type ReadonlyStylePreset,
   type TimelineItem,
@@ -45,7 +46,7 @@ function withFullStyle(commands: Command[], project: Project): Command[] {
 
 const MAX_NOTED_ITEMS = 5;
 
-// Says when a "points" morph this edit added or changed would fold, as that step may not draw as matched.
+// Says when a morph this edit added or changed folds on screen, or was drawn with other matching to avoid it.
 function foldNote(commands: Command[], before: Project, after: Project): string | undefined {
   const edited = new Set(
     commands.flatMap((c) => {
@@ -69,20 +70,32 @@ function foldNote(commands: Command[], before: Project, after: Project): string 
       new Set(item.layers.map((l) => JSON.stringify(l))),
     ]),
   );
-  const folds = editedGraphics(after).flatMap(({ item, width, height }) => {
-    const steps = item.layers.flatMap((l) =>
-      l.kind === "shape" && l.morphMatch === "points" && !old.get(item.id)?.has(JSON.stringify(l))
+  const found = editedGraphics(after).map(({ item, width, height }) => ({
+    id: item.id,
+    folds: item.layers.flatMap((l) =>
+      l.kind === "shape" && !old.get(item.id)?.has(JSON.stringify(l))
         ? foldingMorphSteps(l, width, height)
         : [],
-    );
-    if (steps.length === 0) return [];
-    const list = [...new Set(steps)].sort((a, b) => a - b).join(", ");
-    return [`item ${item.id} would fold through itself in morph step ${list}`];
-  });
-  if (folds.length === 0) return undefined;
-  const more = folds.length - MAX_NOTED_ITEMS;
-  const shown = folds.slice(0, MAX_NOTED_ITEMS).join("; ") + (more > 0 ? `; ${more} more do` : "");
-  return `Note: ${shown}; where it can, that step matches nearest points instead. To keep "points", list corners in the same order around each form.`;
+    ),
+  }));
+  const listed = (drawn: MorphFold["drawn"]) => {
+    const entries = found.flatMap(({ id, folds }) => {
+      const steps = new Set(folds.flatMap((f) => (f.drawn === drawn ? [f.step] : [])));
+      if (steps.size === 0) return [];
+      return [`item ${id} step ${[...steps].sort((a, b) => a - b).join(", ")}`];
+    });
+    const more = entries.length - MAX_NOTED_ITEMS;
+    return entries.slice(0, MAX_NOTED_ITEMS).join("; ") + (more > 0 ? `; ${more} more` : "");
+  };
+  const folded = listed("folded");
+  const nearest = listed("nearest");
+  const notes = [
+    folded &&
+      `Note: morph folds through itself on screen: ${folded}. Reorder corners or add an in-between form.`,
+    nearest &&
+      `Note: morph drawn with nearest points, so it no longer folds: ${nearest}. To keep "points", list corners in the same order around each form.`,
+  ].filter(Boolean);
+  return notes.length > 0 ? notes.join("\n") : undefined;
 }
 
 // Returned in the agent's tool order: import_media, edit_timeline, punch_in, motion_preset, undo.

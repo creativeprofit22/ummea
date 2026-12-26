@@ -454,7 +454,7 @@ describe("edit tools", () => {
     const edit = async (...commands: object[]) =>
       (await call("editTimeline", { commands })).content;
     const note = (itemId: string) =>
-      `\nNote: item ${itemId} would fold through itself in morph step 1; where it can, that step matches nearest points instead. To keep "points", list corners in the same order around each form.`;
+      `\nNote: morph drawn with nearest points, so it no longer folds: item ${itemId} step 1. To keep "points", list corners in the same order around each form.`;
 
     expect(await edit(...items)).toBe("Done. Revision 1.");
     expect(await edit(setLayers(id(30), layer(corners)))).toBe("Done. Revision 2.");
@@ -478,6 +478,68 @@ describe("edit tools", () => {
     expect(
       await edit({ type: "addItem", sequenceId: SEQ, trackId: id(20), index: 2, item: added }),
     ).toBe(`Done. Revision 6.${note(id(33))}`);
+    journal.close();
+  });
+
+  test("edit_timeline notes a morph that still folds on screen, with or without points match", async () => {
+    const { call, item, journal } = setup();
+    const layer = {
+      kind: "shape",
+      geometry: {
+        type: "polygon",
+        points: [
+          [886, 505],
+          [665, 625],
+          [638, 753],
+          [562, 887],
+          [425, 775],
+          [221, 797],
+          [271, 553],
+          [93, 449],
+          [254, 288],
+          [396, 272],
+          [503, 326],
+          [688, 126],
+          [836, 226],
+          [633, 455],
+        ],
+      },
+      morphTo: {
+        type: "polygon",
+        points: [
+          [233, 747],
+          [288, 542],
+          [95, 459],
+          [285, 326],
+          [410, 353],
+          [498, 237],
+          [566, 321],
+          [654, 364],
+          [653, 464],
+          [791, 565],
+          [843, 719],
+          [579, 611],
+          [484, 941],
+          [328, 826],
+        ],
+      },
+      stroke: "#ffffff",
+      strokeWidthPermille: 10,
+    };
+    const edit = async (...commands: object[]) =>
+      (await call("editTimeline", { commands })).content;
+    const setLayers = (value: object[]) =>
+      edit({ type: "setProperty", target: "item", id: id(30), key: "layers", value });
+    const note = `\nNote: morph folds through itself on screen: item ${id(30)} step 1. Reorder corners or add an in-between form.`;
+
+    await edit(...items);
+    expect(await setLayers([layer])).toBe(`Done. Revision 2.${note}`);
+    const points = { ...layer, morphMatch: "points" };
+    expect(await setLayers([points])).toBe(`Done. Revision 3.${note}`);
+    expect(item(id(30)).layers).toEqual([points]);
+    expect(await setLayers([points, { kind: "rect", box, color: "#00ff00" }])).toBe(
+      "Done. Revision 4.",
+    );
     journal.close();
   });
 
