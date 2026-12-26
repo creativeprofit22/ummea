@@ -398,6 +398,38 @@ describe("what differs in a matched pair", () => {
     expect(why(small([400, 500], "linear"), small([200, 500], "bounce"))).toBe("");
   });
 
+  describe("a shape partly covered on one side", () => {
+    // Slides down by `travel` permille; `hidden` is how much of its 200 height is covered by the end.
+    const sliding = (hidden: number, travel = 300, still = false) => {
+      const end = 400 + travel;
+      const last: Box = [400, end, 600, end + 200 - hidden];
+      const to: [number, number] = [500, (last[1] + last[3]) / 2];
+      return shape(still ? [] : [motion("position", { from: [500, 500], to })], {
+        keys: [
+          { t: 0, box },
+          { t: 1, box: last },
+        ],
+      });
+    };
+
+    test("covering alone gives no note of any kind", () => {
+      // Covering 160 of the height shifts the centre by 80, so 130 of travel reads as 50.
+      expect(why(sliding(0, 130), sliding(160, 130))).toBe("");
+      expect(why(sliding(160, 130), sliding(0, 130))).toBe("");
+      // Held in place on both sides, covered in the reference: its centre moves, the shape doesn't.
+      expect(why(sliding(160, 0), sliding(0, 0, true))).toBe("");
+    });
+
+    test("travel that covering can't explain is still noted", () => {
+      expect(why(sliding(0, 300), sliding(160, 100))).toBe(
+        "travels 30% of the frame in the reference, ours 2%",
+      );
+      expect(why(sliding(160, 300), sliding(0, 0, true))).toBe(
+        "moves in the reference, ours holds its place",
+      );
+    });
+  });
+
   test("a dot grid is compared by appear time only, and another grid just differs", () => {
     const grid = (count: number, fromS = 0) =>
       shape([motion("position")], { count, fromS, keys: [{ t: fromS, box }] });

@@ -187,6 +187,9 @@ Observed with that fix: clean project against its own reference, no element note
 Known limit: easing is not compared when the draft's shape box proportions differ at the motion's end,
 so a real easing change there is not reported.
 
+Since 2026-12-26 one function (`evidence`) decides what a matched pair's tracks can prove, for every kind
+of note. Travel that covering alone could explain is not noted either; add new reliability rules there.
+
 ## DETAIL-5 result (2026-12-24)
 
 `draft_look` listed the 8 biggest shapes per shot, so a film with no cuts showed 8 in all. Now every

@@ -132,6 +132,17 @@ function cropped(r: Element, d: Element, t: number): boolean {
   return Math.max(a, b) > RANGE_RATIO * Math.min(a, b);
 }
 
+// How far (permille) covering alone can shift a box centre over a motion: half the hidden size at each end.
+function coverShift(r: Element, d: Element, m: Motion): number {
+  if (m.channel !== "position") return 0;
+  const at = (t: number) => {
+    if (!cropped(r, d, t)) return 0;
+    const [p, q] = [boxAt(r, t), boxAt(d, t)];
+    return Math.hypot(p[2] - p[0] - (q[2] - q[0]), p[3] - p[1] - (q[3] - q[1])) / 2;
+  };
+  return at(m.fromS) + at(m.toS);
+}
+
 // Two tracks that come, go and sit together: a shape's fill and its outline.
 function coincide(a: Element, b: Element, rate: number): boolean {
   const near = (x: number, y: number) => Math.abs(x - y) <= (LATE_SAMPLES + 0.5) / rate;
@@ -198,26 +209,14 @@ function change(m: Motion): number {
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
-// A small shape's track is too rough for timing or existence; only motion ours lacks is worth a note.
-const LOST = /^(rotates|moves) in the reference|^travels |^easing: reference (overshoot|bounce)/;
-const lostMotion = (r: Element, d: Element, options: Options) =>
-  differences(r, d, options, true).filter((note) => LOST.test(note));
-
 type Window = Options["window"];
-type Pair = { m: Motion; o: Motion };
+type Pair = { m: Motion; o: Motion; shift: number };
 
 const ours = (d: Element, m: Motion) => d.motions?.find((x) => x.channel === m.channel);
 
 // A motion the range cuts into reads differently on the draft side, so only whole ones are compared.
 const whole = (m: Motion, { startS, endS }: Window) =>
   (startS === 0 || m.fromS > startS) && m.toS <= endS;
-
-// Reference motions ours has no sign of.
-function stillNotes(r: Element, d: Element, motions: Motion[]): string[] {
-  const lacks = (m: Motion) =>
-    !ours(d, m) && change(m) >= WORTH[m.channel] && !(m.channel === "rotation" && grows(r));
-  return motions.filter(lacks).map((m) => STILL[m.channel]);
-}
 
 function offsetNote(rs: number, ds: number, what: string, options: Options): string | null {
   const { fps, rate, window } = options;
@@ -233,40 +232,56 @@ function timingNotes(r: Element, d: Element, pairs: Pair[], options: Options): s
   const appears = offsetNote(r.fromS, d.fromS, "appears", options);
   if (appears) return [appears];
   for (const { m, o } of pairs) {
-    const starts = seen(m, o) && offsetNote(m.fromS, o.fromS, "starts moving", options);
+    const starts = offsetNote(m.fromS, o.fromS, "starts moving", options);
     if (starts) return [starts];
   }
   return [];
 }
 
-// Motions both sides have, big enough in the reference to compare.
-const sharedMotions = (d: Element, motions: Motion[]): Pair[] =>
-  motions.flatMap((m) => {
-    const o = ours(d, m);
-    return o && m.channel !== "opacity" && change(m) >= WORTH[m.channel] ? [{ m, o }] : [];
-  });
-
 const bothLong = ({ m, o }: Pair, rate: number) => long(m, rate) && long(o, rate);
 
-function easingDiffers(r: Element, d: Element, pair: Pair, rate: number, lostOnly: boolean) {
+function curveReadable(r: Element, d: Element, pair: Pair, rate: number, small: boolean) {
   const { m, o } = pair;
-  if (m.channel === "rotation") return false;
-  const [want, got] = [FAMILY[m.easing], FAMILY[o.easing]];
-  // A small shape keeps only lost overshoot or bounce, so an earlier channel must not end the search.
-  if (lostOnly && ((want !== "overshoot" && want !== "bounce") || reshapes(m))) return false;
+  if (m.channel === "rotation" || !bothLong(pair, rate)) return false;
+  // Filtered here, so an earlier channel's difference can't hide a small shape's lost overshoot.
+  const springs = FAMILY[m.easing] === "overshoot" || FAMILY[m.easing] === "bounce";
+  if (small && (!springs || reshapes(m))) return false;
   // Only at the end: a track still arriving differs in proportions at its start.
-  if (cropped(r, d, Math.min(m.toS, o.toS))) return false;
-  return want !== got && bothLong(pair, rate) && change(o) >= WORTH[o.channel];
+  return !cropped(r, d, Math.min(m.toS, o.toS)) && change(o) >= WORTH[o.channel];
 }
 
-function easingNotes(
-  r: Element,
-  d: Element,
-  pairs: Pair[],
-  rate: number,
-  lostOnly: boolean,
-): string[] {
-  const found = pairs.find((pair) => easingDiffers(r, d, pair, rate, lostOnly));
+type Evidence = { still: Motion[]; starts: Pair[]; curves: Pair[]; ranges: Pair[] };
+
+// The one place that decides what a matched pair's tracks can prove; the notes only compare and word it.
+// A small shape's track is too rough for timing or scale: only motion ours lacks counts.
+function evidence(r: Element, d: Element, { rate, window }: Options, small: boolean): Evidence {
+  const still: Motion[] = [];
+  const shared: Pair[] = [];
+  for (const m of r.motions ?? []) {
+    const shift = coverShift(r, d, m);
+    if (!whole(m, window) || change(m) - shift < WORTH[m.channel]) continue;
+    const o = ours(d, m);
+    if (o) {
+      if (m.channel !== "opacity") shared.push({ m, o, shift });
+    } else if (m.channel === "rotation" ? !grows(r) : !small || m.channel === "position")
+      still.push(m);
+  }
+  // A shape that swells mid-track has no start-to-end motion to compare.
+  const steady = swells(r) || swells(d) ? [] : shared;
+  return {
+    still,
+    starts: small ? [] : shared.filter(({ m, o }) => seen(m, o)),
+    curves: steady.filter((pair) => curveReadable(r, d, pair, rate, small)),
+    ranges: steady.filter(
+      (pair) =>
+        bothLong(pair, rate) &&
+        (!small || (pair.m.channel === "position" && change(pair.m) > change(pair.o))),
+    ),
+  };
+}
+
+function easingNotes(pairs: Pair[]): string[] {
+  const found = pairs.find(({ m, o }) => FAMILY[m.easing] !== FAMILY[o.easing]);
   return found
     ? [`easing: reference ${FAMILY[found.m.easing]}, ours ${FAMILY[found.o.easing]}`]
     : [];
@@ -278,34 +293,32 @@ const RANGE_VERB: Partial<Record<Motion["channel"], string>> = {
   size: "scales by",
 };
 
-function rangeNote(pair: Pair, rate: number, lostOnly: boolean): string | null {
-  const verb = RANGE_VERB[pair.m.channel];
-  if (!verb || !bothLong(pair, rate)) return null;
-  const [want, got] = [change(pair.m), change(pair.o)];
-  if (Math.abs(want - got) < RANGE_PERMILLE || (lostOnly && want < got)) return null;
-  if (Math.max(want, got) < RANGE_RATIO * Math.min(want, got)) return null;
+function rangeNote({ m, o, shift }: Pair): string | null {
+  const verb = RANGE_VERB[m.channel];
+  if (!verb) return null;
+  const [want, got] = [change(m), change(o)];
+  // Ours as close to the reference as covering could explain.
+  const near = got + Math.max(-shift, Math.min(shift, want - got));
+  if (Math.abs(want - near) < RANGE_PERMILLE) return null;
+  if (Math.max(want, near) < RANGE_RATIO * Math.min(want, near)) return null;
   return `${verb} ${Math.round(want / 10)}% of the frame in the reference, ours ${Math.round(got / 10)}%`;
 }
 
 // What differs between a matched pair, worst kind first.
-function differences(r: Element, d: Element, options: Options, lostOnly = false): string[] {
+function differences(r: Element, d: Element, options: Options, small = false): string[] {
   if (isGrid(r)) {
+    if (small) return [];
     if (!sameGrid(r, d)) return ["differs, check frames"];
     // A grid's box moving says nothing about motion, so only its appear time is compared.
     return timingNotes(r, d, [], options);
   }
-  const { rate, window } = options;
-  const motions = (r.motions ?? []).filter((m) => whole(m, window));
-  const shared = sharedMotions(d, motions);
-  const out = [...stillNotes(r, d, motions), ...timingNotes(r, d, shared, options)];
-  // A shape that swells mid-track has no start-to-end motion to compare.
-  if (swells(r) || swells(d)) return out;
-  out.push(...easingNotes(r, d, shared, rate, lostOnly));
-  for (const pair of shared) {
-    const note = rangeNote(pair, rate, lostOnly);
-    if (note) out.push(note);
-  }
-  return out;
+  const { still, starts, curves, ranges } = evidence(r, d, options, small);
+  return [
+    ...still.map((m) => STILL[m.channel]),
+    ...(small ? [] : timingNotes(r, d, starts, options)),
+    ...easingNotes(curves),
+    ...ranges.flatMap((pair) => rangeNote(pair) ?? []),
+  ];
 }
 
 function describe(e: Element): string {
@@ -395,7 +408,7 @@ export function diffElements(
     }
     for (const r of [...small.keys()].sort(byStart)) {
       const d = small.get(r)!;
-      later.push(() => add(r, d, lostMotion(r, d, options), taken));
+      later.push(() => add(r, d, differences(r, d, options, true), taken));
     }
   }
   for (const note of later) note();
