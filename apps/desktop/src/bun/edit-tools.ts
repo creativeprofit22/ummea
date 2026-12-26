@@ -45,7 +45,7 @@ function withFullStyle(commands: Command[], project: Project): Command[] {
 
 const MAX_NOTED_ITEMS = 5;
 
-// Warns when a "points" morph this edit added or changed crosses itself on the way.
+// Says when a "points" morph this edit added or changed would fold, as that step may not draw as matched.
 function foldNote(commands: Command[], before: Project, after: Project): string | undefined {
   const edited = new Set(
     commands.flatMap((c) => {
@@ -77,12 +77,12 @@ function foldNote(commands: Command[], before: Project, after: Project): string 
     );
     if (steps.length === 0) return [];
     const list = [...new Set(steps)].sort((a, b) => a - b).join(", ");
-    return [`item ${item.id} folds through itself in morph step ${list}`];
+    return [`item ${item.id} would fold through itself in morph step ${list}`];
   });
   if (folds.length === 0) return undefined;
   const more = folds.length - MAX_NOTED_ITEMS;
   const shown = folds.slice(0, MAX_NOTED_ITEMS).join("; ") + (more > 0 ? `; ${more} more do` : "");
-  return `Note: ${shown}; list corners in the same order around each form, or leave out morphMatch.`;
+  return `Note: ${shown}; where it can, that step matches nearest points instead. To keep "points", list corners in the same order around each form.`;
 }
 
 // Returned in the agent's tool order: import_media, edit_timeline, punch_in, motion_preset, undo.

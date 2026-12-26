@@ -454,7 +454,7 @@ describe("edit tools", () => {
     const edit = async (...commands: object[]) =>
       (await call("editTimeline", { commands })).content;
     const note = (itemId: string) =>
-      `\nNote: item ${itemId} folds through itself in morph step 1; list corners in the same order around each form, or leave out morphMatch.`;
+      `\nNote: item ${itemId} would fold through itself in morph step 1; where it can, that step matches nearest points instead. To keep "points", list corners in the same order around each form.`;
 
     expect(await edit(...items)).toBe("Done. Revision 1.");
     expect(await edit(setLayers(id(30), layer(corners)))).toBe("Done. Revision 2.");

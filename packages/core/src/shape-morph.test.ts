@@ -322,6 +322,18 @@ test("folding steps are reported for points match only", () => {
   ).toEqual([]);
 });
 
+test("a points step that would fold matches nearest points; the other steps keep their corners", () => {
+  for (const [i, to] of letters.slice(1).entries()) {
+    const from = letters[i]!;
+    const folding = i > 0;
+    for (let t = 10; t < 1000; t += 10) {
+      const { points } = morphPoints(from, to, t, W, H, "points");
+      expect(crossesItself(points)).toBe(false);
+      expect(points).toHaveLength(folding ? 128 : 21);
+    }
+  }
+});
+
 test("open lines and forms that already cross themselves are not reported", () => {
   type Layer = Parameters<typeof foldingMorphSteps>[0];
   const fold = (geometry: Layer["geometry"], morphTo: Layer["morphTo"]) =>

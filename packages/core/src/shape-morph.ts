@@ -1,5 +1,5 @@
 // Shape morphing: both outlines resampled by arc length to one point count, aligned, then lerped.
-// Opt-in match "points" skips both steps and lerps point i to point i.
+// Opt-in match "points" skips both steps and lerps point i to point i, unless that folds the shape.
 // Least-residual alignment idea from morphicons plan.ts alignPair (MIT, 8c3e3c7c); no code copied.
 import type { GraphicsLayer } from "./timeline";
 import { morphForms } from "./timeline-items";
@@ -168,62 +168,6 @@ export function alignPair(
     : { a: [...a], b: walked, shift, reverse };
 }
 
-const cache = new Map<string, { a: Pt[]; b: Pt[]; closed: boolean }>();
-const CACHE_LIMIT = 64;
-
-export type MorphMatch = "points";
-
-// Every point as listed; a closed shape repeats its first at the end.
-const listedPoints = ({ points, closed }: Outline): Pt[] =>
-  closed ? [...points, points[0]!] : points;
-
-function alignedPair(
-  from: MorphGeometry,
-  to: MorphGeometry,
-  width: number,
-  height: number,
-  match?: MorphMatch,
-) {
-  const key = JSON.stringify([from, to, width, height, match]);
-  const hit = cache.get(key);
-  if (hit) return hit;
-  const a = outline(from, width, height);
-  const b = outline(to, width, height);
-  const n = Math.min(MAX_POINTS, Math.max(vertexCount(a), vertexCount(b), MIN_POINTS));
-  const aligned =
-    match === "points"
-      ? { a: listedPoints(a), b: listedPoints(b) }
-      : alignPair(
-          resample(a.points, a.closed, n),
-          a.closed,
-          resample(b.points, b.closed, n),
-          b.closed,
-        );
-  const pair = { a: aligned.a, b: aligned.b, closed: a.closed && b.closed };
-  if (cache.size >= CACHE_LIMIT) cache.clear();
-  cache.set(key, pair);
-  return pair;
-}
-
-// The outline `t` (0..1000) of the way from `from` to `to`. Closed only when both shapes are;
-// closed results repeat their first point at the end.
-export function morphPoints(
-  from: MorphGeometry,
-  to: MorphGeometry,
-  t: number,
-  width: number,
-  height: number,
-  match?: MorphMatch,
-): Outline {
-  const { a, b, closed } = alignedPair(from, to, width, height, match);
-  const f = Math.min(1000, Math.max(0, t)) / 1000;
-  const points = a.map(([x0, y0], i): Pt => {
-    const [x1, y1] = b[i]!;
-    return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
-  });
-  return { points, closed };
-}
-
 // Which side of the line p-q the point r is on; 0 when on it, give or take rounding.
 function side(p: Pt, q: Pt, r: Pt): number {
   const area = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
@@ -247,10 +191,92 @@ function crossesItself(points: readonly Pt[]): boolean {
   return false;
 }
 
+type Pair = { a: Pt[]; b: Pt[]; closed: boolean };
+
+const between = ({ a, b }: Pair, t: number): Pt[] =>
+  a.map(([x0, y0], i): Pt => {
+    const [x1, y1] = b[i]!;
+    const f = t / 1000;
+    return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
+  });
+
 const FOLD_SAMPLE_PERMILLE = 50;
 
-// The morph steps (1 = geometry to the first form) whose closed outline crosses itself on the way,
-// though neither end form does.
+// Whether a closed outline crosses itself on the way, though neither end form does.
+function folds(pair: Pair): boolean {
+  if (!pair.closed || crossesItself(pair.a) || crossesItself(pair.b)) return false;
+  for (let t = FOLD_SAMPLE_PERMILLE; t < 1000; t += FOLD_SAMPLE_PERMILLE)
+    if (crossesItself(between(pair, t))) return true;
+  return false;
+}
+
+const cache = new Map<string, Pair>();
+const CACHE_LIMIT = 64;
+
+export type MorphMatch = "points";
+
+// Every point as listed; a closed shape repeats its first at the end.
+const listedPoints = ({ points, closed }: Outline): Pt[] =>
+  closed ? [...points, points[0]!] : points;
+
+function matchedPair(
+  from: MorphGeometry,
+  to: MorphGeometry,
+  width: number,
+  height: number,
+  match?: MorphMatch,
+): Pair {
+  const a = outline(from, width, height);
+  const b = outline(to, width, height);
+  const n = Math.min(MAX_POINTS, Math.max(vertexCount(a), vertexCount(b), MIN_POINTS));
+  const aligned =
+    match === "points"
+      ? { a: listedPoints(a), b: listedPoints(b) }
+      : alignPair(
+          resample(a.points, a.closed, n),
+          a.closed,
+          resample(b.points, b.closed, n),
+          b.closed,
+        );
+  return { a: aligned.a, b: aligned.b, closed: a.closed && b.closed };
+}
+
+function alignedPair(
+  from: MorphGeometry,
+  to: MorphGeometry,
+  width: number,
+  height: number,
+  match?: MorphMatch,
+): Pair {
+  const key = JSON.stringify([from, to, width, height, match]);
+  const hit = cache.get(key);
+  if (hit) return hit;
+  let pair = matchedPair(from, to, width, height, match);
+  // Corners listed in another order around the form drag the outline through itself.
+  if (match === "points" && folds(pair)) {
+    const nearest = matchedPair(from, to, width, height);
+    if (!folds(nearest)) pair = nearest;
+  }
+  if (cache.size >= CACHE_LIMIT) cache.clear();
+  cache.set(key, pair);
+  return pair;
+}
+
+// The outline `t` (0..1000) of the way from `from` to `to`. Closed only when both shapes are;
+// closed results repeat their first point at the end.
+export function morphPoints(
+  from: MorphGeometry,
+  to: MorphGeometry,
+  t: number,
+  width: number,
+  height: number,
+  match?: MorphMatch,
+): Outline {
+  const pair = alignedPair(from, to, width, height, match);
+  return { points: between(pair, Math.min(1000, Math.max(0, t))), closed: pair.closed };
+}
+
+// The morph steps (1 = geometry to the first form) that fold with the layer's own matching.
 export function foldingMorphSteps(
   layer: Pick<ShapeLayer, "geometry" | "morphTo" | "morphMatch">,
   width: number,
@@ -260,11 +286,6 @@ export function foldingMorphSteps(
   return forms.slice(1).flatMap((to, i) => {
     const from = forms[i]!;
     if (from.type === "arc" || to.type === "arc") return [];
-    const at = (t: number) => morphPoints(from, to, t, width, height, layer.morphMatch);
-    const start = at(0);
-    if (!start.closed || crossesItself(start.points) || crossesItself(at(1000).points)) return [];
-    for (let t = FOLD_SAMPLE_PERMILLE; t < 1000; t += FOLD_SAMPLE_PERMILLE)
-      if (crossesItself(at(t).points)) return [i + 1];
-    return [];
+    return folds(matchedPair(from, to, width, height, layer.morphMatch)) ? [i + 1] : [];
   });
 }
