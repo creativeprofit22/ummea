@@ -367,6 +367,76 @@ describe("runAgent with a fake Claude Code", () => {
     });
   });
 
+  it("passes on only the main agent's text deltas", async () => {
+    const text: string[] = [];
+    const delta = (body: unknown, parent: string | null = null) => ({
+      type: "stream_event",
+      parent_tool_use_id: parent,
+      event: { type: "content_block_delta", delta: body },
+    });
+    const done = await runAgent({
+      ...baseOptions(),
+      onText: (piece) => text.push(piece),
+      query: async function* () {
+        yield delta({ type: "text_delta", text: "Hi" });
+        yield delta({ type: "text_delta", text: "sub" }, "toolu_sub");
+        yield delta({ type: "text_delta", text: 7 });
+        yield delta({ type: "input_json_delta", text: "{}" });
+        yield delta(undefined);
+        yield { type: "stream_event" };
+        yield { type: "stream_event", event: { type: "ping" } };
+        yield { type: "system" };
+        yield null;
+        yield {
+          type: "result",
+          parent_tool_use_id: "toolu_sub",
+          subtype: "success",
+          result: "sub",
+        };
+        yield delta({ type: "text_delta", text: " there" });
+        yield { type: "result", subtype: "success", result: "ok" };
+      },
+    });
+    expect(text).toEqual(["Hi", " there"]);
+    expect(done).toMatchObject({ ok: true, text: "ok", turns: 0 });
+  });
+
+  it("reports the last turn before it closes the message stream", async () => {
+    const order: string[] = [];
+    await runAgent({
+      ...baseOptions(),
+      onTurn: () => order.push("turn"),
+      query: async function* () {
+        try {
+          yield assistant("msg_1", 1000);
+          yield { type: "result", subtype: "success", result: "ok" };
+        } finally {
+          order.push("closed");
+        }
+      },
+    });
+    expect(order).toEqual(["turn", "closed"]);
+  });
+
+  it("reports a cancel when an aborted stream just ends", async () => {
+    const controller = new AbortController();
+    const done = await runAgent({
+      ...baseOptions(),
+      signal: controller.signal,
+      query: async function* () {
+        yield assistant("msg_1", 1000);
+        controller.abort();
+      },
+    });
+    expect(done).toMatchObject({
+      ok: false,
+      stop: "aborted",
+      error: "Run cancelled.",
+      authFailed: false,
+      turns: 1,
+    });
+  });
+
   it("names an unknown result instead of reporting undefined", async () => {
     const done = await runAgent({
       ...baseOptions(),

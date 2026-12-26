@@ -201,33 +201,87 @@ export function stopFromResult(message: Record<string, unknown>): ResultStop {
 // Only for errors that came without the SDK's structured error field.
 const AUTH_ERROR_TEXT = /^(failed to authenticate|not logged in)\b/i;
 
+interface RunProgress {
+  readonly started: number;
+  readonly turns: TurnTracker;
+  // The latest assistant message's SDKAssistantMessageError, undefined once one succeeds.
+  apiError: string | undefined;
+}
+
+function isAuthFailure(end: ResultStop, apiError: string | undefined): boolean {
+  if (end.stop !== "error") return false;
+  if (apiError !== undefined) return apiError === "authentication_failed";
+  return AUTH_ERROR_TEXT.test(end.error);
+}
+
+function finishRun(end: ResultStop, { started, turns, apiError }: RunProgress): RunResult {
+  turns.close();
+  const { reports } = turns;
+  const tally: RunTally = {
+    turns: reports.length,
+    usage: reports.reduce((total, turn) => addUsage(total, turn.usage), ZERO_USAGE),
+    costMicroUsd: reports.reduce((total, turn) => total + turn.costMicroUsd, 0),
+    durationMs: Math.round(performance.now() - started),
+  };
+  if (end.stop === "done") return { ...end, ...tally, ok: true };
+  return { ...end, ...tally, ok: false, authFailed: isAuthFailure(end, apiError) };
+}
+
+function readTextDelta(delta: Record<string, unknown>, onText: RunAgentOptions["onText"]): void {
+  if (delta.type !== "text_delta" || typeof delta.text !== "string") return;
+  notify("onText", onText, delta.text);
+}
+
+function readStreamEvent(
+  event: Record<string, unknown>,
+  turns: TurnTracker,
+  onText: RunAgentOptions["onText"],
+): void {
+  switch (event.type) {
+    case "content_block_delta":
+      return readTextDelta(asRecord(event.delta), onText);
+    case "message_start":
+      // A message with no blocks sends no assistant message; its delta must not hit the last turn.
+      return turns.close();
+    case "message_delta":
+      return turns.seeOutput(asRecord(event.usage).output_tokens);
+  }
+}
+
+// Returns how the run ended once the result message arrives, undefined before that.
+function readMessage(
+  message: Record<string, unknown>,
+  progress: RunProgress,
+  options: RunAgentOptions,
+): ResultStop | undefined {
+  // Sub-agent messages are not part of this run's turns or text.
+  if (message.parent_tool_use_id != null) return undefined;
+  switch (message.type) {
+    case "stream_event":
+      readStreamEvent(asRecord(message.event), progress.turns, options.onText);
+      return undefined;
+    case "assistant":
+      progress.apiError = typeof message.error === "string" ? message.error : undefined;
+      progress.turns.see(asRecord(message.message), options.model);
+      return undefined;
+    case "result":
+      return stopFromResult(message);
+    default:
+      return undefined;
+  }
+}
+
 export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
-  const started = performance.now();
+  const progress: RunProgress = {
+    started: performance.now(),
+    turns: createTurnTracker(options.onTurn),
+    apiError: undefined,
+  };
   const controller = new AbortController();
   const unlink = linkAbort(options.signal, controller);
 
-  const turns = createTurnTracker(options.onTurn);
-  const reports = turns.reports;
-  // The latest assistant message's SDKAssistantMessageError, undefined once one succeeds.
-  let apiError: string | undefined;
-  const finish = (end: ResultStop): RunResult => {
-    turns.close();
-    const tally = {
-      turns: reports.length,
-      usage: reports.reduce((total, turn) => addUsage(total, turn.usage), ZERO_USAGE),
-      costMicroUsd: reports.reduce((total, turn) => total + turn.costMicroUsd, 0),
-      durationMs: Math.round(performance.now() - started),
-    };
-    if (end.stop === "done") return { ...end, ...tally, ok: true };
-    const authFailed =
-      end.stop === "error" &&
-      (apiError === undefined
-        ? AUTH_ERROR_TEXT.test(end.error)
-        : apiError === "authentication_failed");
-    return { ...end, ...tally, ok: false, authFailed };
-  };
+  const finish = (end: ResultStop) => finishRun(end, progress);
   const fail = (error: string) => finish({ stop: "error", text: "", error });
-
   const cancelled = () => finish({ stop: "aborted", text: "", error: "Run cancelled." });
 
   let server: ToolServer | undefined;
@@ -247,25 +301,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     });
 
     for await (const raw of messages) {
-      const message = asRecord(raw);
-      if (message.parent_tool_use_id != null) continue;
-      if (message.type === "stream_event") {
-        const event = asRecord(message.event);
-        const delta = asRecord(event.delta);
-        if (event.type === "content_block_delta" && delta.type === "text_delta") {
-          if (typeof delta.text === "string") notify("onText", options.onText, delta.text);
-        } else if (event.type === "message_start") {
-          // A message with no blocks sends no assistant message; its delta must not hit the last turn.
-          turns.close();
-        } else if (event.type === "message_delta") {
-          turns.seeOutput(asRecord(event.usage).output_tokens);
-        }
-      } else if (message.type === "assistant") {
-        apiError = typeof message.error === "string" ? message.error : undefined;
-        turns.see(asRecord(message.message), options.model);
-      } else if (message.type === "result") {
-        return finish(stopFromResult(message));
-      }
+      const end = readMessage(asRecord(raw), progress, options);
+      if (end) return finish(end);
     }
     if (controller.signal.aborted) return cancelled();
     return fail("Claude Code ended without a result.");
