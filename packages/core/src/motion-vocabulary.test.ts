@@ -463,14 +463,17 @@ describe("motion patterns", () => {
     ).project;
   const framesOf = (p: Project, length: number) => Array.from({ length }, (_, f) => at(p, f));
 
-  test("drift keeps its size and place into every exit, and leaves entrance and exit alone", () => {
-    const broken = new Set<string>();
-    // 30 frames is the tightest that holds the two longest presets.
-    // Every pair at 45 frames; the longest and bounciest again on a 900-frame item.
-    for (const [length, choices] of [
-      [45, CHOICES],
-      [900, ["cursorDrag", "slam", "pop", "none"]],
-    ] as const) {
+  // 30 frames is the tightest that holds the two longest presets.
+  // Every pair at 45 frames; the longest and bounciest again on a 900-frame item.
+  // One test per delay, so each stays well inside its time limit on a busy machine.
+  for (const [length, choices, delaySeconds] of [
+    [45, CHOICES, 0],
+    [45, CHOICES, 0.5],
+    [900, ["cursorDrag", "slam", "pop", "none"], 0],
+    [900, ["cursorDrag", "slam", "pop", "none"], 0.5],
+  ] as const) {
+    test(`drift keeps its size and place into every exit, and leaves entrance and exit alone: ${length} frames, ${delaySeconds} s delay`, () => {
+      const broken = new Set<string>();
       for (const entrance of choices) {
         for (const exit of choices) {
           // Pairs too long for the item are refused before drift is involved.
@@ -481,29 +484,27 @@ describe("motion patterns", () => {
           // As are two wipes with different mask shapes.
           if (entrance !== exit && entrance.endsWith("Wipe") && exit.endsWith("Wipe")) continue;
           const keyed = preset(project([0], length), entrance, exit);
-          for (const delaySeconds of [0, 0.5]) {
-            const done = apply(keyed, "drift", { delaySeconds }, [IDS[0]!]);
-            const { startFrame, endFrame } = itemOf(done, IDS[0]!).drift!;
-            const name = `${length} ${entrance}/${exit} +${delaySeconds}`;
-            const was = framesOf(keyed, length);
-            const now = framesOf(done, length);
-            for (let f = 0; f < length; f++) {
-              // How much drift this frame has, against the same pose without it.
-              const grow = now[f]!.scaleXPermille / was[f]!.scaleXPermille;
-              if (f <= startFrame && JSON.stringify(now[f]) !== JSON.stringify(was[f]))
-                broken.add(`${name}: changed before the start`);
-              if (f >= endFrame && Math.abs(grow - 1.06) > 1e-9) broken.add(`${name}: zoom-back`);
-              if (grow < 1 - 1e-9 || grow > 1.06 + 1e-9) broken.add(`${name}: out of range`);
-            }
-            const twice = apply(done, "drift", { delaySeconds }, [IDS[0]!]);
-            if (JSON.stringify(framesOf(twice, length)) !== JSON.stringify(now))
-              broken.add(`${name}: run twice differs`);
+          const done = apply(keyed, "drift", { delaySeconds }, [IDS[0]!]);
+          const { startFrame, endFrame } = itemOf(done, IDS[0]!).drift!;
+          const name = `${length} ${entrance}/${exit} +${delaySeconds}`;
+          const was = framesOf(keyed, length);
+          const now = framesOf(done, length);
+          for (let f = 0; f < length; f++) {
+            // How much drift this frame has, against the same pose without it.
+            const grow = now[f]!.scaleXPermille / was[f]!.scaleXPermille;
+            if (f <= startFrame && JSON.stringify(now[f]) !== JSON.stringify(was[f]))
+              broken.add(`${name}: changed before the start`);
+            if (f >= endFrame && Math.abs(grow - 1.06) > 1e-9) broken.add(`${name}: zoom-back`);
+            if (grow < 1 - 1e-9 || grow > 1.06 + 1e-9) broken.add(`${name}: out of range`);
           }
+          const twice = apply(done, "drift", { delaySeconds }, [IDS[0]!]);
+          if (JSON.stringify(framesOf(twice, length)) !== JSON.stringify(now))
+            broken.add(`${name}: run twice differs`);
         }
       }
-    }
-    expect([...broken]).toEqual([]);
-  });
+      expect([...broken]).toEqual([]);
+    });
+  }
 
   test("drift waits for each entrance to land", () => {
     for (const name of MOTION_PRESET_NAMES) {
