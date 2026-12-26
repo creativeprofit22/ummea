@@ -527,7 +527,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
           energy: measure.energy.level,
           // The full value for key style: the project's saved style with this draft on top.
           draft: mergeStyle(project.style ?? {}, changed),
-          fonts: BUNDLED_FONT_FAMILIES,
+          fontsForTypeRoles: BUNDLED_FONT_FAMILIES,
           notes,
           ...fields,
         });

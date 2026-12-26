@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import type { z } from "zod";
 import {
   DEFAULT_STYLE_PRESET,
   lookPreset,
@@ -176,6 +177,34 @@ describe("colour group", () => {
       typeof resolveStylePreset
     >[0];
     expect(() => resolveStylePreset(typo)).toThrow(/pallete/);
+  });
+
+  test("an unknown key inside a group lists the allowed keys", () => {
+    const message = (style: Record<string, unknown>) => {
+      try {
+        projectStyle({ style });
+      } catch (error) {
+        return (error as z.ZodError).issues.map((i) => i.message).join("\n");
+      }
+      return "accepted";
+    };
+    expect(message({ type: { fonts: { accent: "Instrument Serif" } } })).toBe(
+      "unknown style preset key: type.fonts (expected roles (display, text, accent, mono), baseVertical, baseWide, ratio, displayLineHeight, displayTrackingPercent, smallTrackingPercent)",
+    );
+    expect(message({ type: { roles: { body: "Inter" } } })).toBe(
+      "unknown style preset key: type.roles.body (expected display, text, accent, mono)",
+    );
+    expect(message({ colour: { palette: { background: "#000000" } } })).toBe(
+      "unknown style preset key: colour.palette.background (expected bg, surface, ink, sub, accent, accent2)",
+    );
+    expect(message({ layout: { captionBand: { left: 0 } } })).toContain("(expected top, bottom)");
+    // Optional keys have no default but are still listed.
+    expect(message({ colour: { grade: { lut: "a.cube" } } })).toContain("cubePath");
+    expect(message({ motionFeel: { speed: 1 } })).toContain("(expected moveSeconds, gapSeconds");
+    // A bad value keeps its own message.
+    expect(message({ type: { ratio: "big" } })).toBe(
+      "Invalid input: expected number, received string",
+    );
   });
 
   test("impossible grade values are rejected", () => {

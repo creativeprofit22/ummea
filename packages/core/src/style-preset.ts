@@ -374,6 +374,20 @@ export function resolveStylePreset(
   return resolveLayer({}, style);
 }
 
+// From the schema, not the defaults: optional keys have no default value.
+function keyNames(schema: z.ZodObject): string {
+  return Object.entries(schema.shape)
+    .map(([key, field]) => (field instanceof z.ZodObject ? `${key} (${keyNames(field)})` : key))
+    .join(", ");
+}
+
+// undefined keeps zod's own message.
+const unknownKeyMessage: z.core.$ZodErrorMap = (issue) => {
+  if (issue.code !== "unrecognized_keys" || !(issue.inst instanceof z.ZodObject)) return undefined;
+  const keys = issue.keys.map((key) => [...(issue.path ?? []), key].join("."));
+  return `unknown style preset key: ${keys.join(", ")} (expected ${keyNames(issue.inst)})`;
+};
+
 function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset): StylePreset {
   const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
   if (unknown.length > 0) {
@@ -381,7 +395,7 @@ function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset
       `unknown style preset group: ${unknown.join(", ")} (expected ${Object.keys(DEFAULT_STYLE_PRESET).join(", ")})`,
     );
   }
-  return stylePresetSchema.parse({
+  const merged = {
     pacing: { ...base.pacing, ...defined(overrides.pacing) },
     caption: { ...base.caption, ...defined(overrides.caption) },
     captionLook: { ...base.captionLook, ...defined(overrides.captionLook) },
@@ -409,7 +423,8 @@ function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset
     texture: { ...base.texture, ...defined(overrides.texture) },
     density: { ...base.density, ...defined(overrides.density) },
     grain: { ...base.grain, ...defined(overrides.grain) },
-  });
+  };
+  return stylePresetSchema.parse(merged, { error: unknownKeyMessage });
 }
 
 // JSON widens strings, so these are only typed as overrides; resolving runs the strict schema.

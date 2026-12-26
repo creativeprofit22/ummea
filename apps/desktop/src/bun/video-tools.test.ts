@@ -366,9 +366,12 @@ describe("video tools", () => {
     const first = await direct("draft_look", { path: clip });
     expect(first.isError).toBeUndefined();
     expect(first.images).toHaveLength(1);
-    const result = JSON.parse(first.content) as { draft: Record<string, unknown>; fonts: string[] };
+    const result = JSON.parse(first.content) as {
+      draft: Record<string, unknown>;
+      fontsForTypeRoles: string[];
+    };
     expect(Object.keys(result.draft).length).toBeGreaterThan(0);
-    expect(result.fonts).toContain("Inter");
+    expect(result.fontsForTypeRoles).toContain("Inter");
     // The agent learns the project id from read_project; findTarget rejects any other.
     const read = JSON.parse((await direct("read_project", {})).content) as { id: string };
     expect(read.id).toBe(PROJECT);
