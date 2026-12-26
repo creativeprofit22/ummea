@@ -754,6 +754,83 @@ describe("wipes", () => {
       expect(applyCommands(done, inverse).project).toEqual(p);
     });
 
+  const size = (frame: number, value: number): Keyframe => ({
+    property: "maskScalePermille",
+    frame,
+    value,
+  });
+  const resized = (maskScalePermille: number, keyframes?: Keyframe[], still = true) => {
+    const { maskStill: _still, ...item } = heldAway(keyframes) as ReturnType<typeof graphicsAt>;
+    return {
+      ...item,
+      range: { in: time(0), out: time(90) },
+      transform: { ...item.transform, maskScalePermille },
+      ...(still && { maskStill: true }),
+    } as TimelineItem;
+  };
+  const both = { entrance: "rectWipe", exit: "rectWipe" } as const;
+  for (const [label, item, choice] of [
+    ["entrance, own size", resized(500), { ...both, exit: "none" }],
+    ["entrance, one size key", resized(1000, [size(0, 500)]), { ...both, exit: "none" }],
+    [
+      "entrance, two size keys",
+      resized(1000, [size(0, 0), size(5, 500)]),
+      { ...both, exit: "none" },
+    ],
+    ["entrance, mask not still", resized(500, undefined, false), { ...both, exit: "none" }],
+    ["exit, own size", resized(500), { ...both, entrance: "none" }],
+    ["entrance and exit, own size", resized(500), both],
+  ] as const)
+    test(`a wipe over a resized mask leaves the item uncut: ${label}`, () => {
+      const p = project([item]);
+      const { project: done, inverse } = applyCommands(
+        p,
+        motionPresetCommands(p.sequences[0]!, id(40), choice, style),
+      );
+      const next = graphicsAt(done);
+      const { mask: _mask, ...plain } = next;
+      const span = motionPresetFrames("rectWipe", createFrameRate(30, 1));
+      const from = choice.entrance === "none" ? 0 : span;
+      const to = choice.exit === "none" ? 89 : 89 - span;
+      for (const frame of [from, 45, to]) {
+        expect(pixels(plain, frame).some((b) => b !== 0)).toBe(true);
+        expect(pixels(next, frame).equals(pixels(plain, frame))).toBe(true);
+      }
+      if (choice.entrance !== "none") expect(pixels(next, 0).some((b) => b !== 0)).toBe(false);
+      if (choice.exit !== "none") expect(pixels(next, 89).some((b) => b !== 0)).toBe(false);
+      expect(applyCommands(done, inverse).project).toEqual(p);
+    });
+
+  // Saved projects can hold a wipe that rests on the old mask's size.
+  for (const [added, keyframes] of [
+    ["exit", [size(0, 0), size(12, 500)]],
+    ["entrance", [size(77, 500), size(89, 0)]],
+  ] as const)
+    test(`adding an ${added} to a wipe resting at half size opens both fully`, () => {
+      const fresh = project([resized(1000)]);
+      const { mask } = graphicsAt(
+        applyCommands(
+          fresh,
+          motionPresetCommands(fresh.sequences[0]!, id(40), { ...both, exit: "none" }, style),
+        ).project,
+      );
+      const p = project([{ ...resized(500, [...keyframes], false), mask } as TimelineItem]);
+      const choice = { entrance: "none", exit: "none", [added]: "rectWipe" } as const;
+      const { project: done, inverse } = applyCommands(
+        p,
+        motionPresetCommands(p.sequences[0]!, id(40), choice, style),
+      );
+      const next = graphicsAt(done);
+      const { mask: _mask, ...plain } = next;
+      const span = motionPresetFrames("rectWipe", createFrameRate(30, 1));
+      const [from, to] = added === "exit" ? [12, 89 - span] : [span, 77];
+      for (let frame = from; frame <= to; frame++)
+        expect(transformAt(next, frame).maskScalePermille).toBe(1000);
+      expect(pixels(next, 45).equals(pixels(plain, 45))).toBe(true);
+      for (const frame of [0, 89]) expect(pixels(next, frame).some((b) => b !== 0)).toBe(false);
+      expect(applyCommands(done, inverse).project).toEqual(p);
+    });
+
   test("a wipe on a still mask with its own size keys names the keys to remove", () => {
     const p = project([heldAway([{ property: "maskScalePermille", frame: 40, value: 500 }])]);
     expect(() =>

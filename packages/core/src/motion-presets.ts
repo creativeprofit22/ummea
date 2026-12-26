@@ -202,7 +202,7 @@ function presetWindows(
   return { inFrames, exitStart: length - spread - 1 - outFrames };
 }
 
-// The mask (and maskInvert and maskStill resets) a wipe needs, before its keys are set.
+// The mask (and mask size, maskInvert and maskStill resets) a wipe needs, before its keys are set.
 export function wipeCommands(
   item: PictureItem,
   entrance: MotionPresetChoice,
@@ -244,6 +244,12 @@ export function wipeCommands(
   for (const key of ["maskInvert", "maskStill"] as const)
     if (item[key])
       commands.push({ type: "setProperty", target: "item", id: item.id, key, value: undefined });
+  // Later moves find this wipe by its landing on the item's own size, so the old mask's size goes too.
+  const full = IDENTITY_TRANSFORM.maskScalePermille;
+  if ((item.transform.maskScalePermille ?? full) !== full) {
+    const value = { ...item.transform, maskScalePermille: full };
+    commands.push({ type: "setProperty", target: "item", id: item.id, key: "transform", value });
+  }
   return commands;
 }
 
@@ -257,6 +263,38 @@ export function restAt(item: PictureItem, offset: number): Transform {
     if (v !== undefined) out[p] = Math.round(v);
   }
   return out;
+}
+
+// A wipe swaps in a mask that only covers the item at full size, so the old mask's size is no rest.
+export function wipeRestAt(item: PictureItem, offset: number): Transform {
+  return {
+    ...restAt(item, offset),
+    maskScalePermille: IDENTITY_TRANSFORM.maskScalePermille,
+  };
+}
+
+// Mask keys that never reach full size, scaled so the size they hold longest becomes full: a wipe
+// kept at the item's other end then meets the new one without the mask creeping between them.
+export function withFullMaskKeys(item: PictureItem): PictureItem {
+  const full = IDENTITY_TRANSFORM.maskScalePermille;
+  const own = (item.keyframes ?? []).filter((k) => k.property === "maskScalePermille");
+  const top = Math.max(0, ...own.map((k) => k.value));
+  if (top === 0 || top >= full) return item;
+  const length = item.range.out.value - item.range.in.value;
+  let held = { value: top, frames: 0 };
+  for (let i = 0; i <= own.length; i++) {
+    const [left, right] = [own[i - 1], own[i]];
+    const value = (left ?? right)!.value;
+    const frames = (right?.frame ?? length - 1) - (left?.frame ?? 0);
+    if (value > 0 && value === (right ?? left)!.value && frames > held.frames)
+      held = { value, frames };
+  }
+  const keyframes = item.keyframes!.map((k) =>
+    k.property === "maskScalePermille"
+      ? { ...k, value: Math.round((k.value * full) / held.value) }
+      : k,
+  );
+  return { ...item, keyframes };
 }
 
 // Per property keyed away from rest at frame 0: the first frame it is back on rest.
@@ -437,6 +475,7 @@ export function motionPresetCommands(
   const entrance = pickChoice(choice.entrance, style.motion.entrance, item, drawable);
   const exit = pickChoice(choice.exit, style.motion.exit, item, drawable);
   if (entrance !== "none") item = withoutHeldEntrance(item);
+  if (presetMask(entrance) || presetMask(exit)) item = withFullMaskKeys(item);
   const length = item.range.out.value - item.range.in.value;
   const spread = repeatSpread(item);
   const windows = presetWindows(entrance, exit, sequence.rate, length, spread);
@@ -462,9 +501,11 @@ export function motionPresetCommands(
   const presetKeys = (name: MotionPresetChoice, offset: number, direction: "in" | "out") =>
     name === "none"
       ? []
-      : motionPresetKeyframes(name, { ...base, rest: restAt(item, offset), direction }).filter(
-          (k) => keyRenders(item, k),
-        );
+      : motionPresetKeyframes(name, {
+          ...base,
+          rest: (presetMask(name) ? wipeRestAt : restAt)(item, offset),
+          direction,
+        }).filter((k) => keyRenders(item, k));
   const enter = presetKeys(entrance, windows.inFrames, "in");
   const leave = presetKeys(exit, windows.exitStart, "out");
   const existing = item.keyframes ?? [];

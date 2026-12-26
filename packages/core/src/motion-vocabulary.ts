@@ -15,6 +15,8 @@ import {
   runLandings,
   type PictureItem,
   wipeCommands,
+  wipeRestAt,
+  withFullMaskKeys,
   withoutHeldEntrance,
   withoutRuns,
 } from "./motion-presets";
@@ -448,14 +450,15 @@ function entranceCommands(run: Run, move: Move): Command[] {
     frame,
     rate,
     length,
-    rest: restAt(withoutRuns(move.item, past, end), end),
+    rest: (pattern === "wipe" ? wipeRestAt : restAt)(withoutRuns(move.item, past, end), end),
     start,
     hidden,
   });
   // Only what this run keys is replaced; another entrance's properties stay.
   const keyed = new Set(keys.map((k) => k.property));
   const replaced = new Map([...past].filter(([property]) => keyed.has(property)));
-  const item = withoutRuns(move.item, replaced, end);
+  const cleared = withoutRuns(move.item, replaced, end);
+  const item = pattern === "wipe" ? withFullMaskKeys(cleared) : cleared;
   const setup = SETUP[pattern]?.(run, { ...move, item }) ?? [];
   const merged = mergeKeys(item.keyframes ?? [], keys, [], end, length, hidden ? 0 : start);
   if (merged.length > MAX_KEYFRAMES)

@@ -683,6 +683,49 @@ describe("motion patterns", () => {
     );
   });
 
+  test("wipe over a resized mask rests at full size, also when a later move replaces it", () => {
+    const p = structuredClone(project());
+    Object.assign(itemOf(p, IDS[0]!), { mask: square(50), maskStill: true });
+    itemOf(p, IDS[0]!).transform.maskScalePermille = 500;
+    const wipe = (from: Project, o: MotionPatternOverrides = {}) =>
+      apply(from, "wipe", { shape: "rect", ...o }, [IDS[0]!]);
+    const sizes = (done: Project, from: number) =>
+      new Set(
+        Array.from({ length: 90 - from }, (_, i) => at(done, from + i).maskScalePermille ?? 1000),
+      );
+    const wiped = wipe(p);
+    expect(at(wiped, 0).maskScalePermille).toBe(0);
+    expect(sizes(wiped, 12)).toEqual(new Set([1000]));
+    expect(sizes(wipe(wiped, { seconds: 0.2 }), 6)).toEqual(new Set([1000]));
+    const delayed = wipe(p, { delaySeconds: 1 });
+    expect(sizes(wipe(delayed), 12)).toEqual(new Set([1000]));
+    const popped = motionPresetCommands(
+      delayed.sequences[0]!,
+      IDS[0]!,
+      { entrance: "pop", exit: "none" },
+      DEFAULT_STYLE_PRESET,
+    );
+    expect(sizes(applyCommands(delayed, popped).project, 0)).toEqual(new Set([1000]));
+  });
+
+  test("wipe opens an exit wipe saved at half size fully, with no creep between them", () => {
+    const p = structuredClone(apply(project(), "wipe", { shape: "rect" }, [IDS[0]!]));
+    const item = itemOf(p, IDS[0]!);
+    item.transform.maskScalePermille = 500;
+    const key = (frame: number, value: number): Keyframe => ({
+      property: "maskScalePermille",
+      frame,
+      value,
+      easing: "linear",
+    });
+    for (const entrance of [[], [key(0, 0), key(12, 500)]]) {
+      item.keyframes = [...entrance, key(77, 500), key(89, 0)];
+      const done = apply(p, "wipe", { shape: "rect" }, [IDS[0]!]);
+      for (let f = 12; f <= 77; f++) expect(at(done, f).maskScalePermille).toBe(1000);
+      expect([0, 89].map((f) => at(done, f).maskScalePermille)).toEqual([0, 0]);
+    }
+  });
+
   describe("morph over a list of forms", () => {
     // Gives item n a second layer whose morphTo holds `counts[n]` forms.
     const withForms = (counts: number[], length = 90) => {
