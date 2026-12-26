@@ -5,7 +5,13 @@ import { join, resolve } from "node:path";
 import { DEFAULT_BUILD, projectSchema, resolveStylePreset } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { lookDraft, measureReference, rgbToLab } from "./reference";
-import { type EdgeReading, edgeVerdict, edgeWindows, readEdges } from "./reference-edges";
+import {
+  type EdgeReading,
+  edgeVerdict,
+  edgeWidth,
+  edgeWindows,
+  readEdges,
+} from "./reference-edges";
 import { render } from "./render";
 import { resolveTools } from "./toolchain";
 
@@ -89,6 +95,67 @@ describe("edgeVerdict", () => {
     expect(edgeVerdict([blurred, blurred]).verdict).toBe("unclear");
     expect(edgeVerdict([sharp, sharp, sharp, sharp, blurred]).verdict).toBe("unclear");
     expect(edgeVerdict([]).verdict).toBe("unclear");
+  });
+});
+
+describe("edgeWidth", () => {
+  const size = { width: 64, height: 48 };
+  const box: [number, number, number, number] = [20, 14, 44, 34];
+  type Paint = (outside: number, x: number, y: number) => number[];
+  const mixed = (u: number) => SHAPE!.map((v, c) => Math.round(v + (GROUND![c]! - v) * u));
+  // `outside`: px from the pixel's middle to the box's nearest side, negative inside.
+  const paint = (colour: Paint) => {
+    const rgb = new Uint8Array(size.width * size.height * 3);
+    for (let y = 0; y < size.height; y++)
+      for (let x = 0; x < size.width; x++) {
+        const [px, py] = [x + 0.5, y + 0.5];
+        const outside = Math.max(box[0] - px, px - box[2], box[1] - py, py - box[3]);
+        rgb.set(colour(outside, x, y), (y * size.width + x) * 3);
+      }
+    return rgb;
+  };
+  const crisp: Paint = (outside) => mixed(outside > 0 ? 1 : 0);
+  const ramp: Paint = (outside) => mixed(Math.max(0, Math.min(1, outside / 5 + 0.5)));
+  const width = (colour: Paint, side = 0, at = box, travel = 0, own = SHAPE!) =>
+    edgeWidth(paint(colour), size, at, side, travel, own);
+
+  test("reads a crisp edge and a 5 px ramp on all four sides", () => {
+    for (const side of [0, 1, 2, 3]) {
+      expect(width(crisp, side)).toBeCloseTo(0.8, 5);
+      expect(width(ramp, side)).toBeCloseTo(4, 1);
+    }
+  });
+
+  test("needs room for the read on both sides of the edge", () => {
+    expect(width(crisp, 0, [5, 14, 44, 34])).toBeUndefined();
+    expect(width(crisp, 2, [20, 14, 60, 34])).toBeUndefined();
+    expect(width(crisp, 1, [20, 5, 44, 34])).toBeUndefined();
+    expect(width(crisp, 3, [20, 14, 44, 44])).toBeUndefined();
+    expect(width(crisp, 0, [20, 14, 27, 34])).toBeUndefined();
+    expect(width(crisp, 0, box, 40)).toBeUndefined();
+  });
+
+  test("needs the shape's own colour inside and contrast outside", () => {
+    expect(width(crisp, 0, box, 0, GROUND!)).toBeUndefined();
+    expect(width((outside) => mixed(outside > 0 ? 0.1 : 0))).toBeUndefined();
+  });
+
+  test("a third colour on the way is not an edge", () => {
+    expect(
+      width((outside, x, y) => (outside > 0 && outside < 2 ? [0, 255, 0] : crisp(outside, x, y))),
+    ).toBeUndefined();
+  });
+
+  test("needs five scanlines that agree", () => {
+    const rows = (n: number): Paint => {
+      return (outside, x, y) => (y < box[1] + n ? crisp(outside, x, y) : GROUND!);
+    };
+    expect(width(rows(4))).toBeUndefined();
+    expect(width(rows(5))).toBeCloseTo(0.8, 5);
+  });
+
+  test("an edge away from the box's side is not measured", () => {
+    expect(width(crisp, 0, [23, 14, 44, 34])).toBeUndefined();
   });
 });
 

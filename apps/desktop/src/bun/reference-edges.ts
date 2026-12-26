@@ -176,50 +176,79 @@ function travelOf(steps: number[], held: number): number | undefined {
   return least >= FAST ? least : undefined;
 }
 
+// Where one side of a box is read: scanline `k` of `lo`..`hi` crosses it at byte `origin + k * along`, and
+// `pitch` bytes lead one pixel outwards. Undefined when the picture or the box is too small for `reach`.
+function sideLines({ width: w, height: h }: Size, box: Box, side: number, reach: number) {
+  const across = side % 2 === 0;
+  const out = side < 2 ? -1 : 1;
+  const at = side < 2 ? box[side]! : box[side]! - 1;
+  if (at - reach < 0 || at + reach >= (across ? w : h)) return;
+  if (box[across ? 2 : 3] - box[across ? 0 : 1] < reach + 2) return;
+  const [pixel, row] = [3, w * 3];
+  return across
+    ? { lo: box[1], hi: box[3], origin: at * pixel, along: row, pitch: out * pixel }
+    : { lo: box[0], hi: box[2], origin: at * row, along: pixel, pitch: out * row };
+}
+
+type Scanline = { rgb: Uint8Array; mid: number; pitch: number; reach: number };
+// The shape's colour, the way from it to the background's, and that way's squared length.
+type Blend = { inner: number[]; step: number[]; length: number };
+
+// Undefined when the inside is not the shape's own colour or the background is too close to it.
+function endColours({ rgb, mid, pitch, reach }: Scanline, own: number[]): Blend | undefined {
+  const flat = (d: number, c: number) =>
+    (rgb[mid + (d - 1) * pitch + c]! +
+      rgb[mid + d * pitch + c]! +
+      rgb[mid + (d + 1) * pitch + c]!) /
+    3;
+  const inner = [0, 1, 2].map((c) => flat(1 - reach, c));
+  if (inner.some((v, c) => Math.abs(v - own[c]!) > OWN_RGB)) return;
+  const step = inner.map((v, c) => flat(reach - 1, c) - v);
+  const length = step[0]! ** 2 + step[1]! ** 2 + step[2]! ** 2;
+  return length < CONTRAST ** 2 ? undefined : { inner, step, length };
+}
+
+// Fills `mix` with each pixel's share of the way to the background; false when a third colour is on the way.
+function fillMix(
+  { rgb, mid, pitch, reach }: Scanline,
+  { inner, step, length }: Blend,
+  mix: Float64Array,
+): boolean {
+  for (let d = -reach; d <= reach; d++) {
+    const p = mid + d * pitch;
+    const [r, g, b] = [rgb[p]! - inner[0]!, rgb[p + 1]! - inner[1]!, rgb[p + 2]! - inner[2]!];
+    const u = (r * step[0]! + g * step[1]! + b * step[2]!) / length;
+    const off = r * r + g * g + b * b - u * u * length;
+    const clean = off <= OFF_LINE ** 2 * length && u >= -FLAT && u <= 1 + FLAT;
+    if (!clean) return false;
+    mix[d + reach] = u;
+  }
+  return true;
+}
+
 // Pixels one side of a box (0 left, 1 top, 2 right, 3 bottom) takes from 10% to 90% of the way from the shape's
 // colour to the background's; undefined when too few scanlines cross a clean edge there.
 export function edgeWidth(
   rgb: Uint8Array,
-  { width: w, height: h }: Size,
+  size: Size,
   box: Box,
   side: number,
   travel: number,
   own: number[],
 ): number | undefined {
-  const across = side % 2 === 0;
-  const out = side < 2 ? -1 : 1;
   // Far enough either way to pass a blur one whole step long.
   const reach = Math.ceil(0.6 * travel) + 6;
-  const at = side < 2 ? box[side]! : box[side]! - 1;
-  if (at - reach < 0 || at + reach >= (across ? w : h)) return;
-  if (box[across ? 2 : 3] - box[across ? 0 : 1] < reach + 2) return;
-  const [lo, hi] = across ? [box[1], box[3]] : [box[0], box[2]];
-  const pitch = out * (across ? 3 : w * 3);
+  const lines = sideLines(size, box, side, reach);
+  if (!lines) return;
+  const { lo, hi, origin, along, pitch } = lines;
+  const slack = Math.max(2, 0.3 * travel);
   const mix = new Float64Array(2 * reach + 1);
   const widths: number[] = [];
   for (let k = lo; k < hi; k += Math.max(1, Math.floor((hi - lo) / SCANLINES))) {
-    const mid = (across ? k * w + at : at * w + k) * 3;
-    const flat = (d: number, c: number) =>
-      (rgb[mid + (d - 1) * pitch + c]! +
-        rgb[mid + d * pitch + c]! +
-        rgb[mid + (d + 1) * pitch + c]!) /
-      3;
-    const inner = [0, 1, 2].map((c) => flat(1 - reach, c));
-    if (inner.some((v, c) => Math.abs(v - own[c]!) > OWN_RGB)) continue;
-    const step = inner.map((v, c) => flat(reach - 1, c) - v);
-    const length = step[0]! ** 2 + step[1]! ** 2 + step[2]! ** 2;
-    if (length < CONTRAST ** 2) continue;
-    let clean = true;
-    for (let d = -reach; d <= reach && clean; d++) {
-      const p = mid + d * pitch;
-      const [r, g, b] = [rgb[p]! - inner[0]!, rgb[p + 1]! - inner[1]!, rgb[p + 2]! - inner[2]!];
-      const u = (r * step[0]! + g * step[1]! + b * step[2]!) / length;
-      // A third colour on the way is not an edge between these two.
-      const off = r * r + g * g + b * b - u * u * length;
-      clean = off <= OFF_LINE ** 2 * length && u >= -FLAT && u <= 1 + FLAT;
-      mix[d + reach] = u;
-    }
-    const width = clean ? riseWidth(mix, reach, Math.max(2, 0.3 * travel)) : undefined;
+    const line = { rgb, mid: origin + k * along, pitch, reach };
+    const blend = endColours(line, own);
+    if (!blend || !fillMix(line, blend, mix)) continue;
+    const width = riseWidth(mix, reach, slack);
     if (width !== undefined) widths.push(width);
   }
   return widths.length < MIN_LINES ? undefined : median(widths);
@@ -242,7 +271,7 @@ function riseWidth(mix: Float64Array, centre: number, slack: number): number | u
 }
 
 // Extra width per px of travel for each shape at speed, one value per shape in each window.
-export function edgeRatios(windows: EdgeReading[][]): number[][] {
+function edgeRatios(windows: EdgeReading[][]): number[][] {
   const rest = median(windows.flat().flatMap((r) => (r.travel === 0 ? [r.width] : [])));
   if (rest === undefined) return windows.map(() => []);
   return windows.map((readings) => {
