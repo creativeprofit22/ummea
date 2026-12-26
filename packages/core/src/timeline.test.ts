@@ -1404,6 +1404,35 @@ describe("repeat", () => {
     ]);
   });
 
+  test("each repeat issue points at its field, in a fixed order", () => {
+    const found = (input: unknown) =>
+      issues(input).map(({ message, path }) => [
+        message,
+        path.join(".").replace(/^.*items\.\d+\./, ""),
+      ]);
+    const both = "Use step or path for spacing, not both";
+    const along = { path: ring };
+    expect(found(on({ count: 3, step: [1, 0], columns: 2 }, [rect], along))).toEqual([
+      [both, "repeat.step"],
+    ]);
+    expect(found(on({ count: 3, columns: 2 }, [rect], along))).toEqual([[both, "repeat.columns"]]);
+    expect(found(on({ count: 3, gapPermille: 5 }, [rect, each, text]))).toEqual([
+      ["repeat needs step, or a path to spread along", "repeat"],
+      ["gapPermille needs path", "repeat.gapPermille"],
+      ['Colour "each" needs repeat.colors', "layers.1"],
+      ["{each} in text needs repeat.texts", "layers.2.text"],
+    ]);
+    const row = { count: 3, step: [1, 0] };
+    expect(found(on({ ...row, colors: ["ink"], texts: ["a"] }))).toEqual([
+      ['repeat.colors needs a layer with colour "each"', "repeat.colors"],
+      ["repeat.texts needs {each} in a layer's text", "repeat.texts"],
+    ]);
+    expect(found(on({ ...row, colors: ["ink"] }, [rect, text]))).toEqual([
+      ["{each} in text needs repeat.texts", "layers.1.text"],
+      ['repeat.colors needs a layer with colour "each"', "repeat.colors"],
+    ]);
+  });
+
   test('"each" works in every layer colour, and nowhere else', () => {
     const row = { count: 3, step: [1, 0], colors: ["ink"] };
     const shadow = { color: "each", blurPermille: 1, offsetXPermille: 0, offsetYPermille: 0 };

@@ -149,27 +149,57 @@ function checkPath(item: GraphicsItem, itemPath: Path, issue: Report): void {
     issue("pathPermille needs path", [...itemPath, "transform", "pathPermille"]);
 }
 
+type Repeat = NonNullable<GraphicsItem["repeat"]>;
+
+function checkPathSpacing(repeat: Repeat, at: Path, issue: Report): void {
+  const clash = (["step", "columns"] as const).find((key) => repeat[key] !== undefined);
+  if (clash) issue("Use step or path for spacing, not both", [...at, clash]);
+}
+
+function checkStepSpacing(repeat: Repeat, at: Path, issue: Report): void {
+  if (!repeat.step) issue("repeat needs step, or a path to spread along", at);
+  if (repeat.gapPermille !== undefined) issue("gapPermille needs path", [...at, "gapPermille"]);
+}
+
+// Each "each" mark a layer can carry, and the repeat list that fills it in.
+const REPEAT_MARKS = [
+  {
+    list: "colors",
+    marks: marksColour,
+    field: [],
+    needsList: 'Colour "each" needs repeat.colors',
+    needsMark: 'repeat.colors needs a layer with colour "each"',
+  },
+  {
+    list: "texts",
+    marks: marksText,
+    field: ["text"],
+    needsList: "{each} in text needs repeat.texts",
+    needsMark: "repeat.texts needs {each} in a layer's text",
+  },
+] as const;
+
+function checkRepeatMarks(item: GraphicsItem, itemPath: Path, issue: Report): void {
+  const found = REPEAT_MARKS.map((mark) => ({
+    ...mark,
+    layer: item.layers.findIndex(mark.marks),
+    listed: item.repeat?.[mark.list] !== undefined,
+  }));
+  for (const { layer, listed, field, needsList } of found) {
+    if (layer >= 0 && !listed) issue(needsList, [...itemPath, "layers", layer, ...field]);
+  }
+  for (const { layer, listed, list, needsMark } of found) {
+    if (listed && layer < 0) issue(needsMark, [...itemPath, "repeat", list]);
+  }
+}
+
 // Spacing that contradicts itself, and marks or lists that would do nothing, silently.
 function checkRepeat(item: GraphicsItem, itemPath: Path, issue: Report): void {
-  const { repeat } = item;
-  const at = [...itemPath, "repeat"];
-  if (repeat) {
-    if (item.path && (repeat.step || repeat.columns !== undefined))
-      issue("Use step or path for spacing, not both", [...at, repeat.step ? "step" : "columns"]);
-    else if (!item.path && !repeat.step) issue("repeat needs step, or a path to spread along", at);
-    if (!item.path && repeat.gapPermille !== undefined)
-      issue("gapPermille needs path", [...at, "gapPermille"]);
+  if (item.repeat) {
+    const checkSpacing = item.path ? checkPathSpacing : checkStepSpacing;
+    checkSpacing(item.repeat, [...itemPath, "repeat"], issue);
   }
-  const coloured = item.layers.findIndex(marksColour);
-  const lettered = item.layers.findIndex(marksText);
-  if (coloured >= 0 && !repeat?.colors)
-    issue('Colour "each" needs repeat.colors', [...itemPath, "layers", coloured]);
-  if (lettered >= 0 && !repeat?.texts)
-    issue("{each} in text needs repeat.texts", [...itemPath, "layers", lettered, "text"]);
-  if (repeat?.colors && coloured < 0)
-    issue('repeat.colors needs a layer with colour "each"', [...at, "colors"]);
-  if (repeat?.texts && lettered < 0)
-    issue("repeat.texts needs {each} in a layer's text", [...at, "texts"]);
+  checkRepeatMarks(item, itemPath, issue);
 }
 
 function checkMidi(item: MidiItem, itemPath: Path, issue: ItemContext["issue"]): void {
