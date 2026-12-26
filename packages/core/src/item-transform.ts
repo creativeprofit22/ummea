@@ -68,6 +68,14 @@ export const isGraphicsOnly = (
 ): property is keyof typeof GRAPHICS_ONLY_PROPERTIES =>
   Object.hasOwn(GRAPHICS_ONLY_PROPERTIES, property);
 
+const moveSchema = z.enum(["in", "out", "both"]);
+// Written by motion_preset only, so tool schemas carry no shape for it, as for drift.
+const moveField = (
+  z.unknown().refine((v) => moveSchema.safeParse(v).success, {
+    message: "Invalid move; leave it out of keys you set",
+  }) as z.ZodType<z.infer<typeof moveSchema>>
+).optional();
+
 // frame is an offset from the item start in sequence frames; easing eases into the next key.
 const keyframeSchema = z
   .object({
@@ -75,6 +83,9 @@ const keyframeSchema = z
     frame: nonNegativeInt,
     value: int,
     easing: z.string().min(1).max(200).describe(EASING_HELP).optional(),
+    // The entrance or exit this key belongs to ("both": the frame they share), so a new move replaces
+    // exactly the old one. Absent on keys set by hand and in older saves.
+    move: moveField,
   })
   .strict();
 
@@ -115,4 +126,11 @@ export const shiftDrift = (d: Drift, frames: number): Drift => ({
 
 export type Transform = z.infer<typeof transformSchema>;
 export type Keyframe = z.infer<typeof keyframeSchema>;
+export const isEntering = (k: Keyframe): boolean => k.move === "in" || k.move === "both";
+export const isLeaving = (k: Keyframe): boolean => k.move === "out" || k.move === "both";
+// A key without its mark: what is left of a move once the rest of it goes.
+export function unmarked(k: Keyframe): Keyframe {
+  const { move: _move, ...key } = k;
+  return key;
+}
 export type TransformProperty = (typeof TRANSFORM_PROPERTIES)[number];

@@ -940,6 +940,87 @@ describe("any new move plays as if the earlier one was never there", () => {
   });
 });
 
+describe("a move finds its own keys, whatever their values", () => {
+  const one = [IDS[0]!];
+  const preset = (p: Project, choice: Parameters<typeof motionPresetCommands>[2]) =>
+    applyCommands(p, motionPresetCommands(p.sequences[0]!, IDS[0]!, choice, DEFAULT_STYLE_PRESET))
+      .project;
+  const poses = (p: Project, length: number, from = 0) =>
+    Array.from({ length: length - from }, (_, f) => at(p, from + f));
+
+  test("an entrance that landed on a size keyed by hand", () => {
+    const sized = project([0]);
+    itemOf(sized, IDS[0]!).keyframes = (["scaleXPermille", "scaleYPermille"] as const).map(
+      (property) => ({ property, frame: 0, value: 1_200 }),
+    );
+    for (const first of [{}, { delaySeconds: 1 }]) {
+      const again = apply(apply(sized, "build", first, one), "build", { seconds: 0.1 }, one);
+      expect(poses(again, 90)).toEqual(poses(apply(sized, "build", { seconds: 0.1 }, one), 90));
+      expect(at(again, 60).scaleXPermille).toBe(1_200);
+    }
+  });
+
+  test("an exit on an item made longer since", () => {
+    const longer = (p: Project) =>
+      applyCommands(p, [
+        { type: "trimItem", sequenceId: SEQ, itemId: IDS[0]!, range: { in: t(0), out: t(150) } },
+      ]).project;
+    const exit = { entrance: "none", exit: "pop" } as const;
+    const again = preset(longer(preset(project([0]), exit)), exit);
+    expect(poses(again, 150)).toEqual(poses(preset(longer(project([0])), exit), 150));
+  });
+
+  test("an entrance and an exit that share a frame come apart cleanly", () => {
+    const frames = motionPresetFrames("pop", { numerator: 30, denominator: 1 });
+    const length = 2 * frames + 1;
+    const start = project([0], length);
+    const both = preset(start, { entrance: "pop", exit: "pop" });
+    const shorter = apply(both, "build", { seconds: 0.1 }, one);
+    const exitOnly = preset(start, { entrance: "none", exit: "pop" });
+    // build leaves pop's place and turn alone.
+    const built = (p: Project) =>
+      poses(p, length, 3).map((pose) => [pose.scaleXPermille, pose.opacityPermille]);
+    expect(built(shorter)).toEqual(built(exitOnly));
+    const newExit = preset(both, { entrance: "none", exit: "pop" });
+    expect(poses(newExit, length)).toEqual(poses(both, length));
+  });
+
+  test("an entrance whose exit was run again on a tight item", () => {
+    const fps = { numerator: 30, denominator: 1 };
+    for (const entrance of ["rockSlide", "tiltIn", "pop"] as const) {
+      const length = motionPresetFrames(entrance, fps) + motionPresetFrames("pop", fps) + 1;
+      const exit = { entrance: "none", exit: "pop" } as const;
+      const twice = preset(preset(project([0], length), { entrance, exit: "pop" }), exit);
+      const built = apply(twice, "build", { seconds: 0.1 }, one);
+      expect(at(built, 3).scaleXPermille).toBe(1_000);
+      expect(at(built, 5).scaleXPermille).toBe(1_000);
+    }
+  });
+
+  test("a move cut by a split", () => {
+    const plain = project([0]);
+    const split = (p: Project, frame: number) =>
+      applyCommands(p, [
+        { type: "splitItem", sequenceId: SEQ, itemId: IDS[0]!, frame, newItemId: id(40) },
+      ]).project;
+    const right = (p: Project) => {
+      const item = itemOf(p, id(40));
+      const { value } = item.range.in;
+      return Array.from({ length: 90 - value }, (_, f) => transformAt(item, value + f));
+    };
+    // Inside the entrance: the right piece still knows the rest of it.
+    const late = split(apply(plain, "build", { delaySeconds: 0.5, seconds: 1 }, one), 25);
+    const quick = { seconds: 0.1 };
+    expect(right(apply(late, "build", quick, [id(40)]))).toEqual(
+      right(apply(split(plain, 25), "build", quick, [id(40)])),
+    );
+    // Inside the exit: the left piece still knows its start.
+    const exit = { entrance: "none", exit: "pop" } as const;
+    const left = split(preset(plain, exit), 86);
+    expect(poses(preset(left, exit), 86)).toEqual(poses(preset(split(plain, 86), exit), 86));
+  });
+});
+
 describe("patterns on a repeat with delayed copies", () => {
   const repeated = (length: number, repeat: object, starts = [0]) => {
     const p = project(starts, length);

@@ -4,6 +4,7 @@ import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
 import { DEFAULT_KEYFRAME_EASING, pruneKeys, sampleKeyframes } from "./keyframes";
+import { isEntering, isLeaving, unmarked } from "./item-transform";
 import { easingSpec } from "./motion";
 import { isPlayable, MAX_KEYFRAMES, shiftDrift, transformSchema } from "./timeline-items";
 import {
@@ -35,6 +36,23 @@ function survivesCut(easing: string = DEFAULT_KEYFRAME_EASING): boolean {
   return spec?.kind === "linear" || (spec?.kind === "steps" && spec.n === 1);
 }
 
+// Marks a piece's keys with the moves it still holds: an entrance needs its landing and an exit its
+// first key, or a later move would take a pose from the middle for the item's rest.
+function markPiece(own: readonly Keyframe[], piece: Keyframe[], from: number, to: number) {
+  const [first, landing] = [own.find(isEntering), own.filter(isEntering).at(-1)];
+  const [leaving, last] = [own.find(isLeaving), own.filter(isLeaving).at(-1)];
+  if (!landing && !leaving) return piece;
+  const holds = (key: Keyframe | undefined) => !!key && key.frame >= from && key.frame <= to;
+  const within = (frame: number, a: Keyframe, b: Keyframe) => frame >= a.frame && frame <= b.frame;
+  return piece.map((k): Keyframe => {
+    const key = unmarked(k);
+    const enters = holds(landing) && within(key.frame + from, first!, landing!);
+    const leaves = holds(leaving) && within(key.frame + from, leaving!, last!);
+    if (!enters && !leaves) return key;
+    return { ...key, move: enters && leaves ? "both" : enters ? "in" : "out" };
+  });
+}
+
 // Keys inside [from, to] shifted to start at 0, plus rounded boundary keys where keys were cut off.
 // A cut eased segment is keyed frame by frame, as its easing would otherwise start over.
 function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyframe[] {
@@ -55,11 +73,11 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
       cut.add(out.length - 1);
       out.push({ property, frame: to - from, value: sample(to - from) });
     }
-    return { property, out, cut, sample };
+    return { property, own, out, cut, sample };
   });
   let total = pieces.reduce((sum, { out }) => sum + out.length, 0);
-  return pieces.flatMap(({ property, out, cut, sample }) =>
-    out.flatMap((left, i) => {
+  return pieces.flatMap(({ property, own, out, cut, sample }) => {
+    const piece = out.flatMap((left, i) => {
       const right = out[i + 1];
       if (!right || !cut.has(i) || survivesCut(left.easing)) return [left];
       const frames = Array.from({ length: right.frame - left.frame + 1 }, (_, n) => left.frame + n);
@@ -69,8 +87,9 @@ function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyfram
       if (total + baked.length - 1 > MAX_KEYFRAMES) return [left];
       total += baked.length - 1;
       return baked;
-    }),
-  );
+    });
+    return markPiece(own, piece, from, to);
+  });
 }
 
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.

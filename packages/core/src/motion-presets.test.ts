@@ -19,6 +19,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { drawGraphicsFrame } from "./draw";
 import {
   MOTION_PRESETS,
+  mergeKeys,
   motionPresetFrames,
   motionPresetKeyframes,
   motionPresetPose,
@@ -941,5 +942,75 @@ describe("a repeat with delayed copies", () => {
   test("a repeat without a delay gets the same keys as a plain item", () => {
     const plain = keysOf(run(project([graphic(60)]), "pop", "pop"));
     expect(keysOf(run(repeated(60, { count: 6 }), "pop", "pop"))).toEqual(plain);
+  });
+});
+
+describe("mergeKeys", () => {
+  const key = (frame: number, value: number, more: Partial<Keyframe> = {}): Keyframe => ({
+    property: "opacityPermille",
+    frame,
+    value,
+    ...more,
+  });
+  const enter = [key(0, 0, { move: "in" }), key(6, 1_000, { move: "in" })];
+  const leave = [key(20, 1_000, { move: "out" }), key(26, 0, { move: "out" })];
+
+  test("replaces only keys inside the touched windows, both ends included", () => {
+    const old = [0, 2, 6, 7, 19, 20, 30].map((frame) => key(frame, 500));
+    expect(mergeKeys(old, enter, leave, 6, 20)).toEqual([
+      ...enter,
+      key(7, 500),
+      key(19, 500),
+      ...leave,
+    ]);
+    expect(mergeKeys(old, [], [], 6, 20)).toEqual(old);
+  });
+
+  test("keys before enterFrom and on other properties stay", () => {
+    const other = key(3, 40, { property: "positionXPermille" });
+    const late = [key(4, 0), key(6, 1_000)];
+    expect(mergeKeys([key(3, 7), key(4, 8), other], late, [], 6, 30, 4)).toEqual([
+      other,
+      key(3, 7),
+      ...late,
+    ]);
+  });
+
+  test("the landing key takes the easing of the existing segment it lands in", () => {
+    const old = [key(2, 1_000, { easing: "hold" }), key(9, 800, { easing: "linear" })];
+    expect(mergeKeys(old, enter, [], 6, 30)).toEqual([
+      enter[0]!,
+      { ...enter[1]!, easing: "hold" },
+      old[1]!,
+    ]);
+  });
+
+  test("the landing key is shared with a kept exit it covers, not with a replaced one", () => {
+    const old = [key(5, 1_000, { move: "out" }), key(12, 0, { move: "out" })];
+    expect(mergeKeys(old, enter, [], 6, 30)).toEqual([
+      enter[0]!,
+      { ...enter[1]!, move: "both" },
+      old[1]!,
+    ]);
+    expect(mergeKeys(old, enter, leave, 6, 12)).toEqual([...enter, ...leave]);
+  });
+
+  test("a kept entrance lands on the first key of an exit that covers its landing", () => {
+    const shared = { ...leave[0]!, move: "both" as const };
+    for (const landed of [20, 22]) {
+      const old = [enter[0]!, key(landed, 1_000, { move: "in" })];
+      expect(mergeKeys(old, [], leave, 0, 20)).toEqual([enter[0]!, shared, leave[1]!]);
+    }
+    // None of the entrance is left, so there is nothing to land.
+    expect(mergeKeys([key(22, 0, { move: "in" })], [], leave, 0, 20)).toEqual(leave);
+  });
+
+  test("an exit starting on the landing frame shares that key", () => {
+    const out = [key(6, 1_000, { move: "out" }), key(12, 0, { move: "out" })];
+    expect(mergeKeys([], enter, out, 6, 6)).toEqual([
+      enter[0]!,
+      { ...enter[1]!, move: "both" },
+      out[1]!,
+    ]);
   });
 });

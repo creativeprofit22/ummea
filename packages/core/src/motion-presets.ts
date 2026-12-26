@@ -19,6 +19,7 @@ import {
   wipeMask,
   type PixelBox,
 } from "./motion-preset-pose";
+import { isEntering, isLeaving, unmarked } from "./item-transform";
 import { repeatSpread, spreadHint } from "./repeat";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { FrameRate } from "./time";
@@ -68,6 +69,26 @@ export function pictureBox(
 const presetMask = (name: MotionPresetChoice) =>
   name === "none" ? undefined : (MOTION_PRESETS[name] as MotionPresetData).mask;
 
+// The entrance's landing key, fitted to the property's existing keys.
+function landingKey(k: Keyframe, existing: readonly Keyframe[], exitKept: boolean): Keyframe {
+  const before = existing.filter((e) => e.frame <= k.frame);
+  // The left key's easing drives a segment, so the preset's landing key carries on the existing
+  // segment's easing (a punch-in hold stays a hold).
+  const easing = before.at(-1)?.easing;
+  const landing = easing === undefined ? k : { ...k, easing };
+  // It takes the place of a kept exit's first key.
+  return exitKept && before.some(isLeaving) ? { ...landing, move: "both" } : landing;
+}
+
+// The entrance's last key and the exit's first can share a frame; both are the rest value.
+function appendExit(own: Keyframe[], leave: readonly Keyframe[]): void {
+  for (const k of leave) {
+    const last = own.at(-1);
+    if (last?.frame === k.frame) own[own.length - 1] = { ...last, move: "both" };
+    else own.push(k);
+  }
+}
+
 // Per property: entrance keys, then existing keys outside the touched windows, then exit keys.
 export function mergeKeys(
   existing: readonly Keyframe[],
@@ -78,39 +99,25 @@ export function mergeKeys(
   // Where the entrance window starts; keys before it stay.
   enterFrom = 0,
 ): Keyframe[] {
-  const enterTouched = new Set(enter.map((k) => k.property));
-  const leaveTouched = new Set(leave.map((k) => k.property));
-  // The left key's easing drives a segment, so the preset's landing key carries on the existing
-  // segment's easing (a punch-in hold stays a hold).
-  const easingAt = (property: TransformProperty, offset: number) =>
-    existing.filter((k) => k.property === property && k.frame <= offset).at(-1)?.easing;
-  const keys: Keyframe[] = [];
-  for (const property of TRANSFORM_PROPERTIES) {
-    const own: Keyframe[] = [];
-    for (const k of enter) {
-      if (k.property !== property) continue;
-      if (k.frame !== inFrames) {
-        own.push(k);
-        continue;
-      }
-      const easing = easingAt(property, inFrames);
-      own.push(easing === undefined ? k : { ...k, easing });
-    }
-    for (const k of existing) {
-      if (k.property !== property) continue;
-      if (enterTouched.has(property) && k.frame >= enterFrom && k.frame <= inFrames) continue;
-      if (leaveTouched.has(property) && k.frame >= exitStart) continue;
-      own.push(k);
-    }
-    for (const k of leave) {
-      if (k.property !== property) continue;
-      // The entrance's last key and the exit's first can share a frame; both are the rest value.
-      if (own.at(-1)?.frame === k.frame) continue;
-      own.push(k);
-    }
-    keys.push(...own.sort((a, b) => a.frame - b.frame));
-  }
-  return keys;
+  return TRANSFORM_PROPERTIES.flatMap((property) => {
+    const ofProperty = (keys: readonly Keyframe[]) => keys.filter((k) => k.property === property);
+    const [old, entering, leaving] = [ofProperty(existing), ofProperty(enter), ofProperty(leave)];
+    const replaced = (k: Keyframe) =>
+      (entering.length > 0 && k.frame >= enterFrom && k.frame <= inFrames) ||
+      (leaving.length > 0 && k.frame >= exitStart);
+    const own = entering.map((k) =>
+      k.frame === inFrames ? landingKey(k, old, leaving.length === 0) : k,
+    );
+    own.push(...old.filter((k) => !replaced(k)));
+    // A kept entrance whose landing the exit covers lands on the exit's first key instead.
+    const landing = old.filter(isEntering).at(-1);
+    const covered = entering.length === 0 && !!landing && replaced(landing) && own.some(isEntering);
+    appendExit(
+      own,
+      covered ? leaving.map((k, i) => (i === 0 ? { ...k, move: "both" } : k)) : leaving,
+    );
+    return own.sort((a, b) => a.frame - b.frame);
+  });
 }
 
 export type PictureItem = Extract<
@@ -298,6 +305,31 @@ function withFullMaskKeys(item: PictureItem): PictureItem {
   return { ...item, keyframes };
 }
 
+// Marked keys say which move they belong to. The guesses below (entranceLandings, settledKey,
+// morphLanding, exitShapes) are only for unmarked keys: older saves and keys set by hand.
+function markedLandings(item: PictureItem): Map<TransformProperty, Keyframe> {
+  return new Map((item.keyframes ?? []).filter(isEntering).map((k) => [k.property, k]));
+}
+
+// The item without its marked entrance; each landing key stays while it still sets a value.
+function withoutMarkedEntrance(item: PictureItem): PictureItem {
+  const all = item.keyframes ?? [];
+  const landings = markedLandings(item);
+  // A morph never hides its item, so it is not part of the wait.
+  landings.delete("morphPermille");
+  const base = transformAt({ ...item, keyframes: [], drift: undefined }, 0);
+  const keyframes = all.flatMap((k): Keyframe[] => {
+    const landing = landings.get(k.property);
+    if (!landing || k.frame > landing.frame) return [k];
+    if (k !== landing) return [];
+    if (k.move === "both") return [{ ...k, move: "out" }];
+    const rests = k.value === (base[k.property] ?? IDENTITY_TRANSFORM[k.property]);
+    const alone = !all.some((o) => o.property === k.property && o.frame > k.frame);
+    return rests && alone ? [] : [unmarked(k)];
+  });
+  return { ...item, keyframes };
+}
+
 // Per property keyed away from rest at frame 0: the first frame it is back on rest.
 function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> {
   const landings = new Map<Keyframe["property"], number>();
@@ -321,11 +353,14 @@ function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> 
 // old hold would keep the item hidden past its new start.
 export function withoutHeldEntrance(item: PictureItem): PictureItem {
   const [first, held] = item.keyframes?.filter((k) => k.property === "opacityPermille") ?? [];
+  const marked = markedLandings(item).get("opacityPermille");
   // Two zero keys (or one, for a one-frame wait): a wait, not a fade-in from 0.
   // At frame 1 only a jump straight to rest is a wait; a part-way value is a fade.
-  const rest = transformAt({ ...item, keyframes: [], drift: undefined }, 0).opacityPermille;
+  const rest =
+    marked?.value ?? transformAt({ ...item, keyframes: [], drift: undefined }, 0).opacityPermille;
   const shows = held?.frame === 1 && held.value === rest;
   if (first?.frame !== 0 || first.value !== 0 || (held?.value !== 0 && !shows)) return item;
+  if (marked) return withoutMarkedEntrance(item);
   const landings = entranceLandings(item);
   const shown = landings.get("opacityPermille") ?? -1;
   // Opacity can reveal in one frame, then sit flat until the old move ends: that tail goes too.
@@ -374,15 +409,15 @@ function morphLanding(own: readonly Keyframe[]): Keyframe | undefined {
   return top === 0 ? undefined : settledKey(own, top, 1000);
 }
 
-// Per property, the key an earlier run landed on. Runs are sampled with linear keys, so a move
-// keyed by hand with another easing is not taken for one.
+// Per property, the key an earlier run landed on: its mark says so. Without marks, runs are known by
+// their linear keys, so a move keyed by hand with another easing is not taken for one.
 function runLandings(item: PictureItem): Map<TransformProperty, Keyframe> {
   const ownKeys = (property: TransformProperty) =>
     (item.keyframes ?? []).filter((k) => k.property === property);
-  const landings = new Map<TransformProperty, Keyframe>();
+  const landings = markedLandings(item);
   const lastFrame = item.range.out.value - item.range.in.value - 1;
   for (const [property, frame] of entranceLandings(item)) {
-    if (property === "morphPermille") continue;
+    if (property === "morphPermille" || landings.has(property)) continue;
     const own = ownKeys(property);
     // A straight ramp over the whole item is a slow zoom or pan, not an entrance.
     if (own.length === 2 && frame >= lastFrame) continue;
@@ -391,7 +426,7 @@ function runLandings(item: PictureItem): Map<TransformProperty, Keyframe> {
     const move = Math.abs(own[0]!.value - own[landed]!.value);
     landings.set(property, settledKey(own, landed, move));
   }
-  const morph = morphLanding(ownKeys("morphPermille"));
+  const morph = landings.has("morphPermille") ? undefined : morphLanding(ownKeys("morphPermille"));
   if (morph) landings.set("morphPermille", morph);
   return landings;
 }
@@ -405,8 +440,14 @@ function withoutRuns(
 ): PictureItem {
   const all = item.keyframes ?? [];
   const kept = all.filter((k) => !landings.has(k.property));
-  for (const [property, landing] of landings) {
-    const later = all.filter((k) => k.property === property && k.frame > landing.frame);
+  for (const [property, landed] of landings) {
+    const later = all.filter((k) => k.property === property && k.frame > landed.frame);
+    let landing = landed;
+    if (landed.move === "both" && landed.frame > end) {
+      // The exit keeps its first key; only the entrance lands sooner.
+      later.unshift({ ...landed, move: "out" });
+      landing = { ...landed, move: "in" };
+    }
     // Keys that only hold the landing go too, up to `end` or when nothing follows them.
     const moves = later.findIndex((k) => k.value !== landing.value);
     const from = moves < 0 ? later.length : later.findIndex((k, i) => i === moves || k.frame > end);
@@ -429,7 +470,8 @@ export function replaceEntrance(
 ): { item: PictureItem; keys: Keyframe[] } {
   const past = runLandings(original);
   const shown = hides ? withoutHeldEntrance(original) : original;
-  const keys = keysFor((wipe ? wipeRestAt : restAt)(withoutRuns(shown, past, end), end));
+  const rest = (wipe ? wipeRestAt : restAt)(withoutRuns(shown, past, end), end);
+  const keys = keysFor(rest).map((k): Keyframe => ({ ...k, move: "in" }));
   // Only what this move keys is replaced; another entrance's properties stay.
   const keyed = new Set(keys.map((k) => k.property));
   const replaced = new Map([...past].filter(([property]) => keyed.has(property)));
@@ -446,9 +488,9 @@ const exitKeys = (name: MotionPresetName, item: PictureItem, offset: number, o: 
     direction: "out",
   }).filter((k) => keyRenders(item, k));
 
-// Per property, the frame an earlier preset's exit starts on. Only presets make exits, so one is
-// known by its exact keys and a slow push to the item's end is never taken for one.
-function exitStarts(item: PictureItem, o: ExitOptions): Map<TransformProperty, number> {
+// Per property without marks, the frame an earlier preset's exit starts on. Only presets make exits,
+// so one is known by its exact keys and a slow push to the item's end is never taken for one.
+function exitShapes(item: PictureItem, o: ExitOptions): Map<TransformProperty, number> {
   const starts = new Map<TransformProperty, number>();
   const shape = (keys: readonly Keyframe[]) => keys.map((k) => `${k.frame}=${k.value}`).join(" ");
   for (const name of MOTION_PRESET_NAMES) {
@@ -464,6 +506,18 @@ function exitStarts(item: PictureItem, o: ExitOptions): Map<TransformProperty, n
   return starts;
 }
 
+function exitStarts(item: PictureItem, o: ExitOptions): Map<TransformProperty, number> {
+  const marked = (item.keyframes ?? []).filter(isLeaving).reverse();
+  return new Map([...exitShapes(item, o), ...marked.map((k) => [k.property, k.frame] as const)]);
+}
+
+// A key once the exit starting on `start` is gone: its first key stays, as the pose it left from.
+function withoutExit(k: Keyframe, start: number, marked: boolean): Keyframe[] {
+  if (k.frame > start) return marked && k.move !== "out" ? [k] : [];
+  if (k.move === "both") return [{ ...k, move: "in" }];
+  return [k.move === "out" ? unmarked(k) : k];
+}
+
 // As replaceEntrance, for the exit starting on `exitStart`.
 function replaceExit(
   item: PictureItem,
@@ -472,13 +526,19 @@ function replaceExit(
   o: ExitOptions,
 ): { item: PictureItem; keys: Keyframe[] } {
   const past = exitStarts(item, o);
+  const marked = new Set((item.keyframes ?? []).filter(isLeaving).map((k) => k.property));
   const without = (only?: ReadonlySet<TransformProperty>): PictureItem => ({
     ...item,
-    keyframes: (item.keyframes ?? []).filter(
-      (k) => (only && !only.has(k.property)) || k.frame <= (past.get(k.property) ?? Infinity),
-    ),
+    keyframes: (item.keyframes ?? []).flatMap((k) => {
+      const start = past.get(k.property);
+      if (start === undefined || (only && !only.has(k.property))) return [k];
+      return withoutExit(k, start, marked.has(k.property));
+    }),
   });
-  const keys = exitKeys(name, without(), exitStart, o);
+  const keys = exitKeys(name, without(), exitStart, o).map((k): Keyframe => ({
+    ...k,
+    move: "out",
+  }));
   const cleared = without(new Set(keys.map((k) => k.property)));
   return { item: presetMask(name) ? withFullMaskKeys(cleared) : cleared, keys };
 }
