@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   alignPair,
+  foldingMorphSteps,
   morphPoints,
   outline,
   resample,
@@ -207,4 +208,128 @@ test("points match keeps the relay band's long edges at 45 degrees and never cro
 test("the two match modes don't share a cached pair", () => {
   const count = (match?: "points") => morphPoints(sweep, corner, 400, W, H, match).points.length;
   expect([count(), count("points"), count(), count("points")]).toEqual([128, 5, 128, 5]);
+});
+
+// Four letter-like forms; the third lists its corners in another order around the outline.
+const letters = (
+  [
+    [
+      [0, 579],
+      [171, 390],
+      [343, 201],
+      [514, 12],
+      [534, 139],
+      [560, 278],
+      [592, 417],
+      [631, 544],
+      [677, 648],
+      [740, 720],
+      [800, 670],
+      [885, 630],
+      [945, 680],
+      [960, 800],
+      [911, 949],
+      [833, 984],
+      [651, 972],
+      [430, 926],
+      [234, 833],
+      [80, 700],
+    ],
+    [
+      [0, 625],
+      [189, 417],
+      [377, 208],
+      [566, 0],
+      [677, 46],
+      [781, 104],
+      [859, 139],
+      [872, 69],
+      [911, 23],
+      [977, 23],
+      [996, 139],
+      [983, 347],
+      [977, 579],
+      [957, 787],
+      [924, 949],
+      [885, 984],
+      [651, 960],
+      [391, 914],
+      [195, 810],
+      [52, 694],
+    ],
+    [
+      [20, 400],
+      [150, 300],
+      [330, 190],
+      [530, 90],
+      [700, 40],
+      [846, 46],
+      [940, 150],
+      [990, 350],
+      [985, 600],
+      [940, 850],
+      [880, 960],
+      [700, 940],
+      [420, 790],
+      [130, 640],
+      [20, 600],
+      [100, 560],
+      [500, 740],
+      [760, 560],
+      [600, 240],
+      [100, 450],
+    ],
+    [
+      [400, 940],
+      [340, 830],
+      [300, 700],
+      [275, 520],
+      [275, 330],
+      [300, 190],
+      [360, 90],
+      [440, 45],
+      [530, 50],
+      [600, 110],
+      [640, 230],
+      [648, 400],
+      [640, 600],
+      [615, 800],
+      [580, 940],
+      [520, 965],
+      [470, 960],
+      [440, 960],
+      [415, 955],
+      [405, 950],
+    ],
+  ] as Pt[][]
+).map((points) => ({ type: "polygon" as const, points }));
+
+test("folding steps are reported for points match only", () => {
+  const [geometry, ...morphTo] = letters as [(typeof letters)[0], ...typeof letters];
+  expect(foldingMorphSteps({ geometry, morphTo, morphMatch: "points" }, W, H)).toEqual([2, 3]);
+  expect(foldingMorphSteps({ geometry, morphTo }, W, H)).toEqual([]);
+  const wide = {
+    type: "polygon" as const,
+    points: [
+      [100, 400],
+      [900, 400],
+      [900, 600],
+      [100, 600],
+    ] as Pt[],
+  };
+  expect(
+    foldingMorphSteps({ geometry: square, morphTo: wide, morphMatch: "points" }, W, H),
+  ).toEqual([]);
+});
+
+test("open lines and forms that already cross themselves are not reported", () => {
+  type Layer = Parameters<typeof foldingMorphSteps>[0];
+  const fold = (geometry: Layer["geometry"], morphTo: Layer["morphTo"]) =>
+    foldingMorphSteps({ geometry, morphTo, morphMatch: "points" }, W, H);
+  const [, a, b] = letters;
+  expect(fold(a!, b!)).toEqual([1]);
+  expect(fold({ ...a!, type: "line" }, { ...b!, type: "line" })).toEqual([]);
+  const points = [...a!.points];
+  [points[3], points[12]] = [points[12]!, points[3]!];
+  expect(fold({ type: "polygon", points }, b!)).toEqual([]);
 });

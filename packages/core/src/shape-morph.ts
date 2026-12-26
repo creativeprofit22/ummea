@@ -2,9 +2,11 @@
 // Opt-in match "points" skips both steps and lerps point i to point i.
 // Least-residual alignment idea from morphicons plan.ts alignPair (MIT, 8c3e3c7c); no code copied.
 import type { GraphicsLayer } from "./timeline";
+import { morphForms } from "./timeline-items";
 
 export type Pt = [number, number];
-type Geometry = Extract<GraphicsLayer, { kind: "shape" }>["geometry"];
+type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
+type Geometry = ShapeLayer["geometry"];
 export type MorphGeometry = Exclude<Geometry, { type: "arc" }>;
 export type Outline = { points: Pt[]; closed: boolean };
 
@@ -220,4 +222,49 @@ export function morphPoints(
     return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
   });
   return { points, closed };
+}
+
+// Which side of the line p-q the point r is on; 0 when on it, give or take rounding.
+function side(p: Pt, q: Pt, r: Pt): number {
+  const area = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return Math.abs(area) < 1e-6 ? 0 : Math.sign(area);
+}
+
+// Whether any two edges of a path cross; edges that only touch don't count.
+function crossesItself(points: readonly Pt[]): boolean {
+  const edges = points
+    .slice(1)
+    .map((q, i) => {
+      const p = points[i]!;
+      return { p, q, left: Math.min(p[0], q[0]), right: Math.max(p[0], q[0]) };
+    })
+    .sort((a, b) => a.left - b.left);
+  for (const [i, { p, q, right }] of edges.entries())
+    for (let j = i + 1; j < edges.length && edges[j]!.left <= right; j++) {
+      const { p: r, q: s } = edges[j]!;
+      if (side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0) return true;
+    }
+  return false;
+}
+
+const FOLD_SAMPLE_PERMILLE = 50;
+
+// The morph steps (1 = geometry to the first form) whose closed outline crosses itself on the way,
+// though neither end form does.
+export function foldingMorphSteps(
+  layer: Pick<ShapeLayer, "geometry" | "morphTo" | "morphMatch">,
+  width: number,
+  height: number,
+): number[] {
+  const forms = [layer.geometry, ...morphForms(layer)];
+  return forms.slice(1).flatMap((to, i) => {
+    const from = forms[i]!;
+    if (from.type === "arc" || to.type === "arc") return [];
+    const at = (t: number) => morphPoints(from, to, t, width, height, layer.morphMatch);
+    const start = at(0);
+    if (!start.closed || crossesItself(start.points) || crossesItself(at(1000).points)) return [];
+    for (let t = FOLD_SAMPLE_PERMILLE; t < 1000; t += FOLD_SAMPLE_PERMILLE)
+      if (crossesItself(at(t).points)) return [i + 1];
+    return [];
+  });
 }

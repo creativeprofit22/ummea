@@ -62,6 +62,7 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - A shape layer's `morphTo` takes one shape or a list of 1–20, in order. `morphPermille` counts 1000 per form: 0 is `geometry`, 1000 the first form, 1500 halfway to the second. Lines, polygons and ellipses only; no arcs or z points.
 - Each step's keys set its time and easing; two equal keys hold a form. Past its last form a layer holds, so layers with shorter lists can share an item.
 - `morphMatch: "points"` moves point 1 to point 1 and covers every step, so every form needs the same kind and point count.
+- Use `"points"` only when the forms list matching corners in the same order around the outline; otherwise leave it out, or the shape can fold through itself on the way.
 - `motion_preset` `morph` plays every form, `seconds` each.
 - **Limits:** a springy easing into a middle form shows a little of the next one, so keep `bouncy` for the last step. Without `morphMatch`, a half-drawn stroke can jump its start point on each form; use `"points"` there.
 

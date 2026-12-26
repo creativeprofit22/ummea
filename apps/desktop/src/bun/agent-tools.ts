@@ -29,6 +29,8 @@ interface JournaledToolSpec<P extends z.ZodObject> {
   /** File paths in the arguments; the policy keeps them inside the allowed folders. */
   readonly paths?: (args: z.output<P>) => readonly string[];
   toCommands(args: z.output<P>, project: Project): Command[];
+  /** Advice about a saved edit, added to the result; never a reason to refuse it. */
+  notes?(args: z.output<P>, before: Project, after: Project): string | undefined;
 }
 
 export function journaledTool<P extends z.ZodObject>(
@@ -56,7 +58,8 @@ export function journaledTool<P extends z.ZodObject>(
           runId: target.runId,
           label: spec.name,
         });
-        return `Done. Revision ${done.revision}.`;
+        const notes = spec.notes?.(args as z.output<P>, base.project, done.project);
+        return `Done. Revision ${done.revision}.${notes ? `\n${notes}` : ""}`;
       }),
   });
 }

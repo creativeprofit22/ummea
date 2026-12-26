@@ -15,6 +15,7 @@ export {
   textureTile,
 } from "./texture";
 export { drawShape } from "./draw-shape";
+export { foldingMorphSteps } from "./shape-morph";
 export type { Point } from "./trace";
 export { maskScore, toPermillePoints, traceField } from "./trace";
 export {

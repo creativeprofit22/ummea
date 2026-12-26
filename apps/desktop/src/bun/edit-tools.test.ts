@@ -349,6 +349,63 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("edit_timeline notes a points morph that folds, only when the edit touches it", async () => {
+    const { call, item, journal } = setup();
+    // The same L shape; the folding copy starts two corners further round.
+    const corners = [
+      [100, 100],
+      [400, 100],
+      [400, 600],
+      [900, 600],
+      [900, 900],
+      [100, 900],
+    ];
+    const layer = (points: number[][], colour = "#ffffff") => ({
+      kind: "shape",
+      geometry: { type: "polygon", points: corners },
+      morphTo: { type: "polygon", points },
+      morphMatch: "points",
+      stroke: colour,
+      strokeWidthPermille: 10,
+    });
+    const folding = [...corners.slice(2), ...corners.slice(0, 2)];
+    const setLayers = (itemId: string, ...layers: object[]) => ({
+      type: "setProperty",
+      target: "item",
+      id: itemId,
+      key: "layers",
+      value: layers,
+    });
+    const edit = async (...commands: object[]) =>
+      (await call("editTimeline", { commands })).content;
+    const note = (itemId: string) =>
+      `\nNote: item ${itemId} folds through itself in morph step 1; list corners in the same order around each form, or leave out morphMatch.`;
+
+    expect(await edit(...items)).toBe("Done. Revision 1.");
+    expect(await edit(setLayers(id(30), layer(corners)))).toBe("Done. Revision 2.");
+    expect(await edit(setLayers(id(30), layer(folding)))).toBe(`Done. Revision 3.${note(id(30))}`);
+    expect(item(id(30)).layers).toEqual([layer(folding)]);
+
+    // Other items, and other layers of the same item, don't bring the note back.
+    expect(await edit(setLayers(id(31), { kind: "rect", box, color: "#00ff00" }))).toBe(
+      "Done. Revision 4.",
+    );
+    expect(
+      await edit(setLayers(id(30), layer(folding), { kind: "rect", box, color: "#00ff00" })),
+    ).toBe("Done. Revision 5.");
+
+    const added = {
+      ...item(id(31)),
+      id: id(33),
+      range: { in: t(60), out: t(90) },
+      layers: [layer(folding, "#ff0000")],
+    };
+    expect(
+      await edit({ type: "addItem", sequenceId: SEQ, trackId: id(20), index: 2, item: added }),
+    ).toBe(`Done. Revision 6.${note(id(33))}`);
+    journal.close();
+  });
+
   test("edit_timeline reports addAsset paths for the folder check", () => {
     const { tools, journal } = setup();
     const addAsset = {

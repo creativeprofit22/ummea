@@ -5,14 +5,17 @@ import {
   EASING_HELP,
   PUNCH_IN,
   commandSchema,
+  foldingMorphSteps,
   motionChoiceSchema,
   MOTION_PATTERN_NAMES,
   motionPatternCommands,
   motionPresetCommands,
   punchInCommands,
   resolveSequence,
+  type Command,
   type Project,
   type ReadonlyStylePreset,
+  type TimelineItem,
 } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded, journaledTool } from "./agent-tools";
@@ -23,6 +26,48 @@ import { notFound, round2, uuid, type VideoToolsContext } from "./video-shared";
 interface Deps {
   readonly load: () => { project: Project; revision: number };
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
+}
+
+const MAX_NOTED_ITEMS = 5;
+
+// Warns when a "points" morph this edit added or changed crosses itself on the way.
+function foldNote(commands: Command[], before: Project, after: Project): string | undefined {
+  const edited = new Set(
+    commands.flatMap((c) => {
+      if (c.type === "addItem") return [c.item.id];
+      if (c.type === "addTrack") return c.track.items.map((i) => i.id);
+      return c.type === "setProperty" && c.target === "item" && c.key === "layers" ? [c.id] : [];
+    }),
+  );
+  if (edited.size === 0) return undefined;
+  const editedGraphics = (project: Project) =>
+    project.sequences.flatMap(({ width, height, tracks }) =>
+      tracks
+        .flatMap((t): TimelineItem[] => t.items)
+        .flatMap((item) =>
+          item.kind === "graphics" && edited.has(item.id) ? [{ item, width, height }] : [],
+        ),
+    );
+  const old = new Map(
+    editedGraphics(before).map(({ item }) => [
+      item.id,
+      new Set(item.layers.map((l) => JSON.stringify(l))),
+    ]),
+  );
+  const folds = editedGraphics(after).flatMap(({ item, width, height }) => {
+    const steps = item.layers.flatMap((l) =>
+      l.kind === "shape" && l.morphMatch === "points" && !old.get(item.id)?.has(JSON.stringify(l))
+        ? foldingMorphSteps(l, width, height)
+        : [],
+    );
+    if (steps.length === 0) return [];
+    const list = [...new Set(steps)].sort((a, b) => a - b).join(", ");
+    return [`item ${item.id} folds through itself in morph step ${list}`];
+  });
+  if (folds.length === 0) return undefined;
+  const more = folds.length - MAX_NOTED_ITEMS;
+  const shown = folds.slice(0, MAX_NOTED_ITEMS).join("; ") + (more > 0 ? `; ${more} more do` : "");
+  return `Note: ${shown}; list corners in the same order around each form, or leave out morphMatch.`;
 }
 
 // Returned in the agent's tool order: import_media, edit_timeline, punch_in, motion_preset, undo.
@@ -36,6 +81,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
     // addAsset carries a file path, so it gets the same folder check as import_media.
     paths: ({ commands }) => commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
     toCommands: ({ commands }) => commands,
+    notes: ({ commands }, before, after) => foldNote(commands, before, after),
   });
 
   const punchIn = journaledTool(target, {
