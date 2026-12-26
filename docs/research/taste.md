@@ -329,3 +329,64 @@ Edge and shadow reading runs inside every `elements` read, so it counts as used 
 - 15: letters keep one size and near-straight rows; the run ended on its turn limit; repeats have no per-copy angle.
 
 **Project check.** Types, lint, formatting and all 1,871 tests passed, but `bun run check` exited with an error because the tests took 27.8 s against the 25 s limit. An earlier run on a busier machine had two time-outs. No app code changed in this phase. The owner accepted the overrun: "it's fine, the machine is just busy".
+
+## TASTE-9: clips 09 and 15 again, with the fixed tools
+
+**Short answer: the fixes helped, but not everywhere. Clip 09 is "much better". Clip 15 is better in its green part and worse than TASTE-7 in its orange part. TASTE-8 should wait for a few small fixes.**
+
+**Method.** The TASTE-7 runner, briefs, excerpts, model (`claude-opus-5-5`) and limits (20 turns, 20 images), checked by checksum, on commit `0cb0d8e`. One unaided run per clip, no reruns, manual edits, code changes or reference footage. Scoring rules were written before the runs. The Claude sign-in had expired and was renewed before the first run. Clip 04 was not rerun, as the owner was already happy with it. Files: git-ignored `.gg/taste-9/`.
+
+| Clip | Turns, TASTE-7 → now         | Run time    | Model cost, list price |
+| ---- | ---------------------------- | ----------- | ---------------------- |
+| 09   | 14 → 20, cut short           | 426 → 405 s | $1.75 → $1.96          |
+| 15   | 20, cut short → 20, finished | 452 → 392 s | $2.00 → $1.80          |
+
+**Limits.** These clips are no longer unseen: the fixes were made after studying these very shots. One run each is a small sample, so luck may explain part of any change. Several fixes landed together, so no change can be pinned on one of them.
+
+**Owner's verdicts, word for word.** Shown as `REFERENCE`, `TASTE-7` and `NEW` at equal length and frame rate.
+
+Clip 09:
+
+> new one is much better
+
+Clip 15:
+
+> better for the part with the green background, but for the orange background taste 7 is better
+
+**What the agent did** (call numbers from `events.jsonl`)
+
+| Question                                      | 09                                                                               | 15                                                                                                         |
+| --------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Used a time range when reading the reference? | No, though the note named 3.75–4.75 s                                            | No, though the note named 0–1 s                                                                            |
+| Opened the motion guide?                      | Yes, before building (call 6)                                                    | Yes, before building (call 5)                                                                              |
+| Compared its result?                          | Twice (18, 20). It edited in between, but the figures did not move               | Twice (16, 18). It edited in between; shot 2's moving share went from 73% to 95%, past the reference's 82% |
+| Noticed overlap or spill by itself?           | No mention                                                                       | No mention. It did notice its mark vanishing against the yellow                                            |
+| Saw its final draft?                          | No: the last edit (19) was followed only by a comparison, then the turns ran out | Yes: draft sheet (19) after the last edit (17). It reported "thin slivers" but had no turns left           |
+
+**The six TASTE-7 gaps** (`f` = frame in the excerpt)
+
+| Gap                                | 09                                                                                                                             | 15                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| 1. Things leave their own space    | **Better.** The word stack stays inside its window (f52–66). One playhead now hangs over its window's edge (f72)               | **Better, not fixed.** One small mark sits on one letter (f50–78); before, two larger marks covered several |
+| 2. Helpful tools and guide skipped | **Better.** Guide opened; time range and follow still unused                                                                   | **Better.** Same as 09                                                                                      |
+| 3. Comparison too mild             | **Better.** On the TASTE-7 export it now says "draft mostly empty at frames 90-97". On the new one it misses the smeared split | **Same.** Only "60%" and "38% of pixels differ"; nothing says the orange shape breaks                       |
+| 4. Fast moves smear                | **Better.** The wall is sharp (f100–122); window splits still smear (f24–26, f67–68, f84)                                      | **Fixed.** Letters and tail are sharp (f8–32, f91–98); blur is off in the saved project                     |
+| 5. Last changes unseen             | **Better.** The wall was seen on a draft sheet (13); the last two edits were not                                               | **Fixed.** The final draft was seen (19)                                                                    |
+| 6. Colours shifted                 | **Same.** No flat colour to judge; the timeline bars are as close as before                                                    | **Fixed.** Green: reference `#2aad4f`, TASTE-7 `#3dc35d`, now `#2aae4d`                                     |
+
+**Why the orange part got worse** (my reading of the frames, not the owner's words). The yellow shape folds through itself at f95–97 and leaves a stray sliver, where TASTE-7's opened a clean hole. The mark floats free of the tip on those frames, and the outline is still angular.
+
+**Gaps still open:**
+
+1. New: changing one part of the style silently wipes the rest. On 09 the agent turned blur off (call 8), then set the fonts (call 17), which replaced the whole style and turned blur back on. That is why the splits smear.
+2. Shapes that change form can fold through themselves, and outlines stay angular (15, f95–97).
+3. Nothing rides its moving owner: the mark on the tail (15), a playhead on its window (09). Follow has now gone unused in both phases.
+4. The time range is never used, even when the note names it.
+5. The comparison gives a pixel share but does not say what is wrong, so the agent's edits after it were guesses.
+6. Agents do not notice overlaps by themselves (15, f50–78). DETAIL-R3 decided against a warning.
+7. Both runs used all 20 turns, so faults seen at the end were not repaired.
+8. Clip 15's letters keep one size and fall in thin rows; the reference starts with a full, mixed-size pile.
+
+**Recommendation: TASTE-8 should wait.** The rule written before the runs says to wait if the agent again skipped the tools meant to prevent a fault. It skipped the time range on both clips, and the owner prefers the old orange part. Fix gaps 1 and 2 first: gap 1 looks small and would affect any shot, and gap 2 is behind the only part that got worse. The rest need not hold TASTE-8 up.
+
+**Project check: not passed.** Types, lint and formatting pass. `bun run check` exited with an error on every full run. The first three runs had time-outs, in different tests each time; those test files all passed when run alone. In the last two, all 1,943 tests passed but took 62 s and 36 s against the 25 s limit. Another project's tests were loading the machine for part of this time, but the 36 s run was mostly clear of them, so they may not be the whole cause. No app code changed in this phase.
