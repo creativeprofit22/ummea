@@ -1,0 +1,255 @@
+import { z } from "zod";
+import { colorSchema, int, layerColorSchema } from "./item-fields";
+import { GLASS_SHARDS_MAX, liveParticleMax, PARTICLE_LIVE_MAX, SMOKE_LIVE_MAX } from "./particles";
+import {
+  hasDepth,
+  morphMatchProblem,
+  morphToSchema,
+  pointSchema,
+  shapeGeometrySchema,
+} from "./shape-geometry";
+import { COUNT_PLACEHOLDER } from "./text-count";
+import { nonNegativeInt } from "./time-schema";
+import { TYPE_ROLES } from "./type-scale";
+
+const boxSchema = z
+  .object({
+    // Boxes may bleed past the frame edge; the canvas crops them.
+    xPermille: int.min(-1_000).max(2_000),
+    yPermille: int.min(-1_000).max(2_000),
+    widthPermille: int.positive().max(3_000),
+    heightPermille: int.positive().max(3_000),
+  })
+  .strict();
+
+// Blur and offsets are permille of frame height, so draft and full renders match.
+const shadowSchema = (color: typeof colorSchema) =>
+  z
+    .object({
+      color,
+      blurPermille: z.number().min(0).max(200),
+      offsetXPermille: z.number().min(-500).max(500),
+      offsetYPermille: z.number().min(-500).max(500),
+    })
+    .strict();
+export const layerShadowSchema = shadowSchema(colorSchema);
+const itemShadowSchema = shadowSchema(layerColorSchema);
+// Replaces a layer's flat fill. Scales are permille of frame height; colours ramp low to high.
+const textureScale = z.number().min(1).max(1_000);
+const textureAngle = z.number().min(-360).max(360).optional();
+const fillTextureSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("noise"),
+      seed: int.min(0).max(2_147_483_647),
+      scalePermille: textureScale.describe("grain cell"),
+      colors: z.array(layerColorSchema).min(2).max(4),
+      angleDeg: textureAngle,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("halftone"),
+      scalePermille: textureScale.describe("dot spacing"),
+      dotPermille: int.min(50).max(1_000).describe("dot diameter share of spacing").optional(),
+      angleDeg: textureAngle,
+      colors: z.array(layerColorSchema).min(1).max(2).describe("[dots, paper]"),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("stripes"),
+      scalePermille: textureScale.describe("one period"),
+      angleDeg: textureAngle,
+      colors: z.array(layerColorSchema).min(2).max(4),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("image"),
+      assetId: z.uuid(),
+      scalePermille: textureScale.describe("tile height").optional(),
+      fit: z.literal("cover").describe("once, fills the layer").optional(),
+      angleDeg: textureAngle,
+    })
+    .strict()
+    .refine((t) => t.fit !== undefined || t.scalePermille !== undefined, {
+      message: "An image fill needs scalePermille (tiled) or fit",
+    }),
+  z
+    .object({
+      kind: z.literal("linearGradient"),
+      colors: z.array(layerColorSchema).min(2).max(4),
+      angleDeg: textureAngle.describe(
+        "0 = left to right, 90 = top to bottom; spans the layer once",
+      ),
+    })
+    .strict(),
+]);
+// Tilt about the layer box centre, or a shape's bounding-box centre.
+const layerRotationSchema = int.min(-360_000).max(360_000);
+
+// CSS fontStretch keywords.
+const FONT_WIDTHS = [
+  "ultra-condensed",
+  "extra-condensed",
+  "condensed",
+  "semi-condensed",
+  "normal",
+  "semi-expanded",
+  "expanded",
+  "extra-expanded",
+  "ultra-expanded",
+] as const;
+
+export const graphicsLayerSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("text"),
+      box: boxSchema,
+      text: z.string().min(1).max(10_000),
+      color: layerColorSchema,
+      fontSizePermille: int.positive().max(1_000).optional(),
+      // Size from the style's type scale (type-scale.ts) and font from the role, instead of permille.
+      role: z.enum(TYPE_ROLES).optional(),
+      step: int.min(-4).max(8).optional(),
+      // Overrides the style's layout.align for this layer.
+      align: z.enum(["left", "centre"]).optional(),
+      weight: int.min(100).max(900).optional(),
+      italic: z.boolean().optional(),
+      width: z.enum(FONT_WIDTHS).optional(),
+      // widthPermille: of the fitted font size, so it scales as the text shrinks to fit.
+      outline: z
+        .object({ color: layerColorSchema, widthPermille: z.number().positive().max(200) })
+        .strict()
+        .optional(),
+      // A smaller unit right after the last line, on its baseline; sizePermille: of the fitted size.
+      suffix: z
+        .object({ text: z.string().min(1).max(40), sizePermille: int.positive().max(1_000) })
+        .strict()
+        .optional(),
+      // The bounds keep whole steps of the last decimal exact in a double.
+      count: z
+        .object({
+          from: z.number().min(-1e12).max(1e12),
+          to: z.number().min(-1e12).max(1e12),
+          decimals: int.min(0).max(3).optional(),
+        })
+        .strict()
+        .describe("{count} in text; key countPermille")
+        .optional(),
+      rotationMilliDegrees: layerRotationSchema.optional(),
+      shadow: itemShadowSchema.optional(),
+      texture: fillTextureSchema.optional(),
+    })
+    .strict()
+    .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
+      message: "text layer needs fontSizePermille or step",
+    })
+    .refine((l) => l.count === undefined || l.text.includes(COUNT_PLACEHOLDER), {
+      message: `count needs ${COUNT_PLACEHOLDER} in the layer's text, where the number goes`,
+    }),
+  z
+    .object({
+      kind: z.literal("rect"),
+      box: boxSchema,
+      color: layerColorSchema,
+      // Corner radius, permille of frame height.
+      radiusPermille: z.number().min(0).max(2_000).optional(),
+      rotationMilliDegrees: layerRotationSchema.optional(),
+      shadow: itemShadowSchema.optional(),
+      texture: fillTextureSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("shape"),
+      geometry: shapeGeometrySchema,
+      stroke: layerColorSchema,
+      strokeWidthPermille: z.number().positive().max(200),
+      dashPermille: z
+        .tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)])
+        .optional(),
+      cap: z.enum(["butt", "round", "square"]).optional(),
+      join: z.enum(["miter", "round", "bevel"]).optional(),
+      fill: layerColorSchema.optional(),
+      // Fills the shape even without fill; the stroke stays solid.
+      texture: fillTextureSchema.optional(),
+      rotationMilliDegrees: layerRotationSchema.optional(),
+      morphTo: morphToSchema.optional(),
+      // Absent: outlines are matched by length along them.
+      morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
+      // One shadow for fill and stroke together; none if the item turns in 3D or any of its shapes
+      // has z points.
+      shadow: itemShadowSchema
+        .describe("none if the item turns in 3D or any of its shapes has z points")
+        .optional(),
+    })
+    .strict()
+    .refine((l) => l.morphTo === undefined || l.geometry.type !== "arc", {
+      message: "an arc shape can't morph; use a line, polygon or ellipse",
+    })
+    .refine((l) => l.morphTo === undefined || !hasDepth(l.geometry), {
+      message: "a shape with z points can't morph; drop z or morphTo",
+    })
+    .superRefine((l, ctx) => {
+      const message = morphMatchProblem(l);
+      if (message) ctx.addIssue({ code: "custom", path: ["morphMatch"], message });
+    }),
+  z
+    .object({
+      kind: z.literal("lottie"),
+      assetId: z.uuid(),
+      box: boxSchema,
+      // Lottie frame shown at the item start.
+      startFrame: nonNegativeInt.optional(),
+      speedPermille: int.min(1).max(10_000).optional(),
+      // Past the last frame: wrap when true, else hold the last frame.
+      loop: z.boolean().optional(),
+    })
+    .strict(),
+  // Seeded particles: the same seed and settings draw the same frame every time.
+  z
+    .object({
+      kind: z.literal("particles"),
+      seed: int.min(0).max(2_147_483_647),
+      source: z.discriminatedUnion("type", [
+        z.object({ type: z.literal("area"), box: boxSchema }).strict(),
+        z.object({ type: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
+      ]),
+      ratePerSecond: z.number().min(1).max(2_000),
+      lifetimeMs: int.min(50).max(10_000),
+      // Each particle's life varies by up to this share either way.
+      lifetimeSpreadPermille: int.min(0).max(900).optional(),
+      speedPermille: z.number().min(0).max(5_000).describe("frame heights/1000 per second"),
+      speedSpreadPermille: int.min(0).max(1_000).optional(),
+      directionDeg: z.number().min(-360).max(360).describe("0 = right, clockwise"),
+      spreadDeg: z.number().min(0).max(360),
+      gravityPermille: z.number().min(-5_000).max(5_000).describe("per s², + = down").optional(),
+      driftPermille: z.number().min(-5_000).max(5_000).describe("+ = right").optional(),
+      sizePermille: z
+        .tuple([z.number().min(0).max(200), z.number().min(0).max(200)])
+        .describe("[at birth, at death]"),
+      opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
+      colors: z.array(layerColorSchema).min(1).max(8),
+      shape: z
+        .enum(["dot", "streak", "shard", "lightning", "glass", "smoke"])
+        .describe("lightning: bolt per particle; glass: area shatters into ~rate shards at start"),
+    })
+    .strict()
+    .refine((l) => liveParticleMax(l) <= PARTICLE_LIVE_MAX, {
+      message: `over ${PARTICLE_LIVE_MAX} live particles; lower ratePerSecond or lifetimeMs`,
+    })
+    .refine((l) => l.shape !== "glass" || l.source.type === "area", {
+      message: "glass shatters an area; use an area source",
+    })
+    .refine((l) => l.shape !== "glass" || l.ratePerSecond <= GLASS_SHARDS_MAX, {
+      message: `glass takes at most ${GLASS_SHARDS_MAX} shards; lower ratePerSecond`,
+    })
+    .refine((l) => l.shape !== "smoke" || liveParticleMax(l) <= SMOKE_LIVE_MAX, {
+      message: `smoke holds at most ${SMOKE_LIVE_MAX} live puffs; lower ratePerSecond or lifetimeMs`,
+    }),
+]);
+
+export type FillTexture = z.infer<typeof fillTextureSchema>;
+export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;

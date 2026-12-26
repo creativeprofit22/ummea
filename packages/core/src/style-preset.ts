@@ -167,7 +167,7 @@ const motionFeelSchema = z
 
 const dashLength = z.number().min(0).max(1_000);
 
-// Written into layers at edit time; bounds match the layer fields in timeline-items.ts.
+// Written into layers at edit time; bounds match the layer fields in graphics-layer.ts.
 const shapeStyleSchema = z
   .object({
     strokeWidthPermille: z.number().positive().max(200),
