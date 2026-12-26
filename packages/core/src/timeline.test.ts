@@ -1226,6 +1226,45 @@ describe("graphics shape layers", () => {
     ]);
   });
 
+  test("smooth needs a line or polygon somewhere in the shape layer", () => {
+    const curve = (type: string, z: number[] = []) => ({
+      type,
+      points: [
+        [100, 100, ...z],
+        [500, 300],
+        [500, 300],
+        [900, 100],
+      ],
+    });
+    const circle = { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 };
+    const shape = (geometry: Loose, extra: Loose = {}) =>
+      mutate((p) => {
+        const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+        p.sequences[0].tracks[track].items[0].layers.push({
+          kind: "shape",
+          geometry,
+          stroke: "#ffffff",
+          strokeWidthPermille: 2,
+          ...extra,
+        });
+      });
+    const messages = (...args: Parameters<typeof shape>) =>
+      issues(shape(...args)).map((i) => i.message);
+    const accepted = (...args: Parameters<typeof shape>) =>
+      projectSchema.safeParse(shape(...args)).success;
+    const smooth = { smooth: true };
+    for (const type of ["line", "polygon"]) {
+      expect(accepted(curve(type))).toBe(true);
+      expect(accepted(curve(type), smooth)).toBe(true);
+      expect(accepted(curve(type, [200]), smooth)).toBe(true);
+    }
+    expect(accepted(circle, { ...smooth, morphTo: [circle, curve("polygon")] })).toBe(true);
+    expect(accepted(circle, { smooth: false })).toBe(true);
+    const refusal = "smooth needs a line or polygon in the layer; other shapes are already exact";
+    expect(messages(circle, smooth)).toEqual([refusal]);
+    expect(messages(circle, { ...smooth, morphTo: circle })).toEqual([refusal]);
+  });
+
   test("morphTo takes 1 to 20 forms, and errors name the form or step", () => {
     const shape = (type: string, count: number) => ({
       type,

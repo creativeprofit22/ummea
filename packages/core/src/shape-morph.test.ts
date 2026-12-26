@@ -451,3 +451,74 @@ test("a points step that folds only briefly is caught too", () => {
     foldingMorphSteps({ geometry: from, morphTo: to, morphMatch: "points" }, 1000, 1000),
   ).toEqual([{ step: 1, drawn: "nearest" }]);
 });
+
+// The same six points with a corner in another place; a doubled point counts as listed.
+const blob = (corner: number, dx = 0): MorphGeometry => {
+  const points: Pt[] = [
+    [300 + dx, 300],
+    [500 + dx, 200],
+    [700 + dx, 300],
+    [700 + dx, 700],
+    [500 + dx, 800],
+    [300 + dx, 700],
+  ];
+  return { type: "polygon", points: points.flatMap((p, i) => (i === corner ? [p, p] : [p])) };
+};
+
+test("smooth forms morph curve to curve, by length and by listed point", () => {
+  const [from, to] = [blob(1), blob(4, 100)];
+  const [a, b] = [from, to].map((g) => outline(g, W, H, true).points) as [Pt[], Pt[]];
+  const byPoints = [0, 500, 1000].map((t) => morphPoints(from, to, t, W, H, "points", true));
+  expect(byPoints[0]!.points).toEqual([...a, a[0]!]);
+  expect(byPoints[2]!.points).toEqual([...b, b[0]!]);
+  // Listed point i still meets listed point i, though the corners are in different places.
+  for (let i = 0; i < 7; i++)
+    expect(byPoints[1]!.points[i * 32]).toEqual([
+      a[i * 32]![0] + (b[i * 32]![0] - a[i * 32]![0]) * 0.5,
+      a[i * 32]![1] + (b[i * 32]![1] - a[i * 32]![1]) * 0.5,
+    ]);
+  const start = morphPoints(from, to, 0, W, H, undefined, true).points;
+  const end = morphPoints(from, to, 1000, W, H, undefined, true).points;
+  for (const p of a) expect(has(start, p)).toBe(true);
+  for (const p of b) expect(has(end, p)).toBe(true);
+  expect(morphPoints(from, to, 500, W, H, "points").points).toHaveLength(8);
+});
+
+test("smooth forms with 1,000 points morph without outgrowing the resample", () => {
+  const wave: MorphGeometry = {
+    type: "line",
+    points: Array.from({ length: 1000 }, (_, i): Pt => [i, 500 + (i % 7)]),
+  };
+  const { points } = morphPoints(wave, line, 500, W, H, undefined, true);
+  expect(points.length).toBeLessThanOrEqual(2048);
+  expect(points.length).toBeGreaterThan(1000);
+});
+
+test("the fold check sees the curve, not the straight pieces", () => {
+  const geometry: Polygon = {
+    type: "polygon",
+    points: [
+      [650, 600],
+      [300, 700],
+      [250, 600],
+      [100, 450],
+      [750, 200],
+      [800, 700],
+    ],
+  };
+  const morphTo: Polygon = {
+    type: "polygon",
+    points: [
+      [650, 550],
+      [550, 600],
+      [250, 700],
+      [400, 150],
+      [600, 150],
+      [600, 450],
+    ],
+  };
+  expect(foldingMorphSteps({ geometry, morphTo }, W, H)).toEqual([]);
+  expect(foldingMorphSteps({ geometry, morphTo, smooth: true }, W, H)).toEqual([
+    { step: 1, drawn: "folded" },
+  ]);
+});

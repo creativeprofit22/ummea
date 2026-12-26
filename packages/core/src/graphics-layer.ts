@@ -3,6 +3,7 @@ import { colorSchema, int, layerColorSchema } from "./item-fields";
 import { GLASS_SHARDS_MAX, liveParticleMax, PARTICLE_LIVE_MAX, SMOKE_LIVE_MAX } from "./particles";
 import {
   hasDepth,
+  morphForms,
   morphMatchProblem,
   morphToSchema,
   pointSchema,
@@ -37,13 +38,14 @@ const itemShadowSchema = shadowSchema(layerColorSchema);
 // Replaces a layer's flat fill. Scales are permille of frame height; colours ramp low to high.
 const textureScale = z.number().min(1).max(1_000);
 const textureAngle = z.number().min(-360).max(360).optional();
+const textureRamp = z.array(layerColorSchema).min(2).max(4);
 const fillTextureSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("noise"),
       seed: int.min(0).max(2_147_483_647),
       scalePermille: textureScale.describe("grain cell"),
-      colors: z.array(layerColorSchema).min(2).max(4),
+      colors: textureRamp,
       angleDeg: textureAngle,
     })
     .strict(),
@@ -61,7 +63,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
       kind: z.literal("stripes"),
       scalePermille: textureScale.describe("one period"),
       angleDeg: textureAngle,
-      colors: z.array(layerColorSchema).min(2).max(4),
+      colors: textureRamp,
     })
     .strict(),
   z
@@ -79,7 +81,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("linearGradient"),
-      colors: z.array(layerColorSchema).min(2).max(4),
+      colors: textureRamp,
       angleDeg: textureAngle.describe(
         "0 = left to right, 90 = top to bottom; spans the layer once",
       ),
@@ -176,6 +178,11 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       // Fills the shape even without fill; the stroke stays solid.
       texture: fillTextureSchema.optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
+      // Covers geometry and every morphTo form.
+      smooth: z
+        .boolean()
+        .describe("curve through line/polygon points, z too; repeat a point for a sharp corner")
+        .optional(),
       morphTo: morphToSchema.optional(),
       // Absent: outlines are matched by length along them.
       morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
@@ -191,6 +198,10 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
     })
     .refine((l) => l.morphTo === undefined || !hasDepth(l.geometry), {
       message: "a shape with z points can't morph; drop z or morphTo",
+    })
+    .refine((l) => !l.smooth || [l.geometry, ...morphForms(l)].some((g) => "points" in g), {
+      path: ["smooth"],
+      message: "smooth needs a line or polygon in the layer; other shapes are already exact",
     })
     .superRefine((l, ctx) => {
       const message = morphMatchProblem(l);

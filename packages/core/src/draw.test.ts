@@ -11,7 +11,7 @@ import {
   type ParticlesLayer,
   type ShadowGroup,
 } from "./index";
-import { drawShape, strokeDraw, type ShapeLayer } from "./draw-shape";
+import { drawShape, shapePoints3d, strokeDraw, type ShapeLayer } from "./draw-shape";
 import { leaderAttacher } from "./follow";
 import { linearGradient } from "./texture";
 import { timelineItemSchema } from "./timeline";
@@ -2573,5 +2573,240 @@ describe("repeat", () => {
     };
     expect(lottieFrame({ ...layer, startFrame: 7 }, -12, 30, 30, 60)).toBe(7);
     expect(lottieFrame({ ...layer, startFrame: 7, loop: true }, -12, 30, 30, 60)).toBe(7);
+  });
+});
+
+describe("smooth shapes", () => {
+  type Points = ([number, number] | [number, number, number])[];
+  const [W, H] = [1920, 1080];
+  const cleft: [number, number] = [500, 330];
+  const tip: [number, number] = [500, 900];
+  const right: [number, number][] = [
+    [545, 215],
+    [610, 170],
+    [670, 215],
+    [698, 340],
+    [665, 520],
+    [595, 710],
+  ];
+  const left = right.map(([x, y]): [number, number] => [1000 - x, y]).reverse();
+  const shape = (type: "line" | "polygon", points: Points, extra: Partial<ShapeLayer> = {}) =>
+    ({
+      kind: "shape",
+      geometry: { type, points },
+      stroke: "#ffffff",
+      strokeWidthPermille: 3,
+      smooth: true,
+      ...extra,
+    }) as ShapeLayer;
+  const heart = shape("polygon", [cleft, cleft, ...right, tip, tip, ...left], { fill: "#ff0000" });
+  const track = shape("line", [
+    [40, 800],
+    [140, 640],
+    [250, 560],
+    [370, 600],
+    [480, 700],
+    [600, 690],
+    [700, 540],
+    [790, 340],
+    [880, 230],
+    [970, 200],
+  ]);
+
+  function record(layer: ShapeLayer, width: number, height: number, draw = 1000, morph = 0) {
+    const log: [string, ...unknown[]][] = [];
+    const ctx = new Proxy(
+      {},
+      {
+        get:
+          (_t, k: string) =>
+          (...a: unknown[]) =>
+            log.push([k, ...a]),
+        set: (_t, k: string, v) => (log.push([k, v]), true),
+      },
+    ) as Parameters<typeof drawShape>[0];
+    drawShape(ctx, layer, width, height, draw, DEFAULT_STYLE_PRESET.colour.palette, morph);
+    const points = log
+      .filter(([k]) => k === "moveTo" || k === "lineTo")
+      .map(([, x, y]) => [x, y] as [number, number]);
+    return { log, points, closed: log.some(([k]) => k === "closePath") };
+  }
+
+  // Degrees turned at each drawn point, skipping zero-length pieces.
+  function turns({ points, closed }: ReturnType<typeof record>) {
+    const path = (closed ? [...points, points[0]!] : points).filter(
+      (p, i, all) => i === 0 || p[0] !== all[i - 1]![0] || p[1] !== all[i - 1]![1],
+    );
+    const angles = path.slice(1).map((q, i) => Math.atan2(q[1] - path[i]![1], q[0] - path[i]![0]));
+    return angles.flatMap((a, i) => {
+      if (i === 0 && !closed) return [];
+      const d = a - angles.at(i - 1)!;
+      const deg = Math.abs((Math.atan2(Math.sin(d), Math.cos(d)) * 180) / Math.PI);
+      return [{ at: path[i]!, deg }];
+    });
+  }
+
+  test("a large heart and a thin line from 16 points or fewer turn by 5 degrees at most", () => {
+    for (const layer of [heart, track])
+      expect((layer.geometry as { points: Points }).points.length).toBeLessThanOrEqual(16);
+    const px = ([x, y]: [number, number]) => [(x * W) / 1000, (y * H) / 1000];
+    const corners = turns(record(heart, W, H)).filter((t) => t.deg > 5);
+    expect(corners.map((t) => t.at)).toEqual([px(cleft), px(tip)] as [number, number][]);
+    for (const { deg } of corners) expect(deg).toBeGreaterThan(45);
+    expect(turns(record(track, W, H)).filter((t) => t.deg > 5)).toEqual([]);
+    expect(turns(record({ ...track, smooth: false }, W, H)).some((t) => t.deg > 5)).toBe(true);
+  });
+
+  test("smooth false draws exactly as no smooth at all", () => {
+    for (const layer of [heart, track]) {
+      const { smooth: _, ...plain } = layer;
+      for (const draw of [400, 1000])
+        expect(record({ ...layer, smooth: false }, W, H, draw)).toEqual(record(plain, W, H, draw));
+      expect(record(plain, W, H).points).toHaveLength(
+        (layer.geometry as { points: Points }).points.length,
+      );
+    }
+  });
+
+  test("a half-drawn stroke is trimmed to the curve's own length", () => {
+    for (const layer of [heart, track]) {
+      const { log, points, closed } = record(layer, W, H, 500);
+      const path = closed ? [...points, points[0]!] : points;
+      const length = path
+        .slice(1)
+        .reduce((sum, q, i) => sum + Math.hypot(q[0] - path[i]![0], q[1] - path[i]![1]), 0);
+      const [visible, total] = log.find(([k]) => k === "setLineDash")![1] as number[];
+      expect(total).toBeCloseTo(length, 6);
+      expect(visible).toBeCloseTo(length / 2, 6);
+    }
+  });
+
+  test("each form of a morph is curved, and so is the way between", () => {
+    const layer: ShapeLayer = {
+      ...heart,
+      morphTo: {
+        type: "polygon",
+        points: [
+          [500, 200],
+          [620, 290],
+          [670, 500],
+          [620, 710],
+          [500, 800],
+          [380, 710],
+          [330, 500],
+          [380, 290],
+        ],
+      },
+    };
+    for (const morph of [500, 1000]) {
+      const drawn = record(layer, W, H, 1000, morph);
+      expect(drawn.points.length).toBeGreaterThan(100);
+      const sharp = turns(drawn).filter((t) => t.deg > 5);
+      expect(sharp.length).toBeLessThanOrEqual(morph === 1000 ? 0 : 4);
+    }
+  });
+
+  // A lens: its curve swells well past the four listed points' own straight edges.
+  const S = 200;
+  const lens: Points = [
+    [200, 500],
+    [500, 250],
+    [800, 500],
+    [500, 750],
+  ];
+  const ink = (layer: ShapeLayer, extra: object = {}, group?: ShadowGroup) => {
+    const canvas = createCanvas(S, S);
+    const drawn = { ...item, layers: [layer], transform: { ...item.transform, ...extra } };
+    const none = undefined;
+    drawGraphicsFrame(
+      canvas.getContext("2d"),
+      [drawn],
+      S,
+      S,
+      "Inter",
+      0,
+      none,
+      none,
+      none,
+      none,
+      none,
+      none,
+      group,
+    );
+    return (x: number, y: number) => pixel(canvas.data(), x, y, S);
+  };
+  // Between the straight edge from (100, 50) to (160, 100) and the curve outside it.
+  const swell = [134, 70] as const;
+
+  test("fill and stroke follow the curve", () => {
+    const filled = shape("polygon", lens, { stroke: "#00000000", fill: "#ff0000" });
+    expect(ink(filled)(...swell)).toEqual([255, 0, 0, 255]);
+    expect(ink({ ...filled, smooth: false })(...swell)[3]).toBe(0);
+    const { points } = record(filled, S, S);
+    const [x, y] = points[48]!.map(Math.round) as [number, number];
+    const stroked = shape("polygon", lens, { strokeWidthPermille: 20 });
+    expect(ink(stroked)(x, y)[3]).toBe(255);
+    expect(ink({ ...stroked, smooth: false })(x, y)[3]).toBe(0);
+    expect(ink(stroked)(100, 100)[3]).toBe(0);
+  });
+
+  test("the shadow is the curve's, with bounds that hold all of it", () => {
+    let bounds: Parameters<ShadowGroup>[1] | undefined;
+    const group: ShadowGroup = (ctx, b, _reach, paint) => {
+      bounds = b;
+      const c = ctx as unknown as SKRSContext2D;
+      const scratch = createCanvas(S, S);
+      const sctx = scratch.getContext("2d");
+      sctx.setTransform(c.getTransform());
+      paint(sctx);
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(scratch, 0, 0);
+      c.restore();
+    };
+    const shadow = { color: "#000000", blurPermille: 0, offsetXPermille: 200, offsetYPermille: 0 };
+    const cast = shape("polygon", lens, { stroke: "#00000000", fill: "#ff0000", shadow });
+    const at = [swell[0] + 40, swell[1]] as const;
+    expect(ink(cast, {}, group)(...at)).toEqual([0, 0, 0, 255]);
+    const { points } = record(cast, S, S);
+    const box = bounds as unknown as { x: number; y: number; width: number; height: number };
+    for (const [x, y] of points) {
+      expect(x).toBeGreaterThanOrEqual(box.x);
+      expect(x).toBeLessThanOrEqual(box.x + box.width);
+      expect(y).toBeGreaterThanOrEqual(box.y);
+      expect(y).toBeLessThanOrEqual(box.y + box.height);
+    }
+    expect(ink({ ...cast, smooth: false }, {}, group)(...at)[3]).toBe(0);
+  });
+
+  test("it turns about the centre of the curve, not of the listed points", () => {
+    // The curve swells past the listed points at the top only.
+    const arch: Points = [
+      [200, 700],
+      [350, 300],
+      [650, 300],
+      [800, 700],
+      [800, 700],
+      [200, 700],
+      [200, 700],
+    ];
+    const layer = shape("polygon", arch, { rotationMilliDegrees: 90_000 });
+    const { log, points } = record(layer, S, S);
+    const ys = points.map((p) => p[1]);
+    const [, , cy] = log.find(([k]) => k === "translate")!;
+    expect(Math.min(...ys)).toBeLessThan(59);
+    expect(cy).toBeCloseTo((Math.min(...ys) + Math.max(...ys)) / 2, 6);
+  });
+
+  test("in 3D the curve runs through the points' depth too", () => {
+    const deep: Points = lens.map(([x, y], i) => [x, y, i % 2 ? 200 : 0]);
+    const { points, closed } = shapePoints3d(shape("polygon", deep), S, S, 0);
+    expect([points.length, closed]).toEqual([128, true]);
+    deep.forEach(([x, y, z], i) => expect(points[i * 32]).toEqual([x / 5, y / 5, z! / 5]));
+    expect(points[16]![2]).toBeCloseTo(20, 6);
+    const filled = shape("polygon", lens, { stroke: "#00000000", fill: "#ff0000" });
+    const turned = { rotationYMilliDegrees: 5_000 };
+    expect(ink(filled, turned)(...swell)[3]).toBe(255);
+    expect(ink({ ...filled, smooth: false }, turned)(...swell)[3]).toBe(0);
   });
 });

@@ -5,6 +5,7 @@ import { particleSourceBounds, type ParticlesLayer } from "./particles";
 import { project, type Pt3, type View } from "./project-3d";
 import {
   arcPoints,
+  curved,
   morphPoints,
   outline,
   pixelPoints,
@@ -51,7 +52,7 @@ function morphOutline(
 ): Outline | undefined {
   const { from, to, t } = morphStep(layer, morph);
   if (!to || to.type === "arc" || from.type === "arc" || t === 0) return undefined;
-  return morphPoints(from, to, t, width, height, layer.morphMatch);
+  return morphPoints(from, to, t, width, height, layer.morphMatch, layer.smooth);
 }
 
 const shownGeometry = (layer: ShapeLayer, morph: number): ShapeLayer["geometry"] =>
@@ -62,6 +63,7 @@ function shapePath(
   g: ShapeLayer["geometry"] | Outline,
   width: number,
   height: number,
+  smooth?: boolean,
 ) {
   ctx.beginPath();
   if (!("type" in g)) {
@@ -99,10 +101,7 @@ function shapePath(
       );
     return;
   }
-  const points =
-    g.type === "regularPolygon"
-      ? regularPolygonPoints(g, width, height)
-      : pixelPoints(g.points, width, height);
+  const { points } = outline(g, width, height, smooth);
   points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   if (g.type !== "line") ctx.closePath();
 }
@@ -177,7 +176,12 @@ const pathLength = (points: readonly [number, number][], closed: boolean) => {
 };
 
 // Pixel length of a shape's stroke path; ellipses use Ramanujan's fixed formula.
-export function shapeLength(g: ShapeLayer["geometry"], width: number, height: number): number {
+export function shapeLength(
+  g: ShapeLayer["geometry"],
+  width: number,
+  height: number,
+  smooth?: boolean,
+): number {
   if (g.type === "arc") {
     const sweep = Math.abs(g.endDeg - g.startDeg) * (Math.PI / 180);
     return ((g.radius * height) / 1000) * Math.min(sweep, 2 * Math.PI);
@@ -187,11 +191,8 @@ export function shapeLength(g: ShapeLayer["geometry"], width: number, height: nu
     const b = (g.ry * height) / 1000;
     return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
   }
-  const points =
-    g.type === "regularPolygon"
-      ? regularPolygonPoints(g, width, height)
-      : pixelPoints(g.points, width, height);
-  return pathLength(points, g.type !== "line");
+  const { points, closed } = outline(g, width, height, smooth);
+  return pathLength(points, closed);
 }
 
 // A dash list showing only the first `visible` pixels of a `total`-long path, keeping the
@@ -252,6 +253,7 @@ export function shapePoints3d(
       (p[1] * height) / 1000,
       ((p[2] ?? 0) * height) / 1000,
     ]);
+    if (layer.smooth) points = curved(points, closed);
   } else {
     const flat =
       g.type === "arc"
@@ -325,9 +327,9 @@ function traceFlatShape(
   const between = morphOutline(layer, morph, width, height);
   const geometry = shownGeometry(layer, morph);
   rotateAboutCentre(ctx, layer, width, height, morph);
-  shapePath(ctx, between ?? geometry, width, height);
+  shapePath(ctx, between ?? geometry, width, height, layer.smooth);
   if (between) return () => pathLength(between.points, false);
-  return () => shapeLength(geometry, width, height);
+  return () => shapeLength(geometry, width, height, layer.smooth);
 }
 
 function fillShape(
@@ -438,10 +440,7 @@ export function layerBounds(
     const ry = ((g.type === "ellipse" ? g.ry : g.radius) * height) / 1000;
     [l, t, r, b] = [cx - rx, cy - ry, cx + rx, cy + ry];
   } else {
-    const points =
-      g.type === "regularPolygon"
-        ? regularPolygonPoints(g, width, height)
-        : pixelPoints(g.points, width, height);
+    const { points } = outline(g, width, height, layer.smooth);
     l = Math.min(...points.map((p) => p[0]));
     t = Math.min(...points.map((p) => p[1]));
     r = Math.max(...points.map((p) => p[0]));

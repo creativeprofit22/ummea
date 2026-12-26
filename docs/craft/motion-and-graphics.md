@@ -27,6 +27,14 @@ Defaults, not rules. The user's choice wins.
 - `smooth: true` curves through the points. `face: true` turns the item to its heading; draw it pointing right. Leave it off for labels and heads.
 - **Override when** the item only slides straight: two position keys are simpler.
 
+## Smooth shapes
+
+- `smooth: true` on a shape layer curves its line or polygon, and every `morphTo` form, through the listed points. Use it for any hand-listed curve (a track, a heart, a blob): 8 to 16 points look smooth at any size, where straight pieces show corners.
+- For a sharp corner, list that point twice in a row (a heart's tip and cleft). Two corners in a row have a straight edge between them. Repeating a polygon's first point at the end only closes it; to make it a corner, list it twice at the start.
+- Spread points fairly evenly, with more where it bends: a short gap beside a long one can bulge.
+- An item riding a smooth `path` rounds off a doubled point; only drawn shapes keep the corner.
+- **Override when** the shape is straight-sided, or a traced outline that already has many points: leave it out.
+
 ## One shape, many copies
 
 - For a row, grid or ring of the same shape, draw it once and set the graphics item's `repeat: { count }` (2–500), instead of one item per copy. `step: [x, y]` makes a row, `columns` wraps it into a grid; with `path`, copies spread along it (a ring is an ellipse path). The first copy sits where the item is drawn.

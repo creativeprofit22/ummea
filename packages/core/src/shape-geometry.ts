@@ -5,7 +5,9 @@ import { int } from "./item-fields";
 export const MORPH_FORMS_MAX = 20;
 
 // Points are permille of frame width/height; lengths (radius, rx, ry) are permille of frame height.
-export const pointSchema = z.tuple([int.min(-500).max(1_500), int.min(-500).max(1_500)]);
+// One shared range, so the tool schema sends it once.
+const coordinate = int.min(-500).max(1_500);
+export const pointSchema = z.tuple([coordinate, coordinate]);
 const lengthSchema = z.number().positive().max(2_000);
 // abort: too few points is the whole problem, so later checks add nothing.
 const LINE_POINTS = { error: "A line needs at least 2 points", abort: true };
@@ -20,11 +22,7 @@ const polygonGeometry = z
   })
   .strict();
 // Shape layers may give points a depth z (permille of frame height, + = away) for 3D turns.
-const point3Schema = z.tuple([
-  int.min(-500).max(1_500),
-  int.min(-500).max(1_500),
-  int.min(-1_500).max(1_500),
-]);
+const point3Schema = z.tuple([coordinate, coordinate, int.min(-1_500).max(1_500)]);
 const shapePointSchema = z.union([pointSchema, point3Schema]);
 const line3Geometry = z
   .object({

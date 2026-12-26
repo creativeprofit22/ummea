@@ -1,42 +1,16 @@
 // Where an item travelling along a path is: a point and heading at even speed along its length.
 import { arcPoints, outline, type Pt } from "./shape-morph";
+import { smoothCurve } from "./smooth-curve";
 import type { PathTravel } from "./timeline-items";
 
 // at[i] is the length before point i. angles[i] is edge i's direction, unwrapped so neighbours never
 // differ by over half a turn. turns[i], for curves only, is the direction at point i.
 type Track = { points: Pt[]; at: number[]; closed: boolean; angles: number[]; turns?: number[] };
 
-const SMOOTH_STEPS = 32;
-
 const wrapAngle = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 const withoutRepeats = (points: readonly Pt[]): Pt[] =>
   points.filter((p, i) => i === 0 || p[0] !== points[i - 1]![0] || p[1] !== points[i - 1]![1]);
-
-// A Catmull-Rom curve through every point. A closed one repeats its first point at the end.
-function smoothed(points: readonly Pt[], closed: boolean): Pt[] {
-  const n = points.length;
-  const at = (i: number) =>
-    closed ? points[(i + n) % n]! : points[Math.max(0, Math.min(n - 1, i))]!;
-  const out: Pt[] = [];
-  for (let i = 0; i < (closed ? n : n - 1); i++) {
-    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    const along = (axis: 0 | 1, u: number) =>
-      b[axis] +
-      0.5 *
-        u *
-        (c[axis] -
-          a[axis] +
-          u * (2 * a[axis] - 5 * b[axis] + 4 * c[axis] - d[axis]) +
-          u * u * (3 * b[axis] - a[axis] - 3 * c[axis] + d[axis]));
-    for (let k = 0; k < SMOOTH_STEPS; k++) {
-      const u = k / SMOOTH_STEPS;
-      out.push([along(0, u), along(1, u)]);
-    }
-  }
-  out.push(closed ? points[0]! : points[n - 1]!);
-  return out;
-}
 
 // The direction at each point, halfway between its edges', so a curve turns evenly between samples.
 function pointAngles(angles: readonly number[], closed: boolean): number[] {
@@ -62,7 +36,7 @@ function buildTrack({ along, smooth }: PathTravel, width: number, height: number
   const round = arc || along.type === "ellipse";
   let points = withoutRepeats(closed ? [...drawn, drawn[0]!] : drawn);
   if (smooth && !round)
-    points = withoutRepeats(smoothed(closed ? points.slice(0, -1) : points, closed));
+    points = withoutRepeats(smoothCurve(closed ? points.slice(0, -1) : points, closed));
   const at = [0];
   const angles: number[] = [];
   for (let i = 1; i < points.length; i++) {

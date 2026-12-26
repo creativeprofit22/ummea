@@ -1,6 +1,7 @@
 // Shape morphing: both outlines resampled by arc length to one point count, aligned, then lerped.
 // Opt-in match "points" skips both steps and lerps point i to point i, unless that folds the shape.
 // Least-residual alignment idea from morphicons plan.ts alignPair (MIT, 8c3e3c7c); no code copied.
+import { SMOOTH_STEPS, smoothCurve } from "./smooth-curve";
 import type { GraphicsLayer } from "./timeline";
 import { morphForms } from "./timeline-items";
 
@@ -38,10 +39,31 @@ export const pixelPoints = (
   h: number,
 ) => points.map(([x, y]) => [(x * w) / 1000, (y * h) / 1000] as Pt);
 
+// The smooth curve through listed points, in few enough steps for a morph to resample. As in an
+// outline, a closed one doesn't repeat its first point.
+export function curved<P extends Parameters<typeof smoothCurve>[0][number]>(
+  points: readonly P[],
+  closed: boolean,
+): P[] {
+  const pieces = closed ? points.length : points.length - 1;
+  const steps = Math.min(SMOOTH_STEPS, Math.floor((MAX_POINTS - 1) / pieces));
+  const curve = smoothCurve(points, closed, steps);
+  return closed ? curve.slice(0, -1) : curve;
+}
+
 // Pixel outline; an ellipse becomes a fixed polygon starting at 12 o'clock, clockwise, as drawn.
-export function outline(g: MorphGeometry, width: number, height: number): Outline {
-  if (g.type === "line") return { points: pixelPoints(g.points, width, height), closed: false };
-  if (g.type === "polygon") return { points: pixelPoints(g.points, width, height), closed: true };
+// `smooth` curves lines and polygons only.
+export function outline(
+  g: MorphGeometry,
+  width: number,
+  height: number,
+  smooth?: boolean,
+): Outline {
+  if (g.type === "line" || g.type === "polygon") {
+    const points = pixelPoints(g.points, width, height);
+    const closed = g.type === "polygon";
+    return { points: smooth ? curved(points, closed) : points, closed };
+  }
   if (g.type === "regularPolygon")
     return { points: regularPolygonPoints(g, width, height), closed: true };
   const cx = (g.centre[0] * width) / 1000;
@@ -232,9 +254,10 @@ function matchedPair(
   width: number,
   height: number,
   match?: MorphMatch,
+  smooth?: boolean,
 ): Pair {
-  const a = outline(from, width, height);
-  const b = outline(to, width, height);
+  const a = outline(from, width, height, smooth);
+  const b = outline(to, width, height, smooth);
   const n = Math.min(MAX_POINTS, Math.max(vertexCount(a), vertexCount(b), MIN_POINTS));
   const aligned =
     match === "points"
@@ -254,14 +277,18 @@ function alignedPair(
   width: number,
   height: number,
   match?: MorphMatch,
+  smooth?: boolean,
 ): DrawnPair {
-  const key = JSON.stringify([from, to, width, height, match]);
+  const key = JSON.stringify([from, to, width, height, match, smooth]);
   const hit = cache.get(key);
   if (hit) return hit;
-  let pair: DrawnPair = { ...matchedPair(from, to, width, height, match), switched: false };
+  let pair: DrawnPair = {
+    ...matchedPair(from, to, width, height, match, smooth),
+    switched: false,
+  };
   // Corners listed in another order around the form drag the outline through itself.
   if (match === "points" && folds(pair)) {
-    const nearest = matchedPair(from, to, width, height);
+    const nearest = matchedPair(from, to, width, height, undefined, smooth);
     if (!folds(nearest)) pair = { ...nearest, switched: true };
   }
   if (cache.size >= CACHE_LIMIT) cache.clear();
@@ -278,8 +305,9 @@ export function morphPoints(
   width: number,
   height: number,
   match?: MorphMatch,
+  smooth?: boolean,
 ): Outline {
-  const pair = alignedPair(from, to, width, height, match);
+  const pair = alignedPair(from, to, width, height, match, smooth);
   return { points: between(pair, Math.min(1000, Math.max(0, t))), closed: pair.closed };
 }
 
@@ -288,7 +316,7 @@ export function morphPoints(
 export type MorphFold = { step: number; drawn: "nearest" | "folded" };
 
 export function foldingMorphSteps(
-  layer: Pick<ShapeLayer, "geometry" | "morphTo" | "morphMatch">,
+  layer: Pick<ShapeLayer, "geometry" | "morphTo" | "morphMatch" | "smooth">,
   width: number,
   height: number,
 ): MorphFold[] {
@@ -296,7 +324,7 @@ export function foldingMorphSteps(
   return forms.slice(1).flatMap((to, i): MorphFold[] => {
     const from = forms[i]!;
     if (from.type === "arc" || to.type === "arc") return [];
-    const pair = alignedPair(from, to, width, height, layer.morphMatch);
+    const pair = alignedPair(from, to, width, height, layer.morphMatch, layer.smooth);
     if (pair.switched) return [{ step: i + 1, drawn: "nearest" }];
     return folds(pair) ? [{ step: i + 1, drawn: "folded" }] : [];
   });
