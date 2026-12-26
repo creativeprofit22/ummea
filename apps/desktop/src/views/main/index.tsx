@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Electroview } from "electrobun/view";
-import type { ClaudeSignInResult, ShellRPC } from "../../shared/rpc-schema";
+import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
 import { ClaudeAccount } from "./claude-account";
 import { Keys } from "./keys";
 import { shellViewRPCConfig } from "./handlers";
 
 let signInDone: (result: ClaudeSignInResult) => void = () => {};
+let statusChanged: (status: ClaudeStatus) => void = () => {};
 const rpc = Electroview.defineRPC<ShellRPC>(
   shellViewRPCConfig({
     onClaudeSignInDone: (result) => signInDone(result),
+    onClaudeStatusChanged: (status) => statusChanged(status),
   }),
 );
 new Electroview({ rpc });
@@ -41,6 +43,9 @@ function App() {
         rpc={rpc}
         onSignInDone={(handler) => {
           signInDone = handler;
+        }}
+        onStatusChanged={(handler) => {
+          statusChanged = handler;
         }}
       />
       <Keys rpc={rpc} />

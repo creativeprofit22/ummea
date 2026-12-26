@@ -77,6 +77,7 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
   const logs: string[] = [];
   const log = (line: string) => logs.push(line);
   const events: RunEvent[] = [];
+  const signInUsed: boolean[] = [];
   const waiters: (() => void)[] = [];
   const runs = createRunManager({
     journal,
@@ -97,6 +98,7 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
     },
     // The run's events reach the view through the same RPC as the requests.
     send: (event) => bun.send.runEvent(event),
+    signInUsed: (accepted) => signInUsed.push(accepted),
     log,
   });
   const unused = () => {
@@ -111,6 +113,7 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
         claude: unused,
         openUrl: () => false,
         signInDone: () => {},
+        statusChanged: () => {},
         log,
       }),
       projects,
@@ -143,7 +146,7 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
     while (!last()) await new Promise<void>((resolve) => waiters.push(resolve));
     return last()!;
   };
-  return { view, bun, events, logs, fake, finished };
+  return { view, bun, events, logs, fake, finished, signInUsed };
 }
 
 const captionEdit = (sequenceId: string) => {
@@ -296,6 +299,21 @@ test("a run that can't reach Claude Code ends with a failed event, not a hang", 
   expect(await failure(view.request.startRun({ projectId, brief: "" }))).toStartWith("Bad request");
 });
 
+test("the account hears of a rejected sign-in and of a working one, not of other failures", async () => {
+  const outcomes = [
+    { turn: { fail: "OAuth token revoked", apiError: "authentication_failed" }, heard: [false] },
+    { turn: { fail: "Usage limit reached", apiError: "rate_limit" }, heard: [] },
+    { turn: { text: "Done." }, heard: [true] },
+  ];
+  for (const { turn, heard } of outcomes) {
+    const { view, finished, signInUsed } = setup([turn]);
+    const projectId = projects.create("Sign-in").project.id;
+    const { runId } = await view.request.startRun({ projectId, brief: "Go" });
+    await finished(runId);
+    expect(signInUsed).toEqual(heard);
+  }
+});
+
 test("keys: missing, set, rejected, unreachable and removed; the value never leaves", async () => {
   const { view, logs } = setup();
   const provider = "assemblyai" as const;
@@ -426,6 +444,7 @@ test("a run whose final event can't be sent logs it instead of rejecting unhandl
       cacheDir: join(root, "cache"),
       getKey: async () => null,
     },
+    signInUsed: () => {},
     send: (event) => {
       if (event.type === "done") throw new Error("view gone");
     },

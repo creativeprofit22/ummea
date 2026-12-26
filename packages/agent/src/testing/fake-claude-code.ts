@@ -16,7 +16,8 @@ export type FakeTurn =
       // A raw Anthropic usage block with the turn's final counts.
       readonly usage?: Record<string, unknown>;
     }
-  | { readonly fail: string }
+  // `apiError` is the SDK's SDKAssistantMessageError, sent on an assistant message first.
+  | { readonly fail: string; readonly apiError?: string }
   | { readonly hang: true };
 
 export interface FakeToolResult {
@@ -102,6 +103,14 @@ export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCod
     for (const step of script) {
       if (signal.aborted) throw aborted();
       if ("fail" in step) {
+        if (step.apiError !== undefined) {
+          yield {
+            type: "assistant",
+            parent_tool_use_id: null,
+            error: step.apiError,
+            message: { model: "<synthetic>", content: [{ type: "text", text: step.fail }] },
+          };
+        }
         yield {
           type: "result",
           subtype: "error_during_execution",

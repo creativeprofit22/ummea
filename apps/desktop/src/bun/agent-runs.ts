@@ -23,6 +23,8 @@ export interface RunManagerOptions {
     "appDataDir" | "toolsDir" | "cacheDir" | "getKey" | "fetch" | "run" | "stock" | "kie"
   >;
   readonly send: (event: RunEvent) => void;
+  // Whether Claude accepted the sign-in; not called when a run ends without showing it.
+  readonly signInUsed: (accepted: boolean) => void;
   readonly log: Log;
 }
 
@@ -70,6 +72,8 @@ export function createRunManager(options: RunManagerOptions): RunManager {
     let final: RunEvent;
     try {
       const result = await (await options.transport()).run(request);
+      if (result.ok) options.signInUsed(true);
+      else if (result.authFailed) options.signInUsed(false);
       final = result.ok
         ? {
             ...ids,

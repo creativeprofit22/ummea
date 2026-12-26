@@ -67,6 +67,8 @@ export type RunResult =
       readonly stop: Exclude<RunStop, "done">;
       readonly text: string;
       readonly error: string;
+      // Claude rejected the sign-in itself; false for limits, network and server errors.
+      readonly authFailed: boolean;
     });
 
 export interface RunAgentOptions {
@@ -196,6 +198,9 @@ export function stopFromResult(message: Record<string, unknown>): ResultStop {
   return { stop: "error", text, error: errors.join("; ") || text || fallback };
 }
 
+// Only for errors that came without the SDK's structured error field.
+const AUTH_ERROR_TEXT = /^(failed to authenticate|not logged in)\b/i;
+
 export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
   const started = performance.now();
   const controller = new AbortController();
@@ -203,6 +208,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
 
   const turns = createTurnTracker(options.onTurn);
   const reports = turns.reports;
+  // The latest assistant message's SDKAssistantMessageError, undefined once one succeeds.
+  let apiError: string | undefined;
   const finish = (end: ResultStop): RunResult => {
     turns.close();
     const tally = {
@@ -211,7 +218,13 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
       costMicroUsd: reports.reduce((total, turn) => total + turn.costMicroUsd, 0),
       durationMs: Math.round(performance.now() - started),
     };
-    return end.stop === "done" ? { ...end, ...tally, ok: true } : { ...end, ...tally, ok: false };
+    if (end.stop === "done") return { ...end, ...tally, ok: true };
+    const authFailed =
+      end.stop === "error" &&
+      (apiError === undefined
+        ? AUTH_ERROR_TEXT.test(end.error)
+        : apiError === "authentication_failed");
+    return { ...end, ...tally, ok: false, authFailed };
   };
   const fail = (error: string) => finish({ stop: "error", text: "", error });
 
@@ -248,6 +261,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
           turns.seeOutput(asRecord(event.usage).output_tokens);
         }
       } else if (message.type === "assistant") {
+        apiError = typeof message.error === "string" ? message.error : undefined;
         turns.see(asRecord(message.message), options.model);
       } else if (message.type === "result") {
         return finish(stopFromResult(message));

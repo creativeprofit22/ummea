@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountPanel, type AccountActions } from "./claude-account";
-import type { AccountState } from "./handlers";
+import {
+  afterSignIn,
+  signInCancelled,
+  signInFailed,
+  signInOpened,
+  signInStarted,
+  statusChanged,
+  statusState,
+  type AccountState,
+} from "./handlers";
 
 const noop = () => {};
 const actions: AccountActions = {
@@ -27,6 +36,40 @@ test("each phase shows its own view and busy flag", () => {
   expect(html({ phase: "signed-in", status })).toContain("Signed in · Claude Max plan");
   expect(html({ phase: "signing-out", status })).toContain("Signing out…");
   expect(html({ phase: "sign-out-failed", status, error: "x" })).toContain("sign out: x");
+});
+
+test("an expired sign-in shows the message and the sign-in button, not Signed in", () => {
+  const expired = html(statusState({ ...status, needsSignIn: true }));
+  expect(expired).toContain(
+    "Your Claude sign-in has expired. Sign in again so the agent can edit.",
+  );
+  expect(expired).toContain('<button type="button">Sign in to Claude</button>');
+  expect(expired).not.toContain("Signed in");
+  expect(expired).not.toContain("Not signed in");
+});
+
+test("a pushed status updates the screen but never interrupts a sign-in or sign-out", () => {
+  const push = statusChanged({ ...status, needsSignIn: true });
+  const expired: AccountState = { phase: "signed-out", expired: true };
+  expect(push({ phase: "signed-in", status })).toEqual(expired);
+  expect(statusChanged(status)(expired)).toEqual({ phase: "signed-in", status });
+  const busy: AccountState[] = [
+    { phase: "opening" },
+    { phase: "waiting", url: "https://x", submitting: true },
+    { phase: "signing-out", status },
+  ];
+  for (const state of busy) expect(push(state)).toBe(state);
+});
+
+test("a cancelled or failed new sign-in still says the old one expired", () => {
+  const expired: AccountState = { phase: "signed-out", expired: true };
+  const opening = signInStarted(expired);
+  const waiting = signInOpened("https://x")(opening);
+  expect(signInCancelled(opening)).toEqual(expired);
+  expect(signInCancelled(waiting)).toEqual(expired);
+  expect(signInFailed("x")(opening)).toEqual({ ...expired, error: "x" });
+  expect(afterSignIn(waiting, { error: "x" })).toEqual({ ...expired, error: "x" });
+  expect(afterSignIn(waiting, status)).toEqual({ phase: "signed-in", status });
 });
 
 test("code form: submit enabled only with a code, error linked to the field", () => {

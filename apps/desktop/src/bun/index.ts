@@ -53,6 +53,14 @@ const claude = () =>
 const secrets = createSecrets();
 // One provider net for stock and kie.ai.
 const net = createProviderNet({ log });
+const account = claudeAccount({
+  claude,
+  // UMMEA_NO_BROWSER: test runs show the link without opening a browser tab.
+  openUrl: (url) => (process.env.UMMEA_NO_BROWSER ? false : Utils.openExternal(url)),
+  signInDone: (result) => rpc.send.claudeSignInDone(result),
+  statusChanged: (status) => rpc.send.claudeStatusChanged(status),
+  log,
+});
 const runs = createRunManager({
   journal,
   projects,
@@ -66,6 +74,7 @@ const runs = createRunManager({
     kie: createKie({ net, secrets, budget: journal, log }),
   },
   send: (event) => rpc.send.runEvent(event),
+  signInUsed: account.signInUsed,
   log,
 });
 
@@ -74,13 +83,7 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
     sampleVideo: () => ({
       url: "views://main/sample.mp4",
     }),
-    account: claudeAccount({
-      claude,
-      // UMMEA_NO_BROWSER: test runs show the link without opening a browser tab.
-      openUrl: (url) => (process.env.UMMEA_NO_BROWSER ? false : Utils.openExternal(url)),
-      signInDone: (result) => rpc.send.claudeSignInDone(result),
-      log,
-    }),
+    account,
     projects,
     runs,
     keys: createProviderKeys({ secrets, log }),

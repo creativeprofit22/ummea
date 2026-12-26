@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
-import type { ClaudeSignInResult, ShellRPC } from "../shared/rpc-schema";
+import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../shared/rpc-schema";
 import { createClaudeCode } from "./claude-code";
 import { openJournal } from "./journal";
 import { createProjectStore } from "./projects";
@@ -66,6 +66,9 @@ function setup(
   const opened: string[] = [];
   const logs: string[] = [];
   const results: ClaudeSignInResult[] = [];
+  const pushed: ClaudeStatus[] = [];
+  const pushWaiters: (() => void)[] = [];
+  const nextPush = () => new Promise<void>((resolve) => pushWaiters.push(resolve));
   let resolveDone: (result: ClaudeSignInResult) => void = () => {};
   const nextDone = () =>
     new Promise<ClaudeSignInResult>((resolve) => {
@@ -82,6 +85,7 @@ function setup(
       results.push(result);
       resolveDone(result);
     },
+    statusChanged: (status) => bun.send.claudeStatusChanged(status),
     log: (line) => logs.push(line),
   });
   const bun = defineElectrobunRPC<ShellRPC, "bun">(
@@ -97,12 +101,20 @@ function setup(
     }),
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">("webview", {
-    handlers: { requests: {}, messages: {} },
+    handlers: {
+      requests: {},
+      messages: {
+        claudeStatusChanged: (status) => {
+          pushed.push(status);
+          for (const wake of pushWaiters.splice(0)) wake();
+        },
+      },
+    },
   });
   const [a, b] = linkedTransports();
   bun.setTransport(a);
   view.setTransport(b);
-  return { view, opened, logs, results, nextDone };
+  return { view, account, opened, logs, results, nextDone, pushed, nextPush };
 }
 
 test("status starts signed out", async () => {
@@ -122,6 +134,46 @@ test("sign in opens the page, takes the pasted code and reports the plan", async
   expect(logs.join("\n")).not.toContain("fake-token");
 
   expect(await view.request.claudeSignOut()).toEqual({ loggedIn: false, subscriptionType: null });
+});
+
+test("a rejected login needs a sign-in until one succeeds, a run works or the user signs out", async () => {
+  const { view, account, nextDone, pushed, nextPush } = setup();
+  const signIn = async () => {
+    const done = nextDone();
+    await view.request.claudeSignInStart();
+    await view.request.claudeSignInCode({ code: "good-code" });
+    return done;
+  };
+  const working = { loggedIn: true, subscriptionType: "max" };
+  const rejected = { ...working, needsSignIn: true };
+  await signIn();
+  account.signInUsed(true);
+
+  let push = nextPush();
+  account.signInUsed(false);
+  account.signInUsed(false);
+  await push;
+  expect(pushed).toEqual([rejected]);
+  expect(await view.request.claudeStatus()).toEqual(rejected);
+
+  // Signing in again works without signing out first.
+  expect(await signIn()).toEqual(working);
+  expect(await view.request.claudeStatus()).toEqual(working);
+
+  push = nextPush();
+  account.signInUsed(false);
+  await push;
+  push = nextPush();
+  account.signInUsed(true);
+  await push;
+  expect(pushed).toEqual([rejected, rejected, working]);
+
+  // Signing out while the push is still reading the status: the stale push is dropped.
+  account.signInUsed(false);
+  await view.request.claudeSignOut();
+  await signIn();
+  expect(await view.request.claudeStatus()).toEqual(working);
+  expect(pushed).toHaveLength(3);
 });
 
 test("a new sign-in replaces one the window lost; cancel frees the slot", async () => {

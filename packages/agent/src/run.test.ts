@@ -224,6 +224,36 @@ describe("runAgent with a fake Claude Code", () => {
     });
   });
 
+  it("flags a rejected sign-in, not a limit, network or server error", async () => {
+    const authFailed = async (turn: FakeTurn) => {
+      const result = await start([turn]).result;
+      return result.ok ? "ok" : result.authFailed;
+    };
+    const revoked = "OAuth token revoked · Please run /login";
+    expect(await authFailed({ fail: revoked, apiError: "authentication_failed" })).toBe(true);
+    // Without the structured error, the text decides.
+    expect(await authFailed({ fail: "Failed to authenticate. API Error: 401" })).toBe(true);
+    expect(await authFailed({ fail: "Not logged in · Please run /login" })).toBe(true);
+    expect(await authFailed({ fail: "Claude usage limit reached", apiError: "rate_limit" })).toBe(
+      false,
+    );
+    // A structured error beats the text.
+    expect(await authFailed({ fail: "Not logged in", apiError: "server_error" })).toBe(false);
+    expect(await authFailed({ fail: "fetch failed: ECONNRESET" })).toBe(false);
+  });
+
+  it("does not flag a sign-in that recovered before the run failed", async () => {
+    const result = await runAgent({
+      ...baseOptions(),
+      query: async function* () {
+        yield { type: "assistant", error: "authentication_failed", message: { id: "msg_1" } };
+        yield { type: "assistant", message: { id: "msg_2" } };
+        yield { type: "result", subtype: "error_during_execution", errors: ["boom"] };
+      },
+    });
+    expect(result).toMatchObject({ ok: false, stop: "error", authFailed: false });
+  });
+
   it("reports errors as results, never throws", async () => {
     expect(await start([{ fail: "Not logged in" }]).result).toMatchObject({
       ok: false,

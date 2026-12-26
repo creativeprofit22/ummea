@@ -12,9 +12,10 @@ export function planLabel(status: ClaudeStatus): string {
 export type AccountState =
   | { phase: "checking" }
   | { phase: "check-failed"; error: string }
-  | { phase: "signed-out"; error?: string }
-  | { phase: "opening" }
-  | { phase: "waiting"; url: string; submitting: boolean; error?: string }
+  // expired: a login is still saved but Claude rejects it; kept while signing in again.
+  | { phase: "signed-out"; expired?: boolean; error?: string }
+  | { phase: "opening"; expired?: boolean }
+  | { phase: "waiting"; expired?: boolean; url: string; submitting: boolean; error?: string }
   | { phase: "signed-in"; status: ClaudeStatus }
   | { phase: "signing-out"; status: ClaudeStatus }
   | { phase: "sign-out-failed"; status: ClaudeStatus; error: string };
@@ -22,34 +23,57 @@ export type AccountState =
 // A finished sign-in only counts while one is shown; a cancel already went back to signed out.
 export function afterSignIn(state: AccountState, result: ClaudeSignInResult): AccountState {
   if (state.phase !== "opening" && state.phase !== "waiting") return state;
-  if ("error" in result) return { phase: "signed-out", error: result.error };
+  if ("error" in result) {
+    return { phase: "signed-out", expired: state.expired, error: result.error };
+  }
   return result.loggedIn
     ? { phase: "signed-in", status: result }
     : { phase: "signed-out", error: "Claude Code still reports signed out." };
 }
 
-export const statusState = (status: ClaudeStatus): AccountState =>
-  status.loggedIn ? { phase: "signed-in", status } : { phase: "signed-out" };
+export function statusState(status: ClaudeStatus): AccountState {
+  if (status.needsSignIn) return { phase: "signed-out", expired: true };
+  return status.loggedIn ? { phase: "signed-in", status } : { phase: "signed-out" };
+}
 
 const BUSY_PHASES = new Set<AccountState["phase"]>(["checking", "opening", "signing-out"]);
 export const isBusy = (state: AccountState): boolean =>
   BUSY_PHASES.has(state.phase) || (state.phase === "waiting" && state.submitting);
 
 type Update = (current: AccountState) => AccountState;
+// Never interrupts a sign-in or sign-out on screen; those end with their own fresh status.
+export const statusChanged =
+  (status: ClaudeStatus): Update =>
+  (current) =>
+    current.phase === "opening" || current.phase === "waiting" || current.phase === "signing-out"
+      ? current
+      : statusState(status);
+export const signInStarted: Update = (current) => ({
+  phase: "opening",
+  expired: current.phase === "signed-out" && current.expired,
+});
+export const signInCancelled: Update = (current) => ({
+  phase: "signed-out",
+  expired: (current.phase === "opening" || current.phase === "waiting") && current.expired,
+});
 // Late replies only land while their step is still on screen; a cancel already moved on.
 export const signInOpened =
   (url: string): Update =>
   (current) =>
-    current.phase === "opening" ? { phase: "waiting", url, submitting: false } : current;
+    current.phase === "opening"
+      ? { phase: "waiting", expired: current.expired, url, submitting: false }
+      : current;
 export const signInFailed =
   (error: string): Update =>
   (current) =>
-    current.phase === "opening" ? { phase: "signed-out", error } : current;
+    current.phase === "opening"
+      ? { phase: "signed-out", expired: current.expired, error }
+      : current;
 // A cancel that never reached the main process: its sign-in may still be running.
 export const cancelFailed =
   (error: string): Update =>
   (current) =>
-    current.phase === "signed-out" ? { phase: "signed-out", error } : current;
+    current.phase === "signed-out" ? { ...current, error } : current;
 export const codeFailed =
   (error: string): Update =>
   (current) =>
@@ -57,6 +81,7 @@ export const codeFailed =
 
 export function shellViewRPCConfig(deps: {
   onClaudeSignInDone: (result: ClaudeSignInResult) => void;
+  onClaudeStatusChanged: (status: ClaudeStatus) => void;
 }): ElectrobunRPCConfig<ShellRPC, "webview"> {
   return {
     // Electrobun's 1 s default is shorter than claude-code.ts's 30 s limit on each Claude Code step.
@@ -65,6 +90,7 @@ export function shellViewRPCConfig(deps: {
       requests: {},
       messages: {
         claudeSignInDone: (result) => deps.onClaudeSignInDone(result),
+        claudeStatusChanged: (status) => deps.onClaudeStatusChanged(status),
       },
     },
   };

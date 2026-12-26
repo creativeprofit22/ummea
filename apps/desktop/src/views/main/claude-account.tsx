@@ -7,8 +7,11 @@ import {
   isBusy,
   message,
   planLabel,
+  signInCancelled,
   signInFailed,
   signInOpened,
+  signInStarted,
+  statusChanged,
   statusState,
   type AccountState,
 } from "./handlers";
@@ -42,6 +45,7 @@ export type AccountActions = {
 export function ClaudeAccount(props: {
   rpc: Rpc;
   onSignInDone: (handler: (result: ClaudeSignInResult) => void) => void;
+  onStatusChanged: (handler: (status: ClaudeStatus) => void) => void;
 }) {
   const { rpc } = props;
   const [state, setState] = useState<AccountState>({ phase: "checking" });
@@ -57,12 +61,13 @@ export function ClaudeAccount(props: {
 
   useEffect(() => {
     props.onSignInDone((result) => setState((current) => afterSignIn(current, result)));
+    props.onStatusChanged((status) => setState(statusChanged(status)));
     check();
   }, []);
 
   const signIn = () => {
     setCode("");
-    setState({ phase: "opening" });
+    setState(signInStarted);
     rpc.request
       .claudeSignInStart()
       .then(({ url }) => setState(signInOpened(url)))
@@ -70,7 +75,7 @@ export function ClaudeAccount(props: {
   };
 
   const cancel = () => {
-    setState({ phase: "signed-out" });
+    setState(signInCancelled);
     rpc.request
       .claudeSignInCancel()
       .catch((error: unknown) => setState(cancelFailed(message(error))));
@@ -142,7 +147,11 @@ function SignedOut({ state, actions }: Parameters<PhaseView<"signed-out">>[0]) {
   return (
     <>
       {state.error && <p role="alert">Sign-in didn't finish: {state.error}</p>}
-      <p>Not signed in. Sign in with your Claude plan so the agent can edit.</p>
+      {state.expired ? (
+        <p role="alert">Your Claude sign-in has expired. Sign in again so the agent can edit.</p>
+      ) : (
+        <p>Not signed in. Sign in with your Claude plan so the agent can edit.</p>
+      )}
       <button type="button" onClick={actions.signIn}>
         Sign in to Claude
       </button>

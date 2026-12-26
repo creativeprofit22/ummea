@@ -1,4 +1,5 @@
 import type { ElectrobunRPCConfig } from "electrobun/rpc";
+import { errorText } from "@ummea/agent";
 import { z } from "zod";
 import type {
   ClaudeSignInResult,
@@ -8,7 +9,7 @@ import type {
   ViewReady,
 } from "../shared/rpc-schema";
 import type { RunManager } from "./agent-runs";
-import type { ClaudeCode, SignIn } from "./claude-code";
+import type { ClaudeCode, ClaudeCodeStatus, SignIn } from "./claude-code";
 import type { ProjectStore } from "./projects";
 import { KEY_PROVIDERS, type ProviderKeys } from "./secrets";
 
@@ -17,6 +18,8 @@ type ClaudeAccountDeps = {
   claude: () => Promise<ClaudeCode>;
   openUrl: (url: string) => boolean;
   signInDone: (result: ClaudeSignInResult) => void;
+  // needsSignIn changed because of an agent run.
+  statusChanged: (status: ClaudeStatus) => void;
   log: (line: string) => void;
 };
 
@@ -26,12 +29,9 @@ export type ClaudeAccount = {
   signInCode(code: string): Promise<void>;
   signInCancel(): void;
   signOut(): Promise<ClaudeStatus>;
+  // An agent run showed whether Claude accepts the saved login.
+  signInUsed(accepted: boolean): void;
 };
-
-const pick = (status: ClaudeStatus): ClaudeStatus => ({
-  loggedIn: status.loggedIn,
-  subscriptionType: status.subscriptionType,
-});
 
 // One sign-in at a time; only status fields and claude-code.ts error messages leave here.
 export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
@@ -40,6 +40,19 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
   let active: SignIn | null = null;
   // Settles once the last Claude Code login process has exited.
   let settled: Promise<void> = Promise.resolve();
+  // `claude auth status` only says a login is saved; only a run shows that Claude rejects it.
+  let rejected = false;
+  // Bumped on every account change, so a slower status read never reports an older one.
+  let changes = 0;
+  const setRejected = (next: boolean) => {
+    rejected = next;
+    changes += 1;
+  };
+  const pick = (status: ClaudeCodeStatus): ClaudeStatus => ({
+    loggedIn: status.loggedIn,
+    subscriptionType: status.subscriptionType,
+    ...(status.loggedIn && rejected ? { needsSignIn: true } : {}),
+  });
 
   return {
     status: async () => pick(await (await deps.claude()).status()),
@@ -78,6 +91,7 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
         (status) => {
           const ms = Math.round(performance.now() - started);
           deps.log(`claude sign-in done in ${ms} ms (signed in ${status.loggedIn})`);
+          if (status.loggedIn) setRejected(false);
           if (active === signIn) deps.signInDone(pick(status));
         },
         (error: Error) => {
@@ -114,10 +128,23 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
     },
     async signOut() {
       if (starting || active) throw new Error("Cancel the Claude sign-in in progress first.");
+      // Drops a status read already under way, which would report the login being removed.
+      changes += 1;
       const claude = await deps.claude();
       await claude.signOut();
+      setRejected(false);
       deps.log("claude signed out");
       return pick(await claude.status());
+    },
+    signInUsed(accepted) {
+      if (rejected === !accepted) return;
+      setRejected(!accepted);
+      deps.log(accepted ? "claude sign-in works again" : "claude sign-in rejected by a run");
+      const change = changes;
+      (async () => {
+        const status = await (await deps.claude()).status();
+        if (change === changes) deps.statusChanged(pick(status));
+      })().catch((error: unknown) => deps.log(`claude status update failed: ${errorText(error)}`));
     },
   };
 }

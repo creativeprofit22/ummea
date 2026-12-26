@@ -6,8 +6,15 @@ export type SampleVideo = { url: string };
 /** error: the exact MediaError code and message when the video failed. */
 export type ViewReady = { ms: number; videoOk: boolean; error?: string };
 
-/** ummea's own Claude Code sign-in; never carries the token. */
-export type ClaudeStatus = { loggedIn: boolean; subscriptionType: string | null };
+/**
+ * ummea's own Claude Code sign-in; never carries the token.
+ * needsSignIn: a login is saved, but Claude rejected it in the last agent run.
+ */
+export type ClaudeStatus = {
+  loggedIn: boolean;
+  subscriptionType: string | null;
+  needsSignIn?: boolean;
+};
 
 /** error: the message claude-code.ts built when sign-in failed or was cancelled. */
 export type ClaudeSignInResult = ClaudeStatus | { error: string };
@@ -99,6 +106,7 @@ export type ShellRPC = {
     requests: Record<never, never>;
     messages: {
       claudeSignInDone: ClaudeSignInResult;
+      claudeStatusChanged: ClaudeStatus;
       runEvent: RunEvent;
     };
   }>;

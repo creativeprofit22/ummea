@@ -47,6 +47,7 @@ function setup() {
         claude: () => Promise.reject(new Error("unused")),
         openUrl: () => true,
         signInDone: () => {},
+        statusChanged: () => {},
         log: () => {},
       }),
       projects: {} as ProjectStore,
@@ -57,7 +58,7 @@ function setup() {
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">(
     "webview",
-    shellViewRPCConfig({ onClaudeSignInDone: () => {} }),
+    shellViewRPCConfig({ onClaudeSignInDone: () => {}, onClaudeStatusChanged: () => {} }),
   );
   const [a, b] = linkedTransports();
   bun.setTransport(a);
@@ -115,7 +116,10 @@ test("a finished sign-in only changes a sign-in still on screen", () => {
 });
 
 test("the window waits longer than Claude Code's own command limit", () => {
-  const config = shellViewRPCConfig({ onClaudeSignInDone: () => {} });
+  const config = shellViewRPCConfig({
+    onClaudeSignInDone: () => {},
+    onClaudeStatusChanged: () => {},
+  });
   expect(config.maxRequestTime ?? 1000).toBeGreaterThan(COMMAND_TIMEOUT_MS);
 });
 
