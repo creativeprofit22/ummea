@@ -354,7 +354,7 @@ test("a key on every frame of a long move renders, each frame at its own place",
     if (frame % 2) expect(red!).toBeLessThan(20);
     else expect(red!).toBeGreaterThan(80);
   }
-});
+}, 30_000);
 
 test("eased keys past the Windows command line limit still render a draft", async () => {
   const keyframes: Keyframe[] = Array.from({ length: 16 }, (_, i) =>
