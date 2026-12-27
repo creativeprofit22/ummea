@@ -31,6 +31,10 @@ export function mount(container: () => ReactElement) {
     };
     return [cells[at], set];
   }) as typeof React.useState);
+  const useRef = spyOn(React, "useRef").mockImplementation(((initial: unknown) => {
+    const at = cursor++;
+    return (cells[at] ??= { current: initial });
+  }) as typeof React.useRef);
   const useEffect = spyOn(React, "useEffect").mockImplementation((effect) => {
     if (!mounted) effects.push(effect as () => void);
   });
@@ -69,6 +73,7 @@ export function mount(container: () => ReactElement) {
     settle: () => Bun.sleep(0),
     restore: () => {
       useState.mockRestore();
+      useRef.mockRestore();
       useEffect.mockRestore();
     },
   };

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
 import {
   afterSignIn,
@@ -50,6 +50,14 @@ export function ClaudeAccount(props: {
   const { rpc } = props;
   const [state, setState] = useState<AccountState>({ phase: "checking" });
   const [code, setCode] = useState("");
+  // Bumped by every sign-in and cancel, so a late reply can't touch a newer attempt.
+  const attempt = useRef(0);
+  const whileCurrent = () => {
+    const mine = attempt.current;
+    return (update: (current: AccountState) => AccountState) => {
+      if (attempt.current === mine) setState(update);
+    };
+  };
 
   const check = () => {
     setState({ phase: "checking" });
@@ -70,26 +78,31 @@ export function ClaudeAccount(props: {
   const signIn = () => {
     setCode("");
     setState(signInStarted);
+    attempt.current += 1;
+    const update = whileCurrent();
     rpc.request
       .claudeSignInStart()
-      .then(({ url }) => setState(signInOpened(url)))
-      .catch((error: unknown) => setState(signInFailed(message(error))));
+      .then(({ url }) => update(signInOpened(url)))
+      .catch((error: unknown) => update(signInFailed(message(error))));
   };
 
   const cancel = () => {
     setState(signInCancelled);
+    attempt.current += 1;
+    const update = whileCurrent();
     rpc.request
       .claudeSignInCancel()
-      .catch((error: unknown) => setState(cancelFailed(message(error))));
+      .catch((error: unknown) => update(cancelFailed(message(error))));
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (state.phase !== "waiting") return;
     setState({ ...state, submitting: true, error: undefined });
+    const update = whileCurrent();
     rpc.request
       .claudeSignInCode({ code })
-      .catch((error: unknown) => setState(codeFailed(message(error))));
+      .catch((error: unknown) => update(codeFailed(message(error))));
   };
 
   const signOut = (status: ClaudeStatus) => {

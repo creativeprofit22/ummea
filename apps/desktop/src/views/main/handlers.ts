@@ -20,9 +20,10 @@ export type AccountState =
   | { phase: "signing-out"; status: ClaudeStatus }
   | { phase: "sign-out-failed"; status: ClaudeStatus; error: string };
 
-// A finished sign-in only counts while one is shown; a cancel already went back to signed out.
+// Only counts while waiting: a sign-in's link always arrives before its result, so a result that
+// lands while "opening" belongs to an earlier, cancelled attempt.
 export function afterSignIn(state: AccountState, result: ClaudeSignInResult): AccountState {
-  if (state.phase !== "opening" && state.phase !== "waiting") return state;
+  if (state.phase !== "waiting") return state;
   if ("error" in result) {
     return { phase: "signed-out", expired: state.expired, error: result.error };
   }

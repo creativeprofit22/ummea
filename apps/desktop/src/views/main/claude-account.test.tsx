@@ -156,6 +156,45 @@ test("cancelling before the link arrives stays cancelled", async () => {
   expect(app.html()).toContain("Not signed in.");
 });
 
+test("late replies from a cancelled sign-in never touch the next one", async () => {
+  const { app, request, push } = mountAccount(Promise.resolve(signedOut));
+  await app.settle();
+  const first = Promise.withResolvers<{ url: string }>();
+  const second = Promise.withResolvers<{ url: string }>();
+  request.claudeSignInStart.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  app.click("Sign in to Claude");
+  app.click("Cancel sign-in");
+  app.click("Sign in to Claude");
+  first.reject(new Error("Sign-in cancelled."));
+  await app.settle();
+  expect(app.html()).toContain("Opening the Claude sign-in page");
+  push.done({ error: "Sign-in cancelled." });
+  expect(app.html()).toContain("Opening the Claude sign-in page");
+  second.resolve({ url: "https://claude.test/second" });
+  await app.settle();
+  expect(app.html()).toContain('value="https://claude.test/second"');
+  push.done(status);
+  expect(app.html()).toContain("Signed in · Claude Max plan");
+});
+
+test("a late code error from a cancelled sign-in stays off the next one", async () => {
+  const { app, request } = mountAccount(Promise.resolve(signedOut));
+  await app.settle();
+  const reply = Promise.withResolvers<undefined>();
+  request.claudeSignInCode.mockReturnValueOnce(reply.promise);
+  app.click("Sign in to Claude");
+  await app.settle();
+  app.type("claude-code", "abc");
+  app.submit("Submit code");
+  app.click("Cancel sign-in");
+  app.click("Sign in to Claude");
+  await app.settle();
+  reply.reject(new Error("old code"));
+  await app.settle();
+  expect(app.html()).toContain("Submit code");
+  expect(app.html()).not.toContain("old code");
+});
+
 test("a sign-in that can't start or cancel says why", async () => {
   const { app, request } = mountAccount(Promise.resolve(signedOut));
   await app.settle();
