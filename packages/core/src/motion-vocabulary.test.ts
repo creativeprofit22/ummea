@@ -293,8 +293,10 @@ describe("motion patterns", () => {
     };
 
     test("shorter, longer or later, it plays as a fresh run", () => {
+      const afters = [{}, quick, { ...quick, delaySeconds: 0.5 }];
       for (const name of REPLACED)
-        for (const p of name === "morph" ? [forms(1), forms(3)] : [project()])
+        for (const p of name === "morph" ? [forms(1), forms(3)] : [project()]) {
+          const fresh = afters.map((after) => frames(apply(p, name, after, one)));
           for (const easing of [
             undefined,
             "bouncy",
@@ -304,10 +306,11 @@ describe("motion patterns", () => {
             "spring(0.95,300)",
           ])
             for (const before of [{}, quick, { delaySeconds: 0.5 }])
-              for (const after of [{}, quick, { ...quick, delaySeconds: 0.5 }]) {
+              for (const [i, after] of afters.entries()) {
                 const again = apply(apply(p, name, { ...before, easing }, one), name, after, one);
-                expect(frames(again)).toEqual(frames(apply(p, name, after, one)));
+                expect(frames(again)).toEqual(fresh[i]!);
               }
+        }
     });
 
     test("a morph list that shrank leaves nothing of its old forms", () => {

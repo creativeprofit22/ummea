@@ -26,13 +26,35 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run format:check
+      - run: bun run --cwd apps/desktop build
+
+  # GitHub's machines are slower than a dev PC, so three share the suite; each keeps the 30 s budget.
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      # Windows runners check out CRLF by default, which breaks format:check.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
       - uses: actions/cache@v6.1.0
         with:
           path: .gg/tools
           key: ffmpeg-${{ runner.os }}-${{ hashFiles('apps/desktop/src/bun/toolchain.ts', 'packages/core/src/media.ts') }}
       - run: bun scripts/bootstrap-ffmpeg.ts
-      - run: bun run --cwd apps/desktop build
-      - run: bun run check
+      # Generates .hutch/, which some desktop tests import.
+      - run: bun run --cwd apps/desktop typecheck
+      - run: bun run test --shard=${{ matrix.shard }}/3
 
   # Pins the beat runner's JSON contract (cli.rs) that fake-beat-runner.ts copies; unit tests need no models.
   beat-detect:
