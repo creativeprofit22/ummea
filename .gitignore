@@ -27,6 +27,9 @@ desktop.ini
 .env
 .env.*
 !.env.example
+key.txt
+*.key
+*.pem
 
 # Logs
 *.log

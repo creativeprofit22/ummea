@@ -1,5 +1,5 @@
 // Saves the AssemblyAI key to the OS keychain until a settings screen exists.
-// Usage: bun scripts/set-assemblyai-key.ts < key.txt   (or type it and press Ctrl+Z/Ctrl+D)
+// Usage: bun scripts/set-assemblyai-key.ts, paste the key, then press Enter and Ctrl+Z (Ctrl+D on macOS/Linux).
 // Reads stdin, never argv, so the key stays out of shell history.
 import { createProviderKeys, createSecrets } from "../apps/desktop/src/bun/secrets";
 
