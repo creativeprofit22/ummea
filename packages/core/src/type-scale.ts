@@ -16,10 +16,7 @@ export const fontFamilySchema = z.enum(BUNDLED_FONT_FAMILIES, {
     `unknown font family ${JSON.stringify(issue.input)}; bundled: ${BUNDLED_FONT_FAMILIES.join(", ")}`,
 });
 
-export type FontFamily = z.infer<typeof fontFamilySchema>;
-
 export const TYPE_ROLES = ["display", "text", "accent", "mono"] as const;
-export type TypeRole = (typeof TYPE_ROLES)[number];
 
 export type TypeScale = { baseVertical: number; baseWide: number; ratio: number };
 

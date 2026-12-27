@@ -3,15 +3,12 @@ export type { Keyframe, Project, Sequence, Track } from "./timeline";
 export type { AssetSource, FillTexture, TimelineItem } from "./timeline-items";
 export { shapeGeometrySchema } from "./timeline-items";
 export type { ShapeLayer } from "./draw-shape";
-export type { GeneratedTexture, TextureTile } from "./texture";
 export {
   coverPlacement,
   coverTileSize,
-  IMAGE_TILE_MAX,
   imageTileSize,
   linearGradient,
   opaqueGradient,
-  TEXTURE_TILE_MAX,
   textureTile,
 } from "./texture";
 export { drawShape } from "./draw-shape";
@@ -33,14 +30,7 @@ export {
 } from "./timeline";
 export type { Command } from "./commands";
 export { applyCommands, commandSchema } from "./commands";
-export type { CaptionChunk } from "./caption-chunking";
-export { chunkCaptionWords, wrapCaptionText } from "./caption-chunking";
-export type { CaptionChunkPreset, CaptionRules, CaptionTimingRules } from "./caption-rules";
-export { captionRules } from "./caption-rules";
-export type { FittedCaptionTiming } from "./caption-timing";
-export { fitCaptionTiming } from "./caption-timing";
 export { retimeCaptionWords } from "./caption-words";
-export type { CaptionCommandOptions } from "./captions";
 export { captionCommands } from "./captions";
 export type {
   Encoder,
@@ -66,14 +56,13 @@ export {
   sourceFilter,
 } from "./media";
 export type { LottieDrawer, LottieLayer, OverlayItem, ShadowGroup, TexturePaint } from "./draw";
-export type { Particle, ParticlesLayer } from "./particles";
-export { hash32, particlesAt, unit } from "./particles";
+export type { ParticlesLayer } from "./particles";
+export { unit } from "./particles";
 export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";
 export type { CaptionLook } from "./caption-style";
 export { captionColour, captionStateKey } from "./caption-style";
 export { countText } from "./text-count";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
-export type { Fit } from "./render-video";
 export { FITS } from "./render-video";
 export { filterPath } from "./render-format";
 export {
@@ -86,20 +75,16 @@ export {
   renderSize,
 } from "./render-plan";
 export type { FrameRange } from "./render-plan";
-export type { LoudnessMeasured, LoudnessResult } from "./render-audio";
+export type { LoudnessResult } from "./render-audio";
 export { captionSrt } from "./srt";
 export { DIP_TOLERANCE_DB, measureDucking, nextKeyGain, speechLevel, tapWindows } from "./ducking";
 export { isSilentLoudnorm, loudnessPath, parseLoudnorm } from "./render-audio";
 export type {
-  DensityStyle,
   Grade,
   GrainStyle,
   MotionBlur,
-  MotionFeel,
   ReadonlyStylePreset,
-  ShapeStyle,
   StylePresetOverrides,
-  TextureStyle,
 } from "./style-preset";
 export {
   DEFAULT_STYLE_PRESET,
@@ -110,7 +95,6 @@ export {
   resolveStylePreset,
   stylePresetSchema,
 } from "./style-preset";
-export type { GrainPlate } from "./grain";
 export { grainPlate, grainPlateSize } from "./grain";
 export { leaderAttacher, leaderKey, leaderMoves } from "./follow";
 export { copiesOf } from "./repeat";
@@ -133,7 +117,7 @@ export {
   stretchAudio,
   stretchNote,
 } from "./stretch";
-export type { KeyReading, PitchClass, ToneReading } from "./audio-analysis";
+export type { ToneReading } from "./audio-analysis";
 export {
   FooteSegmenter,
   ONSET_DETECTOR_VERSION,
@@ -160,9 +144,8 @@ export {
   pitchIndex,
   soundCommands,
   toneFitsKey,
-  tuneSemitones,
 } from "./sound-cues";
-export type { ToneScore, ToneScoreWord } from "./tone-score";
+export type { ToneScoreWord } from "./tone-score";
 export {
   TONE_SCORE_MAX_NOTES,
   TONE_SCORE_MELODY_MAX_US,
@@ -170,5 +153,4 @@ export {
   beatGrid,
   planToneScore,
 } from "./tone-score";
-export type { MotionPatternName, MotionPatternOverrides } from "./motion-vocabulary";
-export { MOTION_PATTERNS, MOTION_PATTERN_NAMES, motionPatternCommands } from "./motion-vocabulary";
+export { MOTION_PATTERN_NAMES, motionPatternCommands } from "./motion-vocabulary";

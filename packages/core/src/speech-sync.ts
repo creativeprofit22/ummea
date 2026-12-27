@@ -94,7 +94,7 @@ export function voicedSpans(sorted: readonly SpeechWord[]): Voiced[] {
   return voiced;
 }
 
-function indexWords(words: readonly SpeechWord[], options: SpeechSyncOptions): SpeechIndex {
+export function indexWords(words: readonly SpeechWord[], options: SpeechSyncOptions): SpeechIndex {
   const sorted = sortedWords(words);
   const frame = frameUs(options.rate);
   return {
@@ -118,7 +118,8 @@ function inPause(index: SpeechIndex, us: number): boolean {
   return false;
 }
 
-function boundaryIn(index: SpeechIndex, us: number): SpeechBoundary {
+// Nearest speech boundary to `us`, and whether `us` falls inside a word.
+export function boundaryIn(index: SpeechIndex, us: number): SpeechBoundary {
   const word = index.words.find(
     (w) => us > w.startUs + index.marginUs && us < w.endUs - index.marginUs,
   );
@@ -148,15 +149,6 @@ function boundaryIn(index: SpeechIndex, us: number): SpeechBoundary {
   }
   if (!Number.isFinite(best.offsetUs)) best = { ...best, offsetUs: 0 };
   return word === undefined ? { ...best, midWord: false } : { ...best, midWord: true, word };
-}
-
-// Nearest speech boundary to `us`, and whether `us` falls inside a word.
-export function speechBoundaryAt(
-  us: number,
-  words: readonly SpeechWord[],
-  options: SpeechSyncOptions = {},
-): SpeechBoundary {
-  return boundaryIn(indexWords(words, options), us);
 }
 
 export interface SnapCut {

@@ -3,14 +3,16 @@ import { detectFillerRanges, summarizeFillers, type FillerRange } from "./filler
 import { alignScriptTokens, normalizeToken } from "./script-alignment";
 import {
   SNAP_NOTES,
+  boundaryIn,
   frameForSpeechTime,
+  indexWords,
   onVoiceToleranceUs,
   pausesToFrameRanges,
   planSpeechSnap,
-  speechBoundaryAt,
   type SnapCut,
 } from "./speech-sync";
 import { endsSentence, type SpeechWord, type TranscriptWord } from "./speech-words";
+import type { FrameRate } from "./time";
 import { cutCandidates, findPauses, findRetakes } from "./transcript-cuts";
 
 const ms = (value: number): number => value * 1000;
@@ -178,6 +180,8 @@ describe("pausesToFrameRanges", () => {
 });
 
 const RATE_25 = { numerator: 25, denominator: 1 } as const;
+const boundaryAt = (us: number, words: readonly SpeechWord[], rate: FrameRate = RATE_25) =>
+  boundaryIn(indexWords(words, { rate }), us);
 // "hello world" with a 100 ms gap (not a pause), a 600 ms pause, then "again now" touching.
 const WORDS: readonly SpeechWord[] = [
   word("hello", 1000, 1400),
@@ -192,7 +196,7 @@ const cut = (id: string, frame: number, reach = 25): SnapCut => ({
   maxFrame: frame + reach,
 });
 
-describe("speechBoundaryAt", () => {
+describe("boundaryIn", () => {
   it.each([
     ["a word start", 1000, { offsetUs: 0, midWord: false, target: "word_start" }],
     ["a word end", 2000, { offsetUs: 0, midWord: false, target: "word_end" }],
@@ -203,22 +207,22 @@ describe("speechBoundaryAt", () => {
     ["mid-word", 1200, { offsetUs: ms(200), midWord: true, target: "word_start" }],
     ["touching words", 3000, { offsetUs: 0, midWord: false, target: "word_start" }],
   ] as const)("measures %s", (_name, atMs, expected) => {
-    expect(speechBoundaryAt(ms(atMs), WORDS, { rate: RATE_25 })).toMatchObject(expected);
+    expect(boundaryAt(ms(atMs), WORDS)).toMatchObject(expected);
   });
 
   it("names the word and treats half a frame from an edge as on the edge", () => {
-    expect(speechBoundaryAt(ms(1700), WORDS, { rate: RATE_25 }).word?.text).toBe("world");
-    expect(speechBoundaryAt(ms(1015), WORDS, { rate: RATE_25 }).midWord).toBe(false);
-    expect(speechBoundaryAt(ms(1025), WORDS, { rate: RATE_25 }).midWord).toBe(true);
+    expect(boundaryAt(ms(1700), WORDS).word?.text).toBe("world");
+    expect(boundaryAt(ms(1015), WORDS).midWord).toBe(false);
+    expect(boundaryAt(ms(1025), WORDS).midWord).toBe(true);
   });
 
   it("merges overlapping speakers so one speaker's edge inside another's word is mid-word", () => {
     const overlap = [word("yes", 1000, 1600, "A"), word("no", 1200, 1400, "B")];
-    expect(speechBoundaryAt(ms(1200), overlap, { rate: RATE_25 })).toMatchObject({
+    expect(boundaryAt(ms(1200), overlap)).toMatchObject({
       midWord: true,
       nearestUs: ms(1000),
     });
-    expect(speechBoundaryAt(ms(1600), overlap, { rate: RATE_25 })).toMatchObject({
+    expect(boundaryAt(ms(1600), overlap)).toMatchObject({
       midWord: false,
       offsetUs: 0,
     });
@@ -304,7 +308,7 @@ describe("planSpeechSnap", () => {
       .moves[0];
     if (move === undefined) throw new Error("expected a move");
     const at = Math.round((move.toFrame * 1001 * 1_000_000) / 30_000);
-    expect(speechBoundaryAt(at, tight, { rate: ntsc }).midWord).toBe(false);
+    expect(boundaryAt(at, tight, ntsc).midWord).toBe(false);
   });
 });
 
@@ -417,7 +421,7 @@ describe("cutCandidates", () => {
     for (const c of found) {
       for (const f of [c.startFrame, c.endFrame]) {
         const at = Math.round((f * 1001 * 1_000_000) / 30_000);
-        expect(speechBoundaryAt(at, words, { rate }).midWord).toBe(false);
+        expect(boundaryAt(at, words, rate).midWord).toBe(false);
       }
     }
   });

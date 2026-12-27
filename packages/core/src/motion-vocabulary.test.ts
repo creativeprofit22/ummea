@@ -9,10 +9,9 @@ import {
   motionPresetCommands,
   transformAt,
   type Command,
-  type MotionPatternName,
-  type MotionPatternOverrides,
   type Project,
 } from "./index";
+import type { MotionPatternName, MotionPatternOverrides } from "./motion-vocabulary";
 import fixtures from "./motion-vocabulary.fixtures.json";
 import { MOTION_PRESET_NAMES } from "./motion-preset-data";
 import { motionPresetFrames } from "./motion-preset-pose";

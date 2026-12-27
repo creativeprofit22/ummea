@@ -58,7 +58,6 @@ const captionLookShape = {
 export const captionLookSchema = z.object(captionLookShape).strict();
 export const captionLookOverrideSchema = captionLookSchema.partial();
 export type CaptionLook = z.infer<typeof captionLookSchema>;
-export type CaptionLookOverride = z.infer<typeof captionLookOverrideSchema>;
 
 export const DEFAULT_CAPTION_LOOK: Readonly<CaptionLook> = Object.freeze({
   role: "text",

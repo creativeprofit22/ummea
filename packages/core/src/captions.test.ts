@@ -1,12 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { CommandError } from "./commands";
-import { chunkCaptionWords, layoutCaptionLines, wrapCaptionText } from "./caption-chunking";
+import { chunkCaptionWords, layoutCaptionLines } from "./caption-chunking";
 import { captionRules } from "./caption-rules";
 import {
   captionMinDurationUs,
-  captionTimingViolations,
   fitCaptionTiming,
   joinShortCaptionChunks,
+  unmetFor,
+  type TimedCaptionText,
 } from "./caption-timing";
 import { retimeCaptionWords } from "./caption-words";
 import { captionCommands } from "./captions";
@@ -180,32 +181,6 @@ describe("caption chunk presets", () => {
   });
 });
 
-describe("wrapCaptionText", () => {
-  it("wraps a long line at spaces into lines of at most the limit", () => {
-    const text = "I lost my job on Tuesday, and I told nobody.";
-    const wrapped = wrapCaptionText(text, 42);
-    expect(wrapped).toBe("I lost my job on Tuesday, and I told\nnobody.");
-    for (const line of wrapped.split("\n")) expect([...line].length).toBeLessThanOrEqual(42);
-  });
-
-  it("keeps the user's own line breaks and short lines as typed", () => {
-    expect(wrapCaptionText("I lost my job\non Tuesday, and I told nobody at all", 20)).toBe(
-      "I lost my job\non Tuesday, and I\ntold nobody at all",
-    );
-    expect(wrapCaptionText("short", 42)).toBe("short");
-  });
-
-  it("never splits a word, leaving an over-long word on its own line", () => {
-    expect(wrapCaptionText("a supercalifragilistic word", 10)).toBe(
-      "a\nsupercalifragilistic\nword",
-    );
-  });
-
-  it("counts Unicode scalars, not UTF-16 units", () => {
-    expect(wrapCaptionText("😀😀😀 😀😀", 6)).toBe("😀😀😀 😀😀");
-  });
-});
-
 const FRAME = 1_000_000 / 30;
 const rules = WIDE.timing;
 
@@ -299,17 +274,18 @@ describe("fitCaptionTiming", () => {
   });
 });
 
-describe("captionTimingViolations", () => {
+describe("unmetFor", () => {
+  const unmet = (cues: TimedCaptionText[], cutsUs: number[]) =>
+    cues.map((cue, i) => unmetFor(cue, cues[i + 1]?.startUs, rules, cutsUs, FRAME));
+
   it("flags each broken rule", () => {
     expect(
-      captionTimingViolations(
+      unmet(
         [
           { startUs: 0, endUs: 7_000_000, text: "x" },
           { startUs: 7_010_000, endUs: 7_100_000, text: "a much longer line" },
         ],
-        rules,
         [7_050_000],
-        FRAME,
       ),
     ).toEqual([
       ["max_duration", "min_gap", "shot_cut"],
@@ -322,14 +298,12 @@ describe("captionTimingViolations", () => {
     const next = Math.round(31 * FRAME);
     expect(next - end).toBe(66_666);
     expect(
-      captionTimingViolations(
+      unmet(
         [
           { startUs: 0, endUs: end, text: "x" },
           { startUs: next, endUs: next + 900_000, text: "y" },
         ],
-        rules,
         [],
-        FRAME,
       ),
     ).toEqual([[], []]);
   });
@@ -337,32 +311,18 @@ describe("captionTimingViolations", () => {
   it("accepts an edge a microsecond off a cut (frame times rounded two ways)", () => {
     const cut = Math.round(497 * FRAME);
     expect(
-      captionTimingViolations(
+      unmet(
         [{ startUs: Math.floor(497 * FRAME), endUs: Math.floor(527 * FRAME), text: "x" }],
-        rules,
         [cut],
-        FRAME,
       ),
     ).toEqual([[]]);
-    expect(
-      captionTimingViolations(
-        [{ startUs: cut - 2, endUs: cut + 900_000, text: "x" }],
-        rules,
-        [cut],
-        FRAME,
-      ),
-    ).toEqual([["shot_cut"]]);
+    expect(unmet([{ startUs: cut - 2, endUs: cut + 900_000, text: "x" }], [cut])).toEqual([
+      ["shot_cut"],
+    ]);
   });
 
   it("accepts edges that sit exactly on a cut", () => {
-    expect(
-      captionTimingViolations(
-        [{ startUs: 0, endUs: 1_000_000, text: "x" }],
-        rules,
-        [0, 1_000_000],
-        FRAME,
-      ),
-    ).toEqual([[]]);
+    expect(unmet([{ startUs: 0, endUs: 1_000_000, text: "x" }], [0, 1_000_000])).toEqual([[]]);
   });
 });
 
@@ -389,7 +349,9 @@ describe("per-word minimum duration", () => {
       { startUs: 0, endUs: 333_000, text: "Wait." },
       { startUs: 400_000, endUs: 1_600_000, text: "this changes everything" },
     ];
-    expect(captionTimingViolations(cues, vertical, [], FRAME)[0]).toEqual([]);
+    expect(
+      cues.map((cue, i, all) => unmetFor(cue, all[i + 1]?.startUs, vertical, [], FRAME))[0],
+    ).toEqual([]);
     const fitted = fitCaptionTiming(cues, vertical, [], FRAME);
     expect(fitted.map((cue) => cue.unmetRules)).toEqual([[], []]);
   });

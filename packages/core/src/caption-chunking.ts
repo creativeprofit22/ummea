@@ -125,27 +125,3 @@ export function chunkCaptionWords(
   emit(pending.length);
   return chunks;
 }
-
-// Wraps lines longer than maxChars (Unicode scalars) at spaces; keeps the text's own breaks
-// and never splits a word.
-export function wrapCaptionText(text: string, maxChars: number): string {
-  return text
-    .split("\n")
-    .flatMap((line) => {
-      if (textLength(line) <= maxChars) return [line];
-      const wrapped: string[] = [];
-      let current = "";
-      for (const word of line.split(/\s+/u).filter((part) => part.length > 0)) {
-        if (current.length === 0) current = word;
-        else if (textLength(current) + 1 + textLength(word) <= maxChars)
-          current = `${current} ${word}`;
-        else {
-          wrapped.push(current);
-          current = word;
-        }
-      }
-      if (current.length > 0) wrapped.push(current);
-      return wrapped;
-    })
-    .join("\n");
-}

@@ -49,7 +49,8 @@ function nearCut(edgeUs: number, cutsUs: readonly number[], clearanceUs: number)
   });
 }
 
-function unmetFor(
+// The rules a cue breaks, given the next cue's start; cutsUs on the same clock.
+export function unmetFor(
   cue: TimedCaptionText,
   nextStartUs: number | undefined,
   rules: CaptionTimingRules,
@@ -69,16 +70,6 @@ function unmetFor(
     unmet.push("shot_cut");
   }
   return unmet;
-}
-
-// The rules each cue (sorted by start) breaks; cutsUs on the same clock.
-export function captionTimingViolations(
-  cues: readonly TimedCaptionText[],
-  rules: CaptionTimingRules,
-  cutsUs: readonly number[],
-  frameUs: number,
-): CaptionTimingRuleId[][] {
-  return cues.map((cue, index) => unmetFor(cue, cues[index + 1]?.startUs, rules, cutsUs, frameUs));
 }
 
 interface FitContext {
