@@ -35,4 +35,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
+      - run: cargo fmt --manifest-path tools/beat-detect/Cargo.toml --check
+      - run: cargo clippy --manifest-path tools/beat-detect/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path tools/beat-detect/Cargo.toml --locked --lib

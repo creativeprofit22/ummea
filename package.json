@@ -10,6 +10,7 @@
     "prepare": "git config core.hooksPath .githooks",
     "typecheck": "bun run --filter \"*\" typecheck && tsc --noEmit -p scripts",
     "lint": "oxlint",
+    "lint:rust": "cargo fmt --manifest-path tools/beat-detect/Cargo.toml --check && cargo clippy --manifest-path tools/beat-detect/Cargo.toml --locked --all-targets -- -D warnings",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "bun scripts/budget.ts 30000 bun test --parallel=6 --timings=scripts/test-timings.json",
