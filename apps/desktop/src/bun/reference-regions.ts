@@ -173,8 +173,10 @@ export function createRegionFinder(options: {
   close?: boolean;
   // Colour index that is always the background, whatever covers most.
   background?: number;
+  // Smallest region kept, in pixels; by default a share of the frame.
+  smallest?: number;
 }) {
-  const { width: w, height: h, table, colourCount, close, background } = options;
+  const { width: w, height: h, table, colourCount, close, background, smallest } = options;
   const px = w * h;
   const side = Math.max(w, h);
   const runStart = new Int32Array(px);
@@ -187,7 +189,7 @@ export function createRegionFinder(options: {
   const coverage = new Float64Array(colourCount);
   const gap = GROUP_GAP * side;
   const minArea = Math.max(1, SPECK_SHARE * px);
-  const minRegion = Math.max(1, FRINGE_SHARE * px);
+  const minRegion = smallest ?? Math.max(1, FRINGE_SHARE * px);
 
   // Run-length labelling: each row is cut into same-colour runs, and runs touching a same-colour run
   // in the row above are joined. Returns the run count.

@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Runner } from "./analyse";
-import { followObject, frameList, turningPoints } from "./follow-object";
+import {
+  createFollower,
+  followObject,
+  frameList,
+  matchTable,
+  turningPoints,
+} from "./follow-object";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "ummea-follow-"));
 afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
@@ -210,6 +216,32 @@ describe("followObject", () => {
     await expect(follow(DARK, RED, [], 5)).rejects.toThrow("No frame 0 in in.mp4.");
     expect((await follow(DARK, RED, still, 9)).head).toContain("in.mp4 ends at frame 4.");
   });
+});
+
+test("a 4x4 object is found in a frame read near the size limit", () => {
+  const [width, height] = [1333, 750];
+  const rgb = new Uint8Array(width * height * 3);
+  for (let i = 0; i < rgb.length; i += 3) rgb.set(DARK, i);
+  for (let y = 300; y < 304; y++) for (let x = 600; x < 604; x++) rgb.set(RED, (y * width + x) * 3);
+  const follower = createFollower({ width, height, table: matchTable(RED, 30) });
+  follower.push(rgb);
+  expect(follower.result().seen[0]).toMatchObject({ x: 602, y: 302, w: 4, h: 4, area: 16 });
+});
+
+test("a miss in a shrunk region also suggests a smaller region", async () => {
+  const size = { width: 1920, height: 1080 };
+  const miss = followObject({
+    ffmpeg: "ffmpeg",
+    source: { path: join(tmpDir, "in.mp4"), name: "in.mp4", size, fps: 24 },
+    range: { inFrame: 0, outFrame: 2 },
+    region: { x: 0, y: 0, ...size },
+    colour: hex(RED),
+    rgb: RED,
+    tolerance: 30,
+    tmpDir,
+    run: async (_exe, args) => writeFileSync(args.at(-1)!, new Uint8Array(1333 * 750 * 3 * 2)),
+  });
+  await expect(miss).rejects.toThrow("try a smaller region");
 });
 
 describe("turningPoints", () => {

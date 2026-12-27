@@ -54,6 +54,7 @@ export function createFollower(options: { width: number; height: number; table: 
     colourCount: 2,
     close: true,
     background: 0,
+    smallest: MIN_PX,
   });
   const seen: (Blob | null)[] = [];
   const merged: number[] = [];
@@ -76,19 +77,16 @@ export function createFollower(options: { width: number; height: number; table: 
   };
 
   function blobsOf(rgb: Uint8Array): Blob[] {
-    const blobs = finder
-      .find(rgb)
-      .found.filter((r) => r.area >= MIN_PX)
-      .map((r) => ({
-        x: r.sx / r.area + 0.5,
-        y: r.sy / r.area + 0.5,
-        w: r.x1 - r.x0,
-        h: r.y1 - r.y0,
-        area: r.area,
-        x0: r.x0,
-        y0: r.y0,
-        cut: r.x0 === 0 || r.y0 === 0 || r.x1 === width || r.y1 === height,
-      }));
+    const blobs = finder.find(rgb).found.map((r) => ({
+      x: r.sx / r.area + 0.5,
+      y: r.sy / r.area + 0.5,
+      w: r.x1 - r.x0,
+      h: r.y1 - r.y0,
+      area: r.area,
+      x0: r.x0,
+      y0: r.y0,
+      cut: r.x0 === 0 || r.y0 === 0 || r.x1 === width || r.y1 === height,
+    }));
     if (blobs.length <= MAX_BLOBS) return blobs;
     const like = object?.area ?? Infinity;
     const unlike = (b: Blob) => (like === Infinity ? -b.area : Math.abs(Math.log(b.area / like)));
@@ -467,7 +465,7 @@ export async function followObject(options: FollowOptions): Promise<string> {
   const end = rows.at(-1);
   if (!end)
     throw new Error(
-      `No ${colour} object in the region on frames ${inFrame}-${lastFrame}. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).`,
+      `No ${colour} object in the region on frames ${inFrame}-${lastFrame}. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).${px > 1 ? " The region was shrunk for reading, so a small object can be lost: try a smaller region." : ""}`,
     );
   // One unit for both axes, so a wobble counts the same sideways as up.
   const unit = 1080 / Math.min(size.width, size.height);
