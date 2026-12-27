@@ -37,12 +37,14 @@ const video = { url: "views://main/sample.mp4" };
 
 function setup() {
   const ready = mock((_ready: ViewReady) => {});
+  const viewError = mock((_error: string) => {});
   const logs: string[] = [];
   const bun = defineElectrobunRPC<ShellRPC, "bun">(
     "bun",
     shellBunRPCConfig({
       sampleVideo: () => video,
       onReady: ready,
+      onViewError: viewError,
       account: claudeAccount({
         claude: () => Promise.reject(new Error("unused")),
         openUrl: () => true,
@@ -63,7 +65,7 @@ function setup() {
   const [a, b] = linkedTransports();
   bun.setTransport(a);
   view.setTransport(b);
-  return { view, ready, logs };
+  return { view, ready, viewError, logs };
 }
 
 test("window asks the main process for the sample video", async () => {
@@ -149,7 +151,7 @@ test("account helpers: status, busy and late replies", () => {
 });
 
 test("a drawing error in the window reaches the log; malformed ones are dropped", async () => {
-  const { view, logs } = setup();
+  const { view, viewError, logs } = setup();
   view.send.viewError({ error: "rows is undefined" });
   view.send.viewError({} as { error: string });
   await Bun.sleep(0);
@@ -157,4 +159,6 @@ test("a drawing error in the window reaches the log; malformed ones are dropped"
     "window failed to draw: rows is undefined",
     "viewError dropped: malformed message",
   ]);
+  expect(viewError).toHaveBeenCalledTimes(1);
+  expect(viewError).toHaveBeenCalledWith("rows is undefined");
 });

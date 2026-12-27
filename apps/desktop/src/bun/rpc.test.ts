@@ -93,6 +93,7 @@ function setup(
     shellBunRPCConfig({
       sampleVideo: () => ({ url: "" }),
       onReady: () => {},
+      onViewError: () => {},
       account,
       projects,
       runs: { start: unused, cancel: unused, restoreBeforeRun: unused, setBudget: unused },

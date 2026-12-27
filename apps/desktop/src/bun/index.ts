@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BrowserView, BrowserWindow, Utils } from "electrobun/main";
-import type { ShellRPC } from "../shared/rpc-schema";
+import type { ShellRPC, ViewReady } from "../shared/rpc-schema";
 import { createRunManager } from "./agent-runs";
 import { createAgentTransport } from "./agent-transport";
 import { createClaudeCode, type ClaudeCode } from "./claude-code";
@@ -90,6 +90,12 @@ const runs = createRunManager({
   log,
 });
 
+function finishStartupBench(ready: ViewReady): void {
+  if (!readyFile) return;
+  writeFileSync(readyFile, readyMarker(ready, Date.now()));
+  Utils.quit(ready.videoOk ? 0 : 1);
+}
+
 const rpc = BrowserView.defineRPC<ShellRPC>(
   shellBunRPCConfig({
     sampleVideo: () => ({
@@ -103,11 +109,9 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
     onReady: (ready) => {
       log(`window ready in ${sinceStart()} ms (view ${Math.round(ready.ms)} ms)`);
       log(ready.videoOk ? "video ok" : `video failed: ${ready.error ?? "unknown"}`);
-      if (readyFile) {
-        writeFileSync(readyFile, readyMarker(ready, Date.now()));
-        Utils.quit(ready.videoOk ? 0 : 1);
-      }
+      finishStartupBench(ready);
     },
+    onViewError: (error) => finishStartupBench({ ms: 0, videoOk: false, error }),
   }),
 );
 

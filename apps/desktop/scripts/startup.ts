@@ -22,7 +22,7 @@ const app = Bun.spawn([launcher], {
 });
 // app.kill() stops only launcher.exe; the app's own bun process would keep running.
 const killTree = () => Bun.spawnSync(["taskkill", "/PID", String(app.pid), "/T", "/F"]);
-let marker: string;
+let readyAt: number;
 try {
   while (!existsSync(readyFile) || readFileSync(readyFile, "utf8") === "") {
     if (app.exitCode !== null)
@@ -30,7 +30,7 @@ try {
     if (Date.now() - started > 60_000) throw new Error("app never reported ready within 60 s");
     await Bun.sleep(10);
   }
-  marker = readFileSync(readyFile, "utf8");
+  const marker = readFileSync(readyFile, "utf8");
   // The app quits itself on ready; wait so the next run starts with no app process left.
   let hung = false;
   const stuck = setTimeout(() => {
@@ -40,11 +40,12 @@ try {
   const code = await app.exited;
   clearTimeout(stuck);
   if (hung) throw new Error("app did not quit within 15 s after ready");
+  // Before the exit code: a failed marker names the cause, exit code 1 does not.
+  readyAt = readyTime(marker);
   if (code !== 0) throw new Error(`launcher exited with code ${code} after ready`);
 } finally {
   // Also on timeout or error, so the next bench run starts with no stray app or ready file.
   if (app.exitCode === null) killTree();
   rmSync(readyFile, { force: true });
 }
-const readyAt = readyTime(marker);
 console.log(`BENCH startupMs=${readyAt - started}`);

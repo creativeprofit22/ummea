@@ -159,6 +159,7 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
 type ShellDeps = {
   sampleVideo: () => SampleVideo;
   onReady: (ready: ViewReady) => void;
+  onViewError: (error: string) => void;
   account: ClaudeAccount;
   projects: ProjectStore;
   runs: RunManager;
@@ -289,7 +290,9 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
             deps.log("viewError dropped: malformed message");
             return;
           }
-          deps.log(`window failed to draw: ${failure.error.slice(0, 500)}`);
+          const error = failure.error.slice(0, 500);
+          deps.log(`window failed to draw: ${error}`);
+          deps.onViewError(error);
         },
       },
     },

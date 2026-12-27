@@ -137,6 +137,7 @@ function setup(
     shellBunRPCConfig({
       sampleVideo: () => ({ url: "" }),
       onReady: () => {},
+      onViewError: () => {},
       account: claudeAccount({
         claude: unused,
         openUrl: () => false,
