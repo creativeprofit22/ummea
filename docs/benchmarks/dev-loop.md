@@ -492,3 +492,9 @@ The splits let two test workers share the two files that used to finish last.
 ## Budget raised to 25 s (2026-12-22)
 
 The owner set the `bun run test` budget to 25 000 ms after the suite took about 21 s (1465 tests, 89 files).
+
+## Budget raised to 30 s (2026-12-26)
+
+The owner set the `bun run test` budget to 30 000 ms after the suite took 24.8 to 28.1 s (2045 tests, 105 files), with or
+without DETAIL-9's change. Splitting `video-tools.test.ts`, the longest file, gave no speedup and was undone: total CPU
+work is the limit, not one long file.
