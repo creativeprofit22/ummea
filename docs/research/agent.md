@@ -312,3 +312,237 @@ Save with /unbox2 learn.
 - ~~Bun `fetch` streaming of the Messages API with the 90 s idle timeout~~ (superseded by Route change, AGENT-1), and Bun's `Bun.secrets` on this Windows 10 machine (still needed for the AssemblyAI key).
 - Whether 20 images per request is still the right default on the high-resolution tier (2,576 px edge, 4,784 tokens per image).
 - Licences of the corpus repositories marked "unverified": they are cited for ideas only.
+
+## AGENT-R2: should a second agent check the video? (2026-12-26)
+
+### Recommendation
+
+**Trial one bounded check after the builder stops: a fresh agent gets the brief, code-made notes and full-size frames, fixes clear faults once, and stops.** Nothing here shows yet that the _fresh agent_ is the part that helps, so BENCH-7 must test it against:
+
+1. **Self-check:** the builder's own conversation continues with the same notes, frames and limits. This is the serious rival.
+2. **No check:** the agent as it is today.
+
+Not worth a trial setup: a verifier that only reports, then a builder run that fixes. It adds a third run and a hand-over, and TASTE-8 already shows reports that nobody acts on.
+
+| Question     | Answer                                                                                                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| When         | Once, started by code when the builder ends as `done` or `max_turns` and changed the timeline. Not after a cancel, a sign-in failure or another error                                                                         |
+| Gets         | The user's brief; the frame span and ids the builder changed (from the journal); notes from code; frames picked by code, full size, inside its first message                                                                  |
+| Never gets   | The builder's messages or final report. Code can't separate its doubts from its claims of success                                                                                                                             |
+| Context      | Fresh: a second `runAgent` call with its own run id and a short checker prompt                                                                                                                                                |
+| Tools        | The builder's exact tool list, so the cache still works. Calls outside `read_project`, `read_craft_doc`, `view_frames`, `render_draft`, `measure`, `compare_reference`, `edit_timeline`, `trace_shape` and `undo` are refused |
+| Report / fix | Fixes clear faults in the items the builder changed: corners, gaps, stray or cut-off parts, blank frames, jumps at a join, a missed line of the brief. Taste and doubtful cases are only reported                             |
+| Rounds       | One. Code then renders and runs the notes again; what is left is reported to the user, never sent back                                                                                                                        |
+| Limits       | 15 turns, 10 minutes, $2.50 at list price, whichever comes first                                                                                                                                                              |
+| If it fails  | See "When it fails"                                                                                                                                                                                                           |
+
+The limits are starting values. TASTE-8's 15 repair runs had a middle value of 13 turns, 6.8 minutes and $1.77 (highest: 20, 17.5 and $4.34).
+
+**Frames picked by code.** At most 12 of ours: up to six from the notes (the middle of each noted range, longest first), the rest evenly spread with the first and last always in. DETAIL-R4 found no ranking better than even spacing. With a reference: eight of ours, each with the reference frame at the same time. Stills can't show movement, so it also gets the usual 16-frame draft sheet, and may ask for more frames.
+
+**When it fails.** The builder's video always stands.
+
+- Ended on its own: its fixes stay, if the final render works.
+- Turn, time or cost limit, error, cancel or failed render: code restores the project to before the verifier's run, because a repair may be half done. One redo brings the edits back. The user sees "Check stopped: <reason>".
+- `restoreBeforeRun` also removes user edits made after that run (`apps/desktop/src/bun/journal.ts:157`). If the user has edited since, change nothing and say so.
+
+### What TASTE-8 really shows
+
+Read from the logs of all 27 runs; no new runs.
+
+| Limit            | What the logs show                                                                                                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pictures per run | **The tight one.** 510 of 540 allowed pictures were used, 18 or more of 20 in 25 of 27 runs, and more of them on the reference (289) than on our own draft (221)                   |
+| Picture size     | Single frames came at 768x432, sheet cells at 392x220. `region` can zoom, but only into a 960x540 draft; it was used for 18 of the 221. **No run ever saw our video at 1920x1080** |
+| Turns            | Minor: three runs used all 20 turns. Two of those ended as `max_turns` with no report                                                                                              |
+| Notes from code  | None existed yet: DETAIL-9 to 11 came later. `compare_reference` ran once (12-hours) and found no differences in motion or timing; the next brief listed four faults there         |
+
+What happened to the 79 faults listed in the 15 repair briefs, judged against the run before each repair:
+
+| Builder...                                 | Faults | Of 79 |
+| ------------------------------------------ | ------ | ----- |
+| named it, or part of it, in its own words  | 25     | 32%   |
+| had it in a picture and did not mention it | 50     | 63%   |
+| was never shown those frames               | 4      | 5%    |
+
+Of the 50, about 10 were only on the small sheet and four belong to a run (01b) that hit its turn limit and wrote no report. Whether the builder missed the others, or saw them and kept quiet, is unknown.
+
+The owner's five v3 faults, plus the clock hand:
+
+| Fault                      | Shown to the builder                    | Did it say so?                                                                                     |
+| -------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 0:02 jagged track lines    | f49, f50 at 768 px                      | Yes, 03b: "the bends look slightly angular"                                                        |
+| 0:22 jagged track lines    | f528, f536, f540, f552 at 768 px        | As a doubt, 06b: lines "may wobble by a few pixels, and I couldn't check the bends up close"       |
+| 0:30 jagged heart          | f705, f706, f710 at 768 px              | As a doubt, 07b: "slightly lumpy at 710 in the half-size draft ... I haven't checked at full size" |
+| 0:17 clock hand sticks out | f408 at 768 px, f409 on the sheet       | Yes, 05: "Their tips reach past the disc for a few frames"                                         |
+| 0:02 straight stripe       | f49, f50 at 768 px                      | No                                                                                                 |
+| 0:47 ball has no bounce    | Sheets only: f1151, f1157, f1163, f1160 | No. A sheet can't show a bounce                                                                    |
+
+- **This corrects TASTE-8's lesson** that the agent rarely reported these faults. It named or suspected four of the six. The run then ended, and nobody acted.
+- **So a new allowance of turns and pictures, at full size, may explain much of any gain.** The self-check gets exactly that.
+- **Fresh eyes still have a case:** 50 faults were in view and went unmentioned.
+- **Limits:** one film, sorted once by one reader, who already knew the faults. A fault counts as "named" if the report covers part of it. The briefs came from an outside agent, not from a full list of faults.
+
+### Goals mode, point by point
+
+`gg-framework-fork` at `fd0672b0a`. `GA` is `packages/ggcoder/src/goals-agent/goals-agent.ts`, `GT` is `goal-team.ts` beside it, `E` is `packages/gg-engine/src`. Ideas only: the project is AGPL.
+
+| Point                  | What it does                                                                                                                                                                                                                                                                                   | Verdict      | Why                                                                                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| When to use a worker   | Works alone by default: a worker "starts cold and re-reads everything" (GA:32, GA:145-146). Workers only for big, independent parts, two or more at once (GA:33). A checker only for "important work you can't check by reading" (GA:38)                                                       | Adapt        | One video is connected work, so the builder stays alone. Looking at it is a check no command can do. Code starts the check, not the model: supa's model never delegated             |
+| Briefing               | The worker sees none of the conversation, so the brief is complete: goal, area, limits, what to report (GA:36; `E/tools/subagent-control.ts:100`)                                                                                                                                              | Take         | Code can write the whole brief from the project                                                                                                                                     |
+| Sharing files          | `context_files` pastes current contents into the brief, 24,000 characters a file and 60,000 in all, and names anything cut (`E/core/context-files.ts:5-7`, `:16-50`)                                                                                                                           | Adapt        | Same idea with frames, notes and changed items, and a stated limit                                                                                                                  |
+| Checker role           | Reads the brief and the changes, runs the checks, and fixes what is wrong in the same pass, inside the task only (GT:54-60). No builder is sent after it (GA:38)                                                                                                                               | Take         | Cheapest full pass, and every edit here can be undone                                                                                                                               |
+| Machine-run checks     | Checks are named up front and settled by code from recorded calls; what can't be proven is "UNVERIFIED" (`E/core/acceptance-checks.ts:6-16`, `:20-23`, `:109-143`)                                                                                                                             | Adapt        | Code checks that the render works, which frames were sent and which notes remain. Its checks cover files and commands only, so none can pass or fail a picture                      |
+| One fix round          | "each task gets at most one fix round", then stop and tell the user (GA:39)                                                                                                                                                                                                                    | Take         | Also what AGENTS.md needs. Goals mode only asks for this in its prompt; here code enforces it                                                                                       |
+| Result summaries       | Reports start with done, blocked or failed (GT:32-33) and are cut at a limit (`E/core/subagent-manager.ts:183-184`). The parent gets a digest and code-made receipt of real calls (`:1063-1067`, `E/core/subagent-receipt.ts:4-12`). `goal-summary.ts:1-5` only builds goal-list rows          | Adapt        | Short report to the user, with the change list taken from the journal, not from the verifier's words. Leave the goal-list part                                                      |
+| Keeping the cache warm | Fixed brief in the cached prefix (GA:275-277); same tool list before and after start, with blocked calls refused at run time (GA:147, GA:299-309); workers get a parent-based cache key (`E/core/subagent-manager.ts:864-869`); a one-token warm-up call (`E/core/agent-session.ts:8424-8431`) | Take / leave | Take the unchanged tool list: measured below. Leave the key and the warm-up: Claude Code "keeps its own cache" (`E/core/agent-session.ts:8432`), and the builder has just warmed it |
+
+Goals mode warns against sending a checker only to re-run a command (GA:38). That doesn't apply here: this check is looking, not re-running. The part that _is_ re-running (notes, render) stays in code.
+
+### Counting and caching
+
+Checked against the installed SDK 0.3.329 and with three small scratch probes on the Claude plan (no project touched).
+
+**Counting.** `runAgent` drops messages from the SDK's own sub-agents (`packages/agent/src/run.ts:258`), so a verifier built that way would be missing from our totals. A second `runAgent` call isn't a sub-agent: it returns its own turns, tokens, cost and time. Show builder, verifier and the sum. In all 27 runs, our figure matched the SDK's to within $0.002.
+
+- The SDK's `usage` leaves sub-agents out; `modelUsage` includes them (`sdk.d.ts:6268-6275`).
+- For a continued conversation, use our own count. The SDK's total also carries the earlier turns: the probe's continued run cost $0.0122 but showed $0.0261.
+- `maxBudgetUsd` (`sdk.d.ts:2072`) can enforce the cost limit. `runAgent` doesn't pass it on today.
+
+**Caching.** First-turn tokens of a second, separate run, on Sonnet 5.5:
+
+| Second run has                      | Read from cache | Written new |
+| ----------------------------------- | --------------- | ----------- |
+| Same prompt, same 22 tools          | 27,857          | 632         |
+| **Other prompt, same 22 tools**     | **25,859**      | **2,638**   |
+| Same prompt, only five of the tools | 0               | 22,584      |
+
+- **Shared between the two agents:** the tool list. **Not shared:** the prompt, brief, frames and anything the builder said.
+- **Trimming the tool list costs more than it saves**, so tools are refused, not removed.
+- On a Claude plan the cache lasts an hour (`sdk.d.ts:9832`). In TASTE-8, 26 of 27 runs read the same 27,814 tokens on turn one.
+- **Sharing the whole conversation is possible** with a saved session and a fork, even after `max_turns` (tested). It would hand over the builder's own claims, so only the self-check does it. The app sets `persistSession: false`, which rules it out today.
+
+**Picture size.** A 1920x1080 frame sent through our tool server added 2,751 tokens, a 768x432 one 508, on both Opus 5.5 and Sonnet 5.5. That matches one token per 28x28 pixels, so full-size frames aren't shrunk on the way. Twelve are about 33,000 tokens.
+
+### Earlier evidence
+
+**DETAIL-R1, "tools only".** Neither reopening trigger was met:
+
+- _Notes and strips fill the main context:_ no. The largest TASTE-8 prompt was 210,454 tokens of a 1,000,000 window.
+- _The main agent ignores correct notes:_ not shown. There were no such notes. It ignored its own doubts, which is a different problem.
+
+The question is open again because the owner asked, and because TASTE-8 found a cause those triggers didn't foresee: known doubts go nowhere when the run ends. DETAIL-R1 still holds for what it covered. That sub-agent would have re-read notes made by code; this one looks at pictures no code can judge, after the work is done.
+
+**supa: specialists 2 of 6, single agent 3 of 6.** This is weaker evidence than it looks, in both directions. In supa's `docs/benchmarks/editor-specialists.md` at `7de30c35`, **no specialist ever ran** in those six runs. The file says the difference comes "from the prompt alone" and noise. It also used a small model, and its test videos had no frames to view. When told to delegate, one task passed 2 of 2 at about 2.8 times the cost; supa calls that "a lead, not a result".
+
+What does carry over: a model left to choose doesn't delegate (0 of 6, and 0 of 9 for writer helpers). Hence code starts the check.
+
+**Why a verifier isn't a specialist.** A specialist takes part of the work during the build, when the builder chooses to hand it over. The verifier takes no part of the build, always runs after it, and covers the whole result.
+
+**What would prove the idea wrong,** set before the trial:
+
+- The self-check leaves as few or fewer clear faults than the verifier in at least three of the four pairs: the fresh agent adds nothing, only the pictures and turns do.
+- The verifier introduces as many clear faults as it removes, or its fixes undo choices the brief asked for.
+- The owner prefers the unchecked video in at least two of the four pairs.
+
+### Outside evidence
+
+Found with `/steroids`, then weighed with `/research2` in decision mode. Code was read through the search tool; the links weren't opened and licences are unverified, so these are ideas only. No repository was added.
+
+| Project                                                                                                                                                         | What it does                                                                                                                                                                      | Used here                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| [langchain-ai/design-agent](https://github.com/langchain-ai/design-agent/blob/ea73385a/src/design_agent/pipelines/launch_film.py#L1-L25) (video, closest match) | Code sets the order, so a review can't be skipped. A critic per act, then one fix pass by another worker. The critic scores, and sees the builder's report "for orientation only" | Code-run order and one pass. Not the scores or report |
+| [same, `look.py`](https://github.com/langchain-ai/design-agent/blob/ea73385a/src/design_agent/middleware/look.py#L1-L14)                                        | Asks a separate call about images and keeps only the answer; counts 2,691 tokens for a 1080p frame                                                                                | Agrees with our probe                                 |
+| [proxysoul/Empryo](https://github.com/proxysoul/Empryo/blob/6ae6e5a1/src/core/agents/agent-verification.ts#L88-L138) (code)                                     | Runs checks by code first, then a "fresh eyes" agent                                                                                                                              | Code first, then the agent                            |
+| [0sec-labs/0](https://github.com/0sec-labs/0/blob/7188f65d/packages/engine/src/agent/prompts.ts#L618-L675) (security)                                           | Verifier isn't told how the finding was made or what its author thinks                                                                                                            | Withholding the builder's report                      |
+| [NanmiCoder/cc-haha](https://github.com/NanmiCoder/cc-haha/blob/849dd388/src/coordinator/coordinatorMode.ts#L282-L295) (code)                                   | Fresh worker to verify another's work, same worker to correct its own                                                                                                             | The exact question BENCH-7 tests                      |
+| [kodustech/kodus-ai](https://github.com/kodustech/kodus-ai/blob/edd49771/libs/common/utils/prompts/codeReviewSafeguardVerification.ts#L24-L26) (code)           | Strict budget of four calls                                                                                                                                                       | Hard limits                                           |
+
+**Where good projects disagree**
+
+| Job              | A                                   | B                                   | A wins when                             | B wins when                                                     |
+| ---------------- | ----------------------------------- | ----------------------------------- | --------------------------------------- | --------------------------------------------------------------- |
+| Who fixes        | The checker, same pass (goals mode) | Someone else (design-agent)         | Fixes are small and can be undone: here | A fix needs the builder's full plan, or a wrong fix is costly   |
+| Builder's report | Withheld (0sec-labs/0)              | Shown as orientation (design-agent) | Independence matters most: here         | The report's doubts save searching. Four of six here suggest it |
+
+If the verifier wins the trial, passing on the builder's doubts alone is the first thing to try next. That needs the builder to list them separately.
+
+**Studies.** Seen only as search summaries, not opened, and none is about video:
+
+- _Text questions:_ models corrected their own mistakes far less often than the same mistakes shown as someone else's ([Self-Correction Bench](https://arxiv.org/abs/2507.02778)). For fresh eyes.
+- _Following instructions:_ authors rejected good fixes about as often as fresh models did ([2606.20093](https://arxiv.org/html/2606.20093)). Against.
+- _Slides:_ reviewing the rendered slide is reported to improve layout ([2502.15412](https://arxiv.org/html/2502.15412v1)). For looking at the result, by whichever agent.
+
+**Pattern library.** `workers-start-cold` argues for the self-check, `reliable-part-decides` for code choosing when to check and which frames. Draft card (not saved):
+
+```
+# Give known doubts a next step
+id: give-doubts-a-next-step | status: active | reach: 1 | origin: research2 AGENT-R2 | added: 2026-12-26 | last used: 2026-12-26
+
+**Shape:** The one doing the work notices problems, writes them down as it runs out of allowance, and the work ends there.
+**Move:** Follow the work with one fixed, bounded pass that has its own allowance and may act.
+**Worked in:**
+- Not proven yet; BENCH-7 will test it.
+**Measured:** Before only: 4 of 6 faults the owner named were already in the maker's own reports (TASTE-8).
+**Broke when:**
+- Not recorded yet. Suspicion: the pass "fixes" things that were meant.
+**Quick test:** Do final reports list problems that nobody then handles?
+```
+
+Save with /unbox2 learn.
+
+### Fit with AGENTS.md
+
+It fits in spirit: advice, no scores, no gate, no loop, everything undoable. A failed check never blocks a video. Two lines need the owner's call before anything is built into the app. The BENCH-7 trial is scratch code and can go ahead. AGENTS.md is unchanged.
+
+> Never port supa's gates, approval or proposal flows, scorecards, repair loops, specialist agents or "reason" fields.
+
+Nothing is ported, and this isn't a specialist. But it is a second agent, so the line should say whether that is allowed.
+
+> Notes are advice only: never scored into orders, never fed into repair loops.
+
+**The real tension.** Notes would go to an agent whose job is to fix things. It may ignore any note, and there is no second round, but it comes close. Suggested addition, if the owner agrees:
+
+> One bounded check after a run is allowed: it sees notes as advice, edits at most once, keeps no score, and never starts another round.
+
+### Trial plan for BENCH-7
+
+**Shots**
+
+- _With a reference:_ clip 08, frames 668-749 (path, burst, big heart). Its first build had six listed faults of several kinds: corners, timing, position and text.
+- _Original brief:_ about 12 s, no reference, silent: a dial that grows with a moving hand, a counting number, a dot on a curved path, a two-line statement and two joins between scenes. The brief names what to show, never what could go wrong.
+
+**Setups, from one shared build.** Build once, save the project and session, then branch. Each group of three shares a starting video, so luck in the build can't favour one setup.
+
+| Setup         | After the build                                                                        |
+| ------------- | -------------------------------------------------------------------------------------- |
+| A: today      | Nothing                                                                                |
+| B: self-check | Builder's session, forked, gets the check message                                      |
+| C: verifier   | Fresh run gets the check message, plus the brief and changed span, which B already has |
+
+- B and C get the same notes, frames, tools, limits, image allowance (20, full size) and rules on what to fix. Only the context differs.
+- **Repeats:** two builds per shot, so four groups. Swap the order of B and C each time. Keep every run, failures included.
+- **Same model everywhere:** `claude-opus-5-5`, as in TASTE-8. The app's default is Sonnet 5.5, so the result may not carry over to it.
+- BENCH-7 says each setup "runs" each shot twice. A shared build meets that only if a build may count for all three; confirm with the owner first. Separate builds would mean 12 builds and noisier pairs.
+
+**Limits.** Build: 20 turns, 20 minutes, $5. Each check: 15 turns, 10 minutes, $2.50. At worst that is four builds and eight checks, $40, inside the $60 stop.
+
+**Judging**
+
+1. Fix the fault list first: corners; gap or overlap; part outside its host; stray, cut-off or missing part; blank frame; jump in place, size or tone; motion that stalls or stops dead; text wrong or hard to read; brief not followed.
+2. Export all 12 videos at full size under random names. Someone who doesn't know the setups marks faults by eye, on full-size frames and in motion. Not the agents' own reports.
+3. Record for each run what BENCH-7 lists: faults before and after, found, false alarms, introduced, turns, time, tokens, cached tokens, list price. A false alarm is a report or edit where the marker sees no fault.
+4. The owner compares each group unlabelled and says which is best and why, before the setups are revealed.
+5. Give counts, not percentages. Four groups can show a large difference only; call anything else unclear. Cost doesn't break a tie.
+
+**Scratch code it needs:** full-size stills (`render` with `quality: "export"` and a range already gives them), a saved and forked session, pictures in the first message (all three tested or present), and the restore rule.
+
+**If a check wins, the app needs:** full-size frames in `view_frames`, pictures in `runAgent`'s first message, a cost limit in `runAgent`, and a second run in `agent-runs.ts` shown separately to the user. A self-check would also need saved sessions.
+
+### Limits of this research
+
+- TASTE-8 is one film in one style. The fault sorting was done once, by hand.
+- The cache probe ran once per case, on Sonnet 5.5. The full-size picture path was tested for size, not for whether the model then spots more faults. That is BENCH-7's question.
+- The 15-turn, 10-minute and $2.50 limits are estimates from repair runs, not tuned.
+- Scratch probes and tables: git-ignored `.gg/agent-r2/`.
