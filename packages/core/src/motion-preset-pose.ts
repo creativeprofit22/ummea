@@ -1,5 +1,5 @@
 // Samples a motion preset and turns it into ummea keyframes and wipe masks (see motion-preset-data.ts).
-import { CommandError } from "./commands";
+import { CommandError } from "./command-error";
 import { easeBetween } from "./motion";
 import { IDENTITY_TRANSFORM, pruneKeys } from "./keyframes";
 import {

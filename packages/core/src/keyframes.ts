@@ -1,12 +1,8 @@
 // Keyframe sampling for graphics, caption, video and image items. Ideas (hold before the first and after the last
 // key, the left key's easing drives each segment) from supa 7de30c35 motion/keyframes.ts; no import.
 import { easeBetween, easingExpression, exprNumber } from "./motion";
-import {
-  TRANSFORM_PROPERTIES,
-  type Keyframe,
-  type Transform,
-  type TransformProperty,
-} from "./timeline";
+import { TRANSFORM_PROPERTIES } from "./item-transform";
+import type { Keyframe, Transform, TransformProperty } from "./timeline";
 import type { Drift } from "./timeline-items";
 
 export const DEFAULT_KEYFRAME_EASING = "easeInOut";

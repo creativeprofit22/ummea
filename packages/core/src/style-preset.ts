@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { captionLookSchema, DEFAULT_CAPTION_LOOK } from "./caption-style";
 import { EASING_HELP, parseEasing } from "./motion";
-import { motionChoiceSchema } from "./motion-presets";
+import { motionChoiceSchema } from "./motion-preset-data";
 import { fontFamilySchema } from "./type-scale";
 import { lookNameSchema, unknownLookMessage, type LookName } from "./timeline";
 import { colorSchema, layerShadowSchema } from "./timeline-items";
@@ -231,10 +231,6 @@ export type TypeStyle = StylePreset["type"];
 export type Palette = StylePreset["colour"]["palette"];
 export type Grade = StylePreset["colour"]["grade"];
 export type Layout = StylePreset["layout"];
-export type MotionFeel = StylePreset["motionFeel"];
-export type ShapeStyle = StylePreset["shape"];
-export type TextureStyle = StylePreset["texture"];
-export type DensityStyle = StylePreset["density"];
 export type GrainStyle = StylePreset["grain"];
 type Nested = "type" | "colour" | "layout";
 export type StylePresetOverrides = {

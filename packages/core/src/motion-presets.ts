@@ -3,7 +3,8 @@
 // no assets. Units: x/y = box offset in box widths/heights, scale/opacity multiply rest, rotation
 // degrees add to rest, times in seconds; keys without easing are linear; pivot is the box centre.
 // Advice and defaults only: callers may pick any preset or "none".
-import { CommandError, type Command } from "./commands";
+import { CommandError } from "./command-error";
+import type { Command } from "./command-schema";
 import { captionBox, captionLookFor, layerBounds } from "./draw";
 import { transformAt, IDENTITY_TRANSFORM } from "./keyframes";
 import {
