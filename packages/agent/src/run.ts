@@ -2,7 +2,7 @@ import { addUsage, costMicroUsd, usageFromApi, ZERO_USAGE, type TokenUsage } fro
 import { createPolicy, type PermissionDecision, type Policy } from "./policy";
 import type { AgentTool, ToolImage } from "./tool";
 import { createToolServer, type ToolCallEvent, type ToolServer } from "./tool-server";
-import { asRecord, errorText, linkAbort, notify } from "./util";
+import { asRecord, errorText, linkAbort, notify, consoleLog, type Log } from "./util";
 
 // Drives one agent run through Claude Code via the Agent SDK's `query`, which the app injects.
 // These are the parts of the SDK's types this package uses, so it never imports the SDK.
@@ -116,6 +116,8 @@ export interface RunAgentOptions {
   readonly onText?: (text: string) => void;
   readonly onTool?: (event: ToolCallEvent) => void;
   readonly onTurn?: (turn: TurnReport) => void;
+  // Where failures that don't end the run are written; default: console.error.
+  readonly log?: Log;
 }
 
 const DEFAULT_MAX_TURNS = 20;
@@ -136,7 +138,7 @@ export interface TurnTracker {
 
 // One Claude message id is one turn; its blocks arrive as separate messages, latest usage wins.
 // Their output count is only a placeholder, so one from `seeOutput` beats it.
-export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTracker {
+export function createTurnTracker(onTurn?: (turn: TurnReport) => void, log?: Log): TurnTracker {
   const reports: TurnReport[] = [];
   let open:
     | { id: string | undefined; model: string; usage: TokenUsage; finalOutput?: number }
@@ -151,7 +153,7 @@ export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTrac
     };
     open = undefined;
     reports.push(report);
-    notify("onTurn", onTurn, report);
+    notify("onTurn", onTurn, report, log);
   };
   return {
     reports,
@@ -290,19 +292,21 @@ function finishRun(end: ResultStop, { started, turns, apiError }: RunProgress): 
   return { ...end, ...tally, ok: false, authFailed: isAuthFailure(end, apiError) };
 }
 
-function readTextDelta(delta: Record<string, unknown>, onText: RunAgentOptions["onText"]): void {
+type TextObserver = Pick<RunAgentOptions, "onText" | "log">;
+
+function readTextDelta(delta: Record<string, unknown>, { onText, log }: TextObserver): void {
   if (delta.type !== "text_delta" || typeof delta.text !== "string") return;
-  notify("onText", onText, delta.text);
+  notify("onText", onText, delta.text, log);
 }
 
 function readStreamEvent(
   event: Record<string, unknown>,
   turns: TurnTracker,
-  onText: RunAgentOptions["onText"],
+  observer: TextObserver,
 ): void {
   switch (event.type) {
     case "content_block_delta":
-      return readTextDelta(asRecord(event.delta), onText);
+      return readTextDelta(asRecord(event.delta), observer);
     case "message_start":
       // A message with no blocks sends no assistant message; its delta must not hit the last turn.
       return turns.close();
@@ -321,7 +325,7 @@ function readMessage(
   if (message.parent_tool_use_id != null) return undefined;
   switch (message.type) {
     case "stream_event":
-      readStreamEvent(asRecord(message.event), progress.turns, options.onText);
+      readStreamEvent(asRecord(message.event), progress.turns, options);
       return undefined;
     case "assistant":
       progress.apiError = typeof message.error === "string" ? message.error : undefined;
@@ -341,6 +345,7 @@ function startToolServer(options: RunAgentOptions, signal: AbortSignal): ToolSer
     tools: options.tools,
     signal,
     ...(options.onTool ? { onCall: options.onTool } : {}),
+    ...(options.log ? { log: options.log } : {}),
   });
 }
 
@@ -400,7 +405,7 @@ function settleRun(progress: RunProgress, signal: AbortSignal, error: string): R
 export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
   const progress: RunProgress = {
     started: performance.now(),
-    turns: createTurnTracker(options.onTurn),
+    turns: createTurnTracker(options.onTurn, options.log),
     apiError: undefined,
     result: undefined,
     overCost: false,
@@ -421,7 +426,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
   } finally {
     unlink();
     await server?.close().catch((error: unknown) => {
-      console.error(`agent run: closing tool server failed: ${errorText(error)}`);
+      (options.log ?? consoleLog)(`agent run: closing tool server failed: ${errorText(error)}`);
     });
   }
 }

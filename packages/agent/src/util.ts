@@ -17,12 +17,21 @@ export function linkAbort(
 export const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+export type Log = (line: string) => void;
+// Used when the caller passes no log of its own.
+export const consoleLog: Log = (line) => console.error(line);
+
 // Observers only watch: one that throws is logged, never turned into a failed call or run.
-export function notify<T>(name: string, observer: ((value: T) => void) | undefined, value: T) {
+export function notify<T>(
+  name: string,
+  observer: ((value: T) => void) | undefined,
+  value: T,
+  log: Log = consoleLog,
+) {
   try {
     observer?.(value);
   } catch (error) {
-    console.error(`agent run: ${name} callback failed: ${errorText(error)}`);
+    log(`agent run: ${name} callback failed: ${errorText(error)}`);
   }
 }
 

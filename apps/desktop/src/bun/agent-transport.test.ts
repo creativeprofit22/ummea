@@ -190,3 +190,23 @@ test("the real SDK deletes only the asked conversation, and never outside ummea'
     rmSync(configDir, { recursive: true, force: true });
   }
 });
+
+test("a caller's broken callback is written to the app's log", async () => {
+  const lines: string[] = [];
+  const fake = createFakeClaudeCode([{ text: "ok" }]);
+  const transport = createAgentTransport({
+    claudeCode,
+    log: (line) => lines.push(line),
+    query: fake.query,
+  });
+  const result = await transport.run({
+    system: "",
+    prompt: "",
+    tools: [appInfo],
+    onTurn: () => {
+      throw new Error("view gone");
+    },
+  });
+  expect(result.ok).toBe(true);
+  expect(lines).toContain("agent run: onTurn callback failed: view gone");
+});

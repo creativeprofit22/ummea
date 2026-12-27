@@ -103,6 +103,7 @@ export function createAgentTransport(options: AgentTransportOptions) {
         tools: request.tools,
         ...(request.policy ? { policy: request.policy } : {}),
         model: options.model ?? DEFAULT_AGENT_MODEL,
+        log,
         ...(request.signal ? { signal: request.signal } : {}),
         ...(request.session ? { session: request.session } : {}),
         ...(request.maxTurns === undefined ? {} : { maxTurns: request.maxTurns }),

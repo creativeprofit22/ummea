@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { checkToolOutput, WITHHELD_OUTPUT_TEXT } from "./output-check";
 import { assertValidTools, type AgentTool, type ToolImage } from "./tool";
-import { asRecord, errorText, formatIssues, linkAbort, notify } from "./util";
+import { asRecord, consoleLog, errorText, formatIssues, linkAbort, notify, type Log } from "./util";
 
 // Serves AgentTools as an in-process MCP server: the Agent SDK calls `connect` with its own
 // transport and relays Claude Code's JSON-RPC messages through it.
@@ -38,6 +38,8 @@ export interface ToolServerOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly onCall?: (event: ToolCallEvent) => void;
+  // Where failures no caller sees are written; default: console.error.
+  readonly log?: Log;
 }
 
 export interface ToolServer {
@@ -104,14 +106,12 @@ function inputSchema(tool: AgentTool): Record<string, unknown> {
   return shortenRefs(dropFormatPatterns(schema)) as Record<string, unknown>;
 }
 
-function toResult(tool: AgentTool, returned: unknown): ToolCallResult {
+function toResult(tool: AgentTool, returned: unknown, log: Log): ToolCallResult {
   if (tool.outputSchema) {
     const checked = checkToolOutput(tool.outputSchema, returned);
     if (checked.ok) return text(checked.value);
     // Issues hold field paths and codes only, never values, so they are safe to log.
-    console.error(
-      `tool server: ${tool.name} output failed its schema: ${checked.error.issues.join("; ")}`,
-    );
+    log(`tool server: ${tool.name} output failed its schema: ${checked.error.issues.join("; ")}`);
     return text(WITHHELD_OUTPUT_TEXT, true);
   }
   if (typeof returned === "string") return text(returned);
@@ -137,6 +137,7 @@ function toResult(tool: AgentTool, returned: unknown): ToolCallResult {
 
 export function createToolServer(options: ToolServerOptions): ToolServer {
   assertValidTools(options.tools);
+  const log = options.log ?? consoleLog;
   const byName = new Map(options.tools.map((tool) => [tool.name, tool]));
   const running = new Map<RpcId, AbortController>();
   let transport: JsonRpcTransport | undefined;
@@ -171,7 +172,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
         });
         const ran = tool
           .execute(parsed.data, { signal: controller.signal })
-          .then((returned) => toResult(tool, returned));
+          .then((returned) => toResult(tool, returned, log));
         result = await Promise.race([ran, stopped]);
       }
     } catch (error) {
@@ -181,12 +182,13 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
       running.delete(id);
       unlink();
     }
-    notify("onCall", options.onCall, {
+    const event: ToolCallEvent = {
       name,
       ms: Math.round(performance.now() - started),
       isError: result.isError === true,
       summary: resultSummary(result),
-    });
+    };
+    notify("onCall", options.onCall, event, log);
     return result;
   }
 
@@ -257,7 +259,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
         handle(message).catch((error: unknown) => {
           const method = String(asRecord(message).method);
           const reason = errorText(error);
-          console.error(`tool server: reply to ${method} failed: ${reason}`);
+          log(`tool server: reply to ${method} failed: ${reason}`);
         });
       };
       await next.start?.();
