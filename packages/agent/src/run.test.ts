@@ -452,6 +452,119 @@ describe("runAgent with a fake Claude Code", () => {
   });
 });
 
+describe("runAgent with a saved session, pictures and a cost limit", () => {
+  const session = { id: "00000000-0000-4000-8000-000000000001", resume: false };
+
+  it("sends text and pictures as one user message, in order", async () => {
+    let sent: unknown[] = [];
+    const image = { data: "AAAA", mimeType: "image/jpeg" as const };
+    await runAgent({
+      ...baseOptions(),
+      prompt: [
+        { type: "text", text: "Frame 3:" },
+        { type: "image", image },
+      ],
+      query: async function* ({ prompt }) {
+        if (typeof prompt !== "string") sent = await Array.fromAsync(prompt);
+        yield { type: "result", subtype: "success", result: "ok" };
+      },
+    });
+    expect(sent).toEqual([
+      {
+        type: "user",
+        parent_tool_use_id: null,
+        message: {
+          role: "user",
+          content: [
+            { type: "text", text: "Frame 3:" },
+            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+          ],
+        },
+      },
+    ]);
+    const fake = createFakeClaudeCode([{ text: "ok" }]);
+    await runAgent({ ...baseOptions(), query: fake.query, prompt: [{ type: "image", image }] });
+    expect(fake.runs[0]).toMatchObject({ prompt: "", promptImages: [image] });
+  });
+
+  it("saves under the id, resumes it without a fork, and reads to the end; otherwise saves nothing", async () => {
+    const fake = createFakeClaudeCode([{ text: "built" }], [{ text: "checked" }]);
+    const run = (over: Partial<RunAgentOptions>) =>
+      runAgent({ ...baseOptions(), query: fake.query, ...over });
+    expect((await run({ session })).text).toBe("built");
+    expect((await run({ session: { ...session, resume: true } })).text).toBe("checked");
+    await run({});
+    const [saved, resumed, plain] = fake.runs.map((r) => r.options);
+    expect(saved).toMatchObject({ persistSession: true, sessionId: session.id });
+    expect(saved).not.toHaveProperty("resume");
+    expect(resumed).toMatchObject({ persistSession: true, resume: session.id });
+    expect(resumed).not.toHaveProperty("sessionId");
+    expect(resumed).not.toHaveProperty("forkSession");
+    expect(plain).toMatchObject({ persistSession: false });
+    expect(plain).not.toHaveProperty("sessionId");
+    expect(fake.runs.map((r) => r.closed)).toEqual([true, true, false]);
+  });
+
+  it("keeps the result when Claude Code fails or hangs while closing", async () => {
+    const result = { type: "result", subtype: "success", result: "ok" };
+    const failing = await runAgent({
+      ...baseOptions(),
+      session,
+      query: async function* () {
+        yield result;
+        throw new Error("exit code 1");
+      },
+    });
+    expect(failing).toMatchObject({ ok: true, text: "ok" });
+
+    const waits: unknown[] = [];
+    const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
+      run: () => void,
+      ms: number,
+    ) => {
+      waits.push(ms);
+      queueMicrotask(run);
+      return 0;
+    }) as unknown as typeof setTimeout);
+    try {
+      const hanging = await runAgent({
+        ...baseOptions(),
+        session,
+        query: async function* ({ options }) {
+          yield result;
+          const { signal } = options.abortController;
+          if (!signal.aborted) await new Promise((done) => signal.addEventListener("abort", done));
+          throw new Error("aborted");
+        },
+      });
+      expect(hanging).toMatchObject({ ok: true, text: "ok" });
+      expect(waits).toEqual([5000]);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
+  it("stops at the cost limit, counting the turn in progress and only this run", async () => {
+    // Sonnet 4.5: 100,000 output tokens are $1.50.
+    const usage = { input_tokens: 0, output_tokens: 100_000 };
+    const turn: FakeTurn = { tool: { name: "mcp__ummea__app_info" }, usage };
+    const { fake, result } = start([turn, turn, turn, { text: "Done." }], {
+      maxCostMicroUsd: 3_000_000,
+    });
+    expect(await result).toMatchObject({
+      ok: false,
+      stop: "max_cost",
+      error: "The agent reached its cost limit.",
+      turns: 2,
+      costMicroUsd: 3_000_000,
+      authFailed: false,
+    });
+    expect(fake.runs[0]!.toolResults.filter((r) => !r.isError)).toHaveLength(1);
+    const under = start([turn, { text: "Done." }], { maxCostMicroUsd: 3_000_000 });
+    expect(await under.result).toMatchObject({ ok: true, turns: 2 });
+  });
+});
+
 function baseOptions(): RunAgentOptions {
   return {
     query: createFakeClaudeCode([{ text: "x" }]).query,

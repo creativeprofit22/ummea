@@ -1,6 +1,6 @@
 import { addUsage, costMicroUsd, usageFromApi, ZERO_USAGE, type TokenUsage } from "./cost";
 import { createPolicy, type PermissionDecision, type Policy } from "./policy";
-import type { AgentTool } from "./tool";
+import type { AgentTool, ToolImage } from "./tool";
 import { createToolServer, type ToolCallEvent, type ToolServer } from "./tool-server";
 import { asRecord, errorText, linkAbort, notify } from "./util";
 
@@ -23,7 +23,10 @@ export interface QueryOptions {
   // `[]` ignores the user's Claude Code settings, CLAUDE.md files and hooks.
   readonly settingSources: [];
   readonly strictMcpConfig: true;
-  readonly persistSession: false;
+  // Off unless the run has a session. `sessionId` names a new one, `resume` continues a saved one.
+  readonly persistSession: boolean;
+  readonly sessionId?: string;
+  readonly resume?: string;
   readonly includePartialMessages: true;
   readonly mcpServers: Record<
     string,
@@ -36,8 +39,29 @@ export interface QueryOptions {
   ) => Promise<PermissionDecision>;
 }
 
+export type PromptBlock =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly image: ToolImage };
+
+type ApiBlock =
+  | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "image";
+      readonly source: {
+        readonly type: "base64";
+        readonly media_type: ToolImage["mimeType"];
+        readonly data: string;
+      };
+    };
+
+export interface UserMessage {
+  readonly type: "user";
+  readonly parent_tool_use_id: null;
+  readonly message: { readonly role: "user"; readonly content: ApiBlock[] };
+}
+
 export interface QueryParams {
-  readonly prompt: string;
+  readonly prompt: string | AsyncIterable<UserMessage>;
   readonly options: QueryOptions;
 }
 
@@ -50,7 +74,7 @@ export interface TurnReport {
   readonly costMicroUsd: number;
 }
 
-export type RunStop = "done" | "max_turns" | "aborted" | "error";
+export type RunStop = "done" | "max_turns" | "max_cost" | "aborted" | "error";
 
 interface RunTally {
   readonly turns: number;
@@ -77,12 +101,17 @@ export interface RunAgentOptions {
   readonly env: Record<string, string | undefined>;
   readonly cwd: string;
   readonly system: string;
-  readonly prompt: string;
+  // Blocks are sent together as one user message.
+  readonly prompt: string | readonly PromptBlock[];
   readonly tools: readonly AgentTool[];
   // Decides each tool call; without one, auto tools without paths run; path tools and paid budget/ask tools are denied.
   readonly policy?: Policy;
   readonly model: string;
   readonly maxTurns?: number;
+  // Ends the run as `max_cost` by our own count, this run only; a request under way can pass it.
+  readonly maxCostMicroUsd?: number;
+  // Saves the conversation under this UUID, or carries on the one saved there. Default: not saved.
+  readonly session?: { readonly id: string; readonly resume: boolean };
   readonly signal?: AbortSignal;
   readonly onText?: (text: string) => void;
   readonly onTool?: (event: ToolCallEvent) => void;
@@ -90,6 +119,8 @@ export interface RunAgentOptions {
 }
 
 const DEFAULT_MAX_TURNS = 20;
+// How long a saved conversation may take to finish writing after its result.
+const CLOSE_WAIT_MS = 5000;
 const VERSION = "0.0.0";
 
 export interface TurnTracker {
@@ -98,6 +129,8 @@ export interface TurnTracker {
   // Sets the open turn's output count from a `message_delta`, which is cumulative for its message.
   seeOutput(outputTokens: unknown): void;
   close(): void;
+  // Every turn so far, the open one included.
+  spentMicroUsd(): number;
   readonly reports: readonly TurnReport[];
 }
 
@@ -123,6 +156,9 @@ export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTrac
   return {
     reports,
     close,
+    spentMicroUsd: () =>
+      reports.reduce((total, turn) => total + turn.costMicroUsd, 0) +
+      (open ? costMicroUsd(open.model, open.usage) : 0),
     see(body, fallbackModel) {
       const id = typeof body.id === "string" ? body.id : undefined;
       const model = typeof body.model === "string" ? body.model : fallbackModel;
@@ -144,6 +180,29 @@ export function createTurnTracker(onTurn?: (turn: TurnReport) => void): TurnTrac
   };
 }
 
+async function* userMessage(blocks: readonly PromptBlock[]): AsyncGenerator<UserMessage, void> {
+  const content = blocks.map((block): ApiBlock =>
+    block.type === "text"
+      ? { type: "text", text: block.text }
+      : {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: block.image.mimeType,
+            data: block.image.data,
+          },
+        },
+  );
+  yield { type: "user", parent_tool_use_id: null, message: { role: "user", content } };
+}
+
+function sessionOptions(session: RunAgentOptions["session"]) {
+  if (!session) return { persistSession: false };
+  return session.resume
+    ? { persistSession: true, resume: session.id }
+    : { persistSession: true, sessionId: session.id };
+}
+
 function buildQueryOptions(
   options: RunAgentOptions,
   server: ToolServer,
@@ -161,7 +220,7 @@ function buildQueryOptions(
     tools: [],
     settingSources: [],
     strictMcpConfig: true,
-    persistSession: false,
+    ...sessionOptions(options.session),
     includePartialMessages: true,
     mcpServers: {
       [TOOL_SERVER_NAME]: { type: "sdk", name: TOOL_SERVER_NAME, instance: server },
@@ -220,7 +279,7 @@ function finishRun(end: ResultStop, { started, turns, apiError }: RunProgress): 
   const tally: RunTally = {
     turns: reports.length,
     usage: reports.reduce((total, turn) => addUsage(total, turn.usage), ZERO_USAGE),
-    costMicroUsd: reports.reduce((total, turn) => total + turn.costMicroUsd, 0),
+    costMicroUsd: turns.spentMicroUsd(),
     durationMs: Math.round(performance.now() - started),
   };
   if (end.stop === "done") return { ...end, ...tally, ok: true };
@@ -277,16 +336,26 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     turns: createTurnTracker(options.onTurn),
     apiError: undefined,
   };
+  const maxCost = options.maxCostMicroUsd ?? Number.POSITIVE_INFINITY;
   const controller = new AbortController();
   const unlink = linkAbort(options.signal, controller);
 
   const finish = (end: ResultStop) => finishRun(end, progress);
   const fail = (error: string) => finish({ stop: "error", text: "", error });
-  const cancelled = () => finish({ stop: "aborted", text: "", error: "Run cancelled." });
+  let overCost = false;
+  // Why the controller was aborted: our cost limit, or the caller.
+  const stopped = () =>
+    finish(
+      overCost
+        ? { stop: "max_cost", text: "", error: "The agent reached its cost limit." }
+        : { stop: "aborted", text: "", error: "Run cancelled." },
+    );
 
+  let result: RunResult | undefined;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let server: ToolServer | undefined;
   try {
-    if (controller.signal.aborted) return cancelled();
+    if (controller.signal.aborted) return stopped();
     server = createToolServer({
       name: TOOL_SERVER_NAME,
       version: VERSION,
@@ -296,20 +365,33 @@ export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
     });
     const policy = options.policy ?? createPolicy({ tools: options.tools, roots: [] });
     const messages = options.query({
-      prompt: options.prompt,
+      prompt: typeof options.prompt === "string" ? options.prompt : userMessage(options.prompt),
       options: buildQueryOptions(options, server, policy, controller),
     });
 
     for await (const raw of messages) {
+      // Past the cost limit nothing more counts, not even a result already on its way.
+      if (result || overCost) continue;
       const end = readMessage(asRecord(raw), progress, options);
-      if (end) return finish(end);
+      if (end) {
+        result = finish(end);
+        if (!options.session) return result;
+        // Read on until Claude Code closes, so the saved conversation is complete.
+        closeTimer = setTimeout(() => controller.abort(), CLOSE_WAIT_MS);
+      } else if (!controller.signal.aborted && progress.turns.spentMicroUsd() >= maxCost) {
+        overCost = true;
+        controller.abort();
+      }
     }
-    if (controller.signal.aborted) return cancelled();
+    if (result) return result;
+    if (controller.signal.aborted) return stopped();
     return fail("Claude Code ended without a result.");
   } catch (error) {
-    if (controller.signal.aborted) return cancelled();
+    if (result) return result;
+    if (controller.signal.aborted) return stopped();
     return fail(errorText(error));
   } finally {
+    clearTimeout(closeTimer);
     unlink();
     await server?.close().catch((error: unknown) => {
       console.error(`agent run: closing tool server failed: ${errorText(error)}`);

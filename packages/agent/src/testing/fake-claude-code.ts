@@ -1,5 +1,6 @@
-import type { QueryFn, QueryOptions } from "../run";
+import type { QueryFn, QueryOptions, QueryParams } from "../run";
 import type { JsonRpcTransport } from "../tool-server";
+import type { ToolImage } from "../tool";
 import { asRecord } from "../util";
 
 // Stands in for the Agent SDK's `query` and Claude Code: it connects to the in-process tool
@@ -30,11 +31,15 @@ export interface FakeToolResult {
 }
 
 export interface FakeRun {
+  // Text blocks joined by a blank line when the prompt was a list of blocks.
   readonly prompt: string;
+  readonly promptImages: readonly ToolImage[];
   readonly options: QueryOptions;
   readonly tools: { readonly name: string; readonly inputSchema: unknown }[];
   readonly toolResults: FakeToolResult[];
   readonly denied: string[];
+  // True once the reader read past the result to the end.
+  closed: boolean;
 }
 
 export interface FakeClaudeCode {
@@ -73,12 +78,46 @@ const PLACEHOLDER_OUTPUT_TOKENS = 1;
 
 const aborted = () => new Error("Claude Code process aborted by user");
 
-export function createFakeClaudeCode(script: readonly FakeTurn[]): FakeClaudeCode {
-  const runs: FakeRun[] = [];
+async function readPrompt(prompt: QueryParams["prompt"]) {
+  if (typeof prompt === "string") return { prompt, promptImages: [] };
+  const texts: string[] = [];
+  const promptImages: ToolImage[] = [];
+  for await (const { message } of prompt)
+    for (const block of message.content) {
+      if (block.type === "text") texts.push(block.text);
+      else promptImages.push({ data: block.source.data, mimeType: block.source.media_type });
+    }
+  return { prompt: texts.join("\n\n"), promptImages };
+}
 
-  async function* play(prompt: string, options: QueryOptions): AsyncGenerator<unknown, void> {
-    const run: FakeRun = { prompt, options, tools: [], toolResults: [], denied: [] };
+// Each run plays the next script; runs past the last script play the last one again.
+export function createFakeClaudeCode(...scripts: (readonly FakeTurn[])[]): FakeClaudeCode {
+  const runs: FakeRun[] = [];
+  let started = 0;
+
+  async function* play(
+    asked: QueryParams["prompt"],
+    options: QueryOptions,
+  ): AsyncGenerator<unknown, void> {
+    const script = scripts[Math.min(started++, scripts.length - 1)] ?? [];
+    const run: FakeRun = {
+      ...(await readPrompt(asked)),
+      options,
+      tools: [],
+      toolResults: [],
+      denied: [],
+      closed: false,
+    };
     runs.push(run);
+    yield* playScript(script, run, options);
+    run.closed = true;
+  }
+
+  async function* playScript(
+    script: readonly FakeTurn[],
+    run: FakeRun,
+    options: QueryOptions,
+  ): AsyncGenerator<unknown, void> {
     const signal = options.abortController.signal;
     const servers = new Map<string, ReturnType<typeof rpcClient>>();
     for (const [name, config] of Object.entries(options.mcpServers)) {

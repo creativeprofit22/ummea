@@ -24,6 +24,8 @@ export interface VideoToolsContext {
   readonly style?: ReadonlyStylePreset;
   // render_draft's sheets are not counted.
   readonly maxImagesPerRun?: number;
+  // view_frames returns pictures as the export draws them, not shrunk draft frames.
+  readonly fullSizeFrames?: boolean;
   // The project's own folder; exports go in its exports/ subfolder (else under appDataDir).
   readonly projectFolder?: string | null;
   // Test seam: replaces FFmpeg for frame grabs and analysis.

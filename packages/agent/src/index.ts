@@ -3,7 +3,7 @@ export { createPolicy } from "./policy";
 export { VIDEO_AGENT_PROMPT } from "./prompt";
 export type { AskRequest, Policy } from "./policy";
 export { runAgent } from "./run";
-export type { QueryFn, QueryParams, RunResult, TurnReport } from "./run";
+export type { PromptBlock, QueryFn, QueryParams, RunResult, TurnReport } from "./run";
 export type { ToolCallEvent } from "./tool-server";
 export { defineTool } from "./tool";
 export { errorText } from "./util";

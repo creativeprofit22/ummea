@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createFakeClaudeCode, type FakeTurn } from "@ummea/agent/testing";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
-import type { RunEvent, ShellRPC } from "../shared/rpc-schema";
+import type { RunEvent, RunTotals, ShellRPC } from "../shared/rpc-schema";
 import { DEFAULT_BUDGET_MICRO_USD, createRunManager } from "./agent-runs";
 import { createAgentTransport } from "./agent-transport";
 import { DEFAULT_BUILD } from "@ummea/core";
@@ -14,6 +14,7 @@ import { resolveTools } from "./toolchain";
 import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
 import { createProjectStore } from "./projects";
 import { claudeAccount, shellBunRPCConfig } from "./rpc";
+import { runSelfCheck } from "./self-check";
 import { createProviderKeys, createSecrets, type SecretStore } from "./secrets";
 
 type Handler = (message: unknown) => void;
@@ -72,8 +73,26 @@ const fakeFetch = (async (_url: string, init?: RequestInit) => {
 
 const realToolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 
-function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDir?: string) {
-  const fake = createFakeClaudeCode(script);
+type SelfCheck = typeof runSelfCheck;
+const checkResult = { stop: "done", text: "", error: null, edits: "none" } as const;
+const noCheck: SelfCheck = async () => ({
+  ...checkResult,
+  turns: 0,
+  costMicroUsd: 0,
+  durationMs: 0,
+});
+
+function setup(
+  script: readonly FakeTurn[] | FakeTurn[][] = [],
+  missingClaude?: string,
+  toolsDir?: string,
+  { selfCheck }: { selfCheck: SelfCheck } = { selfCheck: noCheck },
+) {
+  const scripts = Array.isArray(script[0]) ? (script as FakeTurn[][]) : [script as FakeTurn[]];
+  const fake = createFakeClaudeCode(...scripts);
+  // Deleted conversations, with the event types the view had been sent by then.
+  const deleted: { id: string; after: string[] }[] = [];
+  const sent: RunEvent[] = [];
   const logs: string[] = [];
   const log = (line: string) => logs.push(line);
   const events: RunEvent[] = [];
@@ -84,12 +103,18 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
     projects,
     transport: async () => {
       if (missingClaude) throw new Error(missingClaude);
-      return createAgentTransport({
+      const transport = createAgentTransport({
         claudeCode: { executable: "claude", env: {}, cwd: root },
         log,
         query: fake.query,
       });
+      return {
+        run: transport.run,
+        deleteSession: async (id) =>
+          void deleted.push({ id, after: sent.filter((e) => e.runId === id).map((e) => e.type) }),
+      };
     },
+    selfCheck,
     toolsContext: {
       appDataDir: root,
       toolsDir: toolsDir ?? join(root, "tools"),
@@ -97,7 +122,10 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
       getKey: async () => null,
     },
     // The run's events reach the view through the same RPC as the requests.
-    send: (event) => bun.send.runEvent(event),
+    send: (event) => {
+      sent.push(event);
+      bun.send.runEvent(event);
+    },
     signInUsed: (accepted) => signInUsed.push(accepted),
     log,
   });
@@ -146,7 +174,7 @@ function setup(script: readonly FakeTurn[] = [], missingClaude?: string, toolsDi
     while (!last()) await new Promise<void>((resolve) => waiters.push(resolve));
     return last()!;
   };
-  return { view, bun, events, logs, fake, finished, signInUsed };
+  return { view, bun, events, logs, fake, finished, signInUsed, deleted };
 }
 
 const captionEdit = (sequenceId: string) => {
@@ -210,6 +238,8 @@ test("a run streams text, tool rows, turn costs and done over RPC; its edit is t
     "text",
     "turn",
     "turn",
+    "check_started",
+    "check_done",
     "done",
   ]);
   const tools = events.filter((e) => e.type === "tool");
@@ -437,6 +467,7 @@ test("a run whose final event can't be sent logs it instead of rejecting unhandl
         costMicroUsd: 0,
         durationMs: 0,
       }),
+      deleteSession: async () => {},
     }),
     toolsContext: {
       appDataDir: root,
@@ -457,3 +488,215 @@ test("a run whose final event can't be sent logs it instead of rejecting unhandl
   await logged;
   expect(logs).toContain(`agent run ${runId} final event failed: view gone`);
 });
+
+const editTurn = (sequenceId: string, input: object = captionEdit(sequenceId)): FakeTurn => ({
+  tool: { name: "mcp__ummea__edit_timeline", input: input as Record<string, unknown> },
+});
+const readTurn: FakeTurn = { tool: { name: "mcp__ummea__read_project" } };
+
+test("a build that changed the timeline gets exactly one check, with separate and joint totals", async () => {
+  const spent: RunTotals = { turns: 2, costMicroUsd: 500, durationMs: 40 };
+  const outOfTurns = Array.from({ length: 20 }, () => readTurn);
+  for (const [ending, type] of [
+    [[{ text: "Built." }], "done"],
+    [outOfTurns, "failed"],
+  ] as const) {
+    const made = projects.create("Check me");
+    const projectId = made.project.id;
+    const asked: Parameters<SelfCheck>[0][] = [];
+    const { view, events, finished, deleted } = setup(
+      [editTurn(made.project.activeSequenceId!), ...ending],
+      undefined,
+      undefined,
+      {
+        selfCheck: async (options) => {
+          asked.push(options);
+          return { ...checkResult, text: "Fixed one.", edits: "kept", ...spent };
+        },
+      },
+    );
+    const { runId } = await view.request.startRun({ projectId, brief: "Build" });
+    const end = await finished(runId);
+    if (end.type !== "done" && end.type !== "failed") throw new Error("no end");
+    expect(end).toMatchObject({ type, ...(type === "failed" ? { stop: "max_turns" } : {}) });
+    expect(end.check).toEqual(spent);
+    expect(end.build.turns).toBe(type === "done" ? 2 : 20);
+    for (const key of ["turns", "costMicroUsd", "durationMs"] as const)
+      expect(end[key]).toBe(end.build[key] + spent[key]);
+
+    expect(asked).toHaveLength(1);
+    const { checkRunId, sessionId } = asked[0]!;
+    expect(sessionId).toBe(runId);
+    expect(checkRunId).not.toBe(runId);
+    expect(events.filter((e) => e.type.startsWith("check_"))).toEqual([
+      { runId, projectId, type: "check_started", checkRunId },
+      {
+        runId,
+        projectId,
+        type: "check_done",
+        checkRunId,
+        stop: "done",
+        error: null,
+        text: "Fixed one.",
+        edits: "kept",
+        ...spent,
+      },
+    ]);
+    // The conversation goes after the check and before the final event.
+    expect(deleted.map((d) => d.id)).toEqual([runId]);
+    expect(deleted[0]!.after.at(-1)).toBe("check_done");
+  }
+});
+
+test("no check after a failed, cancelled, unchanged or empty build; the conversation still goes", async () => {
+  const emptyTrack = (sequenceId: string) => ({
+    commands: [captionEdit(sequenceId).commands[0]],
+  });
+  const cases: [string, (sequenceId: string) => FakeTurn[], string][] = [
+    ["nothing changed", () => [{ text: "Looks fine." }], "done"],
+    [
+      "edited and undone",
+      (id) => [editTurn(id), { tool: { name: "mcp__ummea__undo" } }, { text: "Undone." }],
+      "done",
+    ],
+    ["empty timeline", (id) => [editTurn(id, emptyTrack(id)), { text: "A track." }], "done"],
+    ["error", (id) => [editTurn(id), { fail: "Server error" }], "failed"],
+    [
+      "sign-in",
+      (id) => [editTurn(id), { fail: "Revoked", apiError: "authentication_failed" }],
+      "failed",
+    ],
+    ["cancel", (id) => [editTurn(id), { hang: true }], "failed"],
+  ];
+  for (const [name, script, type] of cases) {
+    const made = projects.create(name);
+    const projectId = made.project.id;
+    const { view, events, finished, deleted } = setup(script(made.project.activeSequenceId!));
+    const { runId } = await view.request.startRun({ projectId, brief: "Go" });
+    if (name === "cancel") {
+      while (!events.some((e) => e.type === "tool")) await Bun.sleep(1);
+      await view.request.cancelRun({ runId });
+    }
+    const end = await finished(runId);
+    expect([name, end.type]).toEqual([name, type]);
+    expect(end).toMatchObject({ check: null });
+    expect(events.some((e) => e.type === "check_started")).toBe(false);
+    expect(deleted.map((d) => d.id)).toEqual([runId]);
+  }
+});
+
+test("cancelling the run stops its check, and the build's result stands", async () => {
+  const made = projects.create("Cancel the check");
+  const projectId = made.project.id;
+  let started!: (checkRunId: string) => void;
+  const checking = new Promise<string>((resolve) => (started = resolve));
+  const { view, finished, deleted } = setup(
+    [editTurn(made.project.activeSequenceId!), { text: "Built." }],
+    undefined,
+    undefined,
+    {
+      selfCheck: async ({ signal, checkRunId }) => {
+        started(checkRunId);
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+        return { ...checkResult, stop: "aborted", turns: 1, costMicroUsd: 1, durationMs: 1 };
+      },
+    },
+  );
+  const { runId } = await view.request.startRun({ projectId, brief: "Build" });
+  const checkRunId = await checking;
+  for (const id of [runId, checkRunId])
+    expect(
+      await failure(view.request.restoreBeforeRun({ projectId, runId: id, baseRevision: 1 })),
+    ).toBe(`Run ${id} is still going. Cancel the run first.`);
+  await view.request.cancelRun({ runId });
+  expect(await finished(runId)).toMatchObject({
+    type: "done",
+    text: "Built.",
+    check: { turns: 1 },
+  });
+  expect(deleted.map((d) => d.id)).toEqual([runId]);
+});
+
+test("the real check carries on the build's conversation, and its edits undo apart from the build's", async () => {
+  const projectId = crypto.randomUUID();
+  const sequenceId = crypto.randomUUID();
+  const trackId = crypto.randomUUID();
+  const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  const add = (from: number, to: number) => ({
+    commands: [
+      {
+        type: "addItem",
+        sequenceId,
+        trackId,
+        index: 0,
+        item: {
+          id: crypto.randomUUID(),
+          kind: "caption",
+          range: { in: t(from), out: t(to) },
+          text: "Hi",
+        },
+      },
+    ],
+  });
+  const { project: empty } = journal.createProject({
+    id: projectId,
+    name: "Small",
+    assets: [],
+    sequences: [
+      {
+        id: sequenceId,
+        name: "Main",
+        rate: { numerator: 30, denominator: 1 },
+        width: 160,
+        height: 90,
+        audioSampleRate: 48_000,
+        tracks: [{ id: trackId, kind: "caption", items: [] }],
+      },
+    ],
+    activeSequenceId: sequenceId,
+  });
+  const { view, events, fake, finished } = setup(
+    [
+      [editTurn(sequenceId, add(0, 3)), { text: "Built." }],
+      [editTurn(sequenceId, add(3, 4)), { text: "Fixed." }],
+    ],
+    undefined,
+    realToolsDir,
+    // Full-size pictures are rendered in video-tools.test.ts; here they are only counted.
+    {
+      selfCheck: (options) =>
+        runSelfCheck({
+          ...options,
+          picture: async () => ({ data: "AAAA", mimeType: "image/jpeg" }),
+        }),
+    },
+  );
+  const { runId } = await view.request.startRun({ projectId, brief: "Build" });
+  expect(await finished(runId)).toMatchObject({ type: "done", text: "Built.", turns: 4 });
+  const checked = events.find((e) => e.type === "check_done");
+  expect(checked).toMatchObject({ stop: "done", error: null, text: "Fixed.", edits: "kept" });
+
+  const [build, check] = fake.runs;
+  expect(fake.runs).toHaveLength(2);
+  expect(build!.options).toMatchObject({ sessionId: runId, persistSession: true });
+  expect(check!.options).toMatchObject({ resume: runId, persistSession: true, maxTurns: 15 });
+  // The cached start of the conversation: same prompt, same tools.
+  expect(check!.options.systemPrompt).toBe(build!.options.systemPrompt);
+  expect(check!.tools).toEqual(build!.tools);
+  // The sheet and the three frames.
+  expect(check!.promptImages).toHaveLength(4);
+  expect(check!.prompt).toContain("Frame 2, full size:");
+
+  if (checked?.type !== "check_done") throw new Error("no check");
+  const restore = async (id: string) =>
+    view.request.restoreBeforeRun({
+      projectId,
+      runId: id,
+      baseRevision: journal.load(projectId).revision,
+    });
+  const items = (snapshot: { project: typeof empty }) =>
+    snapshot.project.sequences[0]!.tracks[0]!.items.length;
+  expect(items(await restore(checked.checkRunId))).toBe(1);
+  journal.redo(projectId, journal.load(projectId).revision);
+  expect((await restore(runId)).project).toEqual(empty);
+}, 30_000);

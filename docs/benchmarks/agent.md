@@ -636,3 +636,19 @@ Build + check. Time for B and C is build + facts + check. Tokens in include cach
 - **Follow-up:** AGENT-9 is drafted to build it. STYLE-3 is best done after it, so its videos get the check.
 - **If the question comes back,** start with what the notes and the agents fail to notice, not with a second agent.
   A check can only fix what it sees as a fault.
+
+## AGENT-9: one real build with its self-check (2026-12-27)
+
+One run through `createRunManager` with the app's own transport, tools and default model (`claude-sonnet-5-5`), on BENCH-7's bakery brief, paid pictures off. **It proves the wiring, not a quality gain:** one run, one brief, no comparison.
+
+| Part  | Turns | Time  | List price |
+| ----- | ----- | ----- | ---------- |
+| Build | 10    | 112 s | $0.42      |
+| Check | 2     | 51 s  | $0.28      |
+| Both  | 12    | 163 s | $0.70      |
+
+- **Check:** ended as `done`, edits kept. Its 16 full-size frames and the sheet took 21 s to make.
+- **What it changed:** the delivery dot stopped on the roof; the route and the dot now end at the door.
+- **Conversation:** deleted at the end. The other saved ones were unchanged.
+- **Small probe before it:** a conversation stopped at one turn resumed without a fork, took a picture, was cancelled and was deleted, leaving the others unchanged.
+- Times come from the run's own events, not from `/bench`.

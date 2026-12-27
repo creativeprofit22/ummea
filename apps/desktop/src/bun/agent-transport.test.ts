@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineTool } from "@ummea/agent";
 import { appInfoTool, createFakeClaudeCode } from "@ummea/agent/testing";
 import { z } from "zod";
@@ -110,4 +113,80 @@ test("logs why a tool call failed", async () => {
   });
   await transport.run({ system: "", prompt: "", tools: [failing] });
   expect(lines[0]).toMatch(/^agent tool trim_clip: \d+ ms \(error\): No clip c9 on the timeline$/);
+});
+
+test("passes pictures, the session and the limits on to the run", async () => {
+  const fake = createFakeClaudeCode([{ text: "ok" }]);
+  const transport = createAgentTransport({ claudeCode, log: () => {}, query: fake.query });
+  const image = { data: "AAAA", mimeType: "image/jpeg" as const };
+  const id = crypto.randomUUID();
+  const usage = { input_tokens: 0, output_tokens: 100_000 };
+  await transport.run({
+    system: "",
+    prompt: [
+      { type: "text", text: "Look" },
+      { type: "image", image },
+    ],
+    tools: [appInfo],
+    session: { id, resume: true },
+    maxTurns: 7,
+  });
+  expect(fake.runs[0]).toMatchObject({
+    prompt: "Look",
+    promptImages: [image],
+    options: { resume: id, persistSession: true, maxTurns: 7 },
+  });
+  const dear = createFakeClaudeCode([{ text: "a", usage }, { text: "b" }]);
+  const capped = createAgentTransport({ claudeCode, log: () => {}, query: dear.query });
+  expect(
+    await capped.run({ system: "", prompt: "", tools: [appInfo], maxCostMicroUsd: 1_000_000 }),
+  ).toMatchObject({ stop: "max_cost" });
+});
+
+test("the real SDK deletes only the asked conversation, and never outside ummea's folder", async () => {
+  const configDir = mkdtempSync(join(tmpdir(), "ummea-sessions-"));
+  const before = process.env.CLAUDE_CONFIG_DIR;
+  try {
+    const project = join(configDir, "projects", "C--cc");
+    const [mine, other] = [crypto.randomUUID(), crypto.randomUUID()];
+    const line = (id: string) =>
+      `${JSON.stringify({ type: "user", sessionId: id, message: { role: "user", content: "x" } })}\n`;
+    for (const id of [mine, other]) {
+      mkdirSync(join(project, id), { recursive: true });
+      writeFileSync(join(project, id, "tool.txt"), "x");
+      writeFileSync(join(project, `${id}.jsonl`), line(id));
+    }
+    const logs: string[] = [];
+    const log = (entry: string) => logs.push(entry);
+    const transport = createAgentTransport({
+      claudeCode: { ...claudeCode, env: { CLAUDE_CONFIG_DIR: configDir } },
+      log,
+    });
+
+    process.env.CLAUDE_CONFIG_DIR = configDir;
+    await createAgentTransport({ claudeCode: { ...claudeCode, env: {} }, log }).deleteSession(mine);
+    await transport.deleteSession("../x");
+    expect(logs.splice(0)).toEqual([
+      `agent conversation ${mine} could not be deleted: ummea's Claude folder is unknown`,
+      "agent conversation ../x could not be deleted: the id is not a UUID",
+    ]);
+    expect(existsSync(join(project, `${mine}.jsonl`))).toBe(true);
+
+    delete process.env.CLAUDE_CONFIG_DIR;
+    await transport.deleteSession(mine);
+    // A second call finds nothing, which is fine.
+    await transport.deleteSession(mine);
+    expect(logs).toEqual([
+      `agent conversation ${mine} deleted`,
+      `agent conversation ${mine} deleted`,
+    ]);
+    expect(existsSync(join(project, `${mine}.jsonl`))).toBe(false);
+    expect(existsSync(join(project, mine))).toBe(false);
+    expect(existsSync(join(project, `${other}.jsonl`))).toBe(true);
+    expect(existsSync(join(project, other, "tool.txt"))).toBe(true);
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = before;
+    rmSync(configDir, { recursive: true, force: true });
+  }
 });

@@ -546,3 +546,30 @@ Nothing is ported, and this isn't a specialist. But it is a second agent, so the
 - The cache probe ran once per case, on Sonnet 5.5. The full-size picture path was tested for size, not for whether the model then spots more faults. That is BENCH-7's question.
 - The 15-turn, 10-minute and $2.50 limits are estimates from repair runs, not tuned.
 - Scratch probes and tables: git-ignored `.gg/agent-r2/`.
+
+## Self-check in the app (AGENT-9, 2026-12-27)
+
+After a build ends as `done` or `max_turns` and changed the timeline, the app carries on the same conversation once: the agent sees full-size frames and may fix clear faults. Code: `apps/desktop/src/bun/self-check.ts`, started from `agent-runs.ts`.
+
+- **First message:** the instructions, `render_draft`'s text (with its code notes) and sheet, then up to 16 frames as the export draws them.
+- **Frames, picked by code:** first and last; up to 4 from the notes; up to 8 beside scene changes (2 frames after, then 2 before, busiest first); the rest fill the widest gaps. A scene change is a visible item starting or ending; those within 4 frames count as one.
+- **Tools:** the list stays the build's, so the cache still counts. Calls outside the check's nine are refused, and `view_frames` returns up to 1920 px.
+- **Limits:** 15 turns, $2.50 at list price, 10 minutes including the pictures and the last render.
+- **If it goes wrong** (limit, error, cancel, or a draft that won't render): its edits are undone in one step, unless the user edited or undid something meanwhile. Then nothing is undone and `check_done` says `left`.
+- **Undo:** the check has its own run id, so `restoreBeforeRun` can undo it alone. Restoring the build's id undoes both.
+- **Conversation:** saved under the build's run id, then deleted before the final event, whatever happened.
+- **An empty timeline gets no check:** there is nothing to look at.
+
+**Not proven**
+
+- That it makes better videos: BENCH-7's gain was unclear.
+- The frame choice and the firmer wording ("it may be meant" is no reason to leave a fault). Both answer what BENCH-7 missed, but neither has been compared.
+
+**Known gaps**
+
+- On BENCH-7's timelines the scene-change frames land on two of the four short faults that fell between frames, and miss the other two.
+- A change made by movement inside one long item is invisible to the frame choice.
+- The app doesn't know which file is the reference, so no reference frames sit beside ours. The agent can still call `compare_reference`.
+- If the app closes mid-run, that conversation stays on disk.
+- A one-frame timeline can't be read back as a picture, so its check ends as an error and the build stays.
+- One request already under way can pass the cost limit slightly.

@@ -25,6 +25,7 @@ import {
   type JsonRpcTransport,
 } from "@ummea/agent/testing";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { z } from "zod";
 import {
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
@@ -1240,6 +1241,53 @@ describe("video tools", () => {
       isError: true,
     });
   });
+
+  test("full-size view_frames keeps its name, text and inputs, and returns export frames", async () => {
+    // One solid colour per frame, taller than a draft's 540 px.
+    const project = startProject();
+    const journal = openJournal(":memory:");
+    journal.createProject({
+      ...project,
+      sequences: [{ ...project.sequences[0]!, width: 600, height: 800 }],
+    });
+    const plain = setup();
+    const { tools, call, work } = setup({ journal, fullSizeFrames: true });
+    const listed = (tools: AgentTool[]) =>
+      tools.map((tool) => [tool.name, tool.description, z.toJSONSchema(tool.parameters)]);
+    expect(listed(tools)).toEqual(listed(plain.tools));
+
+    await call("edit_timeline", { commands: [fills(3)] });
+    const colourAt = async (data: string) => {
+      const picture = await loadImage(Buffer.from(data, "base64"));
+      const canvas = createCanvas(picture.width, picture.height);
+      const paint = canvas.getContext("2d");
+      paint.drawImage(picture, 0, 0);
+      const pixel = paint.getImageData(picture.width / 2, picture.height / 2, 1, 1).data;
+      return { size: [picture.width, picture.height], rgb: Array.from(pixel).slice(0, 3) };
+    };
+    const near = (rgb: number[], hex: string) =>
+      expect(Math.max(...rgbOf(hex).map((v, i) => Math.abs(v - rgb[i]!)))).toBeLessThan(30);
+    // Pinned: a busy GPU made these tiny exports take seconds.
+    await ffmpeg.chooseEncoder({ settings: { encoder: "libx264" }, toolsDir, log: () => {} });
+    const seen = await call("view_frames", {
+      source: { kind: "draft", frames: [0, 2] },
+    });
+    ffmpeg.resetEncoderChoice();
+    expect(seen.content).toBe("draft r1 frames 0, 2, full size. 18 images left this run.");
+    const images = seen.images as { data: string }[];
+    for (const [n, hex] of [BARS[0]!, BARS[2]!].entries()) {
+      const { size, rgb } = await colourAt(images[n]!.data);
+      expect(size).toEqual([600, 800]);
+      near(rgb, hex);
+    }
+    // No draft was rendered for it.
+    expect(existsSync(join(work, "drafts"))).toBe(false);
+    const past = await call("view_frames", {
+      source: { kind: "draft", frames: [3] },
+    });
+    expect(past.content).toBe("Frame 3 is past the end (3 frames). Pick frames below 3.");
+    journal.close();
+  }, 30_000);
 
   test("view_frames says a region is ignored on a contact sheet", async () => {
     const { call } = setup();

@@ -40,18 +40,42 @@ export type MediaImported = {
   failed: { path: string; reason: string }[];
 };
 
-/** Every event names its run and project; costMicroUsd is an estimate at API list prices. */
+/** One part of a run; costMicroUsd is an estimate at API list prices. */
+export type RunTotals = { turns: number; costMicroUsd: number; durationMs: number };
+
+/** How a self-check ended; anything but done puts the finished build back. */
+export type CheckStop = "done" | "max_turns" | "max_time" | "max_cost" | "aborted" | "error";
+
+/**
+ * What became of a self-check's edits. none: it had none. undone: the finished build is back, and
+ * one redo brings them back. left: it ended badly, but the user edited meanwhile, so nothing was undone.
+ */
+export type CheckEdits = "none" | "kept" | "undone" | "left";
+
+/** Totals cover build and check together; check is null when none ran. */
+type RunEnd = RunTotals & { build: RunTotals; check: RunTotals | null };
+
+/** Every event names its run and project. Text, tool and turn events between check_started and check_done are the check's. */
 export type RunEvent = { runId: string; projectId: string } & (
   | { type: "text"; delta: string }
   | { type: "tool"; name: string; ms: number; isError: boolean; summary: string }
   | { type: "turn"; turn: number; costMicroUsd: number }
-  | { type: "done"; text: string; turns: number; costMicroUsd: number; durationMs: number }
-  | {
+  /** checkRunId: pass it to restoreBeforeRun to undo the check's edits alone. */
+  | { type: "check_started"; checkRunId: string }
+  | ({
+      type: "check_done";
+      checkRunId: string;
+      stop: CheckStop;
+      text: string;
+      error: string | null;
+      edits: CheckEdits;
+    } & RunTotals)
+  | ({ type: "done"; text: string } & RunEnd)
+  | ({
       type: "failed";
-      stop: "max_turns" | "aborted" | "error";
+      stop: "max_turns" | "max_cost" | "aborted" | "error";
       error: string;
-      costMicroUsd: number;
-    }
+    } & RunEnd)
 );
 
 /** Paid-job budget for one project, in micro-USD (1 USD = 1,000,000). */

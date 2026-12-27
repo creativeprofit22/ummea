@@ -2,13 +2,21 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
-import { DEFAULT_BUILD, sequenceEndFrame, type Project } from "@ummea/core";
+import {
+  DEFAULT_BUILD,
+  projectStyle,
+  resolveSequence,
+  sequenceEndFrame,
+  type Project,
+  type Sequence,
+} from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
 import { grabFrame, JPEG_COLOUR, SHEET_GRID, videoInput, type Region } from "./analyse";
 import type { createDraftRenderer } from "./draft-render";
 import { runFfmpeg, toolsFor } from "./ffmpeg";
 import type { analyseMedia } from "./media-cache";
+import { render } from "./render";
 import {
   assetSource,
   draftSource,
@@ -26,6 +34,7 @@ import {
 const MAX_IMAGES_PER_CALL = 6;
 const MAX_IMAGES_PER_RUN = 20;
 const FRAME_EDGE = 768;
+const FULL_EDGE = 1920;
 
 // One image budget per run, shared by the tools that return images, except render_draft's one sheet per draft.
 export function createImageBudget(limit: number = MAX_IMAGES_PER_RUN) {
@@ -107,6 +116,61 @@ function fitRegion(region: Region, width: number, height: number) {
   return { fit, clamped: differs(fit, region) };
 }
 
+function checkFrames(sequence: Sequence, frames: readonly number[]) {
+  const end = sequenceEndFrame(sequence);
+  const past = frames.find((f) => f >= end);
+  if (past !== undefined)
+    throw new Error(`Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`);
+}
+
+// One frame as the export draws it, motion blur included; region is in sequence pixels.
+export async function exportFrame(
+  ctx: Pick<VideoToolsContext, "toolsDir" | "cacheDir" | "log" | "style">,
+  project: Project,
+  frame: number,
+  options: { sequenceId?: string | undefined; region?: Region | undefined; signal: AbortSignal },
+): Promise<ToolImage> {
+  const { region, signal } = options;
+  const { toolsDir, cacheDir, log } = ctx;
+  const sequence = resolveSequence(project, options.sequenceId);
+  checkFrames(sequence, [frame]);
+  const end = sequenceEndFrame(sequence);
+  // Two frames, as FFmpeg can't read a frame back from a one-frame MP4.
+  const from = Math.max(0, Math.min(frame, end - 2));
+  mkdirSync(cacheDir, { recursive: true });
+  const dir = mkdtempSync(join(cacheDir, "full-"));
+  try {
+    const video = join(dir, "frame.mp4");
+    const out = join(dir, "frame.jpg");
+    await render(project, sequence.id, {
+      quality: "export",
+      outPath: video,
+      toolsDir,
+      cacheDir,
+      log,
+      style: ctx.style ?? projectStyle(project),
+      signal,
+      range: { inFrame: from, outFrame: Math.min(end, from + 2) },
+    });
+    const { ffmpeg } = await toolsFor(DEFAULT_BUILD, toolsDir);
+    const at = frame === from ? null : Math.floor(1000 / fps(sequence)) / 1000;
+    const longEdge = Math.max(sequence.width, sequence.height);
+    await grabFrame(ffmpeg, video, at, out, {
+      maxEdge: region ? FULL_EDGE : Math.min(FULL_EDGE, longEdge),
+      signal,
+      log,
+      ...(region ? { region } : {}),
+    });
+    if (!existsSync(out))
+      throw new Error(
+        `Frame ${frame} could not be read back${end === 1 ? " from a one-frame sequence" : ""}.`,
+      );
+    return await jpegImage(out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export interface ViewFramesDeps {
   readonly analyse: (
     path: string,
@@ -114,7 +178,7 @@ export interface ViewFramesDeps {
     signal?: AbortSignal,
   ) => ReturnType<typeof analyseMedia>;
   readonly draft: ReturnType<typeof createDraftRenderer>;
-  readonly load: () => { project: Project };
+  readonly load: () => { project: Project; revision: number };
   readonly budget: ImageBudget;
 }
 
@@ -139,7 +203,7 @@ export function createViewFramesTool(
       for (const [n, tS] of times.entries()) {
         const out = join(dir, `f${n}.jpg`);
         await grabFrame(ffmpeg, source, tS, out, {
-          maxEdge: FRAME_EDGE,
+          maxEdge: ctx.fullSizeFrames ? FULL_EDGE : FRAME_EDGE,
           assumeBt709,
           signal,
           log: ctx.log,
@@ -191,18 +255,43 @@ export function createViewFramesTool(
     };
   }
 
+  async function fullSizeImages(
+    source: SourceOf<"draft">,
+    take: number,
+    region: Region | undefined,
+    signal: AbortSignal,
+  ): Promise<View> {
+    const { project, revision } = load();
+    const wanted = source.frames.slice(0, take);
+    const sequence = resolveSequence(project, source.sequenceId);
+    checkFrames(sequence, wanted);
+    const fitted = region && fitRegion(region, sequence.width, sequence.height);
+    const images: ToolImage[] = [];
+    for (const frame of wanted)
+      images.push(
+        await exportFrame(ctx, project, frame, {
+          sequenceId: sequence.id,
+          region: fitted?.fit,
+          signal,
+        }),
+      );
+    return {
+      images,
+      label: `draft r${revision} frames ${wanted.join(", ")}, full size`,
+      clamped: !!fitted?.clamped,
+    };
+  }
+
   async function draftImages(
     source: SourceOf<"draft">,
     take: number,
     region: Region | undefined,
     signal: AbortSignal,
   ): Promise<View> {
+    if (ctx.fullSizeFrames) return fullSizeImages(source, take, region, signal);
     const wanted = source.frames.slice(0, take);
     const d = await draft(source.sequenceId, signal, { frames: wanted });
-    const end = sequenceEndFrame(d.sequence);
-    const past = wanted.find((f) => f >= end);
-    if (past !== undefined)
-      throw new Error(`Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`);
+    checkFrames(d.sequence, wanted);
     const { width: sw, height: sh } = d.sequence;
     const fitted = region && fitRegion(region, sw, sh);
     const fit = fitted?.fit;
