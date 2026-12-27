@@ -244,6 +244,67 @@ test("a miss in a shrunk region also suggests a smaller region", async () => {
   await expect(miss).rejects.toThrow("try a smaller region");
 });
 
+// Two frames of one 40x40 block, `step` pixels further right in the second.
+function blocks(width: number, height: number, step: number): Runner {
+  return async (_exe, args) => {
+    const all = new Uint8Array(width * height * 3 * 2);
+    for (const f of [0, 1])
+      for (let y = 100; y < 140; y++)
+        for (let x = 100 + f * step; x < 140 + f * step; x++)
+          all.set(RED, ((f * height + y) * width + x) * 3);
+    writeFileSync(args.at(-1)!, all);
+  };
+}
+
+describe("the report", () => {
+  const size = { width: 1920, height: 1080 };
+  const report = (region: { x: number; y: number; width: number; height: number }, run: Runner) =>
+    followObject({
+      ffmpeg: "ffmpeg",
+      source: {
+        path: join(tmpDir, "in.mp4"),
+        name: "in.mp4",
+        size,
+        fps: 24,
+        offset: 100,
+        timelineFps: 30,
+      },
+      range: { inFrame: 110, outFrame: 113 },
+      region,
+      colour: hex(RED),
+      rgb: RED,
+      tolerance: 30,
+      tmpDir,
+      run,
+    });
+
+  test("places a region inside the frame and names the sequence's own rate", async () => {
+    const region = { x: 480, y: 270, width: 400, height: 300 };
+    expect((await report(region, blocks(400, 300, 48))).split("\n")).toEqual([
+      "in.mp4 frames 110-111 at 24 fps. Permille of the frame: x y centre, w h size; dx dy from the last frame seen.",
+      "Turns: none.",
+      "in.mp4 ends at frame 111.",
+      "The sequence runs at 30 fps: multiply frame counts by 1.25 for its keys.",
+      "frame x y w h dx dy",
+      "110 312.5 361.1 20.8 37 -25 0",
+      "111 337.5 361.1 20.8 37 0 0",
+    ]);
+  });
+
+  test("a shrunk region is scaled back to the frame and says so", async () => {
+    const lines = (await report({ x: 0, y: 0, ...size }, blocks(1333, 750, 0))).split("\n");
+    expect(lines).toContain("The region was read at 1333x750; a smaller region is more exact.");
+    expect(lines.at(-1)).toBe("111 90 160 30 53.3 0 0");
+  });
+
+  test("more than 40 turns are counted, not listed", async () => {
+    const frames = times(120, (f) => [{ x: 120, y: f % 4 < 2 ? 80 : 100, r: 8, colour: RED }]);
+    const { turns } = await follow(DARK, RED, frames);
+    expect(turns.split(", ")).toHaveLength(40);
+    expect(turns).toMatch(/ and \d+ more$/);
+  });
+});
+
 describe("turningPoints", () => {
   const samples = (y: number[]) => y.map((v, frame) => ({ frame, x: 0, y: v }));
 
@@ -270,6 +331,21 @@ describe("turningPoints", () => {
       "leftmost 12",
       "rightmost 20",
     ]);
+  });
+
+  test("a rest is named once, with the turn that led into it", () => {
+    const named = (y: number[]) =>
+      turningPoints(samples(y)).map((turn) => `${turn.name} ${turn.frame}`);
+    const hold = (y: number) => times(8, () => y);
+    const slowing = [100, 140, 170, 190, 200, 205, 207, ...hold(207.5)];
+    expect(named([100, 110, 130, 160, 200, ...hold(250)])).toEqual(["lands and rests 5"]);
+    expect(named(slowing)).toEqual(["rests 6"]);
+    expect(named([...slowing, 190, 160, 120])).toEqual(["bottom and rests 6", "moves off 14"]);
+    expect(named([200, 160, 130, 110, 102, ...hold(100), 110, 130, 160])).toEqual([
+      "top and rests 5",
+      "moves off 12",
+    ]);
+    expect(named([...hold(100), 110, 130, 160, 200])).toEqual(["rests 0", "moves off 7"]);
   });
 });
 

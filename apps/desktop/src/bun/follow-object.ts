@@ -276,49 +276,89 @@ function rests(s: readonly Sample[], flat: number): [number, number][] {
   return out;
 }
 
-export function turningPoints(s: readonly Sample[], pixel = 1): Turn[] {
-  const flat = Math.max(FLAT_PX, 0.3 * pixel);
-  const least = Math.max(TURN_PX, 0.6 * pixel);
-  const still = rests(s, flat);
-  const turns: Turn[] = [];
-  const rested = new Set<number>();
-  const restAt = (i: number) =>
-    still.findIndex(([a, b], n) => !rested.has(n) && i >= a - 2 && i <= b);
+// Height change per frame on the way into sample i.
+function fallSpeed(s: readonly Sample[], i: number): number {
+  if (i < 1) return 0;
+  return Math.abs(s[i]!.y - s[i - 1]!.y) / (s[i]!.frame - s[i - 1]!.frame);
+}
 
-  const y = s.map((p) => p.y);
-  const step = (i: number) =>
-    i < 1 ? 0 : Math.abs(y[i]! - y[i - 1]!) / (s[i]!.frame - s[i - 1]!.frame);
-  for (const { i, from, high, last } of extremes(y, least)) {
-    // The first frame at that height, so a landing isn't dated by noise while lying still.
-    let first = i;
-    while (first > from + 1 && Math.abs(y[first - 1]! - y[i]!) <= flat) first--;
-    let peak = 0;
-    for (let k = from + 1; k <= first; k++) peak = Math.max(peak, step(k));
-    const fast = Math.max(step(first), first - 1 > from ? step(first - 1) : 0);
-    const lands = high && fast >= LANDING_SPEED * peak;
-    const rest = restAt(first);
-    // The range may end soon after a landing, before it counts as a rest.
-    const stopped =
-      y.length - first > 2 && y.slice(first).every((v) => Math.abs(v - y[i]!) <= flat);
-    if (last && rest < 0 && !(lands && stopped)) continue;
-    const name = lands ? "lands" : high ? "bottom" : "top";
-    if (rest >= 0) rested.add(rest);
-    if (rest < 0) turns.push({ frame: s[lands ? first : i]!.frame, name });
-    else
-      turns.push({
-        frame: s[first]!.frame,
-        name: name === "bottom" && last ? "rests" : `${name} and rests`,
-      });
+// When the object reaches an extreme's height, and whether it is still moving fast then.
+function arrival(s: readonly Sample[], { i, from }: Extreme, flat: number) {
+  // The first frame at that height, so a landing isn't dated by noise while lying still.
+  let first = i;
+  while (first > from + 1 && Math.abs(s[first - 1]!.y - s[i]!.y) <= flat) first--;
+  let peak = 0;
+  for (let k = from + 1; k <= first; k++) peak = Math.max(peak, fallSpeed(s, k));
+  const before = first - 1 > from ? fallSpeed(s, first - 1) : 0;
+  return { first, fast: Math.max(fallSpeed(s, first), before) >= LANDING_SPEED * peak };
+}
+
+// The range may end soon after a landing, before it counts as a rest.
+function staysLevel(s: readonly Sample[], first: number, level: number, flat: number): boolean {
+  return s.length - first > 2 && s.slice(first).every((p) => Math.abs(p.y - level) <= flat);
+}
+
+function heightName(high: boolean, lands: boolean): string {
+  if (lands) return "lands";
+  return high ? "bottom" : "top";
+}
+
+// Tops, bottoms and landings; `rested` collects the rests they already name.
+function heightTurns(
+  s: readonly Sample[],
+  still: readonly [number, number][],
+  rested: Set<number>,
+  least: number,
+  flat: number,
+): Turn[] {
+  const turns: Turn[] = [];
+  const heights = s.map((p) => p.y);
+  for (const extreme of extremes(heights, least)) {
+    const { i, high, last } = extreme;
+    const { first, fast } = arrival(s, extreme, flat);
+    const lands = high && fast;
+    const name = heightName(high, lands);
+    const rest = still.findIndex(([a, b], n) => !rested.has(n) && first >= a - 2 && first <= b);
+    if (rest >= 0) {
+      rested.add(rest);
+      const settles = name === "bottom" && last;
+      turns.push({ frame: s[first]!.frame, name: settles ? "rests" : `${name} and rests` });
+      continue;
+    }
+    if (last && !(lands && staysLevel(s, first, s[i]!.y, flat))) continue;
+    turns.push({ frame: s[lands ? first : i]!.frame, name });
   }
-  for (const { i, high, last } of extremes(
-    s.map((p) => p.x),
-    least,
-  ))
-    if (!last) turns.push({ frame: s[i]!.frame, name: high ? "rightmost" : "leftmost" });
+  return turns;
+}
+
+function sidewaysTurns(s: readonly Sample[], least: number): Turn[] {
+  const across = s.map((p) => p.x);
+  return extremes(across, least)
+    .filter(({ last }) => !last)
+    .map(({ i, high }) => ({ frame: s[i]!.frame, name: high ? "rightmost" : "leftmost" }));
+}
+
+function restTurns(
+  s: readonly Sample[],
+  still: readonly [number, number][],
+  rested: ReadonlySet<number>,
+): Turn[] {
+  const turns: Turn[] = [];
   still.forEach(([a, b], n) => {
     if (!rested.has(n)) turns.push({ frame: s[a]!.frame, name: "rests" });
     if (b < s.length - 1) turns.push({ frame: s[b]!.frame, name: "moves off" });
   });
+  return turns;
+}
+
+export function turningPoints(s: readonly Sample[], pixel = 1): Turn[] {
+  const flat = Math.max(FLAT_PX, 0.3 * pixel);
+  const least = Math.max(TURN_PX, 0.6 * pixel);
+  const still = rests(s, flat);
+  const rested = new Set<number>();
+  // Heights go first: they fill `rested`, which restTurns reads.
+  const heights = heightTurns(s, still, rested, least, flat);
+  const turns = [...heights, ...sidewaysTurns(s, least), ...restTurns(s, still, rested)];
   return turns.sort((p, q) => p.frame - q.frame);
 }
 
@@ -434,96 +474,132 @@ async function eachFrame(options: FollowOptions, use: (rgb: Uint8Array) => void)
 const tenth = (n: number) => String(Math.round(n * 10) / 10);
 const rateText = (n: number) => String(Math.round(n * 1000) / 1000);
 
-export async function followObject(options: FollowOptions): Promise<string> {
-  const { source, range, region, colour, tolerance } = options;
-  checkFollowRange(range);
-  const { size, name, fps, timelineFps } = source;
-  const read = readSize(region);
-  const follower = createFollower({ ...read, table: matchTable(options.rgb, tolerance) });
-  const count = await eachFrame(options, follower.push);
-  const { inFrame } = range;
-  if (count === 0)
-    throw new Error(`No frame ${inFrame} in ${name}. Pick a range before its last frame.`);
-  const lastFrame = inFrame + count - 1;
-  const { seen, merged, rivalAt, resumedAt } = follower.result();
-  const at = (i: number) => inFrame + i;
-  const px = region.width / read.width;
-  const py = region.height / read.height;
-  const rows = seen.flatMap((b, i) =>
-    b
-      ? [
-          {
-            frame: at(i),
-            x: ((region.x + b.x * px) / size.width) * 1000,
-            y: ((region.y + b.y * py) / size.height) * 1000,
-            w: ((b.w * px) / size.width) * 1000,
-            h: ((b.h * py) / size.height) * 1000,
-          },
-        ]
-      : [],
-  );
-  const end = rows.at(-1);
-  if (!end)
-    throw new Error(
-      `No ${colour} object in the region on frames ${inFrame}-${lastFrame}. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).${px > 1 ? " The region was shrunk for reading, so a small object can be lost: try a smaller region." : ""}`,
-    );
+type Row = { frame: number; x: number; y: number; w: number; h: number };
+
+// Blobs in the area as read, to permille of the source's frame.
+function permilleRows(
+  seen: Followed["seen"],
+  { source, range, region }: FollowOptions,
+  px: number,
+  py: number,
+): Row[] {
+  const { size } = source;
+  return seen.flatMap((b, i) => {
+    if (!b) return [];
+    return [
+      {
+        frame: range.inFrame + i,
+        x: ((region.x + b.x * px) / size.width) * 1000,
+        y: ((region.y + b.y * py) / size.height) * 1000,
+        w: ((b.w * px) / size.width) * 1000,
+        h: ((b.h * py) / size.height) * 1000,
+      },
+    ];
+  });
+}
+
+function missText({ colour, tolerance, range }: FollowOptions, lastFrame: number, px: number) {
+  const shrunk =
+    px > 1
+      ? " The region was shrunk for reading, so a small object can be lost: try a smaller region."
+      : "";
+  return `No ${colour} object in the region on frames ${range.inFrame}-${lastFrame}. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).${shrunk}`;
+}
+
+function turnsLine(rows: readonly Row[], { width, height }: FollowSource["size"], px: number) {
   // One unit for both axes, so a wobble counts the same sideways as up.
-  const unit = 1080 / Math.min(size.width, size.height);
-  const turns = turningPoints(
-    rows.map((r) => ({
-      frame: r.frame,
-      x: (r.x / 1000) * size.width * unit,
-      y: (r.y / 1000) * size.height * unit,
-    })),
-    px * unit,
-  );
+  const unit = 1080 / Math.min(width, height);
+  const samples = rows.map((r) => ({
+    frame: r.frame,
+    x: (r.x / 1000) * width * unit,
+    y: (r.y / 1000) * height * unit,
+  }));
+  const turns = turningPoints(samples, px * unit);
+  if (!turns.length) return "Turns: none.";
+  const shown = turns.slice(0, 40).map((t) => `${t.name} ${t.frame}`);
+  const more = turns.length > 40 ? ` and ${turns.length - 40} more` : "";
+  return `Turns: ${shown.join(", ")}${more}.`;
+}
+
+// How following went on after the object touched another of its colour.
+function afterMerge({ seen, merged, resumedAt }: Followed): string {
+  if (seen.at(-1) === null && merged.at(-1) === seen.length - 1)
+    return " It could not be told apart again, so following stopped there.";
+  if (resumedAt === null) return "";
+  return " Picked up again by size and direction; check with view_frames that it is the same one.";
+}
+
+// What to know about the object itself: frames without it, cut or shared with another.
+function objectNotes(followed: Followed, inFrame: number): string[] {
+  const { seen, merged, rivalAt } = followed;
+  const at = (i: number) => inFrame + i;
   const missing = seen.flatMap((b, i) => (b ? [] : [at(i)]));
   const cut = seen.flatMap((b, i) => (b?.cut ? [at(i)] : []));
-  const lines = [
-    `${name} frames ${inFrame}-${lastFrame} at ${rateText(fps)} fps. Permille of the frame: x y centre, w h size; dx dy from the last frame seen.`,
-    turns.length
-      ? `Turns: ${turns
-          .slice(0, 40)
-          .map((t) => `${t.name} ${t.frame}`)
-          .join(", ")}${turns.length > 40 ? ` and ${turns.length - 40} more` : ""}.`
-      : "Turns: none.",
-  ];
-  if (missing.length) lines.push(`Not found: ${frameList(missing)}.`);
+  const notes: string[] = [];
+  if (missing.length) notes.push(`Not found: ${frameList(missing)}.`);
   if (merged.length)
-    lines.push(
-      `Not found because it touched another object of the same colour: ${frameList(merged.map(at))}.` +
-        (seen.at(-1) === null && merged.at(-1) === seen.length - 1
-          ? " It could not be told apart again, so following stopped there."
-          : resumedAt === null
-            ? ""
-            : " Picked up again by size and direction; check with view_frames that it is the same one."),
+    notes.push(
+      `Not found because it touched another object of the same colour: ${frameList(merged.map(at))}.${afterMerge(followed)}`,
     );
   if (cut.length)
-    lines.push(
+    notes.push(
       `Cut by the region's edge, so the centre and size cover only the visible part: ${frameList(cut)}.`,
     );
   if (rivalAt !== null)
-    lines.push(
+    notes.push(
       `Frame ${at(rivalAt)} has another object of this colour about as large; the largest was followed. Narrow the region to pick the other.`,
     );
-  if (lastFrame < range.outFrame - 1) lines.push(`${name} ends at frame ${lastFrame}.`);
+  return notes;
+}
+
+// What to know about the file and how it was read.
+function sourceNotes(
+  { source, range }: FollowOptions,
+  read: { width: number; height: number },
+  lastFrame: number,
+  px: number,
+): string[] {
+  const { name, fps, timelineFps } = source;
+  const notes: string[] = [];
+  if (lastFrame < range.outFrame - 1) notes.push(`${name} ends at frame ${lastFrame}.`);
   if (px > 1)
-    lines.push(
+    notes.push(
       `The region was read at ${read.width}x${read.height}; a smaller region is more exact.`,
     );
   if (timelineFps && Math.abs(timelineFps - fps) > 0.001)
-    lines.push(
+    notes.push(
       `The sequence runs at ${rateText(timelineFps)} fps: multiply frame counts by ${rateText(timelineFps / fps)} for its keys.`,
     );
-  lines.push("frame x y w h dx dy");
-  for (const r of rows)
-    lines.push(
-      [
-        r.frame,
-        ...[r.x, r.y, r.w, r.h].map(tenth),
-        Math.round(r.x - end.x),
-        Math.round(r.y - end.y),
-      ].join(" "),
-    );
-  return lines.join("\n");
+  return notes;
+}
+
+function rowLine(r: Row, end: Row): string {
+  const place = [r.x, r.y, r.w, r.h].map(tenth);
+  return [r.frame, ...place, Math.round(r.x - end.x), Math.round(r.y - end.y)].join(" ");
+}
+
+export async function followObject(options: FollowOptions): Promise<string> {
+  const { source, range, region, rgb, tolerance } = options;
+  checkFollowRange(range);
+  const { inFrame } = range;
+  const read = readSize(region);
+  const follower = createFollower({ ...read, table: matchTable(rgb, tolerance) });
+  const count = await eachFrame(options, follower.push);
+  if (count === 0)
+    throw new Error(`No frame ${inFrame} in ${source.name}. Pick a range before its last frame.`);
+  const lastFrame = inFrame + count - 1;
+  const followed = follower.result();
+  const px = region.width / read.width;
+  const py = region.height / read.height;
+  const rows = permilleRows(followed.seen, options, px, py);
+  const end = rows.at(-1);
+  if (!end) throw new Error(missText(options, lastFrame, px));
+  return [
+    `${source.name} frames ${inFrame}-${lastFrame} at ${rateText(source.fps)} fps. Permille of the frame: x y centre, w h size; dx dy from the last frame seen.`,
+    turnsLine(rows, source.size, px),
+    ...objectNotes(followed, inFrame),
+    ...sourceNotes(options, read, lastFrame, px),
+    "frame x y w h dx dy",
+    ...rows.map((r) => rowLine(r, end)),
+  ].join("\n");
 }
