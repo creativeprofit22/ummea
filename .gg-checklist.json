@@ -74,6 +74,24 @@
         "Not checked: clean install (npm registry blocked here), launching or building the app, accuracy of docs/; bun run check last exited 1 on the 30 s test time budget (41.5 s, 0 failures)"
       ]
     },
+    "errors-logging": {
+      "checkedAt": "2026-12-27T18:53:32.792Z",
+      "commit": "e593d5a",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "All 7 findings from the 2026-12-27 review of the app and package code are fixed and re-checked: crashes and window errors now show a message and are logged, and hidden failures now surface.",
+      "findings": [],
+      "evidence": [
+        "Scope: re-check of the 7 recorded findings only, in apps/desktop/src and packages/agent/src",
+        "Built app, separate test copy, damaged database: showed \"ummea couldn't start\" with the reason, logged the crash, exited after Enter",
+        "Same copy, forced drawing error: message shown and logged; Reload window brought the app back",
+        "New tests cover log write failure, crash reporter, window error, caption write failure, failed request logging, agent log and unreadable frame files",
+        "bun run typecheck: exit 0; bun run lint: 0 errors",
+        "bun run test: 2173 pass, 1 skip, 0 fail, but exits 1 because it took 103 s against the 30 s limit (108 s before the fixes)",
+        "bun run format:check: fails only on AGENTS.md, dependabot.yml and ci.yml, none changed here",
+        "Not checked: a crash after the window has opened in the built app (unit test only), a real full disk, macOS/Linux, uimaxxxing eyes probes on the new screen"
+      ]
+    },
     "git-github": {
       "checkedAt": "2026-12-27T16:33:01.027Z",
       "commit": "6482085",
