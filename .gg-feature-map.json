@@ -168,7 +168,7 @@
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, counting numbers, shapes with gradient, photo or textured fills and shadows, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets, plus ready-made movement patterns, items that travel along a path or follow another item, and repeated copies.",
+      "say": "Draws titles, counting numbers, shapes with smooth curves and gradient, photo or textured fills and shadows, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets, plus ready-made movement patterns, items that travel along a path or follow another item, and repeated copies.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -185,6 +185,7 @@
         "packages/core/src/text-count.ts",
         "packages/core/src/draw-caption.ts",
         "packages/core/src/shape-morph.ts",
+        "packages/core/src/smooth-curve.ts",
         "packages/core/src/project-3d.ts",
         "packages/core/src/path-travel.ts",
         "packages/core/src/follow.ts",
@@ -330,9 +331,9 @@
       "id": "draft-renders",
       "name": "Draft Renders",
       "area": "Media & Render",
-      "say": "Makes quick preview renders of each project revision, with a sheet of frames to check at a glance.",
-      "files": ["apps/desktop/src/bun/draft-render.ts"],
-      "links": ["render-export", "agent-tools"]
+      "say": "Makes quick preview renders of each project revision, with a sheet of frames to check at a glance and advice notes on curves that show corners or parts that stick out of their shape.",
+      "files": ["apps/desktop/src/bun/draft-render.ts", "packages/core/src/timeline-notes.ts"],
+      "links": ["render-export", "agent-tools", "motion-graphics"]
     },
     {
       "id": "colour-grade",
@@ -377,7 +378,7 @@
       "id": "reference-compare",
       "name": "Draft vs Reference",
       "area": "Media & Render",
-      "say": "Compares a draft with a reference video, shot by shot and element by element, and notes where motion differs, as advice only.",
+      "say": "Compares a draft with a reference video, shot by shot and element by element, and notes where motion differs or the draft stands still, as advice only.",
       "files": [
         "apps/desktop/src/bun/reference-compare.ts",
         "apps/desktop/src/bun/reference-diff.ts",
