@@ -124,6 +124,8 @@ export type ShellRPC = {
     };
     messages: {
       viewReady: ViewReady;
+      /** The window hit an error while drawing and shows its reload message. */
+      viewError: { error: string };
     };
   }>;
   webview: RPCSchema<{

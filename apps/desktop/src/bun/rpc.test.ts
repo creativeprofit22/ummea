@@ -359,3 +359,16 @@ test("create, import, list and open a project over RPC; bad params are refused",
     await failure(view.request.projectRename({ projectId: id, name: "  ", baseRevision: 2 })),
   ).toStartWith("Bad request");
 });
+
+test("a failed request is logged by name, without what was typed into a key or code box", async () => {
+  const { view, logs } = setup();
+  const projectId = "00000000-0000-4000-8000-000000000001";
+  const reason = await failure(view.request.projectOpen({ projectId }));
+  expect(reason).not.toBe("resolved");
+  expect(logs).toContain(`request projectOpen failed: ${reason}`);
+
+  await failure(view.request.setKey({ provider: "kie", value: "typed-key" }));
+  await failure(view.request.claudeSignInCode({ code: "typed-code" }));
+  expect(logs).toContain("request setKey failed");
+  expect(logs).toContain("request claudeSignInCode failed");
+});

@@ -147,3 +147,14 @@ test("account helpers: status, busy and late replies", () => {
   expect(cancelFailed("timeout")(signedOut)).toEqual({ phase: "signed-out", error: "timeout" });
   expect(cancelFailed("timeout")(opening)).toBe(opening);
 });
+
+test("a drawing error in the window reaches the log; malformed ones are dropped", async () => {
+  const { view, logs } = setup();
+  view.send.viewError({ error: "rows is undefined" });
+  view.send.viewError({} as { error: string });
+  await Bun.sleep(0);
+  expect(logs).toEqual([
+    "window failed to draw: rows is undefined",
+    "viewError dropped: malformed message",
+  ]);
+});

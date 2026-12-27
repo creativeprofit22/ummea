@@ -5,6 +5,7 @@ import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rp
 import { ClaudeAccount } from "./claude-account";
 import { Keys } from "./keys";
 import { shellViewRPCConfig } from "./handlers";
+import { WindowErrorBoundary } from "./window-error";
 
 let signInDone: (result: ClaudeSignInResult) => void = () => {};
 let statusChanged: (status: ClaudeStatus) => void = () => {};
@@ -72,4 +73,11 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <WindowErrorBoundary
+    onError={(error) => rpc.send.viewError({ error })}
+    onReload={() => location.reload()}
+  >
+    <App />
+  </WindowErrorBoundary>,
+);

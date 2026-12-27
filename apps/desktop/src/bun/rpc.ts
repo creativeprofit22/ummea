@@ -195,60 +195,87 @@ function checked<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   return parsed.data;
 }
 
+type RequestHandlers = Exclude<
+  NonNullable<ElectrobunRPCConfig<ShellRPC, "bun">["handlers"]["requests"]>,
+  (...args: never[]) => unknown
+>;
+
+// Their errors could repeat what the user typed: a sign-in code or a key.
+const SECRET_REQUESTS = new Set(["claudeSignInCode", "setKey"]);
+
+// The window shows a failed request; this leaves a trace of it in the log too.
+function logFailures(handlers: RequestHandlers, log: (line: string) => void): RequestHandlers {
+  const logged = Object.entries(handlers).map(([name, handle]) => [
+    name,
+    async (params: never) => {
+      try {
+        return await (handle as (params: never) => unknown)(params);
+      } catch (error) {
+        log(`request ${name} failed${SECRET_REQUESTS.has(name) ? "" : `: ${errorText(error)}`}`);
+        throw error;
+      }
+    },
+  ]);
+  return Object.fromEntries(logged) as RequestHandlers;
+}
+
 export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC, "bun"> {
   return {
     handlers: {
-      requests: {
-        sampleVideo: () => deps.sampleVideo(),
-        claudeStatus: () => deps.account.status(),
-        claudeSignInStart: () => deps.account.signInStart(),
-        claudeSignInCode: async (p) => {
-          const { code } = checked(params.signInCode, p);
-          // Not in the schema: its "Bad request" text would reach the user.
-          if (code.length > MAX_CODE_LENGTH) throw new Error(BAD_CODE_MESSAGE);
-          await deps.account.signInCode(code);
-          return undefined;
+      requests: logFailures(
+        {
+          sampleVideo: () => deps.sampleVideo(),
+          claudeStatus: () => deps.account.status(),
+          claudeSignInStart: () => deps.account.signInStart(),
+          claudeSignInCode: async (p) => {
+            const { code } = checked(params.signInCode, p);
+            // Not in the schema: its "Bad request" text would reach the user.
+            if (code.length > MAX_CODE_LENGTH) throw new Error(BAD_CODE_MESSAGE);
+            await deps.account.signInCode(code);
+            return undefined;
+          },
+          claudeSignInCancel: () => {
+            deps.account.signInCancel();
+            return undefined;
+          },
+          claudeSignOut: () => deps.account.signOut(),
+          projectCreate: (p) => deps.projects.create(checked(params.create, p)?.name),
+          projectOpen: (p) => deps.projects.open(checked(params.open, p).projectId),
+          projectList: () => deps.projects.listRecent(),
+          projectRename: (p) => {
+            const { projectId, name, baseRevision } = checked(params.rename, p);
+            deps.projects.rename(projectId, name, baseRevision);
+            return deps.projects.open(projectId);
+          },
+          mediaImport: (p) => {
+            const { projectId, paths, baseRevision } = checked(params.import, p);
+            return deps.projects.import(projectId, paths, baseRevision);
+          },
+          startRun: (p) => {
+            const { projectId, brief } = checked(params.startRun, p);
+            return deps.runs.start(projectId, brief);
+          },
+          cancelRun: (p) => {
+            deps.runs.cancel(checked(params.cancelRun, p).runId);
+            return undefined;
+          },
+          restoreBeforeRun: (p) => {
+            const { projectId, runId, baseRevision } = checked(params.restoreBeforeRun, p);
+            return deps.runs.restoreBeforeRun(projectId, runId, baseRevision);
+          },
+          setBudget: (p) => {
+            const { projectId, limitMicroUsd } = checked(params.setBudget, p);
+            return deps.runs.setBudget(projectId, limitMicroUsd);
+          },
+          setKey: (p) => {
+            const { provider, value } = checked(params.setKey, p);
+            return deps.keys.set(provider, value);
+          },
+          checkKey: (p) => deps.keys.check(checked(params.key, p).provider),
+          removeKey: (p) => deps.keys.remove(checked(params.key, p).provider),
         },
-        claudeSignInCancel: () => {
-          deps.account.signInCancel();
-          return undefined;
-        },
-        claudeSignOut: () => deps.account.signOut(),
-        projectCreate: (p) => deps.projects.create(checked(params.create, p)?.name),
-        projectOpen: (p) => deps.projects.open(checked(params.open, p).projectId),
-        projectList: () => deps.projects.listRecent(),
-        projectRename: (p) => {
-          const { projectId, name, baseRevision } = checked(params.rename, p);
-          deps.projects.rename(projectId, name, baseRevision);
-          return deps.projects.open(projectId);
-        },
-        mediaImport: (p) => {
-          const { projectId, paths, baseRevision } = checked(params.import, p);
-          return deps.projects.import(projectId, paths, baseRevision);
-        },
-        startRun: (p) => {
-          const { projectId, brief } = checked(params.startRun, p);
-          return deps.runs.start(projectId, brief);
-        },
-        cancelRun: (p) => {
-          deps.runs.cancel(checked(params.cancelRun, p).runId);
-          return undefined;
-        },
-        restoreBeforeRun: (p) => {
-          const { projectId, runId, baseRevision } = checked(params.restoreBeforeRun, p);
-          return deps.runs.restoreBeforeRun(projectId, runId, baseRevision);
-        },
-        setBudget: (p) => {
-          const { projectId, limitMicroUsd } = checked(params.setBudget, p);
-          return deps.runs.setBudget(projectId, limitMicroUsd);
-        },
-        setKey: (p) => {
-          const { provider, value } = checked(params.setKey, p);
-          return deps.keys.set(provider, value);
-        },
-        checkKey: (p) => deps.keys.check(checked(params.key, p).provider),
-        removeKey: (p) => deps.keys.remove(checked(params.key, p).provider),
-      },
+        deps.log,
+      ),
       messages: {
         viewReady: (ready) => {
           if (typeof ready?.ms !== "number" || typeof ready.videoOk !== "boolean") {
@@ -256,6 +283,13 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
             return;
           }
           deps.onReady(ready);
+        },
+        viewError: (failure) => {
+          if (typeof failure?.error !== "string") {
+            deps.log("viewError dropped: malformed message");
+            return;
+          }
+          deps.log(`window failed to draw: ${failure.error.slice(0, 500)}`);
         },
       },
     },
