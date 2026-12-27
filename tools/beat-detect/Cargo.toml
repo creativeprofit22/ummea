@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 beat-this = { version = "=1.1.0", default-features = false }
-ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "cuda"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "cuda"] }
 anyhow = "1"
 hound = "3"
 serde = { version = "1", features = ["derive"] }
