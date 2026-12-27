@@ -27,9 +27,16 @@ Defaults, not rules. The user's choice wins.
 - `smooth: true` curves through the points. `face: true` turns the item to its heading; draw it pointing right. Leave it off for labels and heads.
 - **Override when** the item only slides straight: two position keys are simpler.
 
+## Copying a movement
+
+- **Default** measure a movement before copying it when its feel matters (a bounce, a spring, a hang): `trace_shape` with `range` gives the object's place and size on every frame, and when it tops, lands and rests. Put keys on those frames, then follow your own draft the same way.
+- Bounces are uneven: fast at the floor, slow at the top. Key each hop on its own, `easeOut` up and `easeIn` down, or copy the frames as keys.
+- **Override when** the brief only wants the idea of the move, or a preset already has the feel.
+
 ## Smooth shapes
 
-- `smooth: true` on a shape layer curves its line or polygon, and every `morphTo` form, through the listed points. Use it for any hand-listed curve (a track, a heart, a blob): 8 to 16 points look smooth at any size, where straight pieces show corners.
+- **Default** build round shapes from ellipses, arcs and straight lines, which are exact at any size. Arcs join smoothly where they touch on the line between their centres. Overlap them in one colour to build one outline.
+- `smooth: true` on a shape layer curves its line or polygon, and every `morphTo` form, through the listed points. Use it for free curves (a blob, a hand-drawn line), 8 to 16 points. Points are whole thousandths of the frame, so a curve through them wobbles once enlarged about five times; draw it at its final size.
 - For a sharp corner, list that point twice in a row (a heart's tip and cleft). Two corners in a row have a straight edge between them. Repeating a polygon's first point at the end only closes it; to make it a corner, list it twice at the start.
 - Spread points fairly evenly, with more where it bends: a short gap beside a long one can bulge.
 - An item riding a smooth `path` rounds off a doubled point; only drawn shapes keep the corner.

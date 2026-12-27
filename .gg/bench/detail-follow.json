@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "whole", "command": "bun", "args": ["scripts/detail-follow-bench.ts", "--whole"] },
+    { "name": "tight", "command": "bun", "args": ["scripts/detail-follow-bench.ts"] }
+  ],
+  "items": ["taste-08-1140-1212"],
+  "metric": "followMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

@@ -1040,6 +1040,7 @@ describe("video tools", () => {
       "read_transcript",
       "render_draft",
       "score_tones",
+      "trace_shape",
       "view_frames",
     ]);
     for (const ms of limits.values()) if (ms !== undefined) expect(ms).toBeGreaterThan(120_000);
@@ -1191,6 +1192,123 @@ describe("video tools", () => {
     const none = await call("trace_shape", { ...args, colour: "#00ff00" });
     expect(none.isError).toBe(true);
     expect(none.content).toContain("No #00ff00 shape in the region. Try the exact colour");
+    journal.close();
+  }, 30_000);
+
+  // A 16x16 red square dropping 40 px over frames 2 to 7, then lying still.
+  const dropTop = (f: number) => 10 + Math.round(40 * Math.min(1, Math.max(0, f - 2) / 5) ** 2);
+  type Row = [frame: number, x: number, y: number, w: number, h: number, dx: number, dy: number];
+  const followRows = (content: string) =>
+    content
+      .split("frame x y w h dx dy\n")[1]!
+      .split("\n")
+      .map((line) => line.split(" ").map(Number) as Row);
+
+  test("trace_shape follows an object through a video asset", async () => {
+    const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    const raw = join(dir, "drop.rgb");
+    const video = join(dir, "drop.mp4");
+    const rgb = new Uint8Array(160 * 90 * 3 * 20).fill(16);
+    for (let f = 0; f < 20; f++)
+      for (let y = dropTop(f); y < dropTop(f) + 16; y++)
+        for (let x = 60; x < 76; x++) rgb.set([224, 48, 42], ((f * 90 + y) * 160 + x) * 3);
+    writeFileSync(raw, rgb);
+    const input = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "160x90", "-r", "15", "-i", raw];
+    const codec = ["-c:v", "libx264", "-qp", "8", "-pix_fmt", "yuv420p", "-y", video];
+    await runFfmpeg(exe, [...input, ...codec], { label: "drop fixture" });
+    const { call, journal } = setup();
+    const drop = id(6);
+    await call("edit_timeline", {
+      commands: [
+        { type: "addAsset", asset: { id: drop, name: "drop", path: video, media: "video" } },
+      ],
+    });
+    const region = { x: 40, y: 0, width: 60, height: 90 };
+    const args = { assetId: drop, region, colour: "#e0302a" };
+    const result = await call("trace_shape", { ...args, range: { inFrame: 1, outFrame: 20 } });
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toStartWith("drop frames 1-19 at 15 fps.");
+    expect(result.content).toContain("lands and rests 7.");
+    expect(result.content).toContain("runs at 30 fps: multiply frame counts by 2");
+    const rows = followRows(result.content);
+    expect(rows.map((r) => r[0])).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
+    for (const [f, x, y] of rows) {
+      expect(Math.abs((x * 160) / 1000 - 68)).toBeLessThan(1);
+      expect(Math.abs((y * 90) / 1000 - dropTop(f) - 8)).toBeLessThan(1);
+    }
+
+    const error = async (input: Record<string, unknown>) => {
+      const failure = await call("trace_shape", { ...args, ...input });
+      expect(failure.isError).toBe(true);
+      return failure.content;
+    };
+    const range = { inFrame: 0, outFrame: 10 };
+    const one = "Pass seconds (one frame) or range (follow), exactly one of them.";
+    expect(await error({})).toBe(one);
+    expect(await error({ range, seconds: 0 })).toBe(one);
+    expect(await error({ seconds: 0, assetId: undefined })).toBe(
+      "seconds needs assetId. For the draft, pass range.",
+    );
+    expect(await error({ range: { inFrame: 0, outFrame: 400 } })).toContain("the limit is 240");
+    expect(await error({ range, region: { ...region, x: 160 } })).toContain(
+      "region starts outside the frame (160x90)",
+    );
+    expect(await error({ range, colour: "#00ff00" })).toContain("No #00ff00 object in the region");
+    journal.close();
+  }, 30_000);
+
+  test("trace_shape follows an object in the draft, on timeline frames and sequence pixels", async () => {
+    const { call, journal } = setup();
+    await call("edit_timeline", {
+      commands: [
+        {
+          type: "addTrack",
+          sequenceId: SEQ,
+          index: 0,
+          track: {
+            id: id(40),
+            kind: "graphics",
+            items: [
+              {
+                id: id(41),
+                kind: "graphics",
+                range: { in: t(0), out: t(40) },
+                transform,
+                layers: [
+                  {
+                    kind: "shape",
+                    geometry: { type: "ellipse", centre: [500, 300], rx: 100, ry: 100 },
+                    fill: "#ff0000",
+                    stroke: "#ff0000",
+                    strokeWidthPermille: 1,
+                  },
+                ],
+                keyframes: [
+                  { property: "positionYPermille", frame: 10, value: 0, easing: "linear" },
+                  { property: "positionYPermille", frame: 20, value: 400 },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const result = await call("trace_shape", {
+      region: { x: 40, y: 0, width: 80, height: 90 },
+      range: { inFrame: 8, outFrame: 32 },
+      colour: "#ff0000",
+    });
+    expect(result.content).toStartWith("draft r1 frames 8-31 at 30 fps.");
+    expect(result.content).toContain("lands and rests 20.");
+    const rows = followRows(result.content);
+    expect(rows).toHaveLength(24);
+    // Within 1 px of 90; dy is the offset from where it ends, as a position key wants it.
+    for (const [f, , y, , , dx, dy] of rows) {
+      const offset = 400 * Math.min(1, Math.max(0, f - 10) / 10);
+      expect(Math.abs(y - 300 - offset)).toBeLessThan(12);
+      expect(Math.abs(dy - (offset - 400))).toBeLessThan(15);
+      expect(Math.abs(dx)).toBeLessThan(5);
+    }
     journal.close();
   }, 30_000);
 
@@ -2147,7 +2265,8 @@ describe("video tools", () => {
     // measured), to 46,500 for GFX-10's gradient fills (46,296 measured), to 47,000 for
     // GFX-11's cover-fit image fill (46,534 measured), to 47,500 for GFX-13's counting numbers (47,497 measured), to 48,000
     // for GFX-14's morphMatch (47,634 measured). GFX-15's follow fits: short names for shared parts save about 3,000. So do GFX-16's list of forms, GFX-17's paths and GFX-18's repeat (47,689 measured) and AGENT-6's ellipse note (47,785 measured) and AGENT-7's draft sheet (47,913 measured) and GFX-19's still masks (47,989 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(48_000);
+    // Raised to 48,500 for DETAIL-12's range on trace_shape (48,342 measured).
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(48_500);
     expect(JSON.stringify(listed.find((tool) => tool.name === "edit_timeline"))).toContain(
       "rx, ry: permille of frame height; equal = circle",
     );

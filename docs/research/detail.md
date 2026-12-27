@@ -936,6 +936,52 @@ are the short ones the search tool gave; the links were not opened.
 No project was found that checks a part against its host over time, or ends inside the frame edge. No repository was added
 to the search index. Scratch: git-ignored `.gg/detail-r4/`.
 
+## DETAIL-12: following one object (2026-12-27)
+
+`trace_shape` takes `range` instead of `seconds`: it follows one object, picked by colour and area, on every frame of
+an asset or the draft (`follow-object.ts`).
+
+- **Why extend it:** it already took an asset, area, colour and tolerance, so `range` costs the agent about 350
+  characters of tool text; a new tool would repeat all four. The list is 48,342 characters, ceiling now 48,500.
+- **Why the ball was lost before:** the element tracker works on a 480 px picture and drops anything under 0.05% of the
+  frame. It stays that way; loosening it would add noise to every `draft_look`.
+- **When unsure it says so:** frames shared with another object of the same colour count as not found. It picks up again
+  only on one clear fit by size and direction, and asks for a look. Two alike objects that bump and turn back can still
+  be swapped.
+
+### Against the known ball
+
+Heights against `ball.py` in px of 1080, frames 1147-1212, scratch script `.gg/detail-12/truth.ts`:
+
+| Video   | Landings         | Largest gap | Not found                   |
+| ------- | ---------------- | ----------- | --------------------------- |
+| Clip 08 | 1166, 1175, 1181 | 0.65 px     | 1147 (ball not yet in view) |
+| v5      | 1166, 1175, 1181 | 0.65 px     | none                        |
+
+### Two agent runs
+
+Model `claude-opus-5-5`, a fresh project each, uncommitted code on 3169c61, no paid images. Briefs, whole:
+
+- **Bounce:** "Make a short video: an orange ball pops out of the top of a mountain and lands. Make it bounce just like
+  the ball that comes out of the striped mountain in reference.mp4."
+- **Heart:** "Draw one large red heart that fills most of the frame, with clean, smooth edges. Let it beat gently."
+
+| Run    | Turns, build + check | Build | Check | List price          | Measured?                     | Shapes                              |
+| ------ | -------------------- | ----- | ----- | ------------------- | ----------------------------- | ----------------------------------- |
+| Bounce | 18 + 3               | 114 s | 31 s  | $1.47 (0.91 + 0.56) | Yes: the clip, then its draft | Ellipse ball, straight lines        |
+| Heart  | 10 + 2               | 83 s  | 29 s  | $0.90 (0.42 + 0.48) | No movement to copy           | Two circles and a square turned 45° |
+
+- **Bounce:** it chose `range` unprompted, found the ball on its second try (the first area missed it), copied the
+  heights as keys and followed its own draft. The export is within 0.8 px of the clip from f1148 to f1196, with the same
+  landings. The self-check removed stray dots at the stripe ends; the agent's own export was older than that fix, so
+  it was exported again before measuring.
+- **Heart:** the first try was a smooth curve and came out lumpy. The agent saw that and rebuilt it from circles, without
+  opening the craft doc, so this doesn't show the new advice works. The joins are smooth at 4x zoom; the right circle
+  sits about 1 px too far in.
+- **Changed after the runs:** a landing 2 to 5 frames before the range ends is now named. The bounce run's draft reading
+  had left out its last landing for that reason.
+- One run each, one model. `view_frames` was quick on these short drafts, so its slow full-draft render didn't come up.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame

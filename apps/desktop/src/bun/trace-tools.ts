@@ -1,5 +1,6 @@
 // The trace_shape tool (LOOK-19): one asset frame, a colour field in a region, traced outlines as
-// polygon points, re-rendered with drawShape and scored against the source mask. Advice only.
+// polygon points, re-rendered with drawShape and scored against the source mask. With `range` it
+// follows one object of the colour instead (follow-object.ts). Advice only.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
@@ -9,6 +10,7 @@ import {
   captionColour,
   drawShape,
   maskScore,
+  resolveSequence,
   sourceFilter,
   toPermillePoints,
   traceField,
@@ -20,11 +22,26 @@ import {
 import { z } from "zod";
 import { guarded } from "./agent-tools";
 import { seekArgs, videoInput, type Region, type Runner } from "./analyse";
+import type { createDraftRenderer } from "./draft-render";
 import { runFfmpeg, toolsFor, type Log } from "./ffmpeg";
+import {
+  MAX_FOLLOW_FRAMES,
+  checkFollowRange,
+  followObject,
+  type FollowSource,
+} from "./follow-object";
 import { clampRegion } from "./frame-tools";
 import type { analyseMedia } from "./media-cache";
 import { kmeansLab, rgbToLab, samplePixels, type Lab } from "./reference-colour";
-import { pickAsset, round2, seekTime, uuid, type VideoToolsContext } from "./video-shared";
+import {
+  MEDIA_TOOL_TIMEOUT_MS,
+  fps,
+  pickAsset,
+  round2,
+  seekTime,
+  uuid,
+  type VideoToolsContext,
+} from "./video-shared";
 
 const MAX_SHAPES = 4;
 const MIN_AREA_PX = 16;
@@ -226,21 +243,62 @@ export interface TraceShapeDeps {
     parts: Parameters<typeof analyseMedia>[1]["parts"],
     signal?: AbortSignal,
   ) => ReturnType<typeof analyseMedia>;
+  readonly draft: ReturnType<typeof createDraftRenderer>;
   readonly load: () => { project: Project };
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
 }
 
+type FrameSpan = { inFrame: number; outFrame: number };
+
 export function createTraceShapeTool(
   ctx: VideoToolsContext,
-  { analyse, load, styleOf }: TraceShapeDeps,
+  { analyse, draft, load, styleOf }: TraceShapeDeps,
 ): AgentTool {
+  const noPicture = (name: string) =>
+    new Error(`Asset ${name} has no picture. Pick an image or video.`);
+
+  async function assetToFollow(project: Project, assetId: string, signal: AbortSignal) {
+    const asset = pickAsset(project, assetId);
+    if (asset.media === "image")
+      throw new Error(`Asset ${asset.name} is a still image. Pass seconds 0 instead of range.`);
+    const { size, fps: rate, assumeBt709 } = await analyse(asset.path, [], signal);
+    if (!size || !rate) throw noPicture(asset.name);
+    const { path, name } = asset;
+    const timelineFps = fps(resolveSequence(project, undefined));
+    return { path, name, size, fps: rate, assumeBt709, timelineFps } satisfies FollowSource;
+  }
+
+  // The draft is smaller than the sequence, so the region is scaled to its pixels.
+  async function draftToFollow(range: FrameSpan, region: Region, signal: AbortSignal) {
+    const frames = Array.from(
+      { length: range.outFrame - range.inFrame },
+      (_, i) => i + range.inFrame,
+    );
+    const d = (await draft.forFrames(undefined, signal, frames))[0]!;
+    const fit = resolveRegion(region, d.sequence);
+    const k = d.size.width / d.sequence.width;
+    const scaled = { x: fit.x * k, y: fit.y * k, width: fit.width * k, height: fit.height * k };
+    const source: FollowSource = {
+      path: d.path,
+      name: `draft r${d.revision}`,
+      size: d.size,
+      fps: fps(d.sequence),
+      offset: d.range?.inFrame ?? 0,
+    };
+    return { source, region: scaled };
+  }
+
   return defineTool({
     name: "trace_shape",
     description:
-      "Trace a colour in a region of an asset frame into polygon points (permille of the asset frame) for shape layers, with IoU, recall and precision of the redrawn shapes. colour: #rrggbb or palette name.",
+      "Measure a colour in a region. seconds: trace that asset frame into polygon points (permille) for shape layers, with IoU, recall, precision. range: follow one object on every frame: centre, size, and when it tops, lands, rests; without assetId, in the draft. colour: #rrggbb or palette name.",
     parameters: z.object({
-      assetId: uuid,
-      seconds: z.number().nonnegative(),
+      assetId: uuid.optional(),
+      seconds: z.number().nonnegative().optional(),
+      range: z
+        .object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() })
+        .optional()
+        .describe(`Source frames, out exclusive, max ${MAX_FOLLOW_FRAMES}`),
       region: z.object({
         x: z.number().nonnegative(),
         y: z.number().nonnegative(),
@@ -257,18 +315,47 @@ export function createTraceShapeTool(
     }),
     effect: "read",
     tier: "auto",
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     execute: (args, { signal }) =>
       guarded(async () => {
         const { project } = load();
+        const { range } = args;
+        if ((range === undefined) === (args.seconds === undefined))
+          throw new Error("Pass seconds (one frame) or range (follow), exactly one of them.");
+        if (range) {
+          checkFollowRange(range);
+          const { hex, rgb } = resolveColour(args.colour, styleOf(project).colour.palette);
+          const { source, region } = args.assetId
+            ? {
+                source: await assetToFollow(project, args.assetId, signal),
+                region: args.region,
+              }
+            : await draftToFollow(range, args.region, signal);
+          const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
+          return followObject({
+            ffmpeg,
+            source,
+            range,
+            region: resolveRegion(region, source.size),
+            colour: args.colour === hex ? hex : `${args.colour} (${hex})`,
+            rgb,
+            tolerance: args.tolerance ?? DEFAULT_TOLERANCE,
+            tmpDir: ctx.cacheDir,
+            run: ctx.run,
+            log: ctx.log,
+            signal,
+          });
+        }
+        if (!args.assetId) throw new Error("seconds needs assetId. For the draft, pass range.");
         const asset = pickAsset(project, args.assetId);
         const { size, assumeBt709 } = await analyse(asset.path, [], signal);
-        if (!size) throw new Error(`Asset ${asset.name} has no picture. Pick an image or video.`);
+        if (!size) throw noPicture(asset.name);
         const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
         const result = await traceShape({
           ffmpeg,
           path: asset.path,
           size,
-          seconds: seekTime(asset, args.seconds),
+          seconds: seekTime(asset, args.seconds!),
           region: args.region,
           colour: args.colour,
           palette: styleOf(project).colour.palette,

@@ -86,7 +86,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     createViewFramesTool(ctx, { analyse, draft, load, budget }),
     draftLook,
     compareRef,
-    createTraceShapeTool(ctx, { analyse, load, styleOf }),
+    createTraceShapeTool(ctx, { analyse, draft, load, styleOf }),
     edits.importMediaTool,
     ...createStockTools(ctx, { probeFor }),
     ...createGenTools(ctx, { probeFor }),

@@ -691,3 +691,24 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 8 runs re-done because the machine was busy.
 ```
+
+## Following one object (DETAIL-12)
+
+`bench run .gg/bench/detail-follow.json`: `trace_shape`'s `range` reading of clip 08, 72 frames (1140-1211) at
+1920x1080. `tight` reads 400x400 px around the ball; `whole` reads the full frame, shrunk to 1333x750. 2026-12-27,
+as printed:
+
+> **tight and whole score the same on followMs: any difference is under 53% (sure).**
+
+| Item               | tight  | vs whole                     |
+| ------------------ | ------ | ---------------------------- |
+| All items (tested) | 699 ms | ⚪ about even                |
+| taste-08-1140-1212 | 699 ms | ⚪ about even (whole 800 ms) |
+
+| Reading     | whole  | tight  |
+| ----------- | ------ | ------ |
+| Wall time   | 925 ms | 830 ms |
+| CPU time    | 3.86 s | 4.63 s |
+| Peak memory | 225 MB | 201 MB |
+
+A tight area is for picking the right object, not for speed: in the whole frame it follows a stripe of the mountain.

@@ -65,6 +65,8 @@ export type MediaAnalysis = {
   digest: string;
   durationS: number | null;
   size: { width: number; height: number } | null;
+  // Frames per second; missing without a picture.
+  fps?: number;
   // As in MediaInfo.video.assumeBt709.
   assumeBt709?: true;
   transcript?: Transcript | PartError;
@@ -257,7 +259,8 @@ function probeSummary(info: MediaInfo) {
   const timedAudio = hasAudio && durationS !== null;
   const timedVideo = hasVideo && durationS !== null;
   const assumeBt709 = info.video?.assumeBt709;
-  return { durationS, size, assumeBt709, hasAudio, hasVideo, timedAudio, timedVideo };
+  const fps = info.video && info.video.rate.numerator / info.video.rate.denominator;
+  return { durationS, size, fps, assumeBt709, hasAudio, hasVideo, timedAudio, timedVideo };
 }
 
 // Everything a part needs, built once after the probe.
@@ -483,6 +486,7 @@ export async function analyseMedia(path: string, options: AnalyseOptions): Promi
       digest,
       durationS: summary.durationS,
       size: summary.size,
+      ...(summary.fps && { fps: summary.fps }),
       ...(summary.assumeBt709 && { assumeBt709: summary.assumeBt709 }),
     },
     outcomes: [],

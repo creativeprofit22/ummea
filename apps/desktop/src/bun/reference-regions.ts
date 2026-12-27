@@ -171,8 +171,10 @@ export function createRegionFinder(options: {
   colourCount: number;
   // Close reading: the background is the outer edge's commonest colour, and big regions of others are kept.
   close?: boolean;
+  // Colour index that is always the background, whatever covers most.
+  background?: number;
 }) {
-  const { width: w, height: h, table, colourCount, close } = options;
+  const { width: w, height: h, table, colourCount, close, background } = options;
   const px = w * h;
   const side = Math.max(w, h);
   const runStart = new Int32Array(px);
@@ -332,7 +334,7 @@ export function createRegionFinder(options: {
   } {
     coverage.fill(0);
     const count = labelRuns(rgb);
-    const ground = groundColour(count);
+    const ground = background ?? groundColour(count);
     const found = collectRegions(count).filter((g) => isElementRegion(g, ground));
     const { grids, rest } = dotGrids(found, side);
     // Stable sort, so raster order breaks area ties.
