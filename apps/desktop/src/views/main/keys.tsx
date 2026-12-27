@@ -76,6 +76,7 @@ export function Keys({ rpc }: { rpc: Rpc }) {
   };
   useEffect(() => {
     for (const { id } of PROVIDERS) actions.check(id);
+    // oxlint-disable-next-line react/exhaustive-deps -- check saved keys once, on mount
   }, []);
 
   return <KeysPanel rows={rows} drafts={drafts} actions={actions} />;

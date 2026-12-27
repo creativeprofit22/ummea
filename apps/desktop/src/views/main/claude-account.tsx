@@ -62,7 +62,9 @@ export function ClaudeAccount(props: {
   useEffect(() => {
     props.onSignInDone((result) => setState((current) => afterSignIn(current, result)));
     props.onStatusChanged((status) => setState(statusChanged(status)));
+    // oxlint-disable-next-line react/set-state-in-effect -- the state is already "checking" on mount
     check();
+    // oxlint-disable-next-line react/exhaustive-deps -- register handlers and check once, on mount
   }, []);
 
   const signIn = () => {
