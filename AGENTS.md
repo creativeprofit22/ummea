@@ -10,7 +10,7 @@
 - Reliable: same behaviour every run; failures are loud and clear.
 - Lean: few files, few layers, small docs.
 - Mean: minimal dependencies and moving parts; every dependency earns its place.
-- Secure: secrets never logged or committed; scripts run in the sandbox.
+- Secure: scripts run in the sandbox.
 - No over-engineering: build what the current phase needs, nothing speculative.
 - Deterministic output: the same input gives the same video.
 - Every edit undoable: by the user and by the agent, one step at a time.
@@ -109,7 +109,6 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 
 ## Git and CI
 
-- CI lives in `.github/workflows/ci.yml`.
 - Never wait for GitHub CI: local `bun run check` is the gate. Push and move on; the owner fixes red CI later if needed.
 - Never commit with `--no-verify`.
 - The pre-push hook typechecks and tests the workspaces a push touches (`scripts/changed.ts`; all if it fails).
@@ -163,7 +162,7 @@ Follow `polish.md` in plain conversation too: scope, approval reuse, setup (`set
 - Interactive surfaces live under `apps/desktop/src/views/main/` — touching a `button`, `[role]`, or form control triggers `affordance.mjs`. For touch surfaces add `--pointer coarse`. Every control needs a unique accessible name: drivah and the in-app agent are first-class users.
 - Data-bearing surfaces (card / list / table / panel) live under `apps/desktop/src/views/main/` — adding or removing one triggers `states.mjs --url <preview-url>` (read `verdicts`; grep `hints` never decide).
 - Tokens live in `apps/desktop/src/views/main/styles/tokens/` (not created yet) — adding or renaming a token triggers `design-system.mjs`.
-- Reference imagery: none in this project yet — any image 'matches the reference' claim triggers `visual.mjs --compare`, `drift.mjs`, and `squint.mjs`.
+- Reference videos: `.gg/references/taste/` (local only) — any image 'matches the reference' claim triggers `visual.mjs --compare`, `drift.mjs`, and `squint.mjs`.
 - Repo/registry/live-component references use `/ref-ui` — artifacts live in `.gg/reference-ui/<id>/`; final fidelity claims require `reference-gate.mjs` and `shape-drift.mjs` when a concrete silhouette is present. Scratch icons, ornaments, backgrounds, diagrams, and avatars use `/asset` — DNA + recipe + render + validation live under `.gg/assets/`.
 
 <!-- END: polish-triggers -->
@@ -197,29 +196,33 @@ Cascade entry: **`apps/desktop/src/views/main/index.css`** (create it with the f
 
 <!-- BEGIN: polish-off-limits -->
 
-- None recorded yet — see `.gg/style-pack.md` §6 once it exists.
+- None recorded yet; they go in `.gg/style-pack.md` §6.
 
 <!-- END: polish-off-limits -->
 
 ### When not to polish; gaps
 
-Skip for docs, comments, formatting; tested refactors with no visual surface; dev server down and no runtime check needed. Missing probe: surface the tradeoff inline, never guess visual fidelity; log `ggcoder eyes log wish "<gap>"`, then build the probe or fall back with the user's approval.
+Skip for docs, comments, formatting; tested refactors with no visual surface; dev server down and no runtime check needed. Missing probe: surface the tradeoff inline, never guess visual fidelity; then build the probe or fall back with the user's approval.
 
 <!-- gg:init:start -->
 
 ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@ummea/agent` packages).
 
-- FFmpeg: on Windows, tests and scripts use a pinned, hash-checked build in git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`); the app fetches it into userData `tools` (override with `UMMEA_TOOLS_DIR`); elsewhere set `UMMEA_FFMPEG_DIR` to a folder with ffmpeg and ffprobe. Never rely on a system FFmpeg on Windows.
-- CI runs the media tests on Ubuntu's distro FFmpeg, a different version from the pinned Windows build, so tests must not assert on version-specific FFmpeg output.
-- The desktop typecheck needs `electrobun prepare` first; use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
+Building and testing:
+
+- On a fresh clone run `bun run typecheck` before the tests: its `electrobun prepare` step generates git-ignored `.hutch/`, which the desktop types and `csp.test.ts` import. For the same reason use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
+- FFmpeg: on Windows, tests and scripts use a pinned build in git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`), never the system one; elsewhere set `UMMEA_FFMPEG_DIR`, which also overrides the pinned build on Windows. CI uses Ubuntu's FFmpeg, so tests must not assert version-specific output.
+- `bun run dev` uses the owner's real data (database in userData, projects in Documents/ummea); `UMMEA_CLAUDE_DIR` moves only the login. Set `UMMEA_NO_BROWSER=1` when testing sign-in, and leave `UMMEA_READY_FILE` unset or the app quits once ready.
+- Before/after benches need `UMMEA_BASE_DIR` set to an older checkout (steps in `docs/benchmarks/dev-loop.md`); unset, most race this tree against itself and show no change. Rebuild the app before `startup.json`, which otherwise times a stale build.
+
+Silent breakage:
+
 - Timeline changes go through `@ummea/core` commands applied by the journal (`apps/desktop/src/bun/journal.ts`); mutating project state directly skips undo and history.
-- Saved projects and journal commands are re-parsed with the live `projectSchema` and `commandSchema` and have no JSON migrations yet: a change that rejects old data (tighter bound, renamed field, removed command) must add one, and `apps/desktop/src/bun/fixtures/journal-v1.json` (an old save, tested in `journal.test.ts`) catches the miss. Never edit that fixture to make it pass.
-- Drafts are cached on disk across launches: bump `RENDER_RECIPE_VERSION` (`packages/core/src/render-plan.ts`) when render or `draw.ts` output changes, new style-preset groups are keyed automatically; list one in `NOT_IN_DRAFTS` (`apps/desktop/src/bun/draft-render.ts`) only if drafts never read it.
-- Files the app reads at runtime must reach the built app: fonts via `apps/desktop/assets/fonts/manifest.json`, anything else via `build.copy` in `apps/desktop/electrobun.config.ts`; tests read the source tree, so only the built app breaks.
-- The app identifier in `electrobun.config.ts` is also the keychain service name in `secrets.ts`; changing one alone loses saved keys.
-- Claude Code ships with the app: `build.copy` puts the pinned SDK platform binary in `bun/claude/` (about 380 MB); the bun process uses it first and falls back to node_modules in dev and tests.
-- The pre-commit hook rejects staged files it formats or lints that also have unstaged changes; stage or stash them first.
-- The AssemblyAI key lives in the OS keychain (`bun scripts/set-assemblyai-key.ts < key.txt`), not in `.env`.
-- The startup bench (`apps/desktop/scripts/startup.ts`) needs `bunx electrobun build --env=dev` in `apps/desktop` first.
+- Saved projects and journal commands are re-parsed with the live `projectSchema` and `commandSchema`, with no JSON migrations yet: a change that rejects old data must add one. Put rules for new edits only in the `!replay` part of `applyCommands`. `fixtures/journal-v1.json` catches only some misses; never edit it to make a test pass.
+- Caches survive launches, so changed output needs its version bumped: `RENDER_RECIPE_VERSION` for anything drawn or rendered, `STRETCH_RECIPE_VERSION` for time/pitch stretch, `REFERENCE_VERSION` for maths in any `reference-*.ts`. Code split out of `analyse.ts` must be added to its `sourceHash(...)` in `media-cache.ts`.
+- `docs/craft/*.md` ships in the app as the agent's instructions, so edits there change behaviour; the pre-push hook skips tests for docs-only pushes.
+- Files read by path at runtime must be copied into the built app: fonts via `apps/desktop/assets/fonts/manifest.json`, others via `build.copy` in `electrobun.config.ts`. Tests read the source tree, so only the built app breaks.
+- Changing the app identifier, even together with `SECRETS_SERVICE`, orphans users' saved keys and data folder.
+- Editing `tools/beat-detect` does not change the app, which downloads a released exe: publish a new one and update `BEAT_RUNTIME` in `toolchain.ts`. CI skips the real model (`UMMEA_BEAT_REAL=1` runs it).
 
 <!-- gg:init:end -->
