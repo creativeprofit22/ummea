@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from "react";
 import { message } from "./handlers";
 
-export const WindowError = ({ onReload }: { onReload: () => void }) => (
+const WindowError = ({ onReload }: { onReload: () => void }) => (
   <main role="alert">
     <h1>ummea couldn't show this window</h1>
     <p>Your projects are saved. Reload the window to carry on.</p>

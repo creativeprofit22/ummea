@@ -21,9 +21,9 @@ export type TextureTile = {
 };
 type Rgba = [number, number, number, number];
 
-export const TEXTURE_TILE_MAX = 1024;
+const TEXTURE_TILE_MAX = 1024;
 // Image tiles may be larger: a full-frame 16:9 picture at 4K fits.
-export const IMAGE_TILE_MAX = 4096;
+const IMAGE_TILE_MAX = 4096;
 const NOISE_TILE_MIN = 256;
 // Grain cells per tile side, so the repeat is far rarer than the grain.
 const NOISE_CELLS = 128;

@@ -36,7 +36,7 @@ type MotionPattern = {
 // Median gap between starts and overlap left at the next start, over the three replicas.
 const STAGGER = { gapSeconds: 0.13, overlap: 0.67 } as const;
 
-export const MOTION_PATTERNS = {
+const MOTION_PATTERNS = {
   build: {
     source:
       "LOOK-23 re-run of the LOOK-20 inputs (move length, stagger measured); start size by eye",
