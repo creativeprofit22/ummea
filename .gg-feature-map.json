@@ -12,7 +12,15 @@
         "apps/desktop/assets/sample.mp4",
         "apps/desktop/electrobun.config.ts"
       ],
-      "links": ["claude-sign-in", "api-keys", "ffmpeg-setup"]
+      "links": ["claude-sign-in", "api-keys", "ffmpeg-setup", "crash-messages"]
+    },
+    {
+      "id": "crash-messages",
+      "name": "Crash Messages",
+      "area": "Desktop App",
+      "say": "Tells you when the app or its window breaks, offers a window reload, and keeps the details in a log file.",
+      "files": ["apps/desktop/src/bun/main-log.ts", "apps/desktop/src/views/main/window-error.tsx"],
+      "links": ["app-window"]
     },
     {
       "id": "claude-sign-in",
@@ -544,6 +552,9 @@
     "tools/beat-detect/tests/",
     "tools/beat-detect/target/",
     "scripts/bench-song.ts",
+    "scripts/bench-fixtures.ts",
+    "apps/desktop/src/bun/video-tools-fixtures.ts",
+    "packages/core/src/draw-fixtures.ts",
     "scripts/agent-bench.ts",
     "scripts/agent-request-size.ts",
     "scripts/reference-bench.ts",
