@@ -151,9 +151,20 @@ test("cancelling before the link arrives stays cancelled", async () => {
   app.click("Sign in to Claude");
   app.click("Cancel sign-in");
   await app.settle();
-  push.done(status);
+  push.done({ error: "Sign-in cancelled." });
   expect(request.claudeSignInCancel).toHaveBeenCalledTimes(1);
   expect(app.html()).toContain("Not signed in.");
+  expect(app.html()).not.toContain('role="alert"');
+});
+
+test("a sign-in finished after a reload shows, even if the first check answers late", async () => {
+  const check = Promise.withResolvers<ClaudeStatus>();
+  const { app, push } = mountAccount(check.promise);
+  push.done(status);
+  expect(app.html()).toContain("Signed in · Claude Max plan");
+  check.resolve(signedOut);
+  await app.settle();
+  expect(app.html()).toContain("Signed in · Claude Max plan");
 });
 
 test("late replies from a cancelled sign-in never touch the next one", async () => {

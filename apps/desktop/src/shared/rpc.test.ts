@@ -101,7 +101,7 @@ test("plan label names the Claude plan", () => {
   expect(planLabel({ loggedIn: true, subscriptionType: null })).toBe("Claude plan");
 });
 
-test("a finished sign-in only changes a sign-in still on screen", () => {
+test("a finished sign-in lands while waiting, and a success also after a reload", () => {
   const waiting = { phase: "waiting", url: "https://x", submitting: true } as const;
   expect(afterSignIn(waiting, { loggedIn: true, subscriptionType: "pro" })).toEqual({
     phase: "signed-in",
@@ -115,6 +115,29 @@ test("a finished sign-in only changes a sign-in still on screen", () => {
   expect(afterSignIn({ phase: "signed-out" }, { error: "Sign-in cancelled." })).toEqual({
     phase: "signed-out",
   });
+
+  const success = { loggedIn: true, subscriptionType: "pro" };
+  const failure = { error: "Sign-in cancelled." };
+  const reloaded: AccountState[] = [
+    { phase: "signed-out" },
+    { phase: "checking" },
+    { phase: "check-failed", error: "offline" },
+  ];
+  for (const state of reloaded) {
+    expect(afterSignIn(state, success)).toEqual({ phase: "signed-in", status: success });
+    expect(afterSignIn(state, failure)).toBe(state);
+    expect(afterSignIn(state, { loggedIn: false, subscriptionType: null })).toBe(state);
+  }
+  const unaffected: AccountState[] = [
+    { phase: "opening" },
+    { phase: "signed-in", status: success },
+    { phase: "signing-out", status: success },
+    { phase: "sign-out-failed", status: success, error: "busy" },
+  ];
+  for (const state of unaffected) {
+    expect(afterSignIn(state, success)).toBe(state);
+    expect(afterSignIn(state, failure)).toBe(state);
+  }
 });
 
 test("the window waits longer than Claude Code's own command limit", () => {

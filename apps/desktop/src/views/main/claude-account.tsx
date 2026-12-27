@@ -3,6 +3,7 @@ import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rp
 import {
   afterSignIn,
   cancelFailed,
+  checkDone,
   codeFailed,
   isBusy,
   message,
@@ -63,8 +64,10 @@ export function ClaudeAccount(props: {
     setState({ phase: "checking" });
     rpc.request
       .claudeStatus()
-      .then((status) => setState(statusState(status)))
-      .catch((error: unknown) => setState({ phase: "check-failed", error: message(error) }));
+      .then((status) => setState(checkDone(statusState(status))))
+      .catch((error: unknown) =>
+        setState(checkDone({ phase: "check-failed", error: message(error) })),
+      );
   };
 
   useEffect(() => {

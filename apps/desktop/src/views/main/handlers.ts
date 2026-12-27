@@ -20,9 +20,17 @@ export type AccountState =
   | { phase: "signing-out"; status: ClaudeStatus }
   | { phase: "sign-out-failed"; status: ClaudeStatus; error: string };
 
-// Only counts while waiting: a sign-in's link always arrives before its result, so a result that
-// lands while "opening" belongs to an earlier, cancelled attempt.
+// A success also counts while signed out or checking: a reload loses the waiting step, not the
+// sign-in. Late errors there stay hidden. A sign-in's link always arrives before its result, so a
+// result that lands while "opening" belongs to an earlier, cancelled attempt.
 export function afterSignIn(state: AccountState, result: ClaudeSignInResult): AccountState {
+  if (
+    state.phase === "signed-out" ||
+    state.phase === "checking" ||
+    state.phase === "check-failed"
+  ) {
+    return "loggedIn" in result && result.loggedIn ? statusState(result) : state;
+  }
   if (state.phase !== "waiting") return state;
   if ("error" in result) {
     return { phase: "signed-out", expired: state.expired, error: result.error };
@@ -42,6 +50,11 @@ export const isBusy = (state: AccountState): boolean =>
   BUSY_PHASES.has(state.phase) || (state.phase === "waiting" && state.submitting);
 
 type Update = (current: AccountState) => AccountState;
+// A pushed result or status is newer than a check still under way, so it wins.
+export const checkDone =
+  (next: AccountState): Update =>
+  (current) =>
+    current.phase === "checking" ? next : current;
 // Never interrupts a sign-in or sign-out on screen; those end with their own fresh status.
 export const statusChanged =
   (status: ClaudeStatus): Update =>
