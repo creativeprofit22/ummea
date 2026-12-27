@@ -100,6 +100,7 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 - No per-feature check scripts unless they caught a real bug.
 - Scratch, plans and run output go in git-ignored `.gg/`.
 - Keep docs small: this file stays under 20 KB.
+- Feature map (`.gg-feature-map.json`): no cap on features. A suggested count is a guideline; never merge or drop a real feature to fit it.
 
 ## Commands
 
