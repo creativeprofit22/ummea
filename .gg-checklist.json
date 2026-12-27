@@ -81,6 +81,23 @@
         "Not checked: no new full naming review; the one intermittent test failure was not identified"
       ]
     },
+    "quality-tools": {
+      "checkedAt": "2026-12-27T16:44:06.385Z",
+      "commit": "e6d3e0d",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "Both recorded gaps fixed: React lint rules now cover the window UI, and the Rust helper has a lint/format script and CI steps. All checks pass locally; the new CI steps have not run on GitHub yet.",
+      "findings": [],
+      "evidence": [
+        "Scope: re-check of the two recorded findings after fixing them, in the uncommitted working tree",
+        "bun run lint - 0 errors on 315 files with React rules on for apps/desktop/src/views; before annotating, the same config reported the 3 known spots",
+        "The 3 run-once effects in keys.tsx and claude-account.tsx are annotated with reasons; behaviour unchanged",
+        "bun run lint:rust (new: cargo fmt --check, then clippy with warnings as errors) - exit 0",
+        "bun run format:check - 398 files correct; bun run typecheck - exit 0",
+        "bun test apps/desktop/src/views/main - 17 pass, 0 fail",
+        "Not checked: the new CI steps on GitHub, the full test suite, vendored code"
+      ]
+    },
     "secrets": {
       "checkedAt": "2026-12-27T16:37:45.281Z",
       "commit": "6482085",
