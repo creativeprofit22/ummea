@@ -504,3 +504,135 @@ of 897deec, output as printed:
 ```
 
 Characters only. The real-token agent bench (`agent.json`) was not run.
+
+## BENCH-7: does a check after the build make better videos? (2026-12-27)
+
+### Answer
+
+**The trial's recommendation: keep the agent as it is today (setup A), and don't build the verifier.** The owner has
+since chosen to add the self-check; see "What next". The fresh checker (C) changed nothing
+in any of the four builds, so its videos are byte for byte the same as today's. The self-check (B) removed
+one of 12 clear faults. The owner saw no difference in any set.
+
+- **Verifier against today:** no difference, on four builds of two shots.
+- **Self-check against today:** unclear. It led by one clear fault and one doubtful one, and introduced none. Four
+  builds can only show a large difference, and this isn't one.
+- **Cost didn't decide it.** Neither check showed a gain you can see, so the trial alone gave no reason to build one.
+
+### Setups
+
+One build was shared by all three setups, as the owner approved: four builds, 12 finished videos.
+
+| Setup         | After the build                                                                   |
+| ------------- | --------------------------------------------------------------------------------- |
+| A: today      | Nothing                                                                           |
+| B: self-check | The builder's own conversation goes on, with facts from code and full-size frames |
+| C: verifier   | A fresh agent gets the same message, plus the brief and the list of changed items |
+
+- **Shots:** R (82 frames, "our own version" of a reference clip) and O (288 frames, an original bakery
+  brief, no reference). Two builds each. Neither brief names a fault.
+- **Same for B and C:** message, facts, tools, refusals, 20 full-size pictures, 15 turns, 10 minutes, $2.50.
+  B went first in R1 and O2, C first in O1 and R2.
+- **Model:** `claude-opus-5-5` everywhere, commit `147ae42`. The app defaults to Sonnet 5.5, so the result may
+  not carry over.
+- **All runs are kept.** All 12 agent runs ended by themselves: no limit, failure or restore.
+
+### Faults
+
+Clear faults, with doubtful ones in brackets. "Named" counts clear faults the check mentioned, even if it
+called them meant. A false alarm is an edit, or something called a fault, where the marker saw none.
+
+| Run  | Before | After | Named | Fixed | False alarms | Introduced |
+| ---- | ------ | ----- | ----- | ----- | ------------ | ---------- |
+| R1 A | 2 (4)  | 2 (4) | -     | -     | -            | -          |
+| R1 B | 2 (4)  | 2 (3) | 0     | 0     | 0            | 0          |
+| R1 C | 2 (4)  | 2 (4) | 0     | 0     | 0            | 0          |
+| O1 A | 1 (2)  | 1 (2) | -     | -     | -            | -          |
+| O1 B | 1 (2)  | 1 (2) | 0     | 0     | 1            | 0          |
+| O1 C | 1 (2)  | 1 (2) | 0     | 0     | 0            | 0          |
+| R2 A | 3 (4)  | 3 (4) | -     | -     | -            | -          |
+| R2 B | 3 (4)  | 3 (4) | 2     | 0     | 0            | 0          |
+| R2 C | 3 (4)  | 3 (4) | 1     | 0     | 0            | 0          |
+| O2 A | 6 (5)  | 6 (5) | -     | -     | -            | -          |
+| O2 B | 6 (5)  | 5 (5) | 4     | 1     | 0            | 0          |
+| O2 C | 6 (5)  | 6 (5) | 2     | 0     | 0            | 0          |
+
+- **B's three edits:** a chimney showing through a fading roof (O2, a clear fault, fixed), an off-centre
+  letter (R1, a doubtful one, fixed), and an underline moved up 27 px (O1, no fault either way).
+- **Noticing was the weak spot, then acting.** Of 12 clear faults, B named 6 and C named 3. Most of those
+  were written off as meant or as taste.
+- **Both missed** six: the loaf outline with corners (O1), the overhanging door (R2), the ticks outside their dial
+  and the loaf smaller than its outline (O2), and both in R1. The first two were in the full-size frames they were
+  sent. The other four last two to five frames and fell between those frames.
+- **The code notes were silent.** The corner and host notes found nothing in any build, although the marker
+  saw corners in O1 and parts outside their host in O2. So this trial says little about checks that do get
+  notes.
+
+### The owner's view
+
+Recorded before the setups were revealed, one unlabelled set per build:
+
+- R1: "no difference I can see, but all look good to me"
+- O1, R2 and O2, each: "no difference to me, but they all look good too"
+- Overall: "only that all looked the same to me in a good way"
+
+In every set at least two of the three videos were identical files; in R2 all three were.
+
+### Turns, time, tokens and list price
+
+Build + check. Time for B and C is build + facts + check. Tokens in include cached ones.
+
+| Run             | Turns  | Time                  | Tokens in | Of which cached | Tokens out | List price          |
+| --------------- | ------ | --------------------- | --------- | --------------- | ---------- | ------------------- |
+| R1 A            | 13     | 308 s                 | 812,354   | 725,111         | 35,145     | $1.55               |
+| R1 B            | 13 + 3 | 368 s (308 + 37 + 23) | 1,222,176 | 1,083,673       | 36,685     | $2.06 (1.55 + 0.51) |
+| R1 C            | 13 + 2 | 378 s (308 + 37 + 33) | 970,753   | 827,924         | 36,122     | $2.03 (1.55 + 0.48) |
+| O1 A            | 12     | 352 s                 | 749,241   | 689,963         | 41,693     | $1.45               |
+| O1 B            | 12 + 4 | 442 s (352 + 10 + 80) | 1,285,068 | 1,173,696       | 43,558     | $2.00 (1.45 + 0.55) |
+| O1 C            | 12 + 3 | 391 s (352 + 10 + 29) | 973,330   | 853,505         | 43,700     | $2.00 (1.45 + 0.56) |
+| R2 A            | 11     | 227 s                 | 568,618   | 530,172         | 21,725     | $0.85               |
+| R2 B            | 11 + 2 | 334 s (227 + 52 + 56) | 808,366   | 712,382         | 23,364     | $1.38 (0.85 + 0.53) |
+| R2 C            | 11 + 2 | 321 s (227 + 52 + 43) | 732,084   | 632,761         | 22,852     | $1.38 (0.85 + 0.53) |
+| O2 A            | 16     | 299 s                 | 931,643   | 882,006         | 29,860     | $1.17               |
+| O2 B            | 16 + 4 | 366 s (299 + 20 + 46) | 1,454,441 | 1,342,907       | 32,786     | $1.82 (1.17 + 0.65) |
+| O2 C            | 16 + 4 | 362 s (299 + 20 + 42) | 1,265,263 | 1,142,065       | 32,086     | $1.86 (1.17 + 0.68) |
+| **All four, A** | 52     | 1187 s                | 3,061,856 | 2,827,252       | 128,423    | $5.01               |
+| **All four, B** | 65     | 1509 s                | 4,770,051 | 4,312,658       | 136,393    | $7.25               |
+| **All four, C** | 63     | 1451 s                | 3,941,430 | 3,456,255       | 134,760    | $7.27               |
+
+- **Overhead over the four builds:** B added 323 s, 1,708,195 tokens in, 7,970 out and $2.24. C added
+  265 s, 879,574 in, 6,337 out and $2.26.
+- **Turns were never short:** no check used more than 4 of its 15.
+- **Spent in all:** $10.61 of the $60 stop, including the small trials on Sonnet. The two marking helpers ran
+  outside this count.
+- Times come from the run logs, one run each, not from `/bench`.
+
+### AGENT-R2's three tests
+
+| What would prove the verifier wrong                                                | Result                                               |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| The self-check leaves as few or fewer clear faults in at least three of four pairs | **Met**, 4 of 4 (2/2, 1/1, 3/3, 5/6)                 |
+| The verifier introduces as many clear faults as it removes                         | **Met only on paper**: it removed 0 and introduced 0 |
+| The owner prefers the unchecked video in at least two of four                      | Not met: no preference in any                        |
+
+### Marking, and its limits
+
+- **Who marked:** two fresh model helpers, not a person. They saw randomly named exports, the briefs and a fault list
+  fixed before the first run, and nothing about setups. The first saw frames shrunk to about 1,477 px, so the second
+  settled every mark on uncut-resolution crops, with the first list in hand. The marks were hashed before the key was
+  opened.
+- **Motion was judged from stills** and runs of consecutive frames, so jumps and stalls are the least certain marks.
+- **Matching the checks' reports to the marks** ("named", "false alarms") was done by the operator after the key was
+  opened.
+- **C used the app's normal system prompt**, not a shorter checker prompt as AGENT-R2 sketched, so that only the
+  conversation differed from B.
+- **Paid pictures were switched off** in all runs. Two repeats per shot are too few for a firm number.
+
+### What next
+
+- **Owner's decision, after the results (2026-12-27): add the self-check (B) to the app.** In their words: "just because
+  I failed to notice anything here, doesn't mean my audience will not notice". The results above are unchanged: the
+  gain is still unclear, and the verifier (C) is not being built.
+- **Follow-up:** AGENT-9 is drafted to build it. STYLE-3 is best done after it, so its videos get the check.
+- **If the question comes back,** start with what the notes and the agents fail to notice, not with a second agent.
+  A check can only fix what it sees as a fault.
