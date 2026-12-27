@@ -408,7 +408,7 @@ Checked against the installed SDK 0.3.329 and with three small scratch probes on
 
 - The SDK's `usage` leaves sub-agents out; `modelUsage` includes them (`sdk.d.ts:6268-6275`).
 - For a continued conversation, use our own count. The SDK's total also carries the earlier turns: the probe's continued run cost $0.0122 but showed $0.0261.
-- `maxBudgetUsd` (`sdk.d.ts:2072`) can enforce the cost limit. `runAgent` doesn't pass it on today.
+- `maxBudgetUsd` (`sdk.d.ts:2072`) can enforce the cost limit. Status 2026-12-27: not used; `runAgent` has its own `maxCostMicroUsd`, which counts this run only.
 
 **Caching.** First-turn tokens of a second, separate run, on Sonnet 5.5:
 
@@ -421,7 +421,7 @@ Checked against the installed SDK 0.3.329 and with three small scratch probes on
 - **Shared between the two agents:** the tool list. **Not shared:** the prompt, brief, frames and anything the builder said.
 - **Trimming the tool list costs more than it saves**, so tools are refused, not removed.
 - On a Claude plan the cache lasts an hour (`sdk.d.ts:9832`). In TASTE-8, 26 of 27 runs read the same 27,814 tokens on turn one.
-- **Sharing the whole conversation is possible** with a saved session and a fork, even after `max_turns` (tested). It would hand over the builder's own claims, so only the self-check does it. The app sets `persistSession: false`, which rules it out today.
+- **Sharing the whole conversation is possible** with a saved session and a fork, even after `max_turns` (tested). It would hand over the builder's own claims, so only the self-check does it. Status 2026-12-27: built in AGENT-9; a build saves its session and the app deletes it when the run ends (see "Self-check in the app").
 
 **Picture size.** A 1920x1080 frame sent through our tool server added 2,751 tokens, a 768x432 one 508, on both Opus 5.5 and Sonnet 5.5. That matches one token per 28x28 pixels, so full-size frames aren't shrunk on the way. Twelve are about 33,000 tokens.
 
