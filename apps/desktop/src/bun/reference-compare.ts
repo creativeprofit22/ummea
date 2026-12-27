@@ -1,7 +1,7 @@
 // Draft vs reference, shot by shot: how much each moves, when motion starts and peaks, how spread
-// out the biggest change is (1 frame = hold then pop, several = eased), the frame that differs most
-// and stretches where only one side is mostly empty. Advice notes only: no score, no pass or fail
-// (AGENTS.md QC rule). Idea of flagging a flat line then a jump: pixel2motion
+// out the biggest change is (1 frame = hold then pop, several = eased), the frame that differs most,
+// stretches where only one side is mostly empty, and where only the draft stands still. Advice notes
+// only: no score, no pass or fail (AGENTS.md QC rule). Idea of flagging a flat line then a jump: pixel2motion
 // scripts/probe_motion_continuity.py (ideas only).
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -38,37 +38,65 @@ const CELL_OF = Uint8Array.from({ length: PIXELS }, (_, p) => {
 const EMPTY_FILL = 1 / 3;
 const FULL_FILL = 0.6;
 const EMPTY_S = 0.2;
+// Standing still, by the largest change of any tile: limits frozen in DETAIL-R4 (docs/research/detail.md).
+// Tiles are 16x15 px of a 480x270 frame, measured inside FFmpeg; 96x54 frames are too coarse for 0.5.
+const TILE_COLS = 30;
+const TILE_ROWS = 18;
+const TILES = TILE_COLS * TILE_ROWS;
+// One grey level in FFmpeg's 16-bit grey.
+const TILE_LEVEL = 257;
+const CALM_LEVEL = 0.5;
+const MOVES_LEVEL = 3;
+const HOLD_S = 0.5;
+const LAG_S = 1 / 6;
+const MOVES_SHARE = 0.5;
+const MAX_STILL_NOTES = 3;
 
 export const compareRate = (durationS: number) =>
   Math.min(MAX_RATE, MAX_FRAMES / Math.max(durationS, 0.001));
 
-export function compareArgs(source: string, rate: number, out: string): string[] {
+type DecodeFiles = { grey: string; tiles: string };
+
+// One decode, two outputs: the grey frames, and per frame the mean change of each tile `lag` frames on.
+export function compareArgs(source: string, rate: number, lag: number, out: DecodeFiles): string[] {
+  const graph = [
+    // From time 0, or a late first frame would add its delay to `lag`.
+    `[0:V:0]fps=${rate.toFixed(6)}:start_time=0,split[s][l]`,
+    `[s]scale=${GREY_W}:${GREY_H},format=gray[grey]`,
+    `[l]scale=${TILE_COLS * 16}:${TILE_ROWS * 15}:flags=area,format=gray,split[a][b]`,
+    `[b]trim=start_frame=${lag},setpts=PTS-STARTPTS[later]`,
+    "[a][later]blend=all_mode=difference:shortest=1,format=gray16le," +
+      `scale=${TILE_COLS}:${TILE_ROWS}:flags=area[tiles]`,
+  ].join(";");
+  const raw = (label: string, path: string) => ["-map", label, "-f", "rawvideo", "-y", path];
   return [
     "-i",
     inputPath(source),
-    "-map",
-    "0:V:0",
-    "-vf",
-    `fps=${rate.toFixed(6)},scale=${GREY_W}:${GREY_H},format=gray`,
-    "-f",
-    "rawvideo",
-    "-y",
-    out,
+    "-filter_complex",
+    graph,
+    ...raw("[grey]", out.grey),
+    ...raw("[tiles]", out.tiles),
   ];
 }
 
 type DecodeOptions = { run?: Runner; signal?: AbortSignal; log?: Log };
+type Decoded = { grey: Uint8Array; tiles: Uint16Array };
 
-async function decodeGrey(
+async function decodeClip(
   ffmpeg: string,
   source: string,
   rate: number,
+  lag: number,
   out: string,
   options: DecodeOptions = {},
-): Promise<Uint8Array> {
+): Promise<Decoded> {
   const { run = runFfmpeg, signal, log } = options;
-  await run(ffmpeg, compareArgs(source, rate, out), { label: "compare", signal, log });
-  return new Uint8Array(readFileSync(out));
+  const files = { grey: `${out}.grey`, tiles: `${out}.tiles` };
+  await run(ffmpeg, compareArgs(source, rate, lag, files), { label: "compare", signal, log });
+  return {
+    grey: new Uint8Array(readFileSync(files.grey)),
+    tiles: new Uint16Array(new Uint8Array(readFileSync(files.tiles)).buffer),
+  };
 }
 
 const frameCount = (grey: Uint8Array) => Math.floor(grey.length / PIXELS);
@@ -378,6 +406,64 @@ export function compareNotes(
   return notes.sort(bySize).map((n) => n.text);
 }
 
+// The largest tile change, in grey levels, of each frame in [from, to).
+function tileCurve(tiles: Uint16Array, from: number, to: number): number[] {
+  const curve: number[] = [];
+  for (let i = from; i < to; i++) {
+    let most = 0;
+    for (let k = i * TILES; k < (i + 1) * TILES; k++) if (tiles[k]! > most) most = tiles[k]!;
+    curve.push(most / TILE_LEVEL);
+  }
+  return curve;
+}
+
+const lagFrames = (rate: number) => Math.max(1, Math.round(LAG_S * rate));
+
+// Comparison frames, both included.
+export type Stretch = { from: number; to: number };
+
+// Holds of the draft while the reference keeps moving. ours[k] is the draft's largest tile change
+// from frame k to k + 1, theirs[k] the reference's from k to k + lagFrames(rate).
+export function stillStretches(
+  ours: readonly number[],
+  theirs: readonly number[],
+  rate: number,
+): Stretch[] {
+  const lag = lagFrames(rate);
+  const out: Stretch[] = [];
+  let from = -1;
+  for (let k = 0; k <= ours.length; k++) {
+    if (k < ours.length && ours[k]! < CALM_LEVEL) {
+      if (from < 0) from = k;
+      continue;
+    }
+    if (from >= 0 && (k - from + 1) / rate >= HOLD_S - 1e-6) {
+      const during = theirs.slice(from, Math.max(from, k - lag + 1));
+      const moving = during.filter((d) => d > MOVES_LEVEL).length;
+      if (during.length && moving / during.length >= MOVES_SHARE) out.push({ from, to: k });
+    }
+    from = -1;
+  }
+  return out;
+}
+
+export function stillNotes(
+  stretches: readonly Stretch[],
+  rate: number,
+  clock: DraftClock,
+): string[] {
+  const sorted = [...stretches].sort((a, b) => b.to - b.from - (a.to - a.from) || a.from - b.from);
+  const notes = sorted
+    .slice(0, MAX_STILL_NOTES)
+    .map(
+      ({ from, to }) =>
+        `Frames ${draftFrameAt(from, rate, clock)}-${draftFrameAt(to, rate, clock)}: ` +
+        "nothing moves in ours; the reference keeps moving. Fine if meant.",
+    );
+  const more = sorted.length - notes.length;
+  return more ? [...notes, `${more} more not listed.`] : notes;
+}
+
 const pair = (a: unknown, b: unknown) => `${a ?? "-"}/${b ?? "-"}`;
 
 export function formatCompare(c: Compare, shapesChecked = false): string {
@@ -442,18 +528,29 @@ export async function compareReference(
   const work = mkdtempSync(join(tmpDir, "compare-"));
   try {
     const decode = { ...(run ? { run } : {}), signal, log };
-    const [ref, draft] = await Promise.all([
-      decodeGrey(ffmpeg, refPath, rate, join(work, "ref.grey"), decode),
-      decodeGrey(ffmpeg, draftPath, rate, join(work, "draft.grey"), decode),
+    const lag = lagFrames(rate);
+    const [{ grey: ref, tiles: refTiles }, { grey: draft, tiles: draftTiles }] = await Promise.all([
+      decodeClip(ffmpeg, refPath, rate, lag, join(work, "ref"), decode),
+      decodeClip(ffmpeg, draftPath, rate, 1, join(work, "draft"), decode),
     ]);
     const shots = compareShots(ref, draft, rate, cutsS, durationS, clock, window);
     const span = window ?? { startS: 0, endS: durationS };
+    const offset = Math.round(span.startS * rate);
     const refFrames = Math.min(
-      frameCount(ref) - Math.round(span.startS * rate),
-      Math.ceil(span.endS * rate - 1e-6) - Math.round(span.startS * rate),
+      frameCount(ref) - offset,
+      Math.ceil(span.endS * rate - 1e-6) - offset,
     );
     const draftFrames = frameCount(draft);
-    const notes = compareNotes(shots, refFrames, draftFrames, rate);
+    const both = Math.min(refFrames, draftFrames);
+    const still = stillStretches(
+      tileCurve(draftTiles, 0, both - 1),
+      tileCurve(refTiles, offset, offset + both - lag),
+      rate,
+    );
+    const notes = [
+      ...compareNotes(shots, refFrames, draftFrames, rate),
+      ...stillNotes(still, rate, clock),
+    ];
     log?.(`compare done in ${elapsed(started)} ms (${shots.length} shots, ${notes.length} notes)`);
     return { rate, shots, refFrames, draftFrames, notes };
   } finally {

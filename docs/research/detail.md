@@ -873,6 +873,29 @@ unchanged.
 - **Added, a host that never stands still again:** the note says `it fits before`, as `afterwards` would be false.
 - **Added, 3D:** hosts and parts turned in 3D or with depth are skipped, as for corners. It changed no saved result.
 
+**2026-12-26, DETAIL-11: the standing-still note is built** (`apps/desktop/src/bun/reference-compare.ts`, shown by
+`compare_reference`), with the limits above unchanged. Three notes at most, longest first, then `N more not listed.`
+
+| Clip                       | Trial check               | 96x54 frames, 3x3 px tiles | 480x270 frames, 16x15 px tiles (built) |
+| -------------------------- | ------------------------- | -------------------------- | -------------------------------------- |
+| v3                         | 424-446, 454-481          | 424-446, **458-481**       | 424-446, 454-481                       |
+| Freeze planted at 840-866  | the same two, and 840-866 | v3's two, and 840-866      | the same two, and 840-866              |
+| Twin, both hold, 1262-1280 | the same two              | v3's two                   | the same two                           |
+
+- **Why not 96x54:** a tile there is nine pixels, too coarse for a limit of 0.5. One tile reads 0.56 at frame 457 (0.11 at
+  480x270), which cuts the second hold short. FFmpeg 7.1 happened to give the right frames and the pinned 8.1.2 did not.
+  The limit was not loosened to fit.
+- **How it reads 480x270:** as a second output of the same FFmpeg run. FFmpeg does the subtracting and averaging, and only
+  540 numbers per frame are kept. Against exact maths on 20 s of each video, the largest tile was at most 0.024 grey levels
+  off and never on the other side of a limit.
+- **Rate:** frames are read at the compare's own rate (up to 30 fps), not the trial's 24, so notes keep the draft's exact
+  frames. The limits are in seconds: a 0.5 s hold, and the reference compared 1/6 s apart. Both rates gave the same frames.
+- **635-659 is not noted**, rightly: a small dot still circles there.
+- **Drafts:** v3 rendered as a 960x540 draft gives the same two notes as its export.
+- **Still weak proof:** two real examples, from one film, that the limits were tuned on. Grain or compression flicker can
+  hide a real hold.
+- Time and memory: [benchmarks](../benchmarks/detail.md).
+
 ### Why the others fall short
 
 - **Jumps:** the dot's 429 px jump lands on frame 1075. The finish line's three snaps look the same to code, and the

@@ -598,3 +598,96 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 4 runs re-done because the machine was busy.
 ```
+
+## Standing still against the reference (DETAIL-11)
+
+2026-12-26. `compare_reference` now also measures tile changes at 480x270, in the same FFmpeg run. The clearest reading is the
+last one, which runs the old and new code side by side: `referenceMs` there is the compare alone. The two time runs were
+made at different moments, and `reference-read`, which did not change, moved between them.
+
+`bench run .gg/bench/reference-compare.json`, before:
+
+```text
+bench: comparing compare with reference-read, up to 10 runs, seed 1
+**compare is 23–105% higher on referenceMs than reference-read (sure).**
+
+🟢 = compare better · ⚪ = about even · 🔴 = compare worse · ❔ = not sure. "67% less" means compare needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | compare | vs reference-read |
+|---|---|---|
+| All items (tested) | 5.64 s | 🔴 **23–105% higher** |
+| reference-60s-1920x1080 | 5.64 s | 🔴 **49% higher** (reference-read 3.79 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference-read | compare |
+|---|---|---|
+| Wall time | 3.99 s | 9.61 s |
+| CPU time | 23 s | 61 s |
+| Peak memory | 195 MB | 328 MB |
+
+Stopped after 10 of 10 runs.
+13 runs re-done because the machine was busy.
+```
+
+After:
+
+```text
+bench: comparing compare with reference-read, up to 10 runs, seed 1
+**compare is 35–191% higher on referenceMs than reference-read (sure).**
+
+🟢 = compare better · ⚪ = about even · 🔴 = compare worse · ❔ = not sure. "67% less" means compare needs 33 where the other needs 100.
+
+## ⚡ referenceMs
+
+| Item | compare | vs reference-read |
+|---|---|---|
+| All items (tested) | 6.68 s | 🔴 **35–191% higher** |
+| reference-60s-1920x1080 | 6.68 s | 🔴 **102% higher** (reference-read 3.32 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | reference-read | compare |
+|---|---|---|
+| Wall time | 3.5 s | 10 s |
+| CPU time | 23 s | 73 s |
+| Peak memory | 195 MB | 340 MB |
+
+Stopped after 10 of 10 runs.
+12 runs re-done because the machine was busy.
+```
+
+Peak memory of `scripts/compare-reference.ts`, old code against new, `bench run .gg/detail-11/memory.json` (git-ignored):
+
+```text
+bench: comparing after with before, up to 10 runs, seed 1
+**after uses 1.8–4.3% more memory than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 340 MB | 🔴 **1.8–4.3% more memory** |
+| reference-60s-1920x1080 | 340 MB | 🔴 **2.6% more** (before 331 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 7.65 s | 9 s |
+| CPU time | 63 s | 73 s |
+| referenceMs | 4.54 s | 5.96 s |
+
+Stopped after 10 of 10 runs.
+8 runs re-done because the machine was busy.
+```

@@ -480,6 +480,14 @@ describe("video tools", () => {
     expect(noted.content).toContain("missing from the draft");
     expect(noted.content).toContain("Images: the first 4 lines above");
     expect(noted.images).toHaveLength(4);
+    // One still fill over the whole draft, while the reference's square keeps moving.
+    const fill = fills(1);
+    fill.track.items[0]!.range.out = t(30);
+    await call("edit_timeline", { commands: [{ ...fill, index: 2 }] });
+    const held = await call("compare_reference", { reference: moving });
+    expect(held.content).toContain(
+      "- Frames 0-29: nothing moves in ours; the reference keeps moving. Fine if meant.",
+    );
     const audio = await call("compare_reference", { reference: id(77) });
     expect(audio.isError).toBe(true);
     journal.close();

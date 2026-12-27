@@ -14,7 +14,10 @@ import {
   formatCompare,
   GREY_H,
   GREY_W,
+  type CompareOptions,
   type ShotCompare,
+  stillNotes,
+  stillStretches,
 } from "./reference-compare";
 import { resolveTools, type Tools } from "./toolchain";
 
@@ -114,6 +117,54 @@ describe("compareNotes", () => {
   });
 });
 
+describe("standing still while the reference moves", () => {
+  // At 24 fps: n frames held are n - 1 calm pairs; the reference is compared over 4 frames.
+  const curve = (...runs: [number, number][]) => runs.flatMap(([n, v]) => Array<number>(n).fill(v));
+  const CALM = 0.49;
+  const MOVES = 3.1;
+  const moving = curve([200, MOVES]);
+
+  test("still against moving gives the note", () => {
+    const found = stillStretches(curve([10, 5], [22, CALM], [10, 5]), moving, 24);
+    expect(found).toEqual([{ from: 10, to: 32 }]);
+    expect(stillNotes(found, 24, { fps: 24, startFrame: 100 })).toEqual([
+      "Frames 110-132: nothing moves in ours; the reference keeps moving. Fine if meant.",
+    ]);
+  });
+
+  test("both still or both moving gives none", () => {
+    expect(stillStretches(curve([40, 0]), curve([40, 3]), 24)).toEqual([]);
+    expect(stillStretches(curve([40, 0.5]), moving, 24)).toEqual([]);
+    expect(stillNotes([], 24, { fps: 24 })).toEqual([]);
+  });
+
+  test("a hold counts from 0.5 s, at any rate", () => {
+    const held = (n: number) => curve([5, 9], [n - 1, 0], [5, 9]);
+    expect(stillStretches(held(11), moving, 24)).toEqual([]);
+    expect(stillStretches(held(12), moving, 24)).toEqual([{ from: 5, to: 16 }]);
+    expect(stillStretches(held(14), moving, 30)).toEqual([]);
+    expect(stillStretches(held(15), moving, 30)).toEqual([{ from: 5, to: 19 }]);
+  });
+
+  test("the reference moves for at least half of the hold", () => {
+    // 24 frames held leave 20 places where the reference can be compared 4 frames on.
+    const held = curve([23, 0]);
+    expect(stillStretches(held, curve([9, MOVES], [40, 0]), 24)).toEqual([]);
+    expect(stillStretches(held, curve([10, MOVES], [40, 0]), 24)).toEqual([{ from: 0, to: 23 }]);
+  });
+
+  test("the three longest are listed, longest first, ties in time order", () => {
+    const at = (from: number, n: number) => ({ from, to: from + n - 1 });
+    const all = [at(0, 12), at(20, 30), at(60, 15), at(80, 40), at(130, 30)];
+    expect(stillNotes(all, 24, { fps: 24 }).map((n) => n.split(":")[0])).toEqual([
+      "Frames 80-119",
+      "Frames 20-49",
+      "Frames 130-159",
+      "2 more not listed.",
+    ]);
+  });
+});
+
 test("draftFrameAt names the draft's own frame", () => {
   expect([0, 7, 59].map((k) => draftFrameAt(k, 30, { fps: 30 }))).toEqual([0, 7, 59]);
   expect([108, 117].map((k) => draftFrameAt(k, 30, { fps: 25 }))).toEqual([90, 97]);
@@ -125,10 +176,15 @@ test("compareRate keeps long videos under 3600 frames", () => {
   expect(compareRate(240)).toBe(15);
 });
 
-test("compareArgs decodes 96x54 grey frames", () => {
-  const args = compareArgs(join(tmpdir(), "in.mp4"), 30, "out.grey");
-  expect(args.join(" ")).toContain("fps=30.000000,scale=96:54,format=gray");
-  expect(args.slice(-4)).toEqual(["-f", "rawvideo", "-y", "out.grey"]);
+test("compareArgs decodes once into 96x54 grey frames and tile changes", () => {
+  const files = { grey: "out.grey", tiles: "out.tiles" };
+  const args = compareArgs(join(tmpdir(), "in.mp4"), 30, 5, files);
+  expect(args.filter((a) => a === "-i")).toHaveLength(1);
+  const graph = args[args.indexOf("-filter_complex") + 1]!;
+  expect(graph).toContain("[0:V:0]fps=30.000000:start_time=0,split");
+  expect(graph).toContain("scale=96:54,format=gray[grey]");
+  expect(graph).toContain("trim=start_frame=5,");
+  expect(args.slice(-6)).toEqual(["-map", "[tiles]", "-f", "rawvideo", "-y", "out.tiles"]);
 });
 
 describe("compareReference with the pinned FFmpeg", () => {
@@ -226,13 +282,16 @@ describe("compareReference with the pinned FFmpeg", () => {
       tmpDir: dir,
     });
 
-  test("a draft that holds then pops gets still-share and spread notes", async () => {
+  test("a draft that holds then pops gets still-share, spread and standing-still notes", async () => {
     const c = await compare(eased, popped);
     expect(c.shots).toHaveLength(1);
     const s = c.shots[0]!;
     expect(s.draft!.spread).toBeLessThanOrEqual(2);
     expect(s.ref.spread).toBeGreaterThanOrEqual(6);
-    expect(c.notes).toHaveLength(1);
+    expect(c.notes).toHaveLength(2);
+    expect(c.notes[1]).toBe(
+      "Frames 0-38: nothing moves in ours; the reference keeps moving. Fine if meant.",
+    );
     expect(c.notes[0]).toStartWith("shot 1: draft still ");
     expect(c.notes[0]).toContain("draft change spread over 1 frame, reference over");
   });
@@ -311,5 +370,73 @@ describe("compareReference with the pinned FFmpeg", () => {
     // The draft's frame 0 is the reference's 1 s: shot 2 only, and the frames no longer line up.
     expect(c.shots.map((s) => s.shot)).toEqual([2]);
     expect(c.notes[0]).toBe("draft ends at 2 s, reference at 1 s");
+  });
+
+  describe("standing still, by the draft's own frames", () => {
+    // A white box whose left edge is `x`, by time t (overlay counts n from 1).
+    const box = (fps: number, x: string) =>
+      `null[bg];color=c=white:s=48x48:r=${fps}[box];[bg][box]overlay=x='${x}':y=30:shortest=1`;
+    const black = (fps: number, d: number) => `color=c=black:s=192x108:r=${fps}:d=${d}`;
+    const line = (span: string) =>
+      `Frames ${span}: nothing moves in ours; the reference keeps moving. Fine if meant.`;
+    let slide: string;
+    beforeAll(async () => {
+      slide = await drawn("slide.mp4", black(30, 2), box(30, "60*t"));
+    });
+    const stillLines = async (draft: string, options: Partial<CompareOptions>) => {
+      const c = await compareReference(tools.ffmpeg, slide, draft, {
+        cutsS: [],
+        durationS: 2,
+        clock: { fps: 30 },
+        tmpDir: dir,
+        ...options,
+      });
+      return c.notes.filter((n) => n.startsWith("Frames "));
+    };
+
+    test("a 25 fps draft against the 30 fps comparison", async () => {
+      // Moves on frames 0-9, holds on 10-34, moves again from 35.
+      const move = "if(lt(t\\,0.39)\\,t*75\\,if(lt(t\\,1.39)\\,30\\,(t-0.96)*75))";
+      const draft = await drawn("hold-25.mp4", black(25, 2), box(25, move));
+      expect(await stillLines(draft, { clock: { fps: 25 } })).toEqual([line("10-34")]);
+    });
+
+    test("a draft range that starts later", async () => {
+      const draft = await drawn(
+        "hold-range.mp4",
+        black(30, 1),
+        box(30, "if(lt(t\\,0.15)\\,t*90\\,15)"),
+      );
+      const window = { startS: 1, endS: 2 };
+      const clock = { fps: 30, startFrame: 30 };
+      // The box lands on the range's own frame 5.
+      expect(await stillLines(draft, { window, clock })).toEqual([line("35-59")]);
+    });
+
+    test("a reference whose picture starts after its sound", async () => {
+      // Brightens too slowly to count as moving over 1/6 s, but not over 1/6 s plus the late start.
+      const slow = await drawn("slow.mp4", black(30, 2), "geq=lum='40+9*T':cb=128:cr=128");
+      const late = join(dir, "late.mp4");
+      const silence = ["-f", "lavfi", "-i", "anullsrc=d=2.5"];
+      await runFfmpeg(
+        tools.ffmpeg,
+        ["-itsoffset", "0.5", "-i", slow, ...silence, "-c:v", "copy", late],
+        { label: "fixture" },
+      );
+      const draft = await drawn("late-draft.mp4", black(30, 2.5));
+      const c = await compareReference(tools.ffmpeg, late, draft, {
+        cutsS: [],
+        durationS: 2.5,
+        clock: { fps: 30 },
+        tmpDir: dir,
+      });
+      expect(c.refFrames).toBe(75);
+      expect(c.notes.filter((n) => n.startsWith("Frames "))).toEqual([]);
+    });
+
+    test("a draft longer than the reference is read only up to its end", async () => {
+      const draft = await drawn("long.mp4", black(30, 3));
+      expect(await stillLines(draft, {})).toEqual([line("0-59")]);
+    });
   });
 });
