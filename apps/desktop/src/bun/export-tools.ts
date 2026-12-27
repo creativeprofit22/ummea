@@ -1,7 +1,7 @@
 // Final export: the sequence as an MP4 at a delivery aspect, plus an SRT when it has captions.
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineTool } from "@ummea/agent";
+import { defineTool, errorText } from "@ummea/agent";
 import {
   ASPECT_PRESETS,
   FITS,
@@ -45,6 +45,21 @@ function freeBase(dir: string, base: string): string {
   }
 }
 
+// Returns why the captions couldn't be saved, or null. The video is already in place by then.
+function captionsFailure(path: string, srt: string): string | null {
+  try {
+    writeFileSync(path, srt);
+    return null;
+  } catch (error) {
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // The write failure below is what the caller needs.
+    }
+    return errorText(error);
+  }
+}
+
 // Renders through render(..., "export") (encoder probe and fallback included) into `dir`.
 async function exportSequence(options: ExportOptions) {
   const { project, dir, frame } = options;
@@ -75,16 +90,22 @@ async function exportSequence(options: ExportOptions) {
     rmSync(part, { force: true });
     throw error;
   }
-  if (srtPath) writeFileSync(srtPath, srt);
+  const srtFailure = srtPath ? captionsFailure(srtPath, srt) : null;
+  if (srtFailure) options.log(`export captions failed: ${srtFailure}`);
   return {
     path,
-    srtPath,
+    srtPath: srtFailure ? null : srtPath,
     width: result.width,
     height: result.height,
     durationS: round2(framesToSeconds(frames, sequence.rate)),
     encoder: result.encoder,
     ms: result.ms,
-    notes: result.notes,
+    notes: srtFailure
+      ? [
+          ...result.notes,
+          `The video is complete, but its captions file wasn't saved (${srtFailure}).`,
+        ]
+      : result.notes,
   };
 }
 

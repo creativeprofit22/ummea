@@ -180,3 +180,21 @@ test("an export may run for hours before the tool server gives up on it", () => 
   // Exports took up to 6x the video's length, so 3 hours covers a 30-minute video.
   expect(exportTool().timeoutMs).toBe(3 * 60 * 60_000);
 });
+
+test("captions that can't be saved don't hide the finished video", async () => {
+  const write = spyOn(fs, "writeFileSync").mockImplementation(() => {
+    throw new Error("ENOSPC: no space left on device");
+  });
+  try {
+    const result = await call({ name: "full" });
+    expect(result.isError).toBe(false);
+    expect(result.content).toStartWith(`Exported ${join(folder, "exports", "full.mp4")}`);
+    expect(result.content).toContain(
+      "The video is complete, but its captions file wasn't saved (ENOSPC: no space left on device).",
+    );
+    expect(result.content).not.toContain("Captions:");
+  } finally {
+    write.mockRestore();
+  }
+  expect(exported()).toEqual(["full.mp4"]);
+});
