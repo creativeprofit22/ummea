@@ -263,6 +263,46 @@ describe("timelineNotes: a part outside its changing host", () => {
     expect(timelineNotes(over(host, hand(150)))).toEqual([hostNote("24-30", "before")]);
   });
 
+  test("a host too small, too large, hidden, repeated or turned in 3D gives none", () => {
+    const sized = (r: number) =>
+      ({ ...disc, geometry: { ...disc.geometry, rx: r, ry: r } }) as ShapeLayer;
+    expect(timelineNotes(over(item(1, [sized(29)], growing), hand(22)))).toEqual([]);
+    expect(timelineNotes(over(item(1, [sized(31)], growing), hand(22)))).toEqual([hostNote("0-6")]);
+    expect(timelineNotes(over(item(1, [sized(480)], growing), hand(360)))).toEqual([]);
+    const host = item(1, [disc], growing);
+    const hidden = sequence(graphics(800, [host], true), graphics(801, [hand(150)]));
+    expect(timelineNotes(hidden)).toEqual([]);
+    expect(timelineNotes(over({ ...host, repeat: { count: 2 } }, hand(150)))).toEqual([]);
+    const turnedHost = item(1, [disc], growing, { rotationYMilliDegrees: 30_000 });
+    expect(timelineNotes(over(turnedHost, hand(150)))).toEqual([]);
+  });
+
+  test("a faint host gives none", () => {
+    const host = item(1, [disc], growing, { opacityPermille: 199 });
+    expect(timelineNotes(over(host, hand(150)))).toEqual([]);
+  });
+
+  test("a part on a lower track, or never over a still host, gives none", () => {
+    const host = item(1, [disc], growing);
+    const under = sequence(graphics(800, [hand(150)]), graphics(801, [host]));
+    expect(timelineNotes(under)).toEqual([]);
+    for (const out of [3, 8])
+      expect(timelineNotes(over(host, hand(150, { range: { in: t(0), out: t(out) } })))).toEqual(
+        [],
+      );
+  });
+
+  test("a rectangle host is measured by its sides, not a circle", () => {
+    const box = { xPermille: 300, yPermille: 300, widthPermille: 400, heightPermille: 400 };
+    const host: GraphicsItem = {
+      ...item(1, [], growing),
+      layers: [{ kind: "rect", box, color: "#ffffff" }],
+    };
+    // The far corner is 120 px across and down: within a tenth of the square's side, 20 + 18 x frame, from frame 5.
+    const follower = corner({ follow: { itemId: id(1), upright: true } });
+    expect(timelineNotes(over(host, follower))).toEqual([hostNote("0-4")]);
+  });
+
   test("host notes come first and share the limit with corner notes", () => {
     const curves = Array.from({ length: 13 }, (_, n) =>
       item(10 + n, [shape(ring(24, 100 + 20 * n))], {

@@ -101,9 +101,9 @@ export type Walk = {
   withLeader: ReturnType<typeof leaderAttacher>;
 };
 
-// Whether frames [a, b) show inside the rendered range.
-export const overlaps = (walk: Walk, a: number, b: number) =>
-  !walk.range || (a < walk.range.outFrame && b > walk.range.inFrame);
+// Whether frames [from, to) show inside the range; no range means the whole timeline.
+export const overlaps = (range: FrameRange | null | undefined, from: number, to: number) =>
+  !range || (from < range.outFrame && to > range.inFrame);
 
 export type Collect<K extends TimelineItem["kind"]> = (
   walk: Walk,

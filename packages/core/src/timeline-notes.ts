@@ -8,7 +8,7 @@ import {
 } from "./draw-shape";
 import { leaderAttacher, placements, type Leader } from "./follow";
 import { transformAt } from "./keyframes";
-import type { FrameRange } from "./render-walk";
+import { overlaps, type FrameRange } from "./render-walk";
 import { copiesOf } from "./repeat";
 import { outline, type Outline, type Pt } from "./shape-morph";
 import type { GraphicsItem, GraphicsLayer, Sequence, Transform } from "./timeline";
@@ -269,106 +269,168 @@ function reachPast([x, y]: Pt, box: Box, round: boolean): number {
   return (round ? Math.hypot(across, down) : Math.max(across, down)) - 1;
 }
 
-// Parts tied to a host (they follow it, or share its centre) that reach outside it only while it
-// changes size. Judged over all the time the two share, so a range may cover just the change.
-function outsideHosts({ tracks, width, height }: Sequence, range?: FrameRange): Outside[] {
+function candidatesOf(tracks: Sequence["tracks"]): Candidate[] {
   const withLeader = leaderAttacher(tracks.flatMap((track) => track.items));
-  const candidates = tracks.flatMap((track, i) =>
-    track.kind !== "graphics" || track.hidden
-      ? []
-      : track.items.flatMap((item): Candidate[] =>
-          item.kind !== "graphics" || item.repeat || !item.layers.length
-            ? []
-            : [
-                {
-                  item: withLeader(item),
-                  track: i,
-                  from: item.range.in.value,
-                  to: item.range.out.value,
-                  points: new Map(),
-                },
-              ],
-        ),
-  );
-  const inRange = (from: number, to: number) =>
-    from < (range?.outFrame ?? Infinity) && to > (range?.inFrame ?? 0);
-  const pointsAt = ({ item, points }: Candidate, frame: number) => {
-    if (!points.has(frame)) points.set(frame, drawnPoints(item, item.layers, frame, width, height));
-    return points.get(frame);
-  };
-  const shownAt = ({ item }: Candidate, frame: number) =>
-    shownLayers(item, transformAt(item, frame));
-
-  const found: Outside[] = [];
-  for (const host of candidates) {
-    if (!mayHost(host.item) || !inRange(host.from, host.to)) continue;
-    const layer = host.item.layers[0]!;
-    const boxes: Box[] = [];
-    for (let frame = host.from; frame < host.to; frame++) {
-      const points = drawnPoints(host.item, [layer], frame, width, height);
-      if (!points) break;
-      boxes.push(boxOf(points));
-    }
-    if (boxes.length < host.to - host.from) continue;
-    const sizes = boxes.map(sizeOf);
-    const largest = sizes.reduce((a, b) => Math.max(a, b), 0);
-    if (largest < HOST_MIN_PX || largest > width * HOST_MAX_OF_WIDTH) continue;
-    const changing = sizes.map(
-      (size, i) => Math.abs((sizes[i + 1] ?? size) - (sizes[i - 1] ?? size)) / largest > HOST.grow,
-    );
-    if (!changing.includes(true)) continue;
-    const round = layer.kind === "shape" && layer.geometry.type === "ellipse";
-
-    const furthest = (points: readonly Pt[], box: Box) =>
-      points.reduce((most, p) => Math.max(most, reachPast(p, box, round)), -1);
-    const sharesCentre = (points: readonly Pt[], box: Box) => {
-      const [cx, cy] = centreOf(box);
-      const near = ([x, y]: Pt) => Math.hypot(x - cx, y - cy) <= HOST.near * largest;
-      // A clock hand shares it by an end, not its middle.
-      return near(centreOf(boxOf(points))) || (points.length < FEW_POINTS && points.some(near));
-    };
-
-    for (const part of candidates) {
-      if (part === host || part.track < host.track) continue;
-      const from = Math.max(host.from, part.from);
-      const to = Math.min(host.to, part.to);
-      if (to - from < SHARED_FRAMES_MIN || !inRange(from, to)) continue;
-      const follows = part.item.follow?.itemId === host.item.id;
-      const reach: number[] = [];
-      for (let frame = from; frame < to; frame++) {
-        const points = pointsAt(part, frame);
-        const box = boxes[frame - host.from]!;
-        if (!points || (!follows && !sharesCentre(points, box))) break;
-        const past = furthest(points, box);
-        if (!changing[frame - host.from] && past > HOST.fit) break;
-        reach.push(past);
-      }
-      if (reach.length < to - from) continue;
-      const lastStill = changing.lastIndexOf(false, to - 1 - host.from) + host.from;
-      if (lastStill < from) continue;
-      const hits = reach.flatMap((full, i): Hit[] => {
-        const frame = from + i;
-        const out = changing[frame - host.from] && full > HOST.out && inRange(frame, frame + 1);
-        if (!out || !shownAt(host, frame).length) return [];
-        // The tie and the fit above use every layer; only what shows is reported.
-        const shown = shownAt(part, frame);
-        const points =
-          shown.length < part.item.layers.length &&
-          drawnPoints(part.item, shown, frame, width, height);
-        const size = points ? furthest(points, boxes[frame - host.from]!) : full;
-        return size > HOST.out ? [{ frame, size }] : [];
+  const found: Candidate[] = [];
+  for (const [index, track] of tracks.entries()) {
+    if (track.kind !== "graphics" || track.hidden) continue;
+    for (const item of track.items) {
+      if (item.kind !== "graphics" || item.repeat || !item.layers.length) continue;
+      found.push({
+        item: withLeader(item),
+        track: index,
+        from: item.range.in.value,
+        to: item.range.out.value,
+        points: new Map(),
       });
-      for (const run of frameRuns(hits, HOST_RUN_GAP))
-        if (run.hits >= HOST.frames)
-          found.push({
-            ...run,
-            itemId: part.item.id,
-            hostId: host.item.id,
-            fitsAfter: lastStill > run.to,
-          });
     }
   }
   return found;
+}
+
+// `boxes` and `changing` hold one entry per frame, counted from the host's first.
+type Host = {
+  candidate: Candidate;
+  boxes: Box[];
+  changing: boolean[];
+  largest: number;
+  round: boolean;
+};
+
+// The bounds of a layer on each of the item's frames. Undefined when it is ever in 3D.
+function boxesOf(
+  { item, from, to }: Candidate,
+  layer: GraphicsLayer,
+  width: number,
+  height: number,
+): Box[] | undefined {
+  const boxes: Box[] = [];
+  for (let frame = from; frame < to; frame++) {
+    const points = drawnPoints(item, [layer], frame, width, height);
+    if (!points) return undefined;
+    boxes.push(boxOf(points));
+  }
+  return boxes;
+}
+
+// Undefined when the item can't be a host, or never changes size.
+function hostOf(candidate: Candidate, width: number, height: number): Host | undefined {
+  if (!mayHost(candidate.item)) return undefined;
+  const layer = candidate.item.layers[0]!;
+  const boxes = boxesOf(candidate, layer, width, height);
+  if (!boxes) return undefined;
+  const sizes = boxes.map(sizeOf);
+  const largest = sizes.reduce((a, b) => Math.max(a, b), 0);
+  if (largest < HOST_MIN_PX || largest > width * HOST_MAX_OF_WIDTH) return undefined;
+  const changing = sizes.map(
+    (size, i) => Math.abs((sizes[i + 1] ?? size) - (sizes[i - 1] ?? size)) / largest > HOST.grow,
+  );
+  if (!changing.includes(true)) return undefined;
+  const round = layer.kind === "shape" && layer.geometry.type === "ellipse";
+  return { candidate, boxes, changing, largest, round };
+}
+
+const furthest = (points: readonly Pt[], box: Box, round: boolean) =>
+  points.reduce((most, p) => Math.max(most, reachPast(p, box, round)), -1);
+
+function sharesCentre(points: readonly Pt[], box: Box, largest: number): boolean {
+  const [cx, cy] = centreOf(box);
+  const near = ([x, y]: Pt) => Math.hypot(x - cx, y - cy) <= HOST.near * largest;
+  // A clock hand shares it by an end, not its middle.
+  return near(centreOf(boxOf(points))) || (points.length < FEW_POINTS && points.some(near));
+}
+
+function pointsAt({ item, points }: Candidate, frame: number, width: number, height: number) {
+  if (!points.has(frame)) points.set(frame, drawnPoints(item, item.layers, frame, width, height));
+  return points.get(frame);
+}
+
+const shownAt = ({ item }: Candidate, frame: number) => shownLayers(item, transformAt(item, frame));
+
+type Shared = { from: number; to: number };
+
+// How far the part reaches past the host on each shared frame. Undefined unless it is tied to the
+// host throughout and fits whenever the host holds its size.
+function tiedReach(
+  { candidate, boxes, changing, largest, round }: Host,
+  part: Candidate,
+  { from, to }: Shared,
+  width: number,
+  height: number,
+): number[] | undefined {
+  const follows = part.item.follow?.itemId === candidate.item.id;
+  const reach: number[] = [];
+  for (let frame = from; frame < to; frame++) {
+    const points = pointsAt(part, frame, width, height);
+    const box = boxes[frame - candidate.from]!;
+    if (!points || (!follows && !sharesCentre(points, box, largest))) return undefined;
+    const past = furthest(points, box, round);
+    if (!changing[frame - candidate.from] && past > HOST.fit) return undefined;
+    reach.push(past);
+  }
+  return reach;
+}
+
+// The tie and the fit use every layer of the part; only what shows is reported.
+function shownReach(
+  { candidate, boxes, round }: Host,
+  part: Candidate,
+  frame: number,
+  full: number,
+  width: number,
+  height: number,
+): number {
+  const shown = shownAt(part, frame);
+  if (shown.length >= part.item.layers.length) return full;
+  const points = drawnPoints(part.item, shown, frame, width, height);
+  return points ? furthest(points, boxes[frame - candidate.from]!, round) : full;
+}
+
+function outsideRuns(
+  host: Host,
+  part: Candidate,
+  { width, height }: Sequence,
+  range?: FrameRange,
+): Outside[] {
+  const { candidate, changing } = host;
+  const from = Math.max(candidate.from, part.from);
+  const to = Math.min(candidate.to, part.to);
+  if (to - from < SHARED_FRAMES_MIN || !overlaps(range, from, to)) return [];
+  const reach = tiedReach(host, part, { from, to }, width, height);
+  if (!reach) return [];
+  const lastStill = changing.lastIndexOf(false, to - 1 - candidate.from) + candidate.from;
+  if (lastStill < from) return [];
+  const hits = reach.flatMap((full, i): Hit[] => {
+    const frame = from + i;
+    const out = changing[frame - candidate.from] && full > HOST.out;
+    if (!out || !overlaps(range, frame, frame + 1) || !shownAt(candidate, frame).length) return [];
+    const size = shownReach(host, part, frame, full, width, height);
+    return size > HOST.out ? [{ frame, size }] : [];
+  });
+  return frameRuns(hits, HOST_RUN_GAP)
+    .filter((run) => run.hits >= HOST.frames)
+    .map((run) => ({
+      ...run,
+      itemId: part.item.id,
+      hostId: candidate.item.id,
+      fitsAfter: lastStill > run.to,
+    }));
+}
+
+// Parts tied to a host (they follow it, or share its centre) that reach outside it only while it
+// changes size. Judged over all the time the two share, so a range may cover just the change.
+function outsideHosts(sequence: Sequence, range?: FrameRange): Outside[] {
+  const { tracks, width, height } = sequence;
+  const candidates = candidatesOf(tracks);
+  return candidates.flatMap((candidate) => {
+    const host = overlaps(range, candidate.from, candidate.to)
+      ? hostOf(candidate, width, height)
+      : undefined;
+    if (!host) return [];
+    return candidates
+      .filter((part) => part !== candidate && part.track >= candidate.track)
+      .flatMap((part) => outsideRuns(host, part, sequence, range));
+  });
 }
 
 const framesOf = (note: Run) => `${note.from}-${note.to}`;

@@ -32,7 +32,7 @@ import {
 } from "./render-walk";
 
 function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
-  if (isHidden(track) || !overlaps(walk, item.range.in.value, item.range.out.value)) return;
+  if (isHidden(track) || !overlaps(walk.range, item.range.in.value, item.range.out.value)) return;
   const { out } = walk;
   const drawn = walk.withLeader(item);
   const band = out.bands.at(-1);
@@ -59,7 +59,7 @@ function drawVisual(
   sourceInUs: number,
   source: MediaInfo["video"],
 ): void {
-  if (!overlaps(walk, item.range.in.value, item.range.out.value)) return;
+  if (!overlaps(walk.range, item.range.in.value, item.range.out.value)) return;
   const { us } = walk.ctx;
   const startUs = us(item.range.in.value);
   const lenUs = us(item.range.out.value) - startUs;
@@ -116,7 +116,7 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
   }
   // Members are still checked above, so a range render fails exactly where the full one would.
   const last = members.at(-1)!.item;
-  if (!overlaps(walk, first.range.in.value, last.range.out.value)) return;
+  if (!overlaps(walk.range, first.range.in.value, last.range.out.value)) return;
   emit(walk.out, transitionChains(members, walk.out.inputs.length, videoCtx(walk, [])));
 }
 
