@@ -631,8 +631,7 @@ describe("texture fills", () => {
       const ctx = createCanvas(W, H).getContext("2d");
       if (!clipped) Object.defineProperty(ctx, "getTransform", { value: undefined });
       return [0, 3].map((frame) => {
-        const none = undefined;
-        drawGraphicsFrame(ctx, items, W, H, "Inter", frame, none, none, none, none, none, paint);
+        drawGraphicsFrame(ctx, items, W, H, { frame, paint });
         return Buffer.from(ctx.getImageData(0, 0, W, H).data);
       });
     };
@@ -765,8 +764,7 @@ describe("texture fills", () => {
         },
       ]);
       const ctx = createCanvas(W, H).getContext("2d");
-      const none = undefined;
-      drawGraphicsFrame(ctx, [item], W, H, "Inter", 0, none, none, none, none, none, paint);
+      drawGraphicsFrame(ctx, [item], W, H, { frame: 0, paint });
       const old = ctx.getImageData(0, 0, W, H).data;
       const [now] = (await framesOf([item], 1, W, H, NO_MOTION_BLUR, false)).frames;
       // Premultiplied, as faint shadow pixels carry meaningless straight colour.

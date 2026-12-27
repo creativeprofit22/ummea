@@ -634,7 +634,7 @@ describe("wipes", () => {
   // Draws at 192 x 108 (a tenth of the sequence); masks and layers are in permille, so it scales.
   const pixels = (it: Extract<TimelineItem, { kind: "graphics" }>, frame: number) => {
     const canvas = createCanvas(192, 108);
-    drawGraphicsFrame(canvas.getContext("2d"), [it], 192, 108, "Inter", frame);
+    drawGraphicsFrame(canvas.getContext("2d"), [it], 192, 108, { frame });
     return Buffer.from(canvas.data());
   };
 

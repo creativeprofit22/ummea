@@ -56,6 +56,17 @@ export function captionBox(
   return { x: (width - boxWidth) / 2, y, width: boxWidth, height: lineHeight + pad * 2 };
 }
 
+// What a caption is drawn with.
+interface CaptionScene {
+  width: number;
+  height: number;
+  frame: number | undefined;
+  captionLook: Readonly<CaptionLook>;
+  type: TypeStyle;
+  layout: LayoutStyle;
+  palette: Palette;
+}
+
 type Placed = { text: string; lift: boolean; width: number; x: number; y: number };
 
 // Lays the whole caption out up front (lift words at their lifted width), so centring never shifts
@@ -64,10 +75,7 @@ function layoutCaption(
   ctx: Canvas2D,
   item: CaptionItem,
   look: CaptionLook,
-  type: TypeStyle,
-  layout: LayoutStyle,
-  width: number,
-  height: number,
+  { type, layout, width, height }: CaptionScene,
 ) {
   const words = item.words?.length ? item.words : undefined;
   const { words: raw, breaks } = captionDisplay(item);
@@ -135,19 +143,10 @@ function layoutCaption(
   return { size, lines, placed };
 }
 
-export function drawCaption(
-  ctx: Canvas2D,
-  item: CaptionItem,
-  width: number,
-  height: number,
-  frame: number | undefined,
-  preset: Readonly<CaptionLook>,
-  type: TypeStyle,
-  layout: LayoutStyle,
-  palette: Palette,
-): void {
-  const look = captionLookFor(item, preset);
-  const { size, lines, placed } = layoutCaption(ctx, item, look, type, layout, width, height);
+export function drawCaption(ctx: Canvas2D, item: CaptionItem, scene: CaptionScene): void {
+  const { frame, palette } = scene;
+  const look = captionLookFor(item, scene.captionLook);
+  const { size, lines, placed } = layoutCaption(ctx, item, look, scene);
   if (placed.length === 0) return;
   const rel = frame === undefined ? undefined : frame - item.range.in.value;
   const states: CaptionWordState[] = item.words?.length

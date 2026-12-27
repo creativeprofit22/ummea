@@ -158,11 +158,11 @@ function drawTextLayer(
   ctx: Canvas2D,
   layer: TextLayer,
   box: Box,
-  { width, height, font, type, layout, palette, count }: LayerScene,
+  scene: LayerScene,
   isolate: boolean,
 ): void {
   if (isolate) ctx.save();
-  drawText(ctx, layer, box, width, height, font, type, layout, palette, count);
+  drawText(ctx, layer, box, scene);
   if (isolate) ctx.restore();
 }
 

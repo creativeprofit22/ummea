@@ -119,18 +119,22 @@ function wrap(
 
 const FIT_STEPS = 20;
 
+interface FitInput {
+  text: string;
+  start: number;
+  floor: number;
+  box: { width: number; height: number };
+  lineHeight: number;
+  suffix: TextLayer["suffix"];
+}
+
 // Shrinks in fixed 5% steps (no float search, so every run picks the same size) until the
 // text fits, stopping at floor; at the floor long words break by character instead.
 function fitText(
   ctx: Canvas2D,
   measure: LinePen["measure"],
-  text: string,
-  start: number,
-  floor: number,
   setSize: (size: number) => void,
-  box: { width: number; height: number },
-  lineHeight: number,
-  suffix: TextLayer["suffix"],
+  { text, start, floor, box, lineHeight, suffix }: FitInput,
 ): { size: number; lines: string[]; suffixWidth: number } {
   for (let k = 0; ; k++) {
     const size = Math.max(floor, start * (1 - k / FIT_STEPS));
@@ -215,18 +219,22 @@ function baselineBelowTop(ctx: Canvas2D): number {
   return ascent - ctx.measureText("H").actualBoundingBoxAscent;
 }
 
+// What a text layer is drawn with; count is how far the layer's count has run, 0..1000.
+interface TextScene {
+  width: number;
+  height: number;
+  font: string;
+  type: TypeStyle;
+  layout: LayoutStyle;
+  palette: Palette;
+  count?: number;
+}
+
 export function drawText(
   ctx: Canvas2D,
   layer: TextLayer,
   box: Box,
-  width: number,
-  height: number,
-  font: string,
-  type: TypeStyle,
-  layout: LayoutStyle,
-  palette: Palette,
-  // How far the layer's count has run, 0..1000.
-  countPermille = 1000,
+  { width, height, font, type, layout, palette, count: countPermille = 1000 }: TextScene,
 ): void {
   const crosses = crossesFrame(layer);
   const fit = fitArea(box, width, height, layout, crosses);
@@ -247,7 +255,14 @@ export function drawText(
   const { count, suffix: unit } = layer;
   const pen = count ? countPen(ctx, count, countPermille) : plainPen(ctx);
   const text = count ? layer.text.replaceAll(COUNT_PLACEHOLDER, SLOT) : layer.text;
-  const fitted = fitText(ctx, pen.measure, text, start, floor, setSize, fit, lineHeight, unit);
+  const fitted = fitText(ctx, pen.measure, setSize, {
+    text,
+    start,
+    floor,
+    box: fit,
+    lineHeight,
+    suffix: unit,
+  });
   // A counting line is drawn in pieces, so it is centred by hand.
   const byHand = centre && count !== undefined;
   const align = centre && !byHand ? "center" : "left";

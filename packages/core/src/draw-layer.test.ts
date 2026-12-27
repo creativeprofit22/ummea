@@ -66,20 +66,7 @@ function calls(layer: object, { paint, lottie, canMove }: Host = {}) {
       },
       layers: layers as GraphicsLayer[],
     };
-    drawGraphicsItems(
-      ctx,
-      [item],
-      1000,
-      1000,
-      "Inter",
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      lottie,
-      paint,
-    );
+    drawGraphicsItems(ctx, [item], 1000, 1000, { lottie, paint });
     return log;
   };
   const around = draw([]).length - 1;
@@ -198,7 +185,7 @@ describe("drawing one item", () => {
     }) as unknown as GraphicsItem;
   const itemCalls = (item: GraphicsItem, frame?: number) => {
     const { ctx, log } = recorder();
-    drawGraphicsItems(ctx, [item], 1000, 1000, "Inter", frame);
+    drawGraphicsItems(ctx, [item], 1000, 1000, { frame });
     return log;
   };
   const first = (log: string[], name: string) => log.findIndex((c) => c.startsWith(name));
@@ -260,8 +247,7 @@ describe("drawing one item", () => {
     const item = graphics({ layers: [{ kind: "lottie", box, mediaId: "m" }] });
     for (const frame of [undefined, 25]) {
       const { ctx } = recorder();
-      const none = undefined;
-      drawGraphicsItems(ctx, [item], 1000, 1000, "Inter", frame, none, none, none, none, lottie);
+      drawGraphicsItems(ctx, [item], 1000, 1000, { frame, lottie });
     }
     expect(seen).toEqual([0, 15]);
   });

@@ -39,7 +39,8 @@ function draw(extra: Partial<TextLayer>, countPermille?: number) {
   }) as unknown as Canvas2D;
   const layer = layerOf(extra);
   const area = layerBox(layer, 1000, 1000);
-  drawText(ctx, layer, area, 1000, 1000, "Inter", type, layout, colour.palette, countPermille);
+  const scene = { width: 1000, height: 1000, font: "Inter", type, layout, palette: colour.palette };
+  drawText(ctx, layer, area, { ...scene, count: countPermille });
   return calls;
 }
 const texts = (extra: Partial<TextLayer>) => draw(extra).map((c) => c.text);

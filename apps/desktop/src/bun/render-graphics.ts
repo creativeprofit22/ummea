@@ -116,21 +116,17 @@ export function graphicsFrames({
       at: number,
       paint: TexturePaint = paintTexture,
     ) => {
-      drawGraphicsItems(
-        c,
-        shown,
-        width,
-        height,
-        DEFAULT_FONT,
-        at,
+      drawGraphicsItems(c, shown, width, height, {
+        font: DEFAULT_FONT,
+        frame: at,
         type,
         layout,
         captionLook,
         palette,
-        drawLottie,
+        lottie: drawLottie,
         paint,
-        shadowGroup,
-      );
+        group: shadowGroup,
+      });
       stats.itemDraws += shown.length;
     };
     // Runs of items sharing a draw time go in one call; each item saves and restores, so

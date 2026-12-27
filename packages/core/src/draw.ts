@@ -98,23 +98,24 @@ export function drawGraphicsFrame(
   items: readonly OverlayItem[],
   width: number,
   height: number,
-  ...rest: DrawArgs
+  options: DrawOptions = {},
 ): void {
   ctx.clearRect(0, 0, width, height);
-  drawGraphicsItems(ctx, items, width, height, ...rest);
+  drawGraphicsItems(ctx, items, width, height, options);
 }
 
-type DrawArgs = [
-  font?: string,
-  frame?: number,
-  type?: ReadonlyStylePreset["type"],
-  layout?: ReadonlyStylePreset["layout"],
-  captionLook?: Readonly<CaptionLook>,
-  palette?: Palette,
-  lottie?: LottieDrawer,
-  texture?: TexturePaint,
-  group?: ShadowGroup,
-];
+// Anything left out takes the default style; lottie, paint and group are the desktop's drawing helpers.
+export interface DrawOptions {
+  font?: string;
+  frame?: number;
+  type?: ReadonlyStylePreset["type"];
+  layout?: ReadonlyStylePreset["layout"];
+  captionLook?: Readonly<CaptionLook>;
+  palette?: Palette;
+  lottie?: LottieDrawer;
+  paint?: TexturePaint;
+  group?: ShadowGroup;
+}
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
 export function drawGraphicsItems(
@@ -122,15 +123,17 @@ export function drawGraphicsItems(
   items: readonly OverlayItem[],
   width: number,
   height: number,
-  font = "Inter",
-  frame?: number,
-  type: ReadonlyStylePreset["type"] = DEFAULT_STYLE_PRESET.type,
-  layout: ReadonlyStylePreset["layout"] = DEFAULT_STYLE_PRESET.layout,
-  captionLook: Readonly<CaptionLook> = DEFAULT_STYLE_PRESET.captionLook,
-  palette: Palette = DEFAULT_STYLE_PRESET.colour.palette,
-  lottie?: LottieDrawer,
-  texture?: TexturePaint,
-  group?: ShadowGroup,
+  {
+    font = "Inter",
+    frame,
+    type = DEFAULT_STYLE_PRESET.type,
+    layout = DEFAULT_STYLE_PRESET.layout,
+    captionLook = DEFAULT_STYLE_PRESET.captionLook,
+    palette = DEFAULT_STYLE_PRESET.colour.palette,
+    lottie,
+    paint,
+    group,
+  }: DrawOptions = {},
 ): void {
   const host: ItemHost = {
     width,
@@ -142,7 +145,7 @@ export function drawGraphicsItems(
     captionLook,
     palette,
     lottie,
-    paint: texture,
+    paint,
     group,
   };
   for (const item of items.flatMap(copiesOf)) {
@@ -160,10 +163,10 @@ interface ItemHost extends Omit<LayerScene, "relFrame" | "seconds" | "morph" | "
 }
 
 function drawCaptionItem(ctx: Canvas2D, item: CaptionItem, host: ItemHost): void {
-  const { width, height, frame, captionLook, type, layout, palette } = host;
+  const { frame } = host;
   const t = frame === undefined ? IDENTITY_TRANSFORM : transformAt(item, frame);
   placeItem(ctx, item, t, host);
-  drawCaption(ctx, item, width, height, frame, captionLook, type, layout, palette);
+  drawCaption(ctx, item, host);
 }
 
 function drawGraphicsItem(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): void {
