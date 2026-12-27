@@ -262,12 +262,12 @@ test("a wrong code ends the sign-in with Claude Code's error", async () => {
   });
 });
 
-test("an over-long code gets the friendly message; one at the limit reaches Claude Code", async () => {
+test("an empty or over-long code gets the friendly message; one at the limit reaches Claude Code", async () => {
   const { view, logs, nextDone } = setup();
   const friendly = "That sign-in code doesn't look right. Copy the whole code from the page.";
   const done = nextDone();
   await view.request.claudeSignInStart();
-  for (const length of [MAX_CODE_LENGTH + 1, 100_000]) {
+  for (const length of [0, MAX_CODE_LENGTH + 1, 100_000]) {
     const code = "x".repeat(length);
     expect(await failure(view.request.claudeSignInCode({ code }))).toBe(friendly);
   }

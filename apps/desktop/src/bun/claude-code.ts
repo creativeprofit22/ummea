@@ -8,8 +8,7 @@ export const CLAUDE_AGENT_SDK_VERSION = "0.3.329";
 const SDK = "@anthropic-ai/claude-agent-sdk";
 export const COMMAND_TIMEOUT_MS = 30_000;
 export const MAX_CODE_LENGTH = 2048;
-export const BAD_CODE_MESSAGE =
-  "That sign-in code doesn't look right. Copy the whole code from the page.";
+const BAD_CODE_MESSAGE = "That sign-in code doesn't look right. Copy the whole code from the page.";
 
 // Credentials and endpoints that would override ummea's own sign-in, Node flags, and settings
 // that would cut off or background long tool calls.

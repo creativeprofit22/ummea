@@ -9,13 +9,7 @@ import type {
   ViewReady,
 } from "../shared/rpc-schema";
 import type { RunManager } from "./agent-runs";
-import {
-  BAD_CODE_MESSAGE,
-  type ClaudeCode,
-  type ClaudeCodeStatus,
-  MAX_CODE_LENGTH,
-  type SignIn,
-} from "./claude-code";
+import type { ClaudeCode, ClaudeCodeStatus, SignIn } from "./claude-code";
 import type { ProjectStore } from "./projects";
 import { KEY_PROVIDERS, type ProviderKeys } from "./secrets";
 
@@ -125,7 +119,6 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
     },
     async signInCode(code) {
       if (!active) throw new Error("No Claude sign-in is in progress.");
-      if (typeof code !== "string") throw new Error(BAD_CODE_MESSAGE);
       await active.submitCode(code);
     },
     signInCancel() {
@@ -167,17 +160,33 @@ type ShellDeps = {
   log: (line: string) => void;
 };
 
-// The view is a separate process; its params are checked before they reach the journal.
+type Requests = ShellRPC["bun"]["requests"];
+type Messages = ShellRPC["bun"]["messages"];
+
 const projectId = z.uuid();
 const revision = z.int().nonnegative();
 const provider = z.enum(KEY_PROVIDERS);
-const projectName = z.string().trim().min(1).max(200);
-const params = {
-  create: z.object({ name: z.string().max(200).optional() }).optional(),
-  open: z.object({ projectId }),
-  signInCode: z.object({ code: z.string().trim().min(1) }),
-  rename: z.object({ projectId, name: projectName, baseRevision: revision }),
-  import: z.object({
+// Whatever arrives is dropped.
+const noParams = z.unknown().transform(() => undefined);
+
+// The view is a separate process, so everything it sends is checked here before a handler runs.
+// Rules on what a user types (sign-in code, key) belong to the dep, which words them for the user.
+const requestParams: { [K in keyof Requests]: z.ZodType<Requests[K]["params"]> } = {
+  sampleVideo: noParams,
+  claudeStatus: noParams,
+  claudeSignInStart: noParams,
+  claudeSignInCode: z.object({ code: z.string() }),
+  claudeSignInCancel: noParams,
+  claudeSignOut: noParams,
+  projectCreate: z.object({ name: z.string().max(200).optional() }).optional(),
+  projectOpen: z.object({ projectId }),
+  projectList: noParams,
+  projectRename: z.object({
+    projectId,
+    name: z.string().trim().min(1).max(200),
+    baseRevision: revision,
+  }),
+  mediaImport: z.object({
     projectId,
     paths: z.array(z.string().min(1)).min(1).max(500),
     baseRevision: revision.optional(),
@@ -186,52 +195,65 @@ const params = {
   cancelRun: z.object({ runId: z.uuid() }),
   restoreBeforeRun: z.object({ projectId, runId: z.uuid(), baseRevision: revision }),
   setBudget: z.object({ projectId, limitMicroUsd: z.int().nonnegative() }),
-  setKey: z.object({ provider, value: z.string().max(200) }),
-  key: z.object({ provider }),
+  setKey: z.object({ provider, value: z.string() }),
+  checkKey: z.object({ provider }),
+  removeKey: z.object({ provider }),
+};
+const messagePayloads: { [K in keyof Messages]: z.ZodType<Messages[K]> } = {
+  viewReady: z.object({ ms: z.number(), videoOk: z.boolean(), error: z.string().optional() }),
+  viewError: z.object({ error: z.string() }),
 };
 
-function checked<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new Error(`Bad request: ${z.prettifyError(parsed.error)}`);
-  return parsed.data;
-}
-
-type RequestHandlers = Exclude<
-  NonNullable<ElectrobunRPCConfig<ShellRPC, "bun">["handlers"]["requests"]>,
-  (...args: never[]) => unknown
->;
+type RequestHandlers = {
+  [K in keyof Requests]: (
+    params: Requests[K]["params"],
+  ) => Requests[K]["response"] | Promise<Requests[K]["response"]>;
+};
+type MessageHandlers = { [K in keyof Messages]: (payload: Messages[K]) => void };
 
 // Their errors could repeat what the user typed: a sign-in code or a key.
 const SECRET_REQUESTS = new Set(["claudeSignInCode", "setKey"]);
 
-// The window shows a failed request; this leaves a trace of it in the log too.
-function logFailures(handlers: RequestHandlers, log: (line: string) => void): RequestHandlers {
-  const logged = Object.entries(handlers).map(([name, handle]) => [
+// Checks params first. The window shows a failed request; this also leaves a trace in the log.
+function checkedRequests(handlers: RequestHandlers, log: (line: string) => void): RequestHandlers {
+  const wrapped = Object.entries(handlers).map(([name, handle]) => [
     name,
-    async (params: never) => {
+    async (raw: unknown) => {
       try {
-        return await (handle as (params: never) => unknown)(params);
+        const parsed = requestParams[name as keyof Requests].safeParse(raw);
+        if (!parsed.success) throw new Error(`Bad request: ${z.prettifyError(parsed.error)}`);
+        return await (handle as (params: unknown) => unknown)(parsed.data);
       } catch (error) {
         log(`request ${name} failed${SECRET_REQUESTS.has(name) ? "" : `: ${errorText(error)}`}`);
         throw error;
       }
     },
   ]);
-  return Object.fromEntries(logged) as RequestHandlers;
+  return Object.fromEntries(wrapped) as RequestHandlers;
+}
+
+// A message has no caller to reject to, so a malformed one is logged and dropped.
+function checkedMessages(handlers: MessageHandlers, log: (line: string) => void): MessageHandlers {
+  const wrapped = Object.entries(handlers).map(([name, handle]) => [
+    name,
+    (raw: unknown) => {
+      const parsed = messagePayloads[name as keyof Messages].safeParse(raw);
+      if (parsed.success) (handle as (payload: unknown) => void)(parsed.data);
+      else log(`${name} dropped: malformed message`);
+    },
+  ]);
+  return Object.fromEntries(wrapped) as MessageHandlers;
 }
 
 export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC, "bun"> {
   return {
     handlers: {
-      requests: logFailures(
+      requests: checkedRequests(
         {
           sampleVideo: () => deps.sampleVideo(),
           claudeStatus: () => deps.account.status(),
           claudeSignInStart: () => deps.account.signInStart(),
-          claudeSignInCode: async (p) => {
-            const { code } = checked(params.signInCode, p);
-            // Not in the schema: its "Bad request" text would reach the user.
-            if (code.length > MAX_CODE_LENGTH) throw new Error(BAD_CODE_MESSAGE);
+          claudeSignInCode: async ({ code }) => {
             await deps.account.signInCode(code);
             return undefined;
           },
@@ -240,61 +262,38 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
             return undefined;
           },
           claudeSignOut: () => deps.account.signOut(),
-          projectCreate: (p) => deps.projects.create(checked(params.create, p)?.name),
-          projectOpen: (p) => deps.projects.open(checked(params.open, p).projectId),
+          projectCreate: (p) => deps.projects.create(p?.name),
+          projectOpen: (p) => deps.projects.open(p.projectId),
           projectList: () => deps.projects.listRecent(),
-          projectRename: (p) => {
-            const { projectId, name, baseRevision } = checked(params.rename, p);
+          projectRename: ({ projectId, name, baseRevision }) => {
             deps.projects.rename(projectId, name, baseRevision);
             return deps.projects.open(projectId);
           },
-          mediaImport: (p) => {
-            const { projectId, paths, baseRevision } = checked(params.import, p);
-            return deps.projects.import(projectId, paths, baseRevision);
-          },
-          startRun: (p) => {
-            const { projectId, brief } = checked(params.startRun, p);
-            return deps.runs.start(projectId, brief);
-          },
+          mediaImport: (p) => deps.projects.import(p.projectId, p.paths, p.baseRevision),
+          startRun: (p) => deps.runs.start(p.projectId, p.brief),
           cancelRun: (p) => {
-            deps.runs.cancel(checked(params.cancelRun, p).runId);
+            deps.runs.cancel(p.runId);
             return undefined;
           },
-          restoreBeforeRun: (p) => {
-            const { projectId, runId, baseRevision } = checked(params.restoreBeforeRun, p);
-            return deps.runs.restoreBeforeRun(projectId, runId, baseRevision);
-          },
-          setBudget: (p) => {
-            const { projectId, limitMicroUsd } = checked(params.setBudget, p);
-            return deps.runs.setBudget(projectId, limitMicroUsd);
-          },
-          setKey: (p) => {
-            const { provider, value } = checked(params.setKey, p);
-            return deps.keys.set(provider, value);
-          },
-          checkKey: (p) => deps.keys.check(checked(params.key, p).provider),
-          removeKey: (p) => deps.keys.remove(checked(params.key, p).provider),
+          restoreBeforeRun: (p) => deps.runs.restoreBeforeRun(p.projectId, p.runId, p.baseRevision),
+          setBudget: (p) => deps.runs.setBudget(p.projectId, p.limitMicroUsd),
+          setKey: (p) => deps.keys.set(p.provider, p.value),
+          checkKey: (p) => deps.keys.check(p.provider),
+          removeKey: (p) => deps.keys.remove(p.provider),
         },
         deps.log,
       ),
-      messages: {
-        viewReady: (ready) => {
-          if (typeof ready?.ms !== "number" || typeof ready.videoOk !== "boolean") {
-            deps.log("viewReady dropped: malformed message");
-            return;
-          }
-          deps.onReady(ready);
+      messages: checkedMessages(
+        {
+          viewReady: (ready) => deps.onReady(ready),
+          viewError: (failure) => {
+            const error = failure.error.slice(0, 500);
+            deps.log(`window failed to draw: ${error}`);
+            deps.onViewError(error);
+          },
         },
-        viewError: (failure) => {
-          if (typeof failure?.error !== "string") {
-            deps.log("viewError dropped: malformed message");
-            return;
-          }
-          const error = failure.error.slice(0, 500);
-          deps.log(`window failed to draw: ${error}`);
-          deps.onViewError(error);
-        },
-      },
+        deps.log,
+      ),
     },
   };
 }

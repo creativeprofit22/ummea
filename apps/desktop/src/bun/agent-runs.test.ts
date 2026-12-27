@@ -365,9 +365,11 @@ test("keys: missing, set, rejected, unreachable and removed; the value never lea
   expect(keep(await failure(view.request.setKey({ provider, value: OFFLINE_KEY })))).toBe(
     "Couldn't reach AssemblyAI to check the key. Check the connection and try again.",
   );
-  expect(keep(await failure(view.request.setKey({ provider, value: "has space" })))).toBe(
-    "That doesn't look like an AssemblyAI key. Paste the whole key: 1-200 characters, no spaces.",
-  );
+  for (const value of ["has space", "x".repeat(201)]) {
+    expect(keep(await failure(view.request.setKey({ provider, value })))).toBe(
+      "That doesn't look like an AssemblyAI key. Paste the whole key: 1-200 characters, no spaces.",
+    );
+  }
   expect(keep(await view.request.removeKey({ provider }))).toEqual({ provider, status: "missing" });
   expect(keep(await view.request.checkKey({ provider }))).toEqual({ provider, status: "missing" });
   expect(

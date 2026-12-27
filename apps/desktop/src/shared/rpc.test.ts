@@ -77,9 +77,11 @@ test("viewReady reaches the main process; malformed ones are dropped with a log 
   const { view, ready, logs } = setup();
   view.send.viewReady({ ms: 120, videoOk: false, error: "MEDIA_ERR_SRC_NOT_SUPPORTED (4): x" });
   view.send.viewReady({ ms: "soon", videoOk: true } as unknown as ViewReady);
+  view.send.viewReady({ ms: 1, videoOk: false, error: { code: 4 } } as unknown as ViewReady);
   await Bun.sleep(0);
   expect(ready).toHaveBeenCalledTimes(1);
-  expect(logs).toEqual(["viewReady dropped: malformed message"]);
+  const dropped = "viewReady dropped: malformed message";
+  expect(logs).toEqual([dropped, dropped]);
   expect(ready).toHaveBeenCalledWith({
     ms: 120,
     videoOk: false,
