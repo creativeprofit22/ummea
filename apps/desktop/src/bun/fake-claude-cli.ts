@@ -45,7 +45,8 @@ if (args === "auth status --json") {
 } else if (args === "auth login --claudeai") {
   console.log("Opening browser to sign in…");
   // FAKE_LOGIN=no-link: stall before the link; FAKE_LOGIN=hang: never answer a code;
-  // FAKE_LOGIN=die: exit soon after the link, without reading a code.
+  // FAKE_LOGIN=die: exit soon after the link, without reading a code;
+  // FAKE_LOGIN=reprompt: answer a code with a blank line, then an error and a new prompt in one write.
   if (process.env.FAKE_LOGIN === "no-link") await new Promise(() => {});
   console.log(
     "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&state=s1",
@@ -54,6 +55,14 @@ if (args === "auth status --json") {
   process.stdout.write("Paste code here if prompted > ");
   for await (const line of console) {
     if (process.env.FAKE_LOGIN === "hang") continue;
+    if (process.env.FAKE_LOGIN === "reprompt") {
+      process.stderr.write("\n");
+      await Bun.sleep(100);
+      process.stderr.write(
+        "\x1b[31mInvalid code. Try again.\x1b[0m\nPaste code here if prompted > ",
+      );
+      continue;
+    }
     if (line.trim() === "good-code") {
       writeFileSync(stateFile, JSON.stringify({ loggedIn: true }));
       console.log("Login successful.");

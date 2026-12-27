@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineElectrobunRPC, type RPCTransport } from "electrobun/rpc";
 import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../shared/rpc-schema";
-import { createClaudeCode } from "./claude-code";
+import { type ClaudeCode, createClaudeCode, MAX_CODE_LENGTH } from "./claude-code";
 import { openJournal } from "./journal";
 import { createProjectStore } from "./projects";
 import { claudeAccount, shellBunRPCConfig } from "./rpc";
@@ -133,7 +133,35 @@ test("sign in opens the page, takes the pasted code and reports the plan", async
   expect(await view.request.claudeStatus()).toEqual({ loggedIn: true, subscriptionType: "max" });
   expect(logs.join("\n")).not.toContain("fake-token");
 
+  const signedOut = { loggedIn: false, subscriptionType: null };
+  expect(await view.request.claudeSignOut()).toEqual(signedOut);
+  expect(await view.request.claudeStatus()).toEqual(signedOut);
+});
+
+function brokenCli(broken: Partial<ClaudeCode>) {
+  return async () => {
+    const userDataDir = mkdtempSync(join(tmpdir(), "ummea-rpc-"));
+    roots.push(userDataDir);
+    return { ...(await createClaudeCode({ userDataDir, command: fakeCli })), ...broken };
+  };
+}
+
+test("a sign-out that worked is reported even when the status can't be read", async () => {
+  const { view } = setup(
+    brokenCli({
+      signOut: async () => {},
+      status: () => Promise.reject(new Error("status timed out")),
+    }),
+  );
   expect(await view.request.claudeSignOut()).toEqual({ loggedIn: false, subscriptionType: null });
+});
+
+test("a failed sign-out reaches the window", async () => {
+  const { view, logs } = setup(
+    brokenCli({ signOut: () => Promise.reject(new Error("Claude sign-out failed (exit 1).")) }),
+  );
+  expect(await failure(view.request.claudeSignOut())).toBe("Claude sign-out failed (exit 1).");
+  expect(logs).not.toContain("claude signed out");
 });
 
 test("a rejected login needs a sign-in until one succeeds, a run works or the user signs out", async () => {
@@ -231,6 +259,24 @@ test("a wrong code ends the sign-in with Claude Code's error", async () => {
   expect(await done).toEqual({
     error: "Claude sign-in failed (exit 1): OAuth error: Invalid code",
   });
+});
+
+test("an over-long code gets the friendly message; one at the limit reaches Claude Code", async () => {
+  const { view, logs, nextDone } = setup();
+  const friendly = "That sign-in code doesn't look right. Copy the whole code from the page.";
+  const done = nextDone();
+  await view.request.claudeSignInStart();
+  for (const length of [MAX_CODE_LENGTH + 1, 100_000]) {
+    const code = "x".repeat(length);
+    expect(await failure(view.request.claudeSignInCode({ code }))).toBe(friendly);
+  }
+  const longest = "x".repeat(MAX_CODE_LENGTH);
+  expect(await failure(view.request.claudeSignInCode({ code: longest }))).toBe(
+    "That doesn't look like the full code. Copy all of it, including the # in the middle.",
+  );
+  expect(logs.join("\n")).not.toContain("xxxx");
+  await view.request.claudeSignInCancel();
+  await done;
 });
 
 test("code without a sign-in, and a missing binary, fail loudly", async () => {

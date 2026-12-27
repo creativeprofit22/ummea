@@ -181,6 +181,15 @@ describe("claude code failure detail", () => {
     );
   });
 
+  test("a rejected code shows the error line, not the prompt after it", async () => {
+    const claude = await fake({ baseEnv: { ...strayEnv, FAKE_LOGIN: "reprompt" } });
+    const signIn = claude.signIn();
+    await signIn.url;
+    expect(await failure(signIn.submitCode("bad-code"))).toBe("Invalid code. Try again.");
+    signIn.cancel();
+    expect(await failure(signIn.done)).toBe("Sign-in cancelled.");
+  });
+
   test("a code sent to a sign-in that already died rejects instead of hanging", async () => {
     const claude = await fake({ baseEnv: { ...strayEnv, FAKE_LOGIN: "die" } });
     const signIn = claude.signIn();

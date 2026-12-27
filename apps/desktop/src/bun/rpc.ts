@@ -9,7 +9,13 @@ import type {
   ViewReady,
 } from "../shared/rpc-schema";
 import type { RunManager } from "./agent-runs";
-import type { ClaudeCode, ClaudeCodeStatus, SignIn } from "./claude-code";
+import {
+  BAD_CODE_MESSAGE,
+  type ClaudeCode,
+  type ClaudeCodeStatus,
+  MAX_CODE_LENGTH,
+  type SignIn,
+} from "./claude-code";
 import type { ProjectStore } from "./projects";
 import { KEY_PROVIDERS, type ProviderKeys } from "./secrets";
 
@@ -119,7 +125,7 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
     },
     async signInCode(code) {
       if (!active) throw new Error("No Claude sign-in is in progress.");
-      if (typeof code !== "string") throw new Error("That sign-in code doesn't look right.");
+      if (typeof code !== "string") throw new Error(BAD_CODE_MESSAGE);
       await active.submitCode(code);
     },
     signInCancel() {
@@ -134,7 +140,8 @@ export function claudeAccount(deps: ClaudeAccountDeps): ClaudeAccount {
       await claude.signOut();
       setRejected(false);
       deps.log("claude signed out");
-      return pick(await claude.status());
+      // No status read: it could fail or outlast the window's request limit after the login is gone.
+      return { loggedIn: false, subscriptionType: null };
     },
     signInUsed(accepted) {
       if (rejected === !accepted) return;
@@ -167,7 +174,7 @@ const projectName = z.string().trim().min(1).max(200);
 const params = {
   create: z.object({ name: z.string().max(200).optional() }).optional(),
   open: z.object({ projectId }),
-  signInCode: z.object({ code: z.string().trim().min(1).max(2000) }),
+  signInCode: z.object({ code: z.string().trim().min(1) }),
   rename: z.object({ projectId, name: projectName, baseRevision: revision }),
   import: z.object({
     projectId,
@@ -196,7 +203,10 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
         claudeStatus: () => deps.account.status(),
         claudeSignInStart: () => deps.account.signInStart(),
         claudeSignInCode: async (p) => {
-          await deps.account.signInCode(checked(params.signInCode, p).code);
+          const { code } = checked(params.signInCode, p);
+          // Not in the schema: its "Bad request" text would reach the user.
+          if (code.length > MAX_CODE_LENGTH) throw new Error(BAD_CODE_MESSAGE);
+          await deps.account.signInCode(code);
           return undefined;
         },
         claudeSignInCancel: () => {

@@ -7,7 +7,9 @@ import { errorText } from "@ummea/agent";
 export const CLAUDE_AGENT_SDK_VERSION = "0.3.329";
 const SDK = "@anthropic-ai/claude-agent-sdk";
 export const COMMAND_TIMEOUT_MS = 30_000;
-const MAX_CODE_LENGTH = 2048;
+export const MAX_CODE_LENGTH = 2048;
+export const BAD_CODE_MESSAGE =
+  "That sign-in code doesn't look right. Copy the whole code from the page.";
 
 // Credentials and endpoints that would override ummea's own sign-in, Node flags, and settings
 // that would cut off or background long tool calls.
@@ -122,13 +124,21 @@ export async function resolveClaudeCodeBinary(fromDir = import.meta.dir): Promis
   }
 }
 
-// The last line of output, for a failure message; never logged.
-function lastLine(text: string): string {
-  const lines = Bun.stripANSI(text)
+function textLines(text: string): string[] {
+  return Bun.stripANSI(text)
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  return (lines.at(-1) ?? "").slice(0, 200);
+}
+
+// The last line of output, for a failure message; never logged.
+function lastLine(text: string): string {
+  return (textLines(text).at(-1) ?? "").slice(0, 200);
+}
+
+// The first line already ended by a newline, or "" while none has text; never logged.
+function firstLine(text: string): string {
+  return (textLines(text.slice(0, text.lastIndexOf("\n") + 1))[0] ?? "").slice(0, 200);
 }
 
 function exitError(action: string, code: number | null, stderr: string, stdout: string): Error {
@@ -277,10 +287,8 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       (stderr) => {
         // Claude Code re-prompts on stderr and keeps waiting when a code is wrong.
         const from = codeSlot.from();
-        if (from !== null && stderr.slice(from).includes("\n")) {
-          const reply = lastLine(stderr.slice(from));
-          codeSlot.fail(new Error(reply || "Claude Code didn't accept that code."));
-        }
+        const reply = from === null ? "" : firstLine(stderr.slice(from));
+        if (reply) codeSlot.fail(new Error(reply));
       },
     );
     const done = (async () => {
@@ -298,9 +306,7 @@ export async function createClaudeCode(options: ClaudeCodeOptions): Promise<Clau
       submitCode(code) {
         const trimmed = code.trim();
         if (!trimmed || trimmed.length > MAX_CODE_LENGTH || /[\s\p{Cc}]/u.test(trimmed)) {
-          return Promise.reject(
-            new Error("That sign-in code doesn't look right. Copy the whole code from the page."),
-          );
+          return Promise.reject(new Error(BAD_CODE_MESSAGE));
         }
         if (codeSlot.from() !== null)
           return Promise.reject(new Error("Still checking the last code."));
