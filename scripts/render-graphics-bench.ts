@@ -8,7 +8,7 @@
 // --textures renders the RENDER-8 texture and particle project instead (see below);
 // .gg/bench/render-textures.json runs it on a copy of the code before the change and on this one.
 // Fixtures are built once, outside the timing.
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   DEFAULT_BUILD,
@@ -18,10 +18,11 @@ import {
   type OverlayItem,
   type Project,
 } from "../packages/core/src/index";
-import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
+import { chooseEncoder, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import { render } from "../apps/desktop/src/bun/render";
 import { registerFonts } from "../apps/desktop/src/bun/render-fonts";
 import { graphicsFrames } from "../apps/desktop/src/bun/render-graphics";
+import { id, makeMusic, makeVideo, range, t, transform } from "./bench-fixtures";
 
 const reference = process.argv.includes("--reference");
 const ROOT = resolve(import.meta.dir, "..");
@@ -36,40 +37,10 @@ const files = { video: join(dir, "video.mp4"), music: join(dir, "music.wav") };
 
 async function fixtures(ffmpeg: string) {
   mkdirSync(dir, { recursive: true });
-  const make = async (out: string, args: string[]) => {
-    if (existsSync(out)) return;
-    await runFfmpeg(ffmpeg, [...args, "-y", out], { label: `fixture ${out}`, log });
-  };
-  const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
-  await make(files.video, [
-    ...lavfi(`testsrc2=s=1920x1080:r=30:d=${SECONDS}`),
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "20",
-    "-pix_fmt",
-    "yuv420p",
-  ]);
-  await make(files.music, [
-    ...lavfi(`anoisesrc=color=pink:amplitude=0.2:sample_rate=48000:duration=${SECONDS}`),
-    "-ac",
-    "2",
-  ]);
+  await makeVideo(ffmpeg, files.video, "1920x1080", SECONDS, log);
+  await makeMusic(ffmpeg, files.music, SECONDS, log);
 }
 
-const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
-const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
-const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
-const transform = {
-  positionXPermille: 0,
-  positionYPermille: 0,
-  scaleXPermille: 1_000,
-  scaleYPermille: 1_000,
-  rotationMilliDegrees: 0,
-  opacityPermille: 1_000,
-};
 const box = (x: number, y: number, w: number, h: number) => ({
   xPermille: x,
   yPermille: y,

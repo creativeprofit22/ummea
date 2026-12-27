@@ -8,7 +8,7 @@
 // square over the whole 60 s; --tint colourises both video items; --grain adds film grain at 0.25.
 // Prints BENCH renderMs=.
 // Fixtures are built once, outside the timing.
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   applyCommands,
@@ -25,9 +25,10 @@ import {
   type Command,
   type Project,
 } from "../packages/core/src/index";
-import { chooseEncoder, runFfmpeg, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
+import { chooseEncoder, toolsFor } from "../apps/desktop/src/bun/ffmpeg";
 import { render } from "../apps/desktop/src/bun/render";
 import { measureLoudness } from "../apps/desktop/src/bun/render-measure";
+import { id, lavfi, makeMedia, makeMusic, makeVideo, range, t, transform } from "./bench-fixtures";
 
 const quality = process.argv.includes("--quality")
   ? process.argv[process.argv.indexOf("--quality") + 1]
@@ -69,48 +70,18 @@ const files = {
 
 async function fixtures(ffmpeg: string) {
   mkdirSync(dir, { recursive: true });
-  const lavfi = (graph: string) => ["-f", "lavfi", "-i", graph];
-  const make = async (out: string, args: string[]) => {
-    if (existsSync(out)) return;
-    await runFfmpeg(ffmpeg, [...args, "-y", out], { label: `fixture ${out}`, log });
-  };
-  await make(files.video, [
-    ...lavfi(`testsrc2=s=${srcW}x${srcH}:r=30:d=${SECONDS}`),
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "20",
-    "-pix_fmt",
-    "yuv420p",
-  ]);
+  await makeVideo(ffmpeg, files.video, `${srcW}x${srcH}`, SECONDS, log);
   // Speech-like: a voiced tone that talks for 1.2 s, pauses 0.8 s.
-  await make(files.voice, [
+  await makeMedia(ffmpeg, files.voice, log, [
     ...lavfi(`sine=frequency=220:sample_rate=48000:duration=${SECONDS}`),
     "-af",
     "volume='if(lt(mod(t,2),1.2),0.5,0)':eval=frame",
     "-ac",
     "2",
   ]);
-  await make(files.music, [
-    ...lavfi(`anoisesrc=color=pink:amplitude=0.2:sample_rate=48000:duration=${SECONDS}`),
-    "-ac",
-    "2",
-  ]);
+  await makeMusic(ffmpeg, files.music, SECONDS, log);
 }
 
-const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
-const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
-const range = (a: number, b: number) => ({ in: t(a), out: t(b) });
-const transform = {
-  positionXPermille: 0,
-  positionYPermille: 0,
-  scaleXPermille: 1_000,
-  scaleYPermille: 1_000,
-  rotationMilliDegrees: 0,
-  opacityPermille: 1_000,
-};
 const box = (y: number, h: number) => ({
   xPermille: 80,
   yPermille: y,

@@ -10,7 +10,7 @@ import {
 } from "@ummea/core";
 import { graphicsFrames } from "./render-graphics";
 
-const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+export const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 export const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const LOTTIE = id(9);
 const lottie = { [LOTTIE]: resolve(import.meta.dir, "fixtures/lottie-square.json") };
@@ -233,7 +233,7 @@ const FUZZ_TEXTURES = [
   { kind: "stripes" as const, scalePermille: 25, angleDeg: -45, colors: ["#ffffff", "#ffd40022"] },
 ];
 
-const IDENTITY = {
+export const IDENTITY = {
   positionXPermille: 0,
   positionYPermille: 0,
   scaleXPermille: 1_000,
