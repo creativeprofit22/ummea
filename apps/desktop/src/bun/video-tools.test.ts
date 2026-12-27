@@ -1360,6 +1360,36 @@ describe("video tools", () => {
     journal.close();
   }, 30_000);
 
+  test("render_draft notes corners on a curve, fresh or reused, only in the frames it covers", async () => {
+    const { call, journal } = setup();
+    const curve = Array.from({ length: 10 }, (_, i) => {
+      const a = (i * Math.PI) / 5;
+      return [Math.round(500 + 250 * Math.cos(a)), Math.round(500 + 444 * Math.sin(a))];
+    });
+    const layer = {
+      kind: "shape",
+      geometry: { type: "polygon", points: curve },
+      stroke: "#ffffff",
+      strokeWidthPermille: 10,
+    };
+    const { track, ...add } = fills(12);
+    const items = track.items.map((item, f) => (f === 8 ? { ...item, layers: [layer] } : item));
+    const edit = await call("edit_timeline", {
+      commands: [{ ...add, track: { ...track, items } }],
+    });
+    expect(edit.isError).toBeUndefined();
+    const note = `Notes: Frames 8-8: the outline of item ${id(108)} shows corners, up to 2.0 px off a smooth curve. Fine if meant. Sheet`;
+    const fresh = await call("render_draft", {});
+    expect(fresh.content).toContain("rendered in");
+    expect(fresh.content).toContain(note);
+    const reused = await call("render_draft", {});
+    expect(reused.content).toContain("reused.");
+    expect(reused.content).toContain(note);
+    const away = await call("render_draft", { range: { inFrame: 0, outFrame: 8 } });
+    expect(away.content).not.toContain("Notes:");
+    journal.close();
+  }, 30_000);
+
   test("render_draft says when an export will add motion blur, and only then", async () => {
     const line = "Drafts show no motion blur; exports do.";
     const off = {

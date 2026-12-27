@@ -3,6 +3,7 @@ import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
   framesToSeconds,
   sequenceEndFrame,
+  timelineNotes,
   type Project,
   type ReadonlyStylePreset,
 } from "@ummea/core";
@@ -155,7 +156,8 @@ export function createDraftTools(
         const frames = r.outFrame - r.inFrame;
         const span = d.range ? `frames ${r.inFrame}-${r.outFrame} of ${end}` : `${frames} frames`;
         const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
-        const notes = d.notes.length ? ` Notes: ${d.notes.join(" ")}` : "";
+        const advice = [...d.notes, ...timelineNotes(d.sequence, r)];
+        const notes = advice.length ? ` Notes: ${advice.join(" ")}` : "";
         const blur = exportBlursGraphics(d.sequence, styleOf(load().project))
           ? " Drafts show no motion blur; exports do."
           : "";

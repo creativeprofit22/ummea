@@ -44,7 +44,7 @@ function morphStep(layer: ShapeLayer, morph: number) {
 
 // The in-between outline while the morph is strictly between two forms; on a form the true
 // geometry draws, so every form matches exactly.
-function morphOutline(
+export function morphOutline(
   layer: ShapeLayer,
   morph: number,
   width: number,
@@ -55,7 +55,7 @@ function morphOutline(
   return morphPoints(from, to, t, width, height, layer.morphMatch, layer.smooth);
 }
 
-const shownGeometry = (layer: ShapeLayer, morph: number): ShapeLayer["geometry"] =>
+export const shownGeometry = (layer: ShapeLayer, morph: number): ShapeLayer["geometry"] =>
   morphStep(layer, morph).from;
 
 function shapePath(

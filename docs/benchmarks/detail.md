@@ -514,3 +514,45 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 vs ffmpeg-pass: Stopped after 10 of 10 runs.
 vs reference: Stopped after 10 of 10 runs.
 ```
+
+## Corner notes (DETAIL-9)
+
+2026-12-26. `timeline-notes` is the corner check `render_draft` now runs on every call; `scratch-corners` is DETAIL-R4's
+trial version (135 ms and 112 MB there). Both read the whole 55 s v3 timeline with the same loader, and only the check
+is timed.
+
+`bench run .gg/detail-9/bench.json` (git-ignored, as it needs DETAIL-R4's scratch files):
+
+```text
+bench: comparing scratch-corners with timeline-notes, up to 10 runs, seed 1
+**scratch-corners is 44–81% higher on checkMs than timeline-notes (sure).**
+
+🟢 = scratch-corners better · ⚪ = about even · 🔴 = scratch-corners worse · ❔ = not sure. "67% less" means scratch-corners needs 33 where the other needs 100.
+
+## ⚡ checkMs
+
+| Item | scratch-corners | vs timeline-notes |
+|---|---|---|
+| All items (tested) | 125 ms | 🔴 **44–81% higher** |
+| taste-8-v3-55s | 125 ms | 🔴 **62% higher** (timeline-notes 77 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## ✅ Runs that worked
+
+| Item | timeline-notes | scratch-corners |
+|---|---|---|
+| taste-8-v3-55s | ✅ 10 of 10 | ✅ 10 of 10 |
+| 🏆 Score | 10 of 10 | 10 of 10 |
+
+## 📊 Other readings (information only)
+
+| Reading | timeline-notes | scratch-corners |
+|---|---|---|
+| Wall time | 409 ms | 450 ms |
+| CPU time | 586 ms | 641 ms |
+| Peak memory | 112 MB | 113 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```

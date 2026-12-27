@@ -1,0 +1,129 @@
+import { describe, expect, test } from "bun:test";
+import type { ShapeLayer } from "./draw-shape";
+import { IDENTITY_TRANSFORM } from "./keyframes";
+import type { GraphicsItem, Sequence, Transform } from "./timeline";
+import { timelineNotes } from "./timeline-notes";
+
+const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+
+// In a 1000 px square frame permille are pixels. 24 points on a 400 px circle: pieces of 104.4 px
+// turning 0.2618 radians, so 104.4 x 0.2618 / 8 = 3.4 px off the curve, and in step with the radius.
+const ring = (sides: number, radius = 400): [number, number][] =>
+  Array.from({ length: sides }, (_, i) => {
+    const a = (i * 2 * Math.PI) / sides;
+    return [500 + radius * Math.cos(a), 500 + radius * Math.sin(a)];
+  });
+const shape = (
+  points = ring(24),
+  extra: Partial<Omit<ShapeLayer, "kind" | "geometry">> = {},
+): ShapeLayer => ({
+  kind: "shape",
+  geometry: { type: "polygon", points },
+  stroke: "#ffffff",
+  strokeWidthPermille: 2,
+  ...extra,
+});
+const item = (
+  n: number,
+  layers: ShapeLayer[],
+  extra: Partial<GraphicsItem> = {},
+  transform: Partial<Transform> = {},
+): GraphicsItem => ({
+  id: id(n),
+  kind: "graphics",
+  range: { in: t(0), out: t(10) },
+  transform: { ...IDENTITY_TRANSFORM, ...transform },
+  layers,
+  ...extra,
+});
+const graphics = (n: number, items: GraphicsItem[], hidden = false) => ({
+  id: id(n),
+  kind: "graphics" as const,
+  items,
+  hidden,
+});
+const sequence = (...tracks: Sequence["tracks"]): Sequence => ({
+  id: id(900),
+  name: "Main",
+  rate: { numerator: 30, denominator: 1 },
+  width: 1_000,
+  height: 1_000,
+  audioSampleRate: 48_000,
+  tracks,
+});
+const notesOf = (...items: GraphicsItem[]) => timelineNotes(sequence(graphics(800, items)));
+const note = (n: number, frames: string, px: string) =>
+  `Frames ${frames}: the outline of item ${id(n)} shows corners, up to ${px} px off a smooth curve. Fine if meant.`;
+
+describe("timelineNotes: corners", () => {
+  test("a coarse curve gives a note with its item, frames and size", () => {
+    expect(notesOf(item(1, [shape()]))).toEqual([note(1, "0-8", "3.4")]);
+  });
+
+  test("a smooth curve, a real polygon and a hidden track give none", () => {
+    expect(notesOf(item(1, [shape(ring(24), { smooth: true })]))).toEqual([]);
+    expect(notesOf(item(1, [shape(ring(6))]))).toEqual([]);
+    expect(timelineNotes(sequence(graphics(800, [item(1, [shape()])], true)))).toEqual([]);
+  });
+
+  test("a square morphed into a coarse curve gives a note", () => {
+    const layer = shape(ring(4), { morphTo: { type: "polygon", points: ring(24) } });
+    expect(notesOf(item(1, [layer]))).toEqual([]);
+    expect(notesOf(item(1, [layer], {}, { morphPermille: 1_000 }))).toEqual([
+      note(1, "0-8", "3.4"),
+    ]);
+  });
+
+  test("layers of one item over the same frames give one note, with the larger size", () => {
+    expect(notesOf(item(1, [shape(ring(24, 200)), shape()]))).toEqual([note(1, "0-8", "3.4")]);
+  });
+
+  test("items over the same frames share a note, largest first", () => {
+    const [small, large] = [item(1, [shape(ring(24, 200))]), item(2, [shape()])];
+    expect(notesOf(small, large)).toEqual([
+      `Frames 0-8: the outlines of items ${id(2)}, ${id(1)} show corners, up to 3.4 px off a smooth curve. Fine if meant.`,
+    ]);
+  });
+
+  test("a shared note names four items, then counts the rest", () => {
+    const items = [1, 2, 3, 4, 5, 6].map((n) => item(n, [shape()]));
+    expect(notesOf(...items)).toEqual([
+      `Frames 0-8: the outlines of items ${id(1)}, ${id(2)}, ${id(3)}, ${id(4)} and 2 more show corners, up to 3.4 px off a smooth curve. Fine if meant.`,
+    ]);
+  });
+
+  test("twelve notes at most, largest first, then the frames of the rest", () => {
+    // Item n is on screen from frame 20n; the later, the larger.
+    const items = Array.from({ length: 14 }, (_, n) =>
+      item(n, [shape(ring(24, 100 + 20 * n))], { range: { in: t(20 * n), out: t(20 * n + 10) } }),
+    );
+    const notes = notesOf(...items);
+    expect(notes).toHaveLength(13);
+    expect(notes[0]).toBe(note(13, "260-268", "3.1"));
+    expect(notes[11]).toBe(note(2, "40-48", "1.2"));
+    expect(notes[12]).toBe("Also at frames 20-28, 0-8.");
+  });
+
+  test("a range checks only its own frames", () => {
+    const s = sequence(graphics(800, [item(1, [shape()], { range: { in: t(20), out: t(60) } })]));
+    expect(timelineNotes(s, { inFrame: 30, outFrame: 41 })).toEqual([note(1, "30-40", "3.4")]);
+    expect(timelineNotes(s, { inFrame: 0, outFrame: 20 })).toEqual([]);
+  });
+
+  test("a faint, off-frame or 3D-turned item gives none", () => {
+    for (const transform of [
+      { opacityPermille: 199 },
+      { positionXPermille: 1_000 },
+      { rotationYMilliDegrees: 30_000 },
+    ])
+      expect(notesOf(item(1, [shape()], {}, transform))).toEqual([]);
+  });
+
+  test("a follower is measured at the size its hidden leader gives it", () => {
+    const leader = item(1, [], {}, { scaleXPermille: 500, scaleYPermille: 500 });
+    const follower = item(2, [shape()], { follow: { itemId: id(1) } });
+    const s = sequence(graphics(800, [leader], true), graphics(801, [follower]));
+    expect(timelineNotes(s)).toEqual([note(2, "0-8", "1.7")]);
+  });
+});

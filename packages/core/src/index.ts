@@ -114,6 +114,7 @@ export type { GrainPlate } from "./grain";
 export { grainPlate, grainPlateSize } from "./grain";
 export { leaderAttacher, leaderKey, leaderMoves } from "./follow";
 export { copiesOf } from "./repeat";
+export { timelineNotes } from "./timeline-notes";
 export { sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP, easingSpec } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";

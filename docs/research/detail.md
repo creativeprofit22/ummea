@@ -842,6 +842,24 @@ shape changes size, and fits once it stops. This avoids the overlaps that sank D
 **Cap.** Three notes per check, largest first, then `N more not listed.` v3 as a whole gives 16 raw corner notes, because each layer
 reports alone; notes for the same frames should be merged into one. Merging and the cap were not tested.
 
+**2026-12-26, DETAIL-9: the corner note is built** (`packages/core/src/timeline-notes.ts`, shown by `render_draft`), with the
+settings above unchanged.
+
+- **Same findings:** before the cap it gives the same items, frames and sizes (to 0.1 px) as the trial version on v3 and on
+  the other 44 saved timelines.
+- **Merging:** the reason given above for the 16 notes is wrong. The trial version already gave one note per item, however
+  many layers it has. The repeats are separate items over the same frames, such as three at 668-680. One item's layers
+  share a note, separate items don't, so v3 still has 16.
+- **Cap:** v3 lists 49-51 (23.7 px), 49-51 (15.9 px) and 0-48 (2.5 px), then `13 more not listed.` Those cover two of the
+  four marked spots. The lanes at 524-564 (1.6 px) and the big heart at 705-749 (1.5 px) are left out, because size
+  alone sets the order: a large corner on screen for three frames beats a smaller one that stays for 45. Drafting a
+  range that holds only those frames would list them.
+- **Added:** items turned in 3D or with depth are skipped, as their flat outline would give wrong pixels. It changed no
+  note on the saved timelines.
+- **Later the same day, the owner asked for the missed spots to be listed.** This replaces the merging and cap above. Items
+  over exactly the same frames share a note, which names four at most. The cap is now twelve notes, then
+  `Also at frames A-B, C-D.` v3's 16 findings give 11 notes, and all four marked spots are listed.
+
 ### Why the others fall short
 
 - **Jumps:** the dot's 429 px jump lands on frame 1075. The finish line's three snaps look the same to code, and the
