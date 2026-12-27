@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: cargo
+    directory: /tools/beat-detect
+    schedule:
+      interval: weekly
   - package-ecosystem: bun
     directory: /
     schedule:

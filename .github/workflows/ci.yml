@@ -14,20 +14,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Windows is the only platform the app supports for now.
   check:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
+      # Windows runners check out CRLF by default, which breaks format:check.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7.0.1
-      - uses: oven-sh/setup-bun@v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      # Distro FFmpeg for the media tests; the pinned builds are Windows-only.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: actions/cache@v6.1.0
+        with:
+          path: .gg/tools
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('apps/desktop/src/bun/toolchain.ts', 'packages/core/src/media.ts') }}
+      - run: bun scripts/bootstrap-ffmpeg.ts
+      - run: bun run --cwd apps/desktop build
       - run: bun run check
-        env:
-          UMMEA_FFMPEG_DIR: /usr/bin
 
   # Pins the beat runner's JSON contract (cli.rs) that fake-beat-runner.ts copies; unit tests need no models.
   beat-detect:
@@ -35,6 +40,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/beat-detect/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('tools/beat-detect/Cargo.lock') }}
       - run: cargo fmt --manifest-path tools/beat-detect/Cargo.toml --check
       - run: cargo clippy --manifest-path tools/beat-detect/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path tools/beat-detect/Cargo.toml --locked --lib
