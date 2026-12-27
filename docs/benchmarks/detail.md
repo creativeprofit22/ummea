@@ -556,3 +556,45 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 1 run re-done because the machine was busy.
 ```
+
+## Host notes (DETAIL-10)
+
+2026-12-26. `with-host-notes` is everything `render_draft` now reads from the timeline: corner notes plus notes on parts
+that reach outside a host while it changes size. `corners-only` is the same code before this change. DETAIL-R4's trial
+host check took 313 ms and 115 MB on its own. All read the whole 55 s v3 timeline, and only the notes are timed.
+
+`bench run .gg/detail-10/bench.json` (git-ignored, as it needs DETAIL-R4's scratch files):
+
+```text
+bench: comparing corners-only with with-host-notes, up to 10 runs, seed 1
+**corners-only is 71–81% lower on checkMs than with-host-notes (sure).**
+
+🟢 = corners-only better · ⚪ = about even · 🔴 = corners-only worse · ❔ = not sure. "67% less" means corners-only needs 33 where the other needs 100.
+
+## ⚡ checkMs
+
+| Item | corners-only | vs with-host-notes |
+|---|---|---|
+| All items (tested) | 72 ms | 🟢 **71–81% lower** (3.4–5.3x faster) |
+| taste-8-v3-55s | 72 ms | 🟢 **76% lower** (4.2x faster) (with-host-notes 298 ms) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## ✅ Runs that worked
+
+| Item | with-host-notes | corners-only |
+|---|---|---|
+| taste-8-v3-55s | ✅ 10 of 10 | ✅ 10 of 10 |
+| 🏆 Score | 10 of 10 | 10 of 10 |
+
+## 📊 Other readings (information only)
+
+| Reading | with-host-notes | corners-only |
+|---|---|---|
+| Wall time | 625 ms | 386 ms |
+| CPU time | 953 ms | 586 ms |
+| Peak memory | 118 MB | 112 MB |
+
+Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```

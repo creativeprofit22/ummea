@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ShapeLayer } from "./draw-shape";
 import { IDENTITY_TRANSFORM } from "./keyframes";
-import type { GraphicsItem, Sequence, Transform } from "./timeline";
+import type { Pt } from "./shape-morph";
+import type { GraphicsItem, Keyframe, Sequence, Transform, TransformProperty } from "./timeline";
 import { timelineNotes } from "./timeline-notes";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -125,5 +126,97 @@ describe("timelineNotes: corners", () => {
     const follower = item(2, [shape()], { follow: { itemId: id(1) } });
     const s = sequence(graphics(800, [leader], true), graphics(801, [follower]));
     expect(timelineNotes(s)).toEqual([note(2, "0-8", "1.7")]);
+  });
+});
+
+const keys = (property: TransformProperty, ...at: [frame: number, value: number][]): Keyframe[] =>
+  at.map(([frame, value]) => ({ frame, property, value, easing: "linear" }));
+const scaled = (...at: [frame: number, value: number][]) => [
+  ...keys("scaleXPermille", ...at),
+  ...keys("scaleYPermille", ...at),
+];
+const onScreen = { range: { in: t(0), out: t(31) } };
+
+describe("timelineNotes: a part outside its changing host", () => {
+  // A 200 px disc growing from a tenth of its size: its radius is 20 + 18 x frame until frame 10.
+  const disc: ShapeLayer = {
+    ...shape(),
+    geometry: { type: "ellipse", centre: [500, 500], rx: 200, ry: 200 },
+    fill: "#ffffff",
+  };
+  const growing = { ...onScreen, keyframes: scaled([0, 100], [10, 1_000]) };
+  // Drawn from the disc's centre outwards, so it shares the centre by an end point.
+  const hand = (length: number, extra: Partial<GraphicsItem> = {}) => {
+    const line = { type: "line" as const, points: [[500, 500] as Pt, [500 + length, 500] as Pt] };
+    return item(2, [{ ...shape(), geometry: line }], { ...onScreen, ...extra });
+  };
+  // 100 px from the centre each way, so only a follow ties it.
+  const corner = (extra: Partial<GraphicsItem> = {}) => {
+    const square = [80, 120].flatMap((x): Pt[] => [
+      [500 + x, x === 80 ? 580 : 620],
+      [500 + x, x === 80 ? 620 : 580],
+    ]);
+    return item(2, [shape(square)], { ...onScreen, ...extra });
+  };
+  const over = (host: GraphicsItem, ...parts: GraphicsItem[]) =>
+    sequence(graphics(800, [host]), graphics(801, parts));
+  const hostNote = (frames: string, fits = "afterwards") =>
+    `Frames ${frames}: item ${id(2)} reaches outside item ${id(1)} while that one changes size; it fits ${fits}. Fine if meant.`;
+
+  test("a part that follows a growing host gives a note", () => {
+    const follower = corner({ follow: { itemId: id(1), upright: true } });
+    expect(timelineNotes(over(item(1, [disc], growing), follower))).toEqual([hostNote("0-7")]);
+  });
+
+  test("a part that only shares its centre gives a note", () => {
+    expect(timelineNotes(over(item(1, [disc], growing), hand(150)))).toEqual([hostNote("0-6")]);
+  });
+
+  test("a part still outside once the host stops gives none", () => {
+    expect(timelineNotes(over(item(1, [disc], growing), hand(250)))).toEqual([]);
+  });
+
+  test("a host of fixed size gives none, though the part grows out of it and back", () => {
+    const host = item(1, [disc], {
+      ...onScreen,
+      keyframes: keys("opacityPermille", [0, 500], [10, 1_000]),
+    });
+    const part = hand(150, { keyframes: scaled([0, 1_000], [5, 3_000], [10, 1_000]) });
+    expect(timelineNotes(over(host, part))).toEqual([]);
+  });
+
+  test("two overlapping items with no tie give none", () => {
+    expect(timelineNotes(over(item(1, [disc], growing), corner()))).toEqual([]);
+  });
+
+  test("a faint or 3D-turned part gives none", () => {
+    for (const transform of [{ opacityPermille: 199 }, { rotationYMilliDegrees: 30_000 }]) {
+      const part = hand(150, { transform: { ...IDENTITY_TRANSFORM, ...transform } });
+      expect(timelineNotes(over(item(1, [disc], growing), part))).toEqual([]);
+    }
+  });
+
+  test("a range over only the growth still knows the part fits later", () => {
+    const s = over(item(1, [disc], growing), hand(150));
+    expect(timelineNotes(s, { inFrame: 2, outFrame: 5 })).toEqual([hostNote("2-4")]);
+    expect(timelineNotes(s, { inFrame: 12, outFrame: 31 })).toEqual([]);
+  });
+
+  test("a host that shrinks away at the end says the part fits before", () => {
+    const host = item(1, [disc], { ...onScreen, keyframes: scaled([20, 1_000], [30, 100]) });
+    expect(timelineNotes(over(host, hand(150)))).toEqual([hostNote("24-30", "before")]);
+  });
+
+  test("host notes come first and share the limit with corner notes", () => {
+    const curves = Array.from({ length: 13 }, (_, n) =>
+      item(10 + n, [shape(ring(24, 100 + 20 * n))], {
+        range: { in: t(100 + 20 * n), out: t(110 + 20 * n) },
+      }),
+    );
+    const notes = timelineNotes(over(item(1, [disc], growing), hand(150), ...curves));
+    expect(notes).toHaveLength(13);
+    expect(notes[0]).toBe(hostNote("0-6"));
+    expect(notes[1]).toBe(note(22, "340-348", "2.9"));
+    expect(notes[12]).toBe("Also at frames 120-128, 100-108.");
   });
 });

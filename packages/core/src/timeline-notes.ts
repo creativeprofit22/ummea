@@ -5,12 +5,19 @@ import { transformAt } from "./keyframes";
 import type { FrameRange } from "./render-walk";
 import { copiesOf } from "./repeat";
 import { outline, type Outline, type Pt } from "./shape-morph";
-import type { GraphicsItem, Sequence, Transform } from "./timeline";
+import type { GraphicsItem, GraphicsLayer, Sequence, Transform } from "./timeline";
 import { hasDepth, morphForms } from "./timeline-items";
 
 // Frozen in DETAIL-R4 (docs/research/detail.md); don't retune. `gap` is pixels, the turns are degrees.
 const CORNER = { gap: 0.6, maxTurn: 40, net: 12, frames: 2, step: 2 };
 const WINDOW = 5;
+// Also frozen there. Shares of the host, except `frames`.
+const HOST = { out: 0.1, grow: 0.02, near: 0.03, fit: 0.02, frames: 2 };
+const HOST_MIN_PX = 60;
+const HOST_MAX_OF_WIDTH = 0.95;
+const SHARED_FRAMES_MIN = 4;
+const HOST_RUN_GAP = 2;
+const FEW_POINTS = 8;
 const MIN_OPACITY_PERMILLE = 200;
 const NOTES_MAX = 12;
 const NAMED_MAX = 4;
@@ -18,6 +25,8 @@ const NAMED_MAX = 4;
 type Hit = { frame: number; size: number };
 type Run = { from: number; to: number; size: number; hits: number };
 type Found = Run & { itemId: string };
+type Outside = Found & { hostId: string; fitsAfter: boolean };
+type Note = { frames: string; text: string };
 
 const turned = (points: readonly Pt[], cx: number, cy: number, radians: number): Pt[] => {
   const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
@@ -27,8 +36,33 @@ const turned = (points: readonly Pt[], cx: number, cy: number, radians: number):
   ]);
 };
 
-// The layer's outline where it lands in the frame, in pixels; a closed one doesn't repeat its first
-// point. Undefined for an arc. Flat only: turns in 3D are not applied.
+// A layer's own points where they land in the frame, in pixels. Flat only: turns in 3D are not applied.
+function placed(
+  item: Leader,
+  layer: GraphicsLayer,
+  own: Pt[],
+  t: Transform,
+  frame: number,
+  width: number,
+  height: number,
+): Pt[] {
+  let points = own;
+  if ("rotationMilliDegrees" in layer && layer.rotationMilliDegrees) {
+    const b = layerBounds(layer, width, height, t.morphPermille ?? 0);
+    const radians = (layer.rotationMilliDegrees / 1000 / 180) * Math.PI;
+    points = turned(points, b.x + b.width / 2, b.y + b.height / 2, radians);
+  }
+  for (const p of placements(item, t, frame, width, height).reverse()) {
+    const scaled = points.map(([x, y]): Pt => [
+      p.x + (x - width / 2) * p.scaleX,
+      p.y + (y - height / 2) * p.scaleY,
+    ]);
+    points = turned(scaled, p.x, p.y, p.radians);
+  }
+  return points;
+}
+
+// The layer's outline as placed; a closed one doesn't repeat its first point. Undefined for an arc.
 function drawnOutline(
   item: Leader,
   layer: ShapeLayer,
@@ -46,18 +80,7 @@ function drawnOutline(
   const [first, last] = [points[0]!, points.at(-1)!];
   if (drawn.closed && points.length > 1 && first[0] === last[0] && first[1] === last[1])
     points = points.slice(0, -1);
-  if (layer.rotationMilliDegrees) {
-    const b = layerBounds(layer, width, height, morph);
-    const radians = (layer.rotationMilliDegrees / 1000 / 180) * Math.PI;
-    points = turned(points, b.x + b.width / 2, b.y + b.height / 2, radians);
-  }
-  for (const p of placements(item, t, frame, width, height).reverse()) {
-    const scaled = points.map(([x, y]): Pt => [
-      p.x + (x - width / 2) * p.scaleX,
-      p.y + (y - height / 2) * p.scaleY,
-    ]);
-    points = turned(scaled, p.x, p.y, p.radians);
-  }
+  points = placed(item, layer, points, t, frame, width, height);
   return { points, closed: drawn.closed };
 }
 
@@ -159,35 +182,202 @@ function corners({ tracks, width, height }: Sequence, range?: FrameRange) {
   return found;
 }
 
-// Items over the same frames share a note. Largest first, compared as printed; then the earlier
-// frame, then track order. Past the limit only the frames are given, so no moment goes unsaid.
-function listed(found: readonly Found[], text: (note: Run, itemIds: string[]) => string): string[] {
-  const tenths = (note: Run) => Math.round(note.size * 10);
-  const sorted = [...found].sort((a, b) => tenths(b) - tenths(a) || a.from - b.from);
-  const byFrames = new Map<string, Found[]>();
-  for (const note of sorted) {
-    const frames = `${note.from}-${note.to}`;
-    byFrames.set(frames, [...(byFrames.get(frames) ?? []), note]);
+type Candidate = {
+  item: GraphicsItem;
+  track: number;
+  from: number;
+  to: number;
+  points: Map<number, Pt[] | undefined>;
+};
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+function boxOf(points: readonly Pt[]): Box {
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const [x, y] of points) {
+    box.x0 = Math.min(box.x0, x);
+    box.y0 = Math.min(box.y0, y);
+    box.x1 = Math.max(box.x1, x);
+    box.y1 = Math.max(box.y1, y);
   }
-  const groups = [...byFrames];
-  const rest = groups.slice(NOTES_MAX).map(([frames]) => frames);
-  return [
-    ...groups.slice(0, NOTES_MAX).map(([, notes]) =>
-      text(
-        notes[0]!,
-        notes.map((note) => note.itemId),
-      ),
-    ),
-    ...(rest.length ? [`Also at frames ${rest.join(", ")}.`] : []),
-  ];
+  return box;
+}
+const centreOf = (b: Box): Pt => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+const sizeOf = (b: Box) => Math.max(b.x1 - b.x0, b.y1 - b.y0);
+
+// Text, images and arcs count by the corners of their bounds. Undefined when the item is in 3D.
+function drawnPoints(
+  item: GraphicsItem,
+  layers: readonly GraphicsLayer[],
+  frame: number,
+  width: number,
+  height: number,
+): Pt[] | undefined {
+  const t = transformAt(item, frame);
+  if (in3d(t, shapesOf(item))) return undefined;
+  return layers.flatMap((layer) => {
+    const drawn =
+      layer.kind === "shape" && drawnOutline(item, layer, t, frame, width, height)?.points;
+    if (drawn) return drawn;
+    const { x, y, width: w, height: h } = layerBounds(layer, width, height, t.morphPermille ?? 0);
+    const corners: Pt[] = [
+      [x, y],
+      [x + w, y],
+      [x + w, y + h],
+      [x, y + h],
+    ];
+    return placed(item, layer, corners, t, frame, width, height);
+  });
 }
 
-export function timelineNotes(sequence: Sequence, range?: FrameRange): string[] {
-  return listed(corners(sequence, range), ({ from, to, size }, ids) => {
+const HOST_SHAPES: ReadonlySet<string> = new Set(["polygon", "ellipse", "regularPolygon"]);
+const mayHost = ({ layers: [first], keyframes, drift, follow }: GraphicsItem) =>
+  !!first &&
+  (first.kind === "rect" ||
+    (first.kind === "shape" && !!first.fill && HOST_SHAPES.has(first.geometry.type))) &&
+  !!(keyframes?.length || drift || follow);
+
+// How far a point lies past the host's edge, as a share of the host's half size; negative inside.
+function reachPast([x, y]: Pt, box: Box, round: boolean): number {
+  const [cx, cy] = centreOf(box);
+  const across = Math.abs(x - cx) / ((box.x1 - box.x0) / 2 || 1);
+  const down = Math.abs(y - cy) / ((box.y1 - box.y0) / 2 || 1);
+  return (round ? Math.hypot(across, down) : Math.max(across, down)) - 1;
+}
+
+// Parts tied to a host (they follow it, or share its centre) that reach outside it only while it
+// changes size. Judged over all the time the two share, so a range may cover just the change.
+function outsideHosts({ tracks, width, height }: Sequence, range?: FrameRange): Outside[] {
+  const withLeader = leaderAttacher(tracks.flatMap((track) => track.items));
+  const candidates = tracks.flatMap((track, i) =>
+    track.kind !== "graphics" || track.hidden
+      ? []
+      : track.items.flatMap((item): Candidate[] =>
+          item.kind !== "graphics" || item.repeat || !item.layers.length
+            ? []
+            : [
+                {
+                  item: withLeader(item),
+                  track: i,
+                  from: item.range.in.value,
+                  to: item.range.out.value,
+                  points: new Map(),
+                },
+              ],
+        ),
+  );
+  const inRange = (from: number, to: number) =>
+    from < (range?.outFrame ?? Infinity) && to > (range?.inFrame ?? 0);
+  const pointsAt = ({ item, points }: Candidate, frame: number) => {
+    if (!points.has(frame)) points.set(frame, drawnPoints(item, item.layers, frame, width, height));
+    return points.get(frame);
+  };
+  const seen = ({ item }: Candidate, frame: number) =>
+    transformAt(item, frame).opacityPermille >= MIN_OPACITY_PERMILLE;
+
+  const found: Outside[] = [];
+  for (const host of candidates) {
+    if (!mayHost(host.item) || !inRange(host.from, host.to)) continue;
+    const layer = host.item.layers[0]!;
+    const boxes: Box[] = [];
+    for (let frame = host.from; frame < host.to; frame++) {
+      const points = drawnPoints(host.item, [layer], frame, width, height);
+      if (!points) break;
+      boxes.push(boxOf(points));
+    }
+    if (boxes.length < host.to - host.from) continue;
+    const sizes = boxes.map(sizeOf);
+    const largest = sizes.reduce((a, b) => Math.max(a, b), 0);
+    if (largest < HOST_MIN_PX || largest > width * HOST_MAX_OF_WIDTH) continue;
+    const changing = sizes.map(
+      (size, i) => Math.abs((sizes[i + 1] ?? size) - (sizes[i - 1] ?? size)) / largest > HOST.grow,
+    );
+    if (!changing.includes(true)) continue;
+    const round = layer.kind === "shape" && layer.geometry.type === "ellipse";
+
+    const sharesCentre = (points: readonly Pt[], box: Box) => {
+      const [cx, cy] = centreOf(box);
+      const near = ([x, y]: Pt) => Math.hypot(x - cx, y - cy) <= HOST.near * largest;
+      // A clock hand shares it by an end, not its middle.
+      return near(centreOf(boxOf(points))) || (points.length < FEW_POINTS && points.some(near));
+    };
+
+    for (const part of candidates) {
+      if (part === host || part.track < host.track) continue;
+      const from = Math.max(host.from, part.from);
+      const to = Math.min(host.to, part.to);
+      if (to - from < SHARED_FRAMES_MIN || !inRange(from, to)) continue;
+      const follows = part.item.follow?.itemId === host.item.id;
+      const reach: number[] = [];
+      for (let frame = from; frame < to; frame++) {
+        const points = pointsAt(part, frame);
+        const box = boxes[frame - host.from]!;
+        if (!points || (!follows && !sharesCentre(points, box))) break;
+        const past = points.reduce((most, p) => Math.max(most, reachPast(p, box, round)), -1);
+        if (!changing[frame - host.from] && past > HOST.fit) break;
+        reach.push(past);
+      }
+      if (reach.length < to - from) continue;
+      const lastStill = changing.lastIndexOf(false, to - 1 - host.from) + host.from;
+      if (lastStill < from) continue;
+      const hits = reach.flatMap((size, i): Hit[] => {
+        const frame = from + i;
+        const out = changing[frame - host.from] && size > HOST.out && inRange(frame, frame + 1);
+        return out && seen(part, frame) && seen(host, frame) ? [{ frame, size }] : [];
+      });
+      for (const run of frameRuns(hits, HOST_RUN_GAP))
+        if (run.hits >= HOST.frames)
+          found.push({
+            ...run,
+            itemId: part.item.id,
+            hostId: host.item.id,
+            fitsAfter: lastStill > run.to,
+          });
+    }
+  }
+  return found;
+}
+
+const framesOf = (note: Run) => `${note.from}-${note.to}`;
+
+const hostNotes = (found: readonly Outside[]): Note[] =>
+  [...found]
+    .sort((a, b) => b.size - a.size || a.from - b.from)
+    .map((note) => ({
+      frames: framesOf(note),
+      text: `Frames ${framesOf(note)}: item ${note.itemId} reaches outside item ${note.hostId} while that one changes size; it fits ${note.fitsAfter ? "afterwards" : "before"}. Fine if meant.`,
+    }));
+
+// Items over the same frames share a note. Largest first, compared as printed; then the earlier
+// frame, then track order.
+function cornerNotes(found: readonly Found[]): Note[] {
+  const tenths = (note: Run) => Math.round(note.size * 10);
+  const byFrames = new Map<string, Found[]>();
+  for (const note of [...found].sort((a, b) => tenths(b) - tenths(a) || a.from - b.from))
+    byFrames.set(framesOf(note), [...(byFrames.get(framesOf(note)) ?? []), note]);
+  return [...byFrames].map(([frames, notes]) => {
+    const ids = notes.map((note) => note.itemId);
     const more = ids.length - NAMED_MAX;
     const named = ids.slice(0, NAMED_MAX).join(", ") + (more > 0 ? ` and ${more} more` : "");
     const who =
       ids.length > 1 ? `outlines of items ${named} show` : `outline of item ${named} shows`;
-    return `Frames ${from}-${to}: the ${who} corners, up to ${size.toFixed(1)} px off a smooth curve. Fine if meant.`;
+    const size = notes[0]!.size.toFixed(1);
+    return {
+      frames,
+      text: `Frames ${frames}: the ${who} corners, up to ${size} px off a smooth curve. Fine if meant.`,
+    };
   });
+}
+
+// Host notes come first: they are rare, and past the limit only the frames are given, so no moment
+// goes unsaid.
+export function timelineNotes(sequence: Sequence, range?: FrameRange): string[] {
+  const notes = [
+    ...hostNotes(outsideHosts(sequence, range)),
+    ...cornerNotes(corners(sequence, range)),
+  ];
+  const rest = new Set(notes.slice(NOTES_MAX).map((note) => note.frames));
+  return [
+    ...notes.slice(0, NOTES_MAX).map((note) => note.text),
+    ...(rest.size ? [`Also at frames ${[...rest].join(", ")}.`] : []),
+  ];
 }

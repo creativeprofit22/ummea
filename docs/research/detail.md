@@ -860,6 +860,19 @@ settings above unchanged.
   over exactly the same frames share a note, which names four at most. The cap is now twelve notes, then
   `Also at frames A-B, C-D.` v3's 16 findings give 11 notes, and all four marked spots are listed.
 
+**2026-12-26, DETAIL-10: the host note is built** (same file, also shown by `render_draft`), with the settings above
+unchanged.
+
+- **Same findings:** the same parts, hosts and frames as the trial version on v3 and the other 67 saved timelines that
+  could be read (six in DETAIL-R3's folder are empty). v3 gives two notes, both clock hands: 407-413 and 407-409. None of
+  the 19 quiet shots gets one. The proof is still one real example plus planted ones.
+- **Cap:** host notes come first and share the twelve with corner notes. On v3 that moves one corner note, at 1103, into
+  `Also at frames`.
+- **Added, a drafted range:** the check looks at all the time the two items share, so drafting only the growth still
+  shows that the part fits later. Only frames in the range are reported.
+- **Added, a host that never stands still again:** the note says `it fits before`, as `afterwards` would be false.
+- **Added, 3D:** hosts and parts turned in 3D or with depth are skipped, as for corners. It changed no saved result.
+
 ### Why the others fall short
 
 - **Jumps:** the dot's 429 px jump lands on frame 1075. The finish line's three snaps look the same to code, and the
