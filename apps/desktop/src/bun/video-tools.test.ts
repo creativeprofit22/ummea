@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -155,6 +156,17 @@ function setup(overrides: Partial<VideoToolsContext> = {}) {
 const BARS = ["#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"];
 const rgbOf = (hex: string) =>
   [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
+const colourAt = async (data: string) => {
+  const picture = await loadImage(Buffer.from(data, "base64"));
+  const canvas = createCanvas(picture.width, picture.height);
+  const paint = canvas.getContext("2d");
+  paint.drawImage(picture, 0, 0);
+  const pixel = paint.getImageData(picture.width / 2, picture.height / 2, 1, 1).data;
+  return { size: [picture.width, picture.height], rgb: Array.from(pixel).slice(0, 3) };
+};
+const near = (rgb: number[], hex: string) =>
+  expect(Math.max(...rgbOf(hex).map((v, i) => Math.abs(v - rgb[i]!)))).toBeLessThan(30);
 
 // A track of full-frame fills, one per frame, cycling through BARS.
 const fills = (frames: number, extra: object = {}) => ({
@@ -1285,16 +1297,6 @@ describe("video tools", () => {
     expect(listed(tools)).toEqual(listed(plain.tools));
 
     await call("edit_timeline", { commands: [fills(3)] });
-    const colourAt = async (data: string) => {
-      const picture = await loadImage(Buffer.from(data, "base64"));
-      const canvas = createCanvas(picture.width, picture.height);
-      const paint = canvas.getContext("2d");
-      paint.drawImage(picture, 0, 0);
-      const pixel = paint.getImageData(picture.width / 2, picture.height / 2, 1, 1).data;
-      return { size: [picture.width, picture.height], rgb: Array.from(pixel).slice(0, 3) };
-    };
-    const near = (rgb: number[], hex: string) =>
-      expect(Math.max(...rgbOf(hex).map((v, i) => Math.abs(v - rgb[i]!)))).toBeLessThan(30);
     // Pinned: a busy GPU made these tiny exports take seconds.
     await ffmpeg.chooseEncoder({ settings: { encoder: "libx264" }, toolsDir, log: () => {} });
     const seen = await call("view_frames", {
@@ -1315,6 +1317,29 @@ describe("video tools", () => {
     });
     expect(past.content).toBe("Frame 3 is past the end (3 frames). Pick frames below 3.");
     journal.close();
+  }, 30_000);
+
+  test("view_frames after an edit renders short ranges, not the whole draft", async () => {
+    const { call, work } = setup();
+    const drafts = join(work, "drafts", PROJECT);
+    await call("edit_timeline", { commands: [fills(90)] });
+    const past = await call("view_frames", { source: { kind: "draft", frames: [3, 90] } });
+    expect(past.content).toBe("Frame 90 is past the end (90 frames). Pick frames below 90.");
+    expect(existsSync(drafts)).toBe(false);
+    // The last frame first, so order and each range's own start both matter.
+    const seen = await call("view_frames", { source: { kind: "draft", frames: [89, 3, 4] } });
+    expect(seen.content).toBe(
+      "draft r1 frames 89, 3, 4 (range drafts 88-90, 3-5). 17 images left this run.",
+    );
+    const images = seen.images as { data: string }[];
+    expect(images).toHaveLength(3);
+    for (const [n, frame] of [89, 3, 4].entries())
+      near((await colourAt(images[n]!.data)).rgb, BARS[frame % BARS.length]!);
+    const files = readdirSync(drafts).filter((file) => file.endsWith(".mp4"));
+    expect(files.map((file) => file.match(/-f\d+-\d+\.mp4$/)?.[0]).sort()).toEqual([
+      "-f3-5.mp4",
+      "-f88-90.mp4",
+    ]);
   }, 30_000);
 
   test("view_frames says a region is ignored on a contact sheet", async () => {

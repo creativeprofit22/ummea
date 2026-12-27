@@ -8,12 +8,11 @@ import {
   resolveSequence,
   sequenceEndFrame,
   type Project,
-  type Sequence,
 } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
 import { grabFrame, JPEG_COLOUR, SHEET_GRID, videoInput, type Region } from "./analyse";
-import type { createDraftRenderer } from "./draft-render";
+import { checkFrames, type createDraftRenderer } from "./draft-render";
 import { runFfmpeg, toolsFor } from "./ffmpeg";
 import type { analyseMedia } from "./media-cache";
 import { render } from "./render";
@@ -117,13 +116,6 @@ function fitRegion(region: Region, width: number, height: number) {
   return { fit, clamped: differs(fit, region) };
 }
 
-function checkFrames(sequence: Sequence, frames: readonly number[]) {
-  const end = sequenceEndFrame(sequence);
-  const past = frames.find((f) => f >= end);
-  if (past !== undefined)
-    throw new Error(`Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`);
-}
-
 // One frame as the export draws it, motion blur included; region is in sequence pixels.
 export async function exportFrame(
   ctx: Pick<VideoToolsContext, "toolsDir" | "cacheDir" | "log" | "style">,
@@ -190,8 +182,7 @@ export function createViewFramesTool(
   const imageLimit = budget.limit;
 
   async function grabAll(
-    source: string,
-    times: readonly (number | null)[],
+    shots: readonly { path: string; tS: number | null }[],
     region: Region | undefined,
     signal: AbortSignal,
     assumeBt709?: boolean,
@@ -201,9 +192,9 @@ export function createViewFramesTool(
     const dir = mkdtempSync(join(ctx.cacheDir, "frames-"));
     try {
       const images: ToolImage[] = [];
-      for (const [n, tS] of times.entries()) {
+      for (const [n, { path, tS }] of shots.entries()) {
         const out = join(dir, `f${n}.jpg`);
-        await grabFrame(ffmpeg, source, tS, out, {
+        await grabFrame(ffmpeg, path, tS, out, {
           maxEdge: ctx.fullSizeFrames ? FULL_EDGE : FRAME_EDGE,
           assumeBt709,
           signal,
@@ -291,8 +282,8 @@ export function createViewFramesTool(
   ): Promise<View> {
     if (ctx.fullSizeFrames) return fullSizeImages(source, take, region, signal);
     const wanted = source.frames.slice(0, take);
-    const d = await draft(source.sequenceId, signal, { frames: wanted });
-    checkFrames(d.sequence, wanted);
+    const drafts = await draft.forFrames(source.sequenceId, signal, wanted);
+    const d = drafts[0]!;
     const { width: sw, height: sh } = d.sequence;
     const fitted = region && fitRegion(region, sw, sh);
     const fit = fitted?.fit;
@@ -311,11 +302,18 @@ export function createViewFramesTool(
       );
     const rate = fps(d.sequence);
     // Floor to the millisecond so the seek never lands past the frame's start.
-    const start = d.range?.inFrame ?? 0;
-    const times = wanted.map((f) => Math.floor(((f - start) / rate) * 1000) / 1000);
-    const from = d.range ? ` (range draft ${d.range.inFrame}-${d.range.outFrame})` : "";
+    const shots = wanted.map((f, i) => {
+      const { path, range } = drafts[i]!;
+      return { path, tS: Math.floor(((f - (range?.inFrame ?? 0)) / rate) * 1000) / 1000 };
+    });
+    const spans = new Set(
+      drafts.flatMap(({ range }) => (range ? [`${range.inFrame}-${range.outFrame}`] : [])),
+    );
+    const from = spans.size
+      ? ` (range draft${spans.size > 1 ? "s" : ""} ${[...spans].join(", ")})`
+      : "";
     return {
-      images: await grabAll(d.path, times, scaled ?? undefined, signal),
+      images: await grabAll(shots, scaled ?? undefined, signal),
       label: `draft r${d.revision} frames ${wanted.join(", ")}${from}`,
       clamped: !!fitted?.clamped,
     };
@@ -335,8 +333,7 @@ export function createViewFramesTool(
     if (region && size) ({ fit, clamped } = fitRegion(region, size.width, size.height));
     return {
       images: await grabAll(
-        asset.path,
-        wanted.map((s) => seekTime(asset, s)),
+        wanted.map((s) => ({ path: asset.path, tS: seekTime(asset, s) })),
         fit,
         signal,
         assumeBt709,

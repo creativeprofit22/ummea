@@ -31,7 +31,11 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
 afterEach(() => mock.restore());
 
 // A fake render that writes its output, so no FFmpeg run is needed.
-function fakeRender(projectId: string, seen: { cacheDir?: string; ranges?: unknown[] } = {}) {
+function fakeRender(
+  projectId: string,
+  seen: { cacheDir?: string; ranges?: unknown[] } = {},
+  end = 30,
+) {
   spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
     seen.cacheDir = options.cacheDir;
     seen.ranges?.push(options.range ?? null);
@@ -50,7 +54,9 @@ function fakeRender(projectId: string, seen: { cacheDir?: string; ranges?: unkno
               height: 90,
               tracks: [
                 {
-                  items: [{ range: { out: { value: 30, rateNumerator: 30, rateDenominator: 1 } } }],
+                  items: [
+                    { range: { out: { value: end, rateNumerator: 30, rateDenominator: 1 } } },
+                  ],
                 },
               ],
             },
@@ -390,21 +396,47 @@ test("a range names its own draft; a whole-sequence range shares the full draft"
   );
 });
 
-test("asked frames reuse a range draft holding them all, else render the full draft", async () => {
+test("asked frames reuse a full or range draft holding them, else render short ranges", async () => {
   const seen = { ranges: [] as unknown[] };
-  const draft = fakeRender("covering", seen);
+  const draft = fakeRender("covering", seen, 300);
   const signal = new AbortController().signal;
   const base = draftName(1, "seq", DEFAULT_STYLE_PRESET);
   await draft(undefined, signal, { range: { inFrame: 10, outFrame: 20 } });
-  const inside = await draft(undefined, signal, { frames: [12, 19] });
-  expect(basename(inside.path)).toBe(`${base}-f10-20.mp4`);
-  expect(inside.ms).toBeNull();
-  const outside = await draft(undefined, signal, { frames: [12, 20] });
-  expect(basename(outside.path)).toBe(`${base}.mp4`);
-  expect(outside.range).toBeNull();
-  expect(seen.ranges).toEqual([{ inFrame: 10, outFrame: 20 }, null]);
+  const names = async (frames: number[]) =>
+    (await draft.forFrames(undefined, signal, frames)).map((d) =>
+      basename(d.path, ".mp4").slice(base.length),
+    );
+  const rendered = () => seen.ranges.splice(0);
+  rendered();
+  const inside = await draft.forFrames(undefined, signal, [12, 19]);
+  expect(inside.map((d) => basename(d.path))).toEqual(Array(2).fill(`${base}-f10-20.mp4`));
+  expect(inside[0]!.ms).toBeNull();
+  expect(rendered()).toEqual([]);
+  // Far-apart groups render apart, two frames at least and inside the sequence; order is as asked.
+  expect(await names([299, 12, 150, 140, 299])).toEqual([
+    "-f298-300",
+    "-f10-20",
+    "-f140-151",
+    "-f140-151",
+    "-f298-300",
+  ]);
+  expect(rendered()).toEqual([
+    { inFrame: 140, outFrame: 151 },
+    { inFrame: 298, outFrame: 300 },
+  ]);
+  await expect(names([12, 300])).rejects.toThrow(
+    "Frame 300 is past the end (300 frames). Pick frames below 300.",
+  );
+  // A one-frame draft can't be read back, so it is not reused.
+  await draft(undefined, signal, { range: { inFrame: 60, outFrame: 61 } });
+  expect(await names([60])).toEqual(["-f60-62"]);
+  rendered();
+  // Groups covering most of the sequence render the full draft instead.
+  expect(await names([30, 60, 90, 120, 150, 180])).toEqual(Array(6).fill(""));
+  expect(rendered()).toEqual([null]);
   // Once the full draft exists it wins.
-  expect(basename((await draft(undefined, signal, { frames: [12] })).path)).toBe(`${base}.mp4`);
+  expect(await names([12])).toEqual([""]);
+  expect(rendered()).toEqual([]);
 });
 
 test("a range starting after the clip audio has ended renders", async () => {

@@ -22,6 +22,7 @@ import {
   sequenceEndFrame,
   type FrameRange,
   type ReadonlyStylePreset,
+  type Sequence,
 } from "@ummea/core";
 import { FfmpegError, type Log } from "./ffmpeg";
 import type { Snapshot } from "./journal";
@@ -97,7 +98,35 @@ function sweepStaleParts(dir: string, now = Date.now()) {
 const emptyError = (sequenceId: string) =>
   new Error(`Sequence ${sequenceId} is empty. Add items with edit_timeline.`);
 
+export function checkFrames(sequence: Sequence, frames: readonly number[]) {
+  const end = sequenceEndFrame(sequence);
+  const past = frames.find((f) => f >= end);
+  if (past !== undefined)
+    throw new Error(`Frame ${past} is past the end (${end} frames). Pick frames below ${end}.`);
+}
+
+// Asked frames this close share one range: drawing the gap costs less than starting another render.
+const JOIN_FRAMES = 30;
+
+// Groups nearby frames, in timeline order.
+function groupFrames(frames: readonly number[]): number[][] {
+  const groups: number[][] = [];
+  for (const frame of [...new Set(frames)].sort((a, b) => a - b)) {
+    const last = groups.at(-1);
+    if (last && frame - last.at(-1)! <= JOIN_FRAMES) last.push(frame);
+    else groups.push([frame]);
+  }
+  return groups;
+}
+
+// At least two frames where the sequence has them, as FFmpeg can't read a frame back from a one-frame MP4.
+function rangeAround(group: readonly number[], end: number): FrameRange {
+  const inFrame = Math.max(0, Math.min(group[0]!, end - 2));
+  return { inFrame, outFrame: Math.min(end, Math.max(group.at(-1)! + 1, inFrame + 2)) };
+}
+
 // An on-disk range draft named `<base>-f<in>-<out>.mp4` holding every frame, or null.
+// One-frame drafts are skipped: their frame can't be read back.
 function coveringRange(dir: string, base: string, frames: readonly number[]): FrameRange | null {
   const lo = Math.min(...frames);
   const hi = Math.max(...frames);
@@ -105,8 +134,10 @@ function coveringRange(dir: string, base: string, frames: readonly number[]): Fr
   for (const file of readdirSync(dir)) {
     if (!file.startsWith(`${base}-f`)) continue;
     const m = file.slice(base.length).match(/^-f(\d+)-(\d+)\.mp4$/);
-    if (m && Number(m[1]) <= lo && hi < Number(m[2]))
-      return { inFrame: Number(m[1]), outFrame: Number(m[2]) };
+    if (!m) continue;
+    const range = { inFrame: Number(m[1]), outFrame: Number(m[2]) };
+    if (range.inFrame <= lo && hi < range.outFrame && range.outFrame - range.inFrame > 1)
+      return range;
   }
   return null;
 }
@@ -133,6 +164,7 @@ function readNotes(draftPath: string): string[] {
 }
 
 export function createDraftRenderer(deps: DraftRendererDeps) {
+  const dir = join(deps.appDataDir, "drafts", deps.projectId);
   // Concurrent callers for one draft share a render; it is cancelled only once all of them abort.
   const drafting = new Map<string, Drafting>();
   let swept = false;
@@ -176,17 +208,15 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
   }
 
   // Renders once per revision, sequence, range and render inputs; later calls reuse the file.
-  // With frames and no range, a full draft or a range draft holding every frame is reused.
-  async function draft(
+  async function draftOf(
+    { project, revision }: Snapshot,
     sequenceId: string | undefined,
     signal: AbortSignal,
-    asked: { range?: FrameRange | undefined; frames?: readonly number[] } = {},
+    asked: FrameRange | null,
   ) {
-    const { project, revision } = deps.load();
     const sequence = resolveSequence(project, sequenceId);
-    const dir = join(deps.appDataDir, "drafts", deps.projectId);
     const style = deps.style ?? projectStyle(project);
-    let range = asked.range ?? null;
+    let range = asked;
     if (range) {
       const { inFrame, outFrame } = range;
       const end = sequenceEndFrame(sequence);
@@ -199,9 +229,6 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         throw new Error(`Range in ${inFrame} must be below out ${outFrame}.`);
       if (inFrame === 0 && outFrame === end) range = null;
     }
-    const base = draftName(revision, sequence.id, style);
-    if (!range && asked.frames?.length && !existsSync(join(dir, `${base}.mp4`)))
-      range = coveringRange(dir, base, asked.frames);
     const name = draftName(revision, sequence.id, style, DRAFT_RECIPE, range);
     const path = join(dir, `${name}.mp4`);
     const size = renderSize(sequence.width, sequence.height, "draft");
@@ -239,5 +266,54 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     return { ...found, ms: joined ? null : done.ms, notes: done.notes };
   }
 
-  return draft;
+  const draft = (
+    sequenceId: string | undefined,
+    signal: AbortSignal,
+    asked: { range?: FrameRange | undefined } = {},
+  ) => draftOf(deps.load(), sequenceId, signal, asked.range ?? null);
+
+  // The draft holding each asked frame, in the order asked. Reuses a full draft or covering range
+  // drafts; otherwise renders short ranges, or the full draft when they would cover most of it.
+  async function forFrames(
+    sequenceId: string | undefined,
+    signal: AbortSignal,
+    frames: readonly number[],
+  ) {
+    // One snapshot, so an edit between two renders can't mix revisions.
+    const snapshot = deps.load();
+    const { project, revision } = snapshot;
+    const sequence = resolveSequence(project, sequenceId);
+    const end = sequenceEndFrame(sequence);
+    if (end === 0) throw emptyError(sequence.id);
+    checkFrames(sequence, frames);
+    const base = draftName(revision, sequence.id, deps.style ?? projectStyle(project));
+
+    let plan: { group: readonly number[]; range: FrameRange }[] = [];
+    if (!existsSync(join(dir, `${base}.mp4`))) {
+      const held = coveringRange(dir, base, frames);
+      if (held) plan = [{ group: frames, range: held }];
+      else {
+        let toRender = 0;
+        plan = groupFrames(frames).map((group) => {
+          const found = coveringRange(dir, base, group);
+          const range = found ?? rangeAround(group, end);
+          if (!found) toRender += range.outFrame - range.inFrame;
+          return { group, range };
+        });
+        if (toRender * 2 > end) plan = [];
+      }
+    }
+    if (plan.length === 0) {
+      const full = await draftOf(snapshot, sequence.id, signal, null);
+      return frames.map(() => full);
+    }
+    const holding = new Map<number, Awaited<ReturnType<typeof draftOf>>>();
+    for (const { group, range } of plan) {
+      const part = await draftOf(snapshot, sequence.id, signal, range);
+      for (const frame of group) holding.set(frame, part);
+    }
+    return frames.map((frame) => holding.get(frame)!);
+  }
+
+  return Object.assign(draft, { forFrames });
 }
