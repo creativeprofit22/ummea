@@ -30,7 +30,7 @@ const crash = createCrashReporter({
   logFile,
   running: () => windowOpened,
   // Nobody is there to close the box during the startup bench.
-  show: (box) => void (readyFile ? undefined : Utils.showMessageBox(box)),
+  show: (box) => (readyFile ? undefined : Utils.showMessageBox(box)),
 });
 // First in line: Electrobun's own handler ends the process.
 process.prependListener("uncaughtException", crash);

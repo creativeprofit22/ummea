@@ -22,15 +22,17 @@ export function createCrashReporter(deps: {
   log: Log;
   logFile: string;
   running: () => boolean;
-  show: (box: CrashBox) => void;
+  show: (box: CrashBox) => unknown;
 }): (error: unknown) => void {
   let shown = false;
+  const notShown = (failure: unknown) =>
+    deps.log(`crash message could not be shown: ${errorText(failure)}`);
   return (error) => {
     deps.log(`crashed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     if (shown) return;
     shown = true;
     try {
-      deps.show({
+      const result = deps.show({
         type: "error",
         title: "ummea",
         message: deps.running()
@@ -38,8 +40,13 @@ export function createCrashReporter(deps: {
           : "ummea couldn't start.",
         detail: `${errorText(error)}\n\nOpen ummea again. If this keeps happening, the details are in ${deps.logFile}`,
       });
+      // Read now, not in .catch: Electrobun ends the process before promise callbacks run.
+      if (result instanceof Promise && Bun.peek.status(result) === "rejected") {
+        result.catch(() => undefined);
+        notShown(Bun.peek(result));
+      }
     } catch (failure) {
-      deps.log(`crash message could not be shown: ${errorText(failure)}`);
+      notShown(failure);
     }
   };
 }

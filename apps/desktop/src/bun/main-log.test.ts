@@ -27,7 +27,7 @@ test("a log file that can't be written never fails the caller", () => {
   }
 });
 
-function reporter(running: boolean, show?: () => void) {
+function reporter(running: boolean, show?: () => unknown) {
   const lines: string[] = [];
   const boxes: CrashBox[] = [];
   const crash = createCrashReporter({
@@ -57,6 +57,14 @@ test("a crash is logged and shown once, saying whether the app had started", () 
 
 test("a crash message that can't be shown is logged, not thrown", () => {
   const { crash, lines } = reporter(true, () => {
+    throw new Error("no display");
+  });
+  crash(new Error("x"));
+  expect(lines.at(-1)).toBe("crash message could not be shown: no display");
+});
+
+test("a crash message that fails in a promise is logged before the crash handler returns", () => {
+  const { crash, lines } = reporter(true, async () => {
     throw new Error("no display");
   });
   crash(new Error("x"));
