@@ -25,7 +25,7 @@ const CUT = id(60);
 const FADE = id(61);
 const MISSING = id(99);
 
-// oxlint-disable-next-line typescript/no-explicit-any -- lookups only read ids and kinds
+// Lookups only read ids and kinds.
 type Loose = any;
 const track = (trackId: string, kind: string, items: string[], extra: Loose = {}) =>
   ({ id: trackId, kind, items: items.map((i) => ({ id: i })), ...extra }) as Track;

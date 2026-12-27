@@ -23,7 +23,7 @@ const C = id(52);
 const TR = id(60);
 const AT: Path = ["tracks", 0];
 
-// oxlint-disable-next-line typescript/no-explicit-any -- tests build items loosely
+// Tests build items loosely.
 type Loose = any;
 const clip = (itemId: string, a: number, b: number, sourceIn: number, extra: Loose = {}) =>
   ({

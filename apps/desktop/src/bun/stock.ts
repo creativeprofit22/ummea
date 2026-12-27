@@ -51,7 +51,7 @@ const LARGE2X_BOX = [1880, 1300] as const;
 const PIXABAY_LARGE_BOX = [1280, 1280] as const;
 const FALLBACK_SIZE = { width: 1920, height: 1080 };
 
-// oxlint-disable-next-line typescript/no-explicit-any -- provider replies are untyped JSON
+// Provider replies are untyped JSON.
 type Json = any;
 const str = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : null);
 const dim = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);

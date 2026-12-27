@@ -16,7 +16,7 @@ const SFX = id(22);
 const loudness = { integratedLufs: -16, truePeakDbtp: -1 };
 const opts = { base: 1, json: false, loudness, dur: "4.000000" };
 
-// oxlint-disable-next-line typescript/no-explicit-any -- tests build tracks loosely
+// Tests build tracks loosely.
 type Loose = any;
 const sequence = (tracks: Loose[]): Sequence =>
   ({

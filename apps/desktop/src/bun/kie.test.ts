@@ -35,7 +35,7 @@ const FILES = "tempfile.1f6cabc.example";
 
 type Seen = { method: string; host: string; path: string; auth: string | null; body: string };
 const seen: Seen[] = [];
-// oxlint-disable-next-line typescript/no-explicit-any -- fake kie replies
+// Fake kie replies.
 type Json = any;
 let createReply: () => Response | Promise<Response>;
 let uploadReply: () => Response;

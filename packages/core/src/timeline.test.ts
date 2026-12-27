@@ -190,7 +190,7 @@ function nestedSequence(childOf?: string): Project["sequences"][number] {
   };
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- tests mutate parsed fixtures freely
+// Tests mutate parsed fixtures freely.
 type Loose = any;
 const mutate = (fn: (p: Loose) => void): unknown => {
   const project = structuredClone(validProject()) as Loose;

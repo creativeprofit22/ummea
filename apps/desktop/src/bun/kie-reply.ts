@@ -1,7 +1,7 @@
 // Reading kie.ai replies: task records, failures and result file types.
 import { KieError, type KieKind } from "./kie-models";
 
-// oxlint-disable-next-line typescript/no-explicit-any -- provider replies are untyped JSON
+// Provider replies are untyped JSON.
 type Json = any;
 export const parse = (text: string): Json => {
   try {
