@@ -1,3 +1,5 @@
+import { isKeyShaped } from "../shared/key-shape";
+
 // OS keychain access through Bun.secrets (ported from supah-crm). Values are never logged or echoed.
 export type SecretStore = {
   get(options: { service: string; name: string }): Promise<string | null>;
@@ -117,9 +119,6 @@ const CHECKS: Record<KeyProvider, KeyCheck> = {
   },
 };
 const CHECK_TIMEOUT_MS = 10_000;
-// Shared with transcribe.ts: a key fetch() can't put in a header would throw with the value.
-const KEY_SHAPE = /^[\x21-\x7e]{1,200}$/;
-export const isKeyShaped = (key: string): boolean => KEY_SHAPE.test(key);
 
 export interface ProviderKeys {
   set(provider: KeyProvider, value: string): Promise<KeyStatus>;

@@ -186,6 +186,19 @@ test("an over-long key is never sent and the saved status stays", async () => {
   expect(app.html()).not.toContain("kkk");
 });
 
+test.each(["SECRET KEY", "SECRETé"])(
+  "a malformed key is never sent and the saved status stays: %s",
+  async (key) => {
+    const { app, request, pexels } = await mountKeys("ok");
+    app.type("key-pexels", key);
+    app.submit("Save Pexels key");
+    expect(request.setKey).not.toHaveBeenCalled();
+    expect(pexels()).toContain("look like a Pexels key");
+    expect(pexels()).toContain(">Saved<");
+    expect(app.html()).not.toContain("SECRET");
+  },
+);
+
 test("a failed save drops the old status, and Check again reads it back", async () => {
   const { app, request, pexels } = await mountKeys("ok");
   request.setKey.mockRejectedValueOnce(new Error("vault locked"));

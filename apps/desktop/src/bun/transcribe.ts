@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { audioInput } from "./analyse";
 import { elapsed, FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
-import { isKeyShaped } from "./secrets";
+import { isKeyShaped } from "../shared/key-shape";
 
 const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
 // assemblyai-stt-3-7 handles its 32 languages; universal-2 covers the rest (owner decision 2026-12-12).

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { isKeyShaped } from "../../shared/key-shape";
 import type { KeyProvider, KeyStatus, ShellRPC } from "../../shared/rpc-schema";
 import { message } from "./handlers";
 
@@ -27,16 +28,14 @@ export type KeyActions = {
   check: (provider: KeyProvider) => void;
 };
 
-const MAX_KEY_LENGTH = 200; // matches setKey in bun/rpc.ts
-
-/** Trimmed value to send, a friendly error for an over-long paste, or null for an empty draft. */
+/** Trimmed value to send, a friendly error for a malformed key, or null for an empty draft. */
 export function saveDecision(
   provider: KeyProvider,
   draft: string,
 ): { value: string } | { error: string } | null {
   const value = draft.trim();
   if (value === "") return null;
-  if (value.length <= MAX_KEY_LENGTH) return { value };
+  if (isKeyShaped(value)) return { value };
   const label = PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
   const article = /^[aeiou]/i.test(label) ? "an" : "a";
   return {
