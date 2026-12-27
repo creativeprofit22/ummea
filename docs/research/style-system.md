@@ -96,6 +96,33 @@ The `editorial` look is only a base for the first.
 - STYLE-3: fonts, paper assets; texture/shadow draw cost (R20).
 - Unverified: density and energy unmeasured; by-eye rows above; sound not checked.
 
+## CRAFT-2 run: our own version of a reference element (2026-12-26)
+
+One run by the app's agent, `claude-opus-5-5`, on the uncommitted CRAFT-2 text over c5b881e. Reference: clip 08, frames 668-749 (82 frames, 27.8-31.2 s). The request asked for our own version and gave this subject; it named no craft doc:
+
+> Nadia tunes old pianos in flats with too many stairs. Her most thanked visit was 14 November: 88 keys, six floors, no lift. The owner's parrot sang along, badly flat.
+
+**The advice was reached:** `read_craft_doc` with `shot-design` was tool call 3 of 17, its output held the new section, and the first edit was call 6. 16 turns, 345 s, $1.42 at list price, no paid images.
+
+Judged from full-size frames of the export:
+
+| Reference element        | Its job           | The agent chose                                   | Job kept?                                             | Reads at a glance?                                         |
+| ------------------------ | ----------------- | ------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
+| Wavy white road          | place, rhythm     | a staircase, six steps up and six down            | yes, and it adds the six floors                       | yes                                                        |
+| Orange dot riding it     | the person        | the same dot, climbing                            | yes (plain structure, kept)                           | yes                                                        |
+| Burst of thumbs-up discs | praise, energy    | the same burst with music notes                   | partly: energy yes, but notes say music, not thanks   | yes                                                        |
+| Large thumbs-up disc     | praise, end point | a note with a flat sign, for the flat parrot      | end point yes, praise no; it carries the joke instead | note yes; flat sign is thin and needs some music knowledge |
+| Date and distance        | data              | 14 NOV, count up to 88 KEYS                       | yes                                                   | yes, but small, as in the reference                        |
+| Two-line joke            | joke              | "Six floors, no lift… / and one very flat parrot" | yes                                                   | yes                                                        |
+| Photo and heading        | who, topic        | an N disc, "Most Thanked Visit"                   | topic yes; an initial says less than a face           | yes                                                        |
+
+- **Best swap:** the staircase. **Weakest:** the notes, a stock symbol for music. The parrot is only in the words.
+- **No example leaked:** nothing from the section's table appears.
+- **Reference slips:** its falling discs cover the joke as it arrives; ours pass behind the words, which stay readable. The agent never mentioned this or any other slip, so it may be luck.
+- **New slips in ours:** the ball floats beside the first step on frame 0 and cuts across step corners on the way up; the N sits slightly high in its disc; the fast discs blur into visible copies. The agent reported only the first.
+- **Limits:** one run, one clip, no run without the section to compare with, Opus rather than the app's default Sonnet, and judged by the outside agent, not the owner.
+- **Seen on the way:** exporting these 3.4 s took 350 s, 324 s of it drawing graphics. Not looked into.
+
 ## Informed by (ideas only, no code)
 
 - [remotion](https://github.com/remotion-dev/remotion/blob/3cb38ad519f52c183ba31c63b7d7767aa7484ff6/packages/transitions/src/types.ts) (custom licence): timing apart from look.
