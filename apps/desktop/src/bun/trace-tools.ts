@@ -291,7 +291,7 @@ export function createTraceShapeTool(
   return defineTool({
     name: "trace_shape",
     description:
-      "Measure a colour in a region. seconds: trace that asset frame into polygon points (permille) for shape layers, with IoU, recall, precision. range: follow one object on every frame: centre, size, and when it tops, lands, rests; without assetId, in the draft. colour: #rrggbb or palette name.",
+      "Measure a colour in a region (draft: sequence pixels; asset: its pixels). seconds: trace that asset frame into polygon points (permille) for shape layers, with IoU, recall, precision. range: follow one object on every frame: centre, size, and when it tops, lands, rests; without assetId, in the draft. colour: #rrggbb or palette name.",
     parameters: z.object({
       assetId: uuid.optional(),
       seconds: z.number().nonnegative().optional(),
