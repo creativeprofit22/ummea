@@ -298,7 +298,9 @@ export function createTraceShapeTool(
       range: z
         .object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() })
         .optional()
-        .describe(`Source frames, out exclusive, max ${MAX_FOLLOW_FRAMES}`),
+        .describe(
+          `Draft: timeline frames; asset: its frames. Out exclusive, max ${MAX_FOLLOW_FRAMES}`,
+        ),
       region: z.object({
         x: z.number().nonnegative(),
         y: z.number().nonnegative(),
