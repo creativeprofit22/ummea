@@ -37,6 +37,28 @@
         "Not checked: Linux and macOS, launching the built app, Dependabot's first cargo run"
       ]
     },
+    "code-health": {
+      "checkedAt": "2026-12-27T18:31:23.363Z",
+      "commit": "164fcd3",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "All 6 findings from this review of the TypeScript source are fixed and re-checked; the unused caption re-timing tool is kept on purpose. Limited to those findings, not a new review.",
+      "findings": [],
+      "accepted": [
+        "packages/core/src/caption-words.ts (caption word re-timing) is used only by tests: owner chose to keep it"
+      ],
+      "evidence": [
+        "Scope: re-check of the 6 recorded findings in apps/desktop, packages/core and scripts; uncommitted changes on 164fcd3",
+        "Import loops: oxlint import/no-cycle ignoring type-only imports, 0 found (was 12)",
+        "Drawing options: 84 fingerprints of drawn frames (captions, text, embers, 12 seeded scenes) identical before and after",
+        "Unused code and exports removed; captionTimingViolations and speechBoundaryAt replaced by testing the live functions they wrapped",
+        "Copied helpers: one round(); both render benches share scripts/bench-fixtures.ts and ran to the end",
+        "Test files split: same 155 drawing and 62 video-tool tests pass; split video-tool tests passed 5 runs in a row",
+        "bun run test: 2161 pass, 1 skip, 0 fail, but 36.1 s against the 30 s limit; later bench-helper edit re-checked with typecheck, lint and 43 graphics tests",
+        "bun run format:check: fails only on dependabot.yml, ci.yml and AGENTS.md, which this work did not touch",
+        "Not checked: Rust in tools/beat-detect, vendored code, CSS, the built app"
+      ]
+    },
     "docs": {
       "checkedAt": "2026-12-27T16:31:57.283Z",
       "commit": "6482085",

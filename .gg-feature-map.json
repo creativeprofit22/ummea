@@ -47,6 +47,7 @@
       "files": [
         "apps/desktop/src/views/main/keys.tsx",
         "apps/desktop/src/bun/secrets.ts",
+        "apps/desktop/src/shared/key-shape.ts",
         "scripts/set-assemblyai-key.ts"
       ],
       "links": ["transcription", "stock-media", "ai-images", "app-window"]
@@ -549,6 +550,7 @@
     "scripts/render-graphics-bench.ts",
     "apps/desktop/src/bun/render-ducking-fixtures.ts",
     "apps/desktop/src/bun/render-graphics-fuzz.ts",
+    "apps/desktop/src/views/main/fake-mount.ts",
     "scripts/draft-range-bench.ts",
     "scripts/test-env.ts",
     "scripts/detail-fixture.ts",
