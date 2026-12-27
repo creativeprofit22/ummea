@@ -1,5 +1,11 @@
 // Advice notes read from the timeline alone, at export size. Facts for the agent, never a gate.
-import { layerBounds, morphOutline, shownGeometry, type ShapeLayer } from "./draw-shape";
+import {
+  layerBounds,
+  morphOutline,
+  shownGeometry,
+  strokeDraw,
+  type ShapeLayer,
+} from "./draw-shape";
 import { leaderAttacher, placements, type Leader } from "./follow";
 import { transformAt } from "./keyframes";
 import type { FrameRange } from "./render-walk";
@@ -146,13 +152,32 @@ const in3d = (t: Transform, shapes: readonly ShapeLayer[]) =>
   !!(t.rotationXMilliDegrees || t.rotationYMilliDegrees || t.rotationZMilliDegrees) ||
   shapes.some((l) => hasDepth(l.geometry));
 
+// The layers that put something on screen; none for an item too faint or fully masked away. A partly
+// open mask or partly drawn stroke counts as showing.
+function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
+  const masked = item.mask && !item.maskInvert && (t.maskScalePermille ?? 1000) <= 0;
+  if (masked || t.opacityPermille < MIN_OPACITY_PERMILLE) return [];
+  const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
+  const count = shapesOf(item).length;
+  let index = 0;
+  return item.layers.filter((layer) => {
+    if (layer.kind !== "shape") return true;
+    const own = strokeDraw(draw, index++, count, item.drawStaggerPermille);
+    return own > 0 || !!layer.fill || !!layer.texture;
+  });
+}
+
 function itemCorner(item: GraphicsItem, frame: number, width: number, height: number): number {
   const t = transformAt(item, frame);
-  const shapes = shapesOf(item);
-  if (t.opacityPermille < MIN_OPACITY_PERMILLE || in3d(t, shapes)) return 0;
+  if (in3d(t, shapesOf(item))) return 0;
   let worst = 0;
-  for (const layer of shapes) {
-    if (layer.smooth || !listsPoints(shownGeometry(layer, t.morphPermille ?? 0))) continue;
+  for (const layer of shownLayers(item, t)) {
+    if (
+      layer.kind !== "shape" ||
+      layer.smooth ||
+      !listsPoints(shownGeometry(layer, t.morphPermille ?? 0))
+    )
+      continue;
     const drawn = drawnOutline(item, layer, t, frame, width, height);
     if (drawn) worst = Math.max(worst, cornerSize(drawn, width, height));
   }
@@ -271,8 +296,8 @@ function outsideHosts({ tracks, width, height }: Sequence, range?: FrameRange): 
     if (!points.has(frame)) points.set(frame, drawnPoints(item, item.layers, frame, width, height));
     return points.get(frame);
   };
-  const seen = ({ item }: Candidate, frame: number) =>
-    transformAt(item, frame).opacityPermille >= MIN_OPACITY_PERMILLE;
+  const shownAt = ({ item }: Candidate, frame: number) =>
+    shownLayers(item, transformAt(item, frame));
 
   const found: Outside[] = [];
   for (const host of candidates) {
@@ -294,6 +319,8 @@ function outsideHosts({ tracks, width, height }: Sequence, range?: FrameRange): 
     if (!changing.includes(true)) continue;
     const round = layer.kind === "shape" && layer.geometry.type === "ellipse";
 
+    const furthest = (points: readonly Pt[], box: Box) =>
+      points.reduce((most, p) => Math.max(most, reachPast(p, box, round)), -1);
     const sharesCentre = (points: readonly Pt[], box: Box) => {
       const [cx, cy] = centreOf(box);
       const near = ([x, y]: Pt) => Math.hypot(x - cx, y - cy) <= HOST.near * largest;
@@ -312,17 +339,24 @@ function outsideHosts({ tracks, width, height }: Sequence, range?: FrameRange): 
         const points = pointsAt(part, frame);
         const box = boxes[frame - host.from]!;
         if (!points || (!follows && !sharesCentre(points, box))) break;
-        const past = points.reduce((most, p) => Math.max(most, reachPast(p, box, round)), -1);
+        const past = furthest(points, box);
         if (!changing[frame - host.from] && past > HOST.fit) break;
         reach.push(past);
       }
       if (reach.length < to - from) continue;
       const lastStill = changing.lastIndexOf(false, to - 1 - host.from) + host.from;
       if (lastStill < from) continue;
-      const hits = reach.flatMap((size, i): Hit[] => {
+      const hits = reach.flatMap((full, i): Hit[] => {
         const frame = from + i;
-        const out = changing[frame - host.from] && size > HOST.out && inRange(frame, frame + 1);
-        return out && seen(part, frame) && seen(host, frame) ? [{ frame, size }] : [];
+        const out = changing[frame - host.from] && full > HOST.out && inRange(frame, frame + 1);
+        if (!out || !shownAt(host, frame).length) return [];
+        // The tie and the fit above use every layer; only what shows is reported.
+        const shown = shownAt(part, frame);
+        const points =
+          shown.length < part.item.layers.length &&
+          drawnPoints(part.item, shown, frame, width, height);
+        const size = points ? furthest(points, boxes[frame - host.from]!) : full;
+        return size > HOST.out ? [{ frame, size }] : [];
       });
       for (const run of frameRuns(hits, HOST_RUN_GAP))
         if (run.hits >= HOST.frames)

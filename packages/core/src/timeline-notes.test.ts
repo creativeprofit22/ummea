@@ -136,6 +136,35 @@ const scaled = (...at: [frame: number, value: number][]) => [
   ...keys("scaleYPermille", ...at),
 ];
 const onScreen = { range: { in: t(0), out: t(31) } };
+const lateMask = {
+  mask: { type: "ellipse" as const, centre: [500, 500] as Pt, rx: 450, ry: 450 },
+  keyframes: keys("maskScalePermille", [0, 0], [12, 0], [20, 1_000]),
+};
+
+describe("timelineNotes: corners not on screen", () => {
+  test("an undrawn or fully masked coarse curve gives none until it shows", () => {
+    expect(notesOf(item(1, [shape()], {}, { drawPermille: 0 }))).toEqual([]);
+    const late = keys("drawPermille", [0, 0], [12, 0], [20, 1_000]);
+    for (const hidden of [{ keyframes: late }, lateMask])
+      expect(notesOf(item(1, [shape()], { ...onScreen, ...hidden }))).toEqual([
+        note(1, "14-30", "3.4"),
+      ]);
+  });
+
+  test("a filled curve at draw 0 still gives a note", () => {
+    const layer = shape(ring(24), { fill: "#ffffff" });
+    expect(notesOf(item(1, [layer], {}, { drawPermille: 0 }))).toEqual([note(1, "0-8", "3.4")]);
+  });
+
+  test("a staggered layer counts only once its own stroke starts", () => {
+    // Fully staggered, the second of two strokes starts at draw 500.
+    const layers = [shape(ring(24, 200)), shape()];
+    const drawn = (drawPermille: number) =>
+      notesOf(item(1, layers, { drawStaggerPermille: 1_000 }, { drawPermille }));
+    expect(drawn(400)).toEqual([note(1, "0-8", "1.7")]);
+    expect(drawn(600)).toEqual([note(1, "0-8", "3.4")]);
+  });
+});
 
 describe("timelineNotes: a part outside its changing host", () => {
   // A 200 px disc growing from a tenth of its size: its radius is 20 + 18 x frame until frame 10.
@@ -194,6 +223,33 @@ describe("timelineNotes: a part outside its changing host", () => {
       const part = hand(150, { transform: { ...IDENTITY_TRANSFORM, ...transform } });
       expect(timelineNotes(over(item(1, [disc], growing), part))).toEqual([]);
     }
+  });
+
+  const undrawn = { keyframes: keys("drawPermille", [0, 0], [12, 0], [20, 1_000]) };
+
+  test("an undrawn or fully masked part gives none", () => {
+    for (const hidden of [undrawn, lateMask])
+      expect(timelineNotes(over(item(1, [disc], growing), hand(150, hidden)))).toEqual([]);
+  });
+
+  test("a filled part at draw 0, or one under an inverted mask at 0, still gives a note", () => {
+    const square = corner({ ...undrawn, follow: { itemId: id(1), upright: true } });
+    const filled = { ...square, layers: [{ ...square.layers[0]!, fill: "#ffffff" } as ShapeLayer] };
+    expect(timelineNotes(over(item(1, [disc], growing), filled))).toEqual([hostNote("0-7")]);
+    const inverted = hand(150, { ...lateMask, maskInvert: true });
+    expect(timelineNotes(over(item(1, [disc], growing), inverted))).toEqual([hostNote("0-6")]);
+  });
+
+  test("only the layers that draw count towards a part's reach", () => {
+    // Both are centred on the disc, so the whole part is tied to it.
+    const line = { type: "line" as const, points: [[350, 500] as Pt, [650, 500] as Pt] };
+    const dot = { ...disc, geometry: { ...disc.geometry, rx: 60, ry: 60 } } as ShapeLayer;
+    const part = (extra: Partial<GraphicsItem>) =>
+      item(2, [{ ...shape(), geometry: line }, dot], { ...onScreen, ...extra });
+    const host = item(1, [disc], growing);
+    expect(timelineNotes(over(host, part({})))).toEqual([hostNote("0-6")]);
+    // The 60 px dot clears the disc, 20 + 18 x frame, by over a tenth at frames 0 and 1 only.
+    expect(timelineNotes(over(host, part(undrawn)))).toEqual([hostNote("0-1")]);
   });
 
   test("a range over only the growth still knows the part fits later", () => {
