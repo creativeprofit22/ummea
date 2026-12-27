@@ -34,6 +34,8 @@ const strayEnv = {
   CLAUDE_CODE_OAUTH_TOKEN: "stray",
   CLAUDE_CODE_USE_BEDROCK: "1",
   NODE_OPTIONS: "--require evil.js",
+  MCP_TOOL_TIMEOUT: "60000",
+  CLAUDE_AUTO_BACKGROUND_TASKS: "1",
   CLAUDE_CONFIG_DIR: "C:/Users/someone/.claude",
   UMMEA_KEEP: "kept",
 };

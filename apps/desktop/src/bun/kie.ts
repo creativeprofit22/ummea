@@ -63,7 +63,12 @@ const REFERENCE_TYPES: Record<string, string> = {
 const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 512 * 1024 * 1024;
-const DEFAULT_POLL: PollPolicy = { initialMs: 2_000, maxMs: 15_000, maxWaitMs: 20 * 60_000 };
+export const KIE_MAX_WAIT_MS = 20 * 60_000;
+const DEFAULT_POLL: PollPolicy = {
+  initialMs: 2_000,
+  maxMs: 15_000,
+  maxWaitMs: KIE_MAX_WAIT_MS,
+};
 const REFUSALS: Record<number, string> = {
   401: "kie.ai rejected the key",
   402: "not enough kie.ai credits",

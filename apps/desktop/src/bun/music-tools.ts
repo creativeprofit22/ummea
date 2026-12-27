@@ -5,7 +5,14 @@ import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
 import type { ViewFramesDeps } from "./frame-tools";
 import type { MediaAnalysis, PartError } from "./media-cache";
-import { isPartError, partReason, pickAsset, placedItem, uuid } from "./video-shared";
+import {
+  MEDIA_TOOL_TIMEOUT_MS,
+  isPartError,
+  partReason,
+  pickAsset,
+  placedItem,
+  uuid,
+} from "./video-shared";
 
 const MAX_BEATS = 200;
 
@@ -60,6 +67,7 @@ export function createAnalyseMusicTool({ analyse, load }: Deps): AgentTool {
     }),
     effect: "read",
     tier: "auto",
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     execute: (args, { signal }) =>
       guarded(async () => {
         const asset = pickAsset(load().project, args.assetId);

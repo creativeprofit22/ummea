@@ -12,6 +12,8 @@ interface Deps {
 }
 
 const LABEL = { pexels: "Pexels", pixabay: "Pixabay" } as const;
+// Past the 10-minute download limit, so its clearer error wins.
+const FETCH_TIMEOUT_MS = 15 * 60_000;
 const NO_STOCK = "Stock isn't set up in this run.";
 
 // Returned in the agent's tool order: search_stock, fetch_stock.
@@ -52,6 +54,7 @@ export function createStockTools(ctx: VideoToolsContext, { probeFor }: Deps): Ag
     effect: "write",
     tier: "auto",
     journaled: true,
+    timeoutMs: FETCH_TIMEOUT_MS,
     execute: ({ id }, { signal }) =>
       guarded(async () => {
         if (!ctx.stock) return failed(NO_STOCK);

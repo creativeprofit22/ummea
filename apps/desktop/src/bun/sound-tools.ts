@@ -27,7 +27,7 @@ import type { ViewFramesDeps } from "./frame-tools";
 import { createSoundMeasure } from "./sound-measure";
 import { frameUsOf, tune, unclearKey, withNotes, type SoundInfo } from "./sound-notes";
 import { createSoundReaders } from "./sound-read";
-import { uuid, type VideoToolsContext } from "./video-shared";
+import { MEDIA_TOOL_TIMEOUT_MS, uuid, type VideoToolsContext } from "./video-shared";
 
 export {
   attackNote,
@@ -86,6 +86,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
       parameters,
       effect: "write",
       tier: "auto",
+      timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
       journaled: true,
       execute: (args, { signal }) =>
         guarded(async () => {

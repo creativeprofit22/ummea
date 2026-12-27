@@ -138,7 +138,6 @@ function toResult(tool: AgentTool, returned: unknown): ToolCallResult {
 export function createToolServer(options: ToolServerOptions): ToolServer {
   assertValidTools(options.tools);
   const byName = new Map(options.tools.map((tool) => [tool.name, tool]));
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS;
   const running = new Map<RpcId, AbortController>();
   let transport: JsonRpcTransport | undefined;
 
@@ -151,6 +150,7 @@ export function createToolServer(options: ToolServerOptions): ToolServer {
       const issues = formatIssues(parsed.error.issues, "message").join("; ");
       return text(`Invalid arguments for "${name}": ${issues}`, true);
     }
+    const timeoutMs = tool.timeoutMs ?? options.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS;
     const controller = new AbortController();
     running.set(id, controller);
     const unlink = linkAbort(options.signal, controller);

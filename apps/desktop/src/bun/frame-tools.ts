@@ -18,6 +18,7 @@ import { runFfmpeg, toolsFor } from "./ffmpeg";
 import type { analyseMedia } from "./media-cache";
 import { render } from "./render";
 import {
+  MEDIA_TOOL_TIMEOUT_MS,
   assetSource,
   draftSource,
   fps,
@@ -354,6 +355,7 @@ export function createViewFramesTool(
     }),
     effect: "read",
     tier: "auto",
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     execute: ({ source, region }, { signal }) =>
       guarded(async () => {
         if (budget.left() <= 0)

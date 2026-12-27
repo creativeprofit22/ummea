@@ -14,6 +14,7 @@ import { draftSheet, sheetFrames, type ViewFramesDeps } from "./frame-tools";
 import type { MediaAnalysis } from "./media-cache";
 import { exportBlursGraphics } from "./render";
 import {
+  MEDIA_TOOL_TIMEOUT_MS,
   assetSource,
   draftSource,
   fps,
@@ -80,6 +81,7 @@ export function createDraftTools(
     parameters: z.object({ source: sourceSchema }),
     effect: "read",
     tier: "auto",
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     execute: ({ source }, { signal }) =>
       guarded(async () => {
         let path: string;
@@ -148,6 +150,7 @@ export function createDraftTools(
     }),
     effect: "read",
     tier: "auto",
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     execute: ({ sequenceId, range }, { signal }) =>
       guarded(async () => {
         const d = await draft(sequenceId, signal, { range });

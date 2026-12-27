@@ -150,6 +150,33 @@ describe("tool server", () => {
     const reply = await timed.request("tools/call", { name: "slow", arguments: {} });
     expect(resultText(reply)).toBe('Tool "slow" timed out after 0.02 s.');
 
+    const patient = defineTool({
+      name: "patient",
+      description: "Has its own limit.",
+      parameters: z.object({}),
+      effect: "read",
+      tier: "auto",
+      timeoutMs: 5000,
+      execute: async () => {
+        await Bun.sleep(60);
+        return "finished";
+      },
+    });
+    const brief = defineTool({
+      name: "brief",
+      description: "Has its own limit.",
+      parameters: z.object({}),
+      effect: "read",
+      tier: "auto",
+      timeoutMs: 30,
+      execute: () => new Promise<string>(() => {}),
+    });
+    const own = connectClient({ timeoutMs: 20, tools: [patient, brief] });
+    const outlasted = await own.request("tools/call", { name: "patient", arguments: {} });
+    expect(resultText(outlasted)).toBe("finished");
+    const fired = await own.request("tools/call", { name: "brief", arguments: {} });
+    expect(resultText(fired)).toBe('Tool "brief" timed out after 0.03 s.');
+
     const controller = new AbortController();
     const aborted = connectClient({ signal: controller.signal });
     const pending = aborted.request("tools/call", { name: "slow", arguments: {} });

@@ -38,6 +38,9 @@ export interface VideoToolsContext {
   readonly kie?: Kie;
 }
 
+// For tools that render a draft or read whole media files; a busy machine takes minutes.
+export const MEDIA_TOOL_TIMEOUT_MS = 30 * 60_000;
+
 export const uuid = z.uuid();
 export const draftSource = z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() });
 export const assetSource = z.object({ kind: z.literal("asset"), assetId: uuid });

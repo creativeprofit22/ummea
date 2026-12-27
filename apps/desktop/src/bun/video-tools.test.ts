@@ -39,10 +39,11 @@ import type { Runner } from "./analyse";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
+import { KIE_MAX_WAIT_MS } from "./kie";
 import { CACHE_FILES, sourceDigest } from "./media-cache";
 import { rgbToLab } from "./reference";
 import { resolveTools } from "./toolchain";
-import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
+import { ASSEMBLYAI_MICRO_USD_PER_HOUR, TRANSCRIPT_DEADLINE_MS } from "./transcribe";
 import { clampRegion, sheetFrames } from "./frame-tools";
 import { beatLabel, beatRows, musicKey, musicSummary } from "./music-tools";
 import type { VideoToolsContext } from "./video-shared";
@@ -1005,6 +1006,33 @@ describe("video tools", () => {
       export_video: "auto",
     });
     for (const tool of tools) expect(tool.parameters.def.type).toBe("object");
+  });
+
+  test("long tools declare a time limit past the server default and their own deadline", () => {
+    const { tools } = setup();
+    const limits = new Map(tools.map((tool) => [tool.name, tool.timeoutMs]));
+    expect(
+      [...limits]
+        .filter(([, ms]) => ms !== undefined)
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual([
+      "analyse_music",
+      "compare_reference",
+      "draft_look",
+      "export_video",
+      "fetch_stock",
+      "generate_image",
+      "measure",
+      "place_sounds",
+      "read_transcript",
+      "render_draft",
+      "score_tones",
+      "view_frames",
+    ]);
+    for (const ms of limits.values()) if (ms !== undefined) expect(ms).toBeGreaterThan(120_000);
+    expect(limits.get("generate_image")).toBeGreaterThan(KIE_MAX_WAIT_MS);
+    expect(limits.get("read_transcript")).toBeGreaterThan(TRANSCRIPT_DEADLINE_MS);
   });
 
   test("taste extremes are applied, and measurements come back as notes, not errors", async () => {

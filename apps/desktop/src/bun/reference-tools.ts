@@ -31,6 +31,7 @@ import {
   type Easing,
 } from "./reference-elements";
 import {
+  MEDIA_TOOL_TIMEOUT_MS,
   fps,
   isPartError,
   jpegImage,
@@ -289,6 +290,7 @@ export function createReferenceTools(
     }),
     effect: "read",
     tier: "auto",
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     paths: ({ path }) => [path],
     execute: ({ path, elements, range }, { signal }) =>
       guarded(async () => {
@@ -345,6 +347,7 @@ export function createReferenceTools(
     }),
     effect: "read",
     tier: "auto",
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     paths: ({ reference }) => (isAssetId(reference) ? [] : [reference]),
     execute: ({ reference, sequenceId, range, elements }, { signal }) =>
       guarded(async () => {

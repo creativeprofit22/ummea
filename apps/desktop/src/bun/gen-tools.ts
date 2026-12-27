@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { defineTool, type AgentTool } from "@ummea/agent";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
+import { KIE_MAX_WAIT_MS } from "./kie";
 import { importMedia, type Probe } from "./projects";
 import { pickAsset, uuid, type VideoToolsContext } from "./video-shared";
 
@@ -10,6 +11,9 @@ interface Deps {
   // Per call, so the probe follows the tool call's abort signal.
   readonly probeFor: (signal: AbortSignal) => Probe;
 }
+
+// Past kie's own wait plus its upload, submit and 10-minute download, so its clearer error wins.
+const TIMEOUT_MS = KIE_MAX_WAIT_MS + 20 * 60_000;
 
 const usd = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(2)}`;
 
@@ -29,6 +33,7 @@ export function createGenTools(ctx: VideoToolsContext, { probeFor }: Deps): Agen
     tier: "budget",
     costMicroUsd: () => 0,
     journaled: true,
+    timeoutMs: TIMEOUT_MS,
     execute: ({ prompt, size, quality, referenceAssetId }, { signal }) =>
       guarded(async () => {
         if (!ctx.kie) return failed("Image generation isn't set up in this run.");

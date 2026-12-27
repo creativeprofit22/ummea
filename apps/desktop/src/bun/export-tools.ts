@@ -93,6 +93,9 @@ interface Deps {
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
 }
 
+// A busy machine took about 6x the video's length.
+const TIMEOUT_MS = 3 * 60 * 60_000;
+
 const aspects = Object.keys(ASPECT_PRESETS) as [Aspect, ...Aspect[]];
 const permille = z.int().min(0).max(1000);
 
@@ -110,6 +113,7 @@ export function createExportTool(ctx: VideoToolsContext, { load, styleOf }: Deps
     }),
     effect: "read",
     tier: "auto",
+    timeoutMs: TIMEOUT_MS,
     execute: ({ sequenceId, aspect, fit, focus, name }, { signal }) =>
       guarded(async () => {
         const { project } = load();

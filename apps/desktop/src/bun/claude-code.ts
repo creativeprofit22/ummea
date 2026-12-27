@@ -9,13 +9,16 @@ const SDK = "@anthropic-ai/claude-agent-sdk";
 export const COMMAND_TIMEOUT_MS = 30_000;
 const MAX_CODE_LENGTH = 2048;
 
-// Credentials and endpoints that would override ummea's own sign-in, plus Node flags.
+// Credentials and endpoints that would override ummea's own sign-in, Node flags, and settings
+// that would cut off or background long tool calls.
 const STRIPPED_ENV = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "NODE_OPTIONS",
+  "MCP_TOOL_TIMEOUT",
+  "CLAUDE_AUTO_BACKGROUND_TASKS",
 ];
 
 export type Env = Record<string, string | undefined>;

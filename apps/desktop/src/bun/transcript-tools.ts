@@ -20,7 +20,7 @@ import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
 import type { ViewFramesDeps } from "./frame-tools";
 import { CACHE_FILES } from "./media-cache";
-import { ASSEMBLYAI_MICRO_USD_PER_HOUR } from "./transcribe";
+import { ASSEMBLYAI_MICRO_USD_PER_HOUR, TRANSCRIPT_DEADLINE_MS } from "./transcribe";
 import {
   isPartError,
   partReason,
@@ -31,6 +31,8 @@ import {
   type VideoToolsContext,
 } from "./video-shared";
 
+// Past the transcription deadline plus audio extraction, so its clearer error wins.
+const TIMEOUT_MS = TRANSCRIPT_DEADLINE_MS + 30 * 60_000;
 const MAX_TRANSCRIPT_WORDS = 400;
 const MAX_CANDIDATES = 200;
 const MAX_SNAP_FRAMES = 100;
@@ -140,6 +142,7 @@ export function createReadTranscriptTool(
     }),
     effect: "read",
     tier: "budget",
+    timeoutMs: TIMEOUT_MS,
     costMicroUsd: ({ assetId }) => transcriptCost(assetId),
     execute: (args, { signal }) =>
       guarded(async () => {

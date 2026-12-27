@@ -52,12 +52,13 @@ export type Timing = {
   deleteTimeoutMs: number;
 };
 
+export const TRANSCRIPT_DEADLINE_MS = 60 * 60_000;
 const DEFAULT_TIMING: Timing = {
   pollMs: 3_000,
   backoffBaseMs: 1_000,
   backoffCapMs: 30_000,
   retryAfterCapMs: 60_000,
-  deadlineMs: 60 * 60_000,
+  deadlineMs: TRANSCRIPT_DEADLINE_MS,
   deleteTimeoutMs: 30_000,
 };
 

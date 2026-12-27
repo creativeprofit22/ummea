@@ -37,6 +37,8 @@ export interface AgentTool {
   readonly tier: ToolTier;
   // Set by tools whose writes go through the edit journal, so they can be undone.
   readonly journaled?: true;
+  // How long one call may take; the tool server's default when unset.
+  readonly timeoutMs?: number;
   // Estimated cost in micro-USD; required for `budget` tools. May probe media, so it may be async.
   readonly costMicroUsd?: (args: unknown) => number | Promise<number>;
   // Every file path the call touches; the policy keeps them inside the allowed folders.
@@ -53,6 +55,7 @@ interface ToolSpecBase<P extends z.ZodType> {
   readonly effect: ToolEffect;
   readonly tier: ToolTier;
   readonly journaled?: true;
+  readonly timeoutMs?: number;
   readonly costMicroUsd?: (args: z.output<P>) => number | Promise<number>;
   readonly paths?: (args: z.output<P>) => readonly string[];
 }
