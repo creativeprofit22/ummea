@@ -31,7 +31,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "
 const rate = { numerator: 30, denominator: 1 };
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const us = (f: number) => framesToMicroseconds(f, rate, "nearestTiesAwayFromZero");
-const [PROJECT, SEQ, SONG, HIT, PAD] = [id(99), id(10), id(1), id(2), id(3)];
+const [PROJECT, SEQ, SONG, HIT, PAD, VOICE] = [id(99), id(10), id(1), id(2), id(3), id(4)];
 const [SONG_TRACK, FX_TRACK, SONG_ITEM] = [id(21), id(22), id(31)];
 
 let dir: string;
@@ -103,9 +103,9 @@ function startProject(): Project {
   };
 }
 
-async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j) {
+async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j, project = startProject()) {
   const journal = openJournal(":memory:");
-  journal.createProject(startProject());
+  journal.createProject(project);
   const work = mkdtempSync(join(dir, "run-"));
   // One analysis and stretch cache for the file, so each sound is analysed once.
   const cacheDir = join(dir, "cache");
@@ -159,7 +159,7 @@ async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j) {
     });
     return (r.music as { onsetsUs: number[] }).onsetsUs[0]!;
   };
-  return { journal, call, fx, lines, transientOf };
+  return { journal, call, fx, lines, transientOf, cacheDir };
 }
 
 const base = { sequenceId: SEQ, trackId: FX_TRACK, musicItemId: SONG_ITEM };
@@ -310,6 +310,54 @@ describe("score_tones", () => {
         (i) => i.kind === "audio" && i.source.kind === "asset" && i.source.assetId === HIT,
       ).length,
     ).toBeGreaterThan(0);
+    journal.close();
+  }, 30_000);
+
+  test("a stretched, trimmed voice keeps notes off its stressed words", async () => {
+    const path = join(dir, "voice.wav");
+    writeWav(path, new Float32Array(3 * RATE * CHANNELS));
+    const project = startProject();
+    project.assets.push({ id: VOICE, name: "voice", path, media: "audio" });
+    project.sequences[0]!.tracks.push({
+      id: id(23),
+      kind: "audio",
+      items: [
+        {
+          id: id(32),
+          kind: "audio",
+          range: { in: t(30), out: t(90) },
+          source: { kind: "asset", assetId: VOICE },
+          sourceIn: t(15),
+          gainMilliDecibels: 0,
+          timeRatio: 2,
+        },
+      ],
+    });
+    const { call, journal, cacheDir } = await setup(0.9, undefined, project);
+    const cache = join(cacheDir, await sourceDigest(path));
+    mkdirSync(cache, { recursive: true });
+    // Source 1.0-1.4 s plays at 2.0-2.8 s; the other two words are outside the trimmed item.
+    const words = [
+      { text: "early", startMs: 0, endMs: 200, confidence: 0.9 },
+      { text: "mountain", startMs: 1000, endMs: 1400, confidence: 0.9 },
+      { text: "later", startMs: 2200, endMs: 2400, confidence: 0.9 },
+    ];
+    writeFileSync(
+      join(cache, CACHE_FILES.transcript),
+      JSON.stringify({ languageCode: "en", speechModel: "universal-2", text: "", words }),
+    );
+    const out = await call("score_tones", {
+      ...base,
+      assetIds: [HIT],
+      voiceItemId: id(32),
+      toFrame: 150,
+      notesPerBar: 4,
+    });
+    expect(out.isError).toBeUndefined();
+    // Beats f60 and f75 fall on "mountain".
+    const cues = [...out.content.matchAll(/^f(\d+) /gm)].map((m) => Number(m[1]));
+    expect(cues).toEqual([0, 15, 30, 45, 90, 105, 120, 135]);
+    expect(out.content).toContain("Beats left empty: 2 on stressed words, 0 under speech");
     journal.close();
   }, 30_000);
 });
