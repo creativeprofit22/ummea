@@ -317,6 +317,58 @@ describe("styled captions", () => {
     expect(still).toEqual(draw([caption()]));
     expect(centreOf(still, ACCENT)).toBeNaN();
   });
+
+  // Left and right edge of the pixels painted exactly in one colour; undefined when none are.
+  const edgesOf = (data: Uint8Array, [r, g, b, a = 255]: number[]) => {
+    let [left, right] = [W, -1];
+    for (let p = 0; p < data.length; p += 4)
+      if (data[p] === r && data[p + 1] === g && data[p + 2] === b && data[p + 3] === a) {
+        left = Math.min(left, (p / 4) % W);
+        right = Math.max(right, (p / 4) % W);
+      }
+    return right < 0 ? undefined : { left, right };
+  };
+  const GREEN = [0, 255, 0];
+  const boxed = (look: CaptionItem["look"]) =>
+    caption({
+      look: { boxFill: "#00ff00", boxOpacity: 1, outlineWidth: 0, highlight: "none", ...look },
+    });
+
+  test("a line box spans the whole line, a word box only the words shown so far", () => {
+    const line = edgesOf(draw([boxed({ box: "line", upcoming: "hide" })], 108), GREEN)!;
+    const word = edgesOf(draw([boxed({ box: "word", upcoming: "hide" })], 108), GREEN)!;
+    expect(Math.abs(line.left - (W - 1 - line.right))).toBeLessThanOrEqual(2);
+    expect(Math.abs(word.left - line.left)).toBeLessThanOrEqual(1);
+    expect(word.right).toBeLessThan(W / 2);
+    const all = edgesOf(draw([boxed({ box: "word", upcoming: "hide" })], 160), GREEN)!;
+    expect(Math.abs(all.right - line.right)).toBeLessThanOrEqual(1);
+    expect(edgesOf(draw([boxed({ box: "none" })], 108), GREEN)).toBeUndefined();
+  });
+
+  test("boxOpacity fades the box but not the words", () => {
+    for (const box of ["line", "word"] as const) {
+      const data = draw([boxed({ box, boxOpacity: 0.4, fill: "#ff0000" })], 160);
+      // Canvas bytes are premultiplied: 40% of 255 is 102.
+      expect(edgesOf(data, [0, 102, 0, 102])).toBeDefined();
+      expect(edgesOf(data, GREEN)).toBeUndefined();
+      expect(edgesOf(data, [255, 0, 0])).toBeDefined();
+    }
+  });
+
+  test("the pill sits behind the active word only and moves with speech", () => {
+    const pill = boxed({ highlight: "pill", activeFill: "#0000ff", fill: "#ff0000" });
+    const at = (frame: number) => edgesOf(draw([pill], frame), [0, 0, 255]);
+    const [first, second, third] = [at(108)!, at(117)!, at(127)!];
+    expect(first.right).toBeLessThan(W / 2);
+    expect(first.left).toBeLessThan(second.left);
+    expect(second.left).toBeLessThan(third.left);
+    expect(second.right).toBeLessThan(third.right);
+    // The word on the pill keeps the normal text colour.
+    const red = edgesOf(draw([pill], 108), [255, 0, 0])!;
+    expect(red.left).toBeGreaterThan(first.left);
+    expect(red.left).toBeLessThan(first.right);
+    expect(at(160)).toBeUndefined();
+  });
 });
 
 describe("text layer styling", () => {
