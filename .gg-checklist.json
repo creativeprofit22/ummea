@@ -2,34 +2,67 @@
   "version": 1,
   "items": {
     "agent-setup": {
-      "checkedAt": "2026-12-14T20:45:13.445Z",
-      "commit": "9c9bb8b",
+      "checkedAt": "2026-12-27T16:22:14.363Z",
+      "commit": "6482085",
       "uncommittedChanges": true,
       "result": "pass",
-      "summary": "AGENTS.md is current: the generated block was re-checked against the code, and the project has its own commands and skills for its recurring UI work.",
+      "summary": "AGENTS.md matches the code: generated block rewritten, 5 outdated hand-written lines fixed. At 21,163 bytes it is over its own 20 KB aim.",
       "findings": [],
       "evidence": [
-        "Read package.json, apps/desktop/package.json, ci.yml, pre-commit, pre-push, electrobun.config.ts, draft-render.ts draftName, render-plan.ts RENDER_RECIPE_VERSION, toolchain.ts, secrets.ts, startup.ts",
-        "Every path, env var and script named in the AGENTS.md generated block exists; the hand-written paths (.gg/hooks.json, .gg/bench, .gg/style-pack.md, .gg/commands) exist",
-        ".gg/commands has polish, ref-ui, asset, perf-ui, ingest-spec, blueprint, setup-polish, sweep",
-        "Scope: AGENTS.md at the repo root plus the parent E:/Projects/AGENTS.md",
-        "Not checked: the uimaxxxing toolchain files outside the repo; whether the commands in .gg/commands run end to end"
+        "Read package.json, apps/desktop/package.json, ci.yml, .githooks, electrobun.config.ts, index.ts, toolchain.ts, media-cache.ts, reference.ts, commands.ts, stretch.ts, csp.test.ts",
+        "Two read-only sub-agents re-checked the old generated lines and commands against the code",
+        "ls: the test files AGENTS.md names, 12 uimaxxxing eyes probes, methodology files and bench.ts exist",
+        ".gg/commands has 8 commands covering the recurring UI work; .gg/skills is empty",
+        "bunx oxfmt --check AGENTS.md: exit 0",
+        "Scope: AGENTS.md at the repo root, compared with the parent E:/Projects/AGENTS.md",
+        "Not checked: running the documented commands, benches, app build or .gg/commands end to end"
       ]
     },
     "docs": {
-      "checkedAt": "2026-12-14T02:52:58.878Z",
-      "commit": "b446642",
+      "checkedAt": "2026-12-27T16:31:57.283Z",
+      "commit": "6482085",
       "uncommittedChanges": true,
       "result": "pass",
-      "summary": "README now covers what ummea is, install, setup, run, test and settings; LICENSE (all rights reserved) added. Re-check of the 3 earlier findings only.",
+      "summary": "Both README findings fixed: key setup now covers all four services, and the two missing settings are listed. Re-check of those findings only.",
       "findings": [],
       "evidence": [
-        "README.md: added Setup (FFmpeg, AssemblyAI key, Claude sign-in) and Run sections",
-        "README.md Settings table of UMMEA_* variables matches grep of process.env in apps/desktop/src/bun",
-        "LICENSE created: proprietary, all rights reserved",
-        "bun run format:check: exit 0 after bunx oxfmt README.md",
-        "Scope: re-check of the 3 earlier docs findings (run/setup steps, settings list, licence)",
-        "Not checked: launching the dev app, clean-clone install, docs/ folder accuracy"
+        "README.md:16 now says keys are pasted in the app and what each is for; compared with keys.tsx, kie.ts and stock.ts",
+        "README.md settings table now lists UMMEA_FFMPEG_THREADS and UMMEA_BASE_DIR; compared with ffmpeg.ts, test-env.ts and .gg/bench configs",
+        "bun run format:check: exit 0 after the edit",
+        "Scope: re-check of the 2 README findings recorded earlier today",
+        "Not checked: clean install (npm registry blocked here), launching or building the app, accuracy of docs/; bun run check last exited 1 on the 30 s test time budget (41.5 s, 0 failures)"
+      ]
+    },
+    "git-github": {
+      "checkedAt": "2026-12-27T16:33:01.027Z",
+      "commit": "6482085",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "GitHub remote in sync, main refuses deletion and force pushes, ignore rules cover build output and local files, no large binaries in tree or history.",
+      "findings": [],
+      "evidence": [
+        "Scope: Git repo, GitHub remote, default-branch protection, .gitignore coverage, file sizes in tree and history",
+        "gh api rulesets/29381439: active on ~DEFAULT_BRANCH, rules deletion + non_fast_forward, no bypass actors",
+        "git rev-list --left-right --count origin/main...HEAD: 0 0",
+        "git check-ignore: node_modules, dist, build, artifacts, .hutch, Rust target, .env, .gg/runs, .gg/tools all ignored; no tracked file is ignored",
+        "git rev-list --objects --all: largest blob 906,596 bytes (Inter font); pack 5.25 MiB",
+        "git cherry main on 6 leftover local branches: no changes missing from main",
+        "Read .gitignore and .gitattributes",
+        "Not checked: secrets in history, CI results, GitHub account security, lint/typecheck/tests (separate items)"
+      ]
+    },
+    "knowledge": {
+      "checkedAt": "2026-12-27T16:27:31.072Z",
+      "commit": "6482085",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "20 knowledge entries and an index cover every code area and the repeating kinds of work, stamped at the current commit.",
+      "findings": [],
+      "evidence": [
+        "Scope: all of apps/desktop, packages/core, packages/agent, scripts, tools/beat-detect and docs/craft, plus the last 300 commits",
+        "Read every entry; scripts checked cited file paths and symbol names exist, and each entry is under 60 lines",
+        "index.md is 3448 bytes, stamped 6482085 (HEAD) 2026-12-27, one line per entry with when and covers",
+        "Not checked: every single claim line by line (spot-checked against code); the test suite was not run"
       ]
     },
     "naming": {
@@ -46,6 +79,24 @@
         "bun run check: exit 0 on two consecutive runs (506 tests, 0 fail); one earlier run had 1 intermittent test failure that did not repeat",
         "Scope: re-check of the 4 findings recorded earlier today only",
         "Not checked: no new full naming review; the one intermittent test failure was not identified"
+      ]
+    },
+    "secrets": {
+      "checkedAt": "2026-12-27T16:37:45.281Z",
+      "commit": "6482085",
+      "uncommittedChanges": true,
+      "result": "pass",
+      "summary": "The one finding (plain key files not ignored) is fixed and re-checked. The earlier scan of tracked files and local Git history found no secrets.",
+      "findings": [],
+      "evidence": [
+        "git check-ignore: key.txt, scripts/key.txt, x.pem, x.key and .env are all ignored now",
+        "git ls-files -ci --exclude-standard: no tracked file became ignored",
+        "scripts/set-assemblyai-key.ts:2 no longer suggests key.txt",
+        "oxfmt --check and oxlint on the script: clean; bun run typecheck: exit 0",
+        "gitleaks on the fix diff: no leaks",
+        "Skill loaded: bulletproof",
+        "Scope: re-check of the one recorded finding; the fix is not committed yet",
+        "Not checked: ignored local file contents, GitHub Actions logs, release downloads, the built app; full test suite not run"
       ]
     }
   }
