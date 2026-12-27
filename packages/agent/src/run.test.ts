@@ -563,6 +563,71 @@ describe("runAgent with a saved session, pictures and a cost limit", () => {
     const under = start([turn, { text: "Done." }], { maxCostMicroUsd: 3_000_000 });
     expect(await under.result).toMatchObject({ ok: true, turns: 2 });
   });
+
+  const spend = {
+    type: "assistant",
+    message: { id: "msg_1", usage: { input_tokens: 0, output_tokens: 100_000 } },
+  };
+  const success = { type: "result", subtype: "success", result: "ok" };
+
+  it("ignores a result that arrives after the cost limit, even if the stream then throws", async () => {
+    for (const throws of [false, true]) {
+      const done = await runAgent({
+        ...baseOptions(),
+        maxCostMicroUsd: 1,
+        query: async function* () {
+          yield spend;
+          yield { ...spend, message: { ...spend.message, id: "msg_2" } };
+          yield success;
+          if (throws) throw new Error("aborted");
+        },
+      });
+      expect(done).toMatchObject({ ok: false, stop: "max_cost", turns: 1 });
+    }
+  });
+
+  it("reports a cancel, not the cost limit, when the caller aborted first", async () => {
+    const controller = new AbortController();
+    const done = await runAgent({
+      ...baseOptions(),
+      signal: controller.signal,
+      maxCostMicroUsd: 1,
+      query: async function* () {
+        controller.abort();
+        yield spend;
+      },
+    });
+    expect(done).toMatchObject({ stop: "aborted", turns: 1 });
+  });
+
+  it("counts nothing after a saved run's result", async () => {
+    const done = await runAgent({
+      ...baseOptions(),
+      session,
+      maxCostMicroUsd: 1,
+      query: async function* () {
+        yield success;
+        yield spend;
+        yield { ...success, result: "late" };
+      },
+    });
+    expect(done).toMatchObject({ ok: true, text: "ok", turns: 0, costMicroUsd: 0 });
+  });
+
+  it("keeps an unsaved run's result when closing the stream throws", async () => {
+    const done = await runAgent({
+      ...baseOptions(),
+      query: async function* () {
+        try {
+          yield success;
+        } finally {
+          // oxlint-disable-next-line no-unsafe-finally
+          throw new Error("close failed");
+        }
+      },
+    });
+    expect(done).toMatchObject({ ok: true, text: "ok" });
+  });
 });
 
 function baseOptions(): RunAgentOptions {

@@ -265,6 +265,10 @@ interface RunProgress {
   readonly turns: TurnTracker;
   // The latest assistant message's SDKAssistantMessageError, undefined once one succeeds.
   apiError: string | undefined;
+  // Set once the result message arrives; it stands whatever happens while closing.
+  result: RunResult | undefined;
+  // True when our cost limit, not the caller, aborted the run.
+  overCost: boolean;
 }
 
 function isAuthFailure(end: ResultStop, apiError: string | undefined): boolean {
@@ -330,68 +334,91 @@ function readMessage(
   }
 }
 
+function startToolServer(options: RunAgentOptions, signal: AbortSignal): ToolServer {
+  return createToolServer({
+    name: TOOL_SERVER_NAME,
+    version: VERSION,
+    tools: options.tools,
+    signal,
+    ...(options.onTool ? { onCall: options.onTool } : {}),
+  });
+}
+
+function startQuery(
+  options: RunAgentOptions,
+  server: ToolServer,
+  controller: AbortController,
+): AsyncIterable<unknown> {
+  const policy = options.policy ?? createPolicy({ tools: options.tools, roots: [] });
+  return options.query({
+    prompt: typeof options.prompt === "string" ? options.prompt : userMessage(options.prompt),
+    options: buildQueryOptions(options, server, policy, controller),
+  });
+}
+
+// Reads the stream into `progress`, aborting the run once it passes its cost limit.
+async function readMessages(
+  messages: AsyncIterable<unknown>,
+  progress: RunProgress,
+  options: RunAgentOptions,
+  controller: AbortController,
+): Promise<void> {
+  const maxCost = options.maxCostMicroUsd ?? Number.POSITIVE_INFINITY;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    for await (const raw of messages) {
+      // Past the cost limit nothing more counts, not even a result already on its way.
+      if (progress.result || progress.overCost) continue;
+      const end = readMessage(asRecord(raw), progress, options);
+      if (end) {
+        progress.result = finishRun(end, progress);
+        if (!options.session) return;
+        // Read on until Claude Code closes, so the saved conversation is complete.
+        closeTimer = setTimeout(() => controller.abort(), CLOSE_WAIT_MS);
+      } else if (!controller.signal.aborted && progress.turns.spentMicroUsd() >= maxCost) {
+        progress.overCost = true;
+        controller.abort();
+      }
+    }
+  } finally {
+    clearTimeout(closeTimer);
+  }
+}
+
+// The run's outcome once nothing more will be read; `error` applies only if nothing else ended it.
+function settleRun(progress: RunProgress, signal: AbortSignal, error: string): RunResult {
+  if (progress.result) return progress.result;
+  if (!signal.aborted) return finishRun({ stop: "error", text: "", error }, progress);
+  return finishRun(
+    progress.overCost
+      ? { stop: "max_cost", text: "", error: "The agent reached its cost limit." }
+      : { stop: "aborted", text: "", error: "Run cancelled." },
+    progress,
+  );
+}
+
 export async function runAgent(options: RunAgentOptions): Promise<RunResult> {
   const progress: RunProgress = {
     started: performance.now(),
     turns: createTurnTracker(options.onTurn),
     apiError: undefined,
+    result: undefined,
+    overCost: false,
   };
-  const maxCost = options.maxCostMicroUsd ?? Number.POSITIVE_INFINITY;
   const controller = new AbortController();
   const unlink = linkAbort(options.signal, controller);
+  const settle = (error: string) => settleRun(progress, controller.signal, error);
 
-  const finish = (end: ResultStop) => finishRun(end, progress);
-  const fail = (error: string) => finish({ stop: "error", text: "", error });
-  let overCost = false;
-  // Why the controller was aborted: our cost limit, or the caller.
-  const stopped = () =>
-    finish(
-      overCost
-        ? { stop: "max_cost", text: "", error: "The agent reached its cost limit." }
-        : { stop: "aborted", text: "", error: "Run cancelled." },
-    );
-
-  let result: RunResult | undefined;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let server: ToolServer | undefined;
   try {
-    if (controller.signal.aborted) return stopped();
-    server = createToolServer({
-      name: TOOL_SERVER_NAME,
-      version: VERSION,
-      tools: options.tools,
-      signal: controller.signal,
-      ...(options.onTool ? { onCall: options.onTool } : {}),
-    });
-    const policy = options.policy ?? createPolicy({ tools: options.tools, roots: [] });
-    const messages = options.query({
-      prompt: typeof options.prompt === "string" ? options.prompt : userMessage(options.prompt),
-      options: buildQueryOptions(options, server, policy, controller),
-    });
-
-    for await (const raw of messages) {
-      // Past the cost limit nothing more counts, not even a result already on its way.
-      if (result || overCost) continue;
-      const end = readMessage(asRecord(raw), progress, options);
-      if (end) {
-        result = finish(end);
-        if (!options.session) return result;
-        // Read on until Claude Code closes, so the saved conversation is complete.
-        closeTimer = setTimeout(() => controller.abort(), CLOSE_WAIT_MS);
-      } else if (!controller.signal.aborted && progress.turns.spentMicroUsd() >= maxCost) {
-        overCost = true;
-        controller.abort();
-      }
+    if (!controller.signal.aborted) {
+      server = startToolServer(options, controller.signal);
+      await readMessages(startQuery(options, server, controller), progress, options, controller);
     }
-    if (result) return result;
-    if (controller.signal.aborted) return stopped();
-    return fail("Claude Code ended without a result.");
+    return settle("Claude Code ended without a result.");
   } catch (error) {
-    if (result) return result;
-    if (controller.signal.aborted) return stopped();
-    return fail(errorText(error));
+    return settle(errorText(error));
   } finally {
-    clearTimeout(closeTimer);
     unlink();
     await server?.close().catch((error: unknown) => {
       console.error(`agent run: closing tool server failed: ${errorText(error)}`);
