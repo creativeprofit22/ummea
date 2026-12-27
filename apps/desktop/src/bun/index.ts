@@ -1,28 +1,40 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BrowserView, BrowserWindow, Utils } from "electrobun/main";
 import type { ShellRPC } from "../shared/rpc-schema";
 import { createRunManager } from "./agent-runs";
 import { createAgentTransport } from "./agent-transport";
 import { createClaudeCode, type ClaudeCode } from "./claude-code";
+import { errorText } from "@ummea/agent";
 import { DEFAULT_BUILD } from "@ummea/core";
 import { chooseEncoder, loadSettings, probeMedia, toolsFor } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { createKie } from "./kie";
+import { createCrashReporter, createLog } from "./main-log";
 import { createProviderNet } from "./provider-net";
 import { createProjectStore } from "./projects";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
 import { ASSEMBLYAI_KEY, createProviderKeys, createSecrets } from "./secrets";
 import { createStock } from "./stock";
 
-const logs = join(Utils.paths.userData, "logs");
-mkdirSync(logs, { recursive: true });
-const log = (line: string) =>
-  appendFileSync(join(logs, "main.log"), `${new Date().toISOString()} ${line}\n`);
+const logFile = join(Utils.paths.userData, "logs", "main.log");
+const log = createLog(logFile);
 const sinceStart = () => Math.round(performance.now());
 
 // Set by scripts/startup.ts: write the ready time there and quit, for the startup bench.
 const readyFile = process.env.UMMEA_READY_FILE;
+
+let windowOpened = false;
+const crash = createCrashReporter({
+  log,
+  logFile,
+  running: () => windowOpened,
+  // Nobody is there to close the box during the startup bench.
+  show: (box) => void (readyFile ? undefined : Utils.showMessageBox(box)),
+});
+// First in line: Electrobun's own handler ends the process.
+process.prependListener("uncaughtException", crash);
+process.on("unhandledRejection", (reason) => log(`unhandled rejection: ${errorText(reason)}`));
 
 log(`start pid=${process.pid}`);
 const journalStart = performance.now();
@@ -105,6 +117,7 @@ new BrowserWindow({
   frame: { x: 120, y: 80, width: 900, height: 600 },
   rpc,
 });
+windowOpened = true;
 log(`window opened in ${sinceStart()} ms`);
 
 // Encoder probe runs off the startup path; the pinned FFmpeg is fetched here on first launch.
