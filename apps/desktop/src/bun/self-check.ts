@@ -29,7 +29,7 @@ const MAX_AROUND_CHANGES = 8;
 const SAME_CHANGE_FRAMES = 4;
 const BESIDE_CHANGE_FRAMES = 2;
 
-export const CHECK_LIMITS = { maxTurns: 15, maxCostMicroUsd: 2_500_000, maxMs: 10 * 60_000 };
+const CHECK_LIMITS = { maxTurns: 15, maxCostMicroUsd: 2_500_000, maxMs: 10 * 60_000 };
 
 const CHECK_TOOLS: readonly string[] = [
   "read_project",
@@ -133,7 +133,7 @@ End with a short list: what you fixed (with frames), what you saw and left (with
 
 // Refuses tools outside the check's list. The list the model sees stays the build's, so the
 // cached start of the conversation still counts.
-export function checkPolicy(policy: Policy): Policy {
+function checkPolicy(policy: Policy): Policy {
   return {
     decide: async (tool, input, signal) =>
       CHECK_TOOLS.includes(tool)
@@ -226,17 +226,18 @@ const othersOf = (active: ReturnType<typeof activeEdits>, checkRunId: string) =>
     .map((entry) => entry.seq)
     .join();
 
-// Never throws: whatever happens here, the finished build's own result stands.
-export async function runSelfCheck(options: SelfCheckOptions): Promise<SelfCheckResult> {
-  const { checkRunId, log } = options;
-  const maxMs = options.maxMs ?? CHECK_LIMITS.maxMs;
-  const started = performance.now();
-  const late = AbortSignal.timeout(maxMs);
-  const signal = AbortSignal.any([options.signal, late]);
-  const before = othersOf(activeEdits(options), checkRunId);
+interface Ending {
+  readonly stop: CheckStop;
+  readonly error: string | null;
+}
+
+// Carries on the conversation, then makes sure the draft still renders. Never throws; `result`
+// is there whenever the agent ran, even if that last draft failed.
+async function converse(
+  options: SelfCheckOptions,
+  signal: AbortSignal,
+): Promise<Ending & { readonly result?: RunResult }> {
   let result: RunResult | undefined;
-  let stop: CheckStop = "error";
-  let error: string | null = null;
   try {
     const prompt = await firstMessage(options, signal);
     result = await options.run({
@@ -250,28 +251,53 @@ export async function runSelfCheck(options: SelfCheckOptions): Promise<SelfCheck
       signal,
       ...options.watch,
     });
-    if (result.ok) await renderDraft(options.tools, signal);
-    else error = result.error;
-    stop = result.stop;
+    if (!result.ok) return { result, stop: result.stop, error: result.error };
+    await renderDraft(options.tools, signal);
+    return { result, stop: result.stop, error: null };
   } catch (thrown) {
-    error = errorText(thrown);
+    return { ...(result && { result }), stop: "error", error: errorText(thrown) };
   }
-  // Both abort the same work, so the signals tell them apart, whatever that work reported.
-  if (stop !== "done" && options.signal.aborted) {
-    stop = "aborted";
-    error = "Check cancelled.";
-  } else if (stop !== "done" && late.aborted) {
-    stop = "max_time";
-    error = `The check ran out of time (${maxMs / 60_000} minutes).`;
-  }
+}
+
+// Both signals abort the same work, so they tell a cancel from a timeout, whatever that work
+// reported.
+function endingOf(
+  { stop, error }: Ending,
+  cancel: AbortSignal,
+  late: AbortSignal,
+  maxMs: number,
+): Ending {
+  if (stop === "done") return { stop, error };
+  if (cancel.aborted) return { stop: "aborted", error: "Check cancelled." };
+  if (late.aborted)
+    return {
+      stop: "max_time",
+      error: `The check ran out of time (${maxMs / 60_000} minutes).`,
+    };
+  return { stop, error };
+}
+
+// Keeps the edits of a check that finished; any other ending puts the build back.
+function settleEdits(options: SelfCheckOptions, stop: CheckStop, before: string): CheckEdits {
+  if (stop !== "done") return restoreBuild(options, before);
+  const edited = activeEdits(options).some((entry) => entry.runId === options.checkRunId);
+  return edited ? "kept" : "none";
+}
+
+// Never throws: whatever happens here, the finished build's own result stands.
+export async function runSelfCheck(options: SelfCheckOptions): Promise<SelfCheckResult> {
+  const { checkRunId, log } = options;
+  const maxMs = options.maxMs ?? CHECK_LIMITS.maxMs;
+  const started = performance.now();
+  const late = AbortSignal.timeout(maxMs);
+  const signal = AbortSignal.any([options.signal, late]);
+  const before = othersOf(activeEdits(options), checkRunId);
+  const { result, ...ended } = await converse(options, signal);
+  const { stop, error: endError } = endingOf(ended, options.signal, late, maxMs);
+  let error = endError;
   let edits: CheckEdits = "left";
   try {
-    edits =
-      stop !== "done"
-        ? restoreBuild(options, before)
-        : activeEdits(options).some((entry) => entry.runId === checkRunId)
-          ? "kept"
-          : "none";
+    edits = settleEdits(options, stop, before);
   } catch (thrown) {
     error = `${error ?? ""} The check's edits could not be undone: ${errorText(thrown)}`.trim();
   }

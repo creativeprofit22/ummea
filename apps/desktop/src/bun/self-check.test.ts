@@ -243,6 +243,40 @@ describe("runSelfCheck", () => {
     expect(now()).toEqual(built);
   });
 
+  test("a cancel after the agent finished keeps its fixes", async () => {
+    const { options, built, now, cancel } = setup([edit(10), { text: "Fixed." }]);
+    const run: SelfCheckOptions["run"] = async (request) => {
+      const result = await options.run(request);
+      cancel.abort();
+      return result;
+    };
+    expect(await runSelfCheck({ ...options, run })).toMatchObject({
+      stop: "done",
+      error: null,
+      edits: "kept",
+    });
+    expect(now()).not.toEqual(built);
+  });
+
+  test("edits that can't be undone are reported after the first error", async () => {
+    const { journal, options, built, now } = setup([edit(10), { fail: "Server error" }]);
+    const lines: string[] = [];
+    const result = await runSelfCheck({
+      ...options,
+      log: (line) => void lines.push(line),
+      journal: {
+        ...journal,
+        restoreBeforeRun: () => {
+          throw new Error("disk full");
+        },
+      },
+    });
+    const error = "Server error The check's edits could not be undone: disk full";
+    expect(result).toMatchObject({ stop: "error", error, edits: "left" });
+    expect(lines.at(-1)).toEndWith(`edits left: ${error}`);
+    expect(now()).not.toEqual(built);
+  });
+
   test("fixes that leave a draft that won't render are undone", async () => {
     const { options, built, now, broken } = setup([edit(10), { text: "Fixed." }]);
     const onTool = () => void (broken.draft = "ffmpeg exited 1");
