@@ -18,6 +18,25 @@
         "Not checked: running the documented commands, benches, app build or .gg/commands end to end"
       ]
     },
+    "ci": {
+      "checkedAt": "2026-12-27T18:04:16.029Z",
+      "commit": "bed55e3",
+      "uncommittedChanges": false,
+      "result": "pass",
+      "summary": "CI passes on main, on Windows: build, lint, types, format and all tests, with pull request 6 merged. Linux app tests are out of scope for now.",
+      "findings": [],
+      "accepted": [
+        "Ubuntu FFmpeg crash in the camera pass (reference-elements-pass.ts:63): owner only needs Windows for now; CI no longer runs that test on Linux."
+      ],
+      "evidence": [
+        "Scope: re-check of the recorded findings on main at bed55e3, after merging pull request 6",
+        "gh run view 52149271174 (push to main): all 5 jobs succeeded",
+        "Same run: 464 + 122 + 1580 = 2166 tests in 14.7, 10.9 and 14.5 s, each part under the unchanged 30 s limit",
+        "The check job runs typecheck, lint, format:check and the desktop build",
+        "The whole suite in one go on the owner's PC still takes over 30 s (43 s last run); that is tracked under the tests item",
+        "Not checked: Linux and macOS, launching the built app, Dependabot's first cargo run"
+      ]
+    },
     "docs": {
       "checkedAt": "2026-12-27T16:31:57.283Z",
       "commit": "6482085",
