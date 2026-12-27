@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { KeyProvider } from "../../shared/rpc-schema";
+import type { KeyProvider, KeyStatus } from "../../shared/rpc-schema";
 import { KEY_PROVIDERS } from "../../bun/secrets";
+import { mount } from "./fake-mount";
 import {
+  Keys,
   KeysPanel,
   PROVIDERS,
   saveDecision,
@@ -129,4 +131,81 @@ test("Save trims the draft and stops an over-long paste with the backend's wordi
   const error = (saveDecision("assemblyai", long) as { error: string }).error;
   expect(error).toStartWith("That doesn't look like an AssemblyAI key.");
   expect(error).not.toContain("SECRET");
+});
+
+let mounted: ReturnType<typeof mount> | undefined;
+afterEach(() => mounted?.restore());
+
+type KeyRequest<Extra = unknown> = (
+  params: { provider: KeyProvider } & Extra,
+) => Promise<KeyStatus>;
+
+async function mountKeys(saved: KeyStatus["status"] = "missing") {
+  const request = {
+    checkKey: mock<KeyRequest>(async ({ provider }) => ({ provider, status: saved })),
+    setKey: mock<KeyRequest<{ value: string }>>(async ({ provider }) => ({
+      provider,
+      status: "ok",
+    })),
+    removeKey: mock<KeyRequest>(async ({ provider }) => ({ provider, status: "missing" })),
+  };
+  const app = mount(() => Keys({ rpc: { request } }));
+  mounted = app;
+  const pexels = () => row(app.html(), "pexels");
+  expect(pexels()).toContain("Checking…");
+  await app.settle();
+  return { app, request, pexels };
+}
+
+test("opening the panel checks every saved key once", async () => {
+  const { app, request } = await mountKeys("ok");
+  expect(request.checkKey.mock.calls.map(([params]) => params.provider)).toEqual(ids);
+  expect(app.html().match(/>Saved</g)).toHaveLength(4);
+});
+
+test("Save sends the trimmed key once, clears the field and shows the new status", async () => {
+  const { app, request, pexels } = await mountKeys();
+  app.type("key-pexels", "  TEST-KEY-123 ");
+  expect(pexels()).toContain('value="  TEST-KEY-123 "');
+  app.submit("Save Pexels key");
+  expect(request.setKey.mock.calls).toEqual([[{ provider: "pexels", value: "TEST-KEY-123" }]]);
+  expect(app.html()).not.toContain("TEST-KEY-123");
+  expect(pexels()).toContain("Checking…");
+  await app.settle();
+  expect(pexels()).toContain(">Saved<");
+  expect(row(app.html(), "kie")).toContain(">Not set<");
+});
+
+test("an over-long key is never sent and the saved status stays", async () => {
+  const { app, request, pexels } = await mountKeys("ok");
+  app.type("key-pexels", "k".repeat(201));
+  app.submit("Save Pexels key");
+  expect(request.setKey).not.toHaveBeenCalled();
+  expect(pexels()).toContain("look like a Pexels key");
+  expect(pexels()).toContain(">Saved<");
+  expect(app.html()).not.toContain("kkk");
+});
+
+test("a failed save drops the old status, and Check again reads it back", async () => {
+  const { app, request, pexels } = await mountKeys("ok");
+  request.setKey.mockRejectedValueOnce(new Error("vault locked"));
+  app.type("key-pexels", "TEST-KEY-123");
+  app.submit("Save Pexels key");
+  await app.settle();
+  expect(pexels()).toContain('role="alert">vault locked<');
+  expect(pexels()).toContain(">Not checked<");
+  app.click("Check Pexels key again");
+  await app.settle();
+  expect(request.checkKey.mock.calls.at(-1)).toEqual([{ provider: "pexels" }]);
+  expect(pexels()).toContain(">Saved<");
+  expect(pexels()).not.toContain('role="alert"');
+});
+
+test("Remove deletes only its own key", async () => {
+  const { app, request, pexels } = await mountKeys("ok");
+  app.click("Remove Pexels key");
+  await app.settle();
+  expect(request.removeKey.mock.calls).toEqual([[{ provider: "pexels" }]]);
+  expect(pexels()).toContain(">Not set<");
+  expect(row(app.html(), "kie")).toContain(">Saved<");
 });

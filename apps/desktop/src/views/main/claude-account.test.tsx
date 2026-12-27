@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AccountPanel, type AccountActions } from "./claude-account";
+import type { ClaudeSignInResult, ClaudeStatus } from "../../shared/rpc-schema";
+import { AccountPanel, ClaudeAccount, type AccountActions } from "./claude-account";
+import { mount } from "./fake-mount";
 import {
   afterSignIn,
   signInCancelled,
@@ -80,4 +82,116 @@ test("code form: submit enabled only with a code, error linked to the field", ()
   const failed = html({ ...waiting, error: "bad" }, "abc");
   expect(failed).toContain('aria-describedby="claude-code-error"');
   expect(failed).toContain('<p id="claude-code-error" role="alert">bad</p>');
+});
+
+let mounted: ReturnType<typeof mount> | undefined;
+afterEach(() => mounted?.restore());
+
+const signedOut: ClaudeStatus = { loggedIn: false, subscriptionType: null };
+
+function mountAccount(first: Promise<ClaudeStatus>) {
+  const request = {
+    claudeStatus: mock(() => first),
+    claudeSignInStart: mock(async () => ({ url: "https://claude.test/link" })),
+    claudeSignInCode: mock<(params: { code: string }) => Promise<undefined>>(async () => undefined),
+    claudeSignInCancel: mock(async () => undefined),
+    claudeSignOut: mock(async () => signedOut),
+  };
+  const push: {
+    done: (result: ClaudeSignInResult) => void;
+    status: (status: ClaudeStatus) => void;
+  } = { done: noop, status: noop };
+  const app = mount(() =>
+    ClaudeAccount({
+      rpc: { request },
+      onSignInDone: (handler) => (push.done = handler),
+      onStatusChanged: (handler) => (push.status = handler),
+    }),
+  );
+  mounted = app;
+  return { app, request, push };
+}
+
+test("signing in opens the link, sends the typed code and ends signed in", async () => {
+  const { app, request, push } = mountAccount(Promise.resolve(signedOut));
+  expect(app.html()).toContain("Checking your Claude sign-in…");
+  await app.settle();
+  app.click("Sign in to Claude");
+  expect(app.html()).toContain("Opening the Claude sign-in page");
+  await app.settle();
+  expect(app.html()).toContain('value="https://claude.test/link"');
+  app.type("claude-code", "abc");
+  app.submit("Submit code");
+  expect(request.claudeSignInCode.mock.calls).toEqual([[{ code: "abc" }]]);
+  expect(app.html()).toContain("Checking code…");
+  push.done(status);
+  expect(app.html()).toContain("Signed in · Claude Max plan");
+});
+
+test("a refused code can be corrected, and a new sign-in starts with an empty one", async () => {
+  const { app, request } = mountAccount(Promise.resolve(signedOut));
+  await app.settle();
+  app.click("Sign in to Claude");
+  await app.settle();
+  request.claudeSignInCode.mockRejectedValueOnce(new Error("bad code"));
+  app.type("claude-code", "abc");
+  app.submit("Submit code");
+  await app.settle();
+  expect(app.html()).toContain('role="alert">bad code<');
+  expect(app.html()).toContain('value="abc"');
+  app.click("Cancel sign-in");
+  app.click("Sign in to Claude");
+  await app.settle();
+  expect(app.html()).not.toContain('value="abc"');
+});
+
+test("cancelling before the link arrives stays cancelled", async () => {
+  const { app, request, push } = mountAccount(Promise.resolve(signedOut));
+  await app.settle();
+  app.click("Sign in to Claude");
+  app.click("Cancel sign-in");
+  await app.settle();
+  push.done(status);
+  expect(request.claudeSignInCancel).toHaveBeenCalledTimes(1);
+  expect(app.html()).toContain("Not signed in.");
+});
+
+test("a sign-in that can't start or cancel says why", async () => {
+  const { app, request } = mountAccount(Promise.resolve(signedOut));
+  await app.settle();
+  request.claudeSignInStart.mockRejectedValueOnce(new Error("no browser"));
+  app.click("Sign in to Claude");
+  await app.settle();
+  expect(app.html()).toContain("finish: no browser");
+  request.claudeSignInCancel.mockRejectedValueOnce(new Error("no answer"));
+  app.click("Sign in to Claude");
+  app.click("Cancel sign-in");
+  await app.settle();
+  expect(app.html()).toContain("finish: no answer");
+});
+
+test("sign out keeps the account on failure and works on the next try", async () => {
+  const { app, request } = mountAccount(Promise.resolve(status));
+  await app.settle();
+  request.claudeSignOut.mockRejectedValueOnce(new Error("busy"));
+  app.click("Sign out of Claude");
+  expect(app.html()).toContain("Signing out…");
+  await app.settle();
+  expect(app.html()).toContain("sign out: busy");
+  expect(app.html()).toContain("Signed in · Claude Max plan");
+  app.click("Sign out of Claude");
+  await app.settle();
+  expect(app.html()).toContain("Not signed in.");
+});
+
+test("a failed first check can be retried, and a pushed status reaches the screen", async () => {
+  const { app, request, push } = mountAccount(Promise.reject(new Error("offline")));
+  await app.settle();
+  expect(app.html()).toContain("sign-in: offline");
+  request.claudeStatus.mockResolvedValueOnce(status);
+  app.click("Check sign-in again");
+  await app.settle();
+  expect(app.html()).toContain("Signed in · Claude Max plan");
+  push.status({ ...status, needsSignIn: true });
+  expect(app.html()).toContain("Your Claude sign-in has expired.");
 });
