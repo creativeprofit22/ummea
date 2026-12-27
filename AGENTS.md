@@ -211,7 +211,7 @@ ummea: agentic desktop video editor (Electrobun app plus `@ummea/core` and `@umm
 Building and testing:
 
 - On a fresh clone run `bun run typecheck` before the tests: its `electrobun prepare` step generates git-ignored `.hutch/`, which the desktop types and `csp.test.ts` import. For the same reason use `bun run --cwd apps/desktop typecheck`, not bare `tsc -p apps/desktop`.
-- FFmpeg: on Windows, tests and scripts use a pinned build in git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`), never the system one; elsewhere set `UMMEA_FFMPEG_DIR`, which also overrides the pinned build on Windows. CI uses Ubuntu's FFmpeg, so tests must not assert version-specific output.
+- FFmpeg: on Windows, tests and scripts use a pinned build in git-ignored `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts`), never the system one; elsewhere set `UMMEA_FFMPEG_DIR`, which also overrides the pinned build on Windows. CI's main job runs on Windows with the same pinned build.
 - `bun run dev` uses the owner's real data (database in userData, projects in Documents/ummea); `UMMEA_CLAUDE_DIR` moves only the login. Set `UMMEA_NO_BROWSER=1` when testing sign-in, and leave `UMMEA_READY_FILE` unset or the app quits once ready.
 - Before/after benches need `UMMEA_BASE_DIR` set to an older checkout (steps in `docs/benchmarks/dev-loop.md`); unset, most race this tree against itself and show no change. Rebuild the app before `startup.json`, which otherwise times a stale build.
 
