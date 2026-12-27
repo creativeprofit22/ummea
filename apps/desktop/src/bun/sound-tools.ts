@@ -167,7 +167,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
 
   const scoreTones = soundTool(
     "score_tones",
-    `Plan and place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses and off stressed words.`,
+    `Plan and place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses, off stressed words; under speech only on downbeats, 6 dB quieter.`,
     z.object({
       sequenceId: uuid,
       trackId: uuid,
