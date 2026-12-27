@@ -755,6 +755,133 @@ Found with `/steroids`, then weighed with `/research2` in decision mode. Read fo
 Searches turned up no project that infers intent. No new repository was added to the search index. Scratch: git-ignored
 `.gg/detail-r3/`.
 
+## DETAIL-R4: which visual faults code can spot (2026-12-26)
+
+**Recommendation: build three small notes, leave four things to an agent's eyes, drop three.**
+
+| Candidate                                     | Verdict      | Why                                                                              |
+| --------------------------------------------- | ------------ | -------------------------------------------------------------------------------- |
+| Visible corners on a curve                    | Build        | Found every marked fault. Fails the no-false-note rule set beforehand; see below |
+| Part sticking out of a host that changes size | Build        | Found our clock hand, no false note. Only one real example, so weak proof        |
+| Still while the reference moves               | Build        | No false note. Two real examples, both in the tuning half, so weak proof         |
+| One-frame jump in place or size               | Agent's eyes | Finds the real one, but also 16 steps of a deliberate snap                       |
+| One-frame jump in tone                        | Agent's eyes | Found f592, missed a planted one, and noted cuts in the reference itself         |
+| Missing bounce                                | Agent's eyes | Missed the real one: the ball is too small for the tracker                       |
+| The reference's own clock hand                | Agent's eyes | The tracker cannot see a white face on near-white ground                         |
+| Item ending inside the frame edge             | Drop         | Missed both real faults, 7 false notes                                           |
+| Stillness alone, no reference                 | Drop         | Noted 11 of 19 quiet shots                                                       |
+| Ranking moments worth viewing at full size    | Drop         | No better than the evenly spaced sheet `render_draft` already sends              |
+
+The corner note is the owner's call. By the rule fixed before scoring (no false note on a quiet shot) it fails: one quiet
+shot got a note, and v3 got eight more outside the marked faults (one while tuning). Looked at again at full size, all
+nine sit on corners that are really there, some faint, and were missed when marking. That second look came after the scores were known, so it is hindsight, not proof.
+
+### How it was scored
+
+- Faults and quiet shots were marked by eye on full-size frames and locked before any check was written. Doubtful cases
+  are not counted.
+- Faults: TASTE-8 v1, v3 and the timeline from before run 13, plus the reference's clock hand. Quiet: 19 shots,
+  including DETAIL-R3's deliberate overlaps.
+- Settings were tuned on frames 0-659 and nine quiet shots, frozen, then scored once on frames 660-1319, the other ten
+  quiet shots, planted faults and 22 harmless twins. A second run gave the same counts.
+- A note counts as found only if at least half of it falls inside the marked frames.
+- The saved timelines, drawn with today's code, match the v1 and v3 exports: mean difference 0.37 to 1.22 of 255 on ten
+  frames each.
+
+### Results
+
+Each cell is found / missed / false. "Quiet" is shots with a false note, twins included.
+
+| Check                | Tuning half, real | Scoring half, real | Planted   | Quiet, tuning | Quiet, scoring |
+| -------------------- | ----------------- | ------------------ | --------- | ------------- | -------------- |
+| Corners              | 5 / 0 / 1         | 2 / 0 / 7          | 2 / 0 / 0 | 0 of 9        | 1 of 32        |
+| Part outside host    | 1 / 0 / 0         | none to find, 0    | 2 / 0 / 0 | 0 of 9        | 0 of 32        |
+| Still, reference     | 2 / 1 / 0         | none to find, 0    | 1 / 0 / 0 | not run       | 0 of 1         |
+| Jump, place or size  | 0 / 0 / 1         | 1 / 0 / 16         | 3 / 0 / 0 | 0 of 9        | 2 of 32        |
+| Jump, tone           | 1 / 0 / 0         | none to find, 0    | 1 / 1 / 0 | 0 of 9        | 1 of 32        |
+| Missing bounce       | none to find, 0   | 0 / 1 / 0          | 2 / 0 / 0 | not run       | 0 of 5         |
+| Reference clock hand | 0 / 1 / 0         | none to find       | none      | not run       | not run        |
+| Ends inside edge     | 0 / 2 / 6         | none to find, 1    | 2 / 0 / 0 | 0 of 9        | 0 of 32        |
+| Stillness alone      | 2 / 1 / 1         | none to find, 1    | not run   | 5 of 9        | 6 of 10        |
+
+The still checks need a moving reference, so quiet shots without one could not be used for the first. Tone also gave
+three false notes on the reference's own second half.
+
+Ranking, as v3 faults covered by a fixed number of frames. "Even" is the average over every starting offset:
+
+| Frames shown | Tuning half, of 6: ranked | Even | Scoring half, of 3: ranked | Even |
+| ------------ | ------------------------- | ---- | -------------------------- | ---- |
+| 6            | 3                         | 1.33 | 1                          | 0.67 |
+| 12           | 3                         | 2.42 | 1                          | 1.35 |
+| 24           | 5                         | 3.07 | 1                          | 2.07 |
+
+Every hit, miss and false note was checked on pictures.
+
+### The three to build
+
+| Check             | Input                             | Where               | Works without a reference | Time per draft | Peak memory |
+| ----------------- | --------------------------------- | ------------------- | ------------------------- | -------------- | ----------- |
+| Corners           | Timeline                          | `render_draft`      | Yes                       | 135 ms         | 112 MB      |
+| Part outside host | Timeline                          | `render_draft`      | Yes                       | 313 ms         | 115 MB      |
+| Still, reference  | Frames of the draft and reference | `compare_reference` | No                        | 5.02 s         | 781 MB      |
+
+Times are for the whole 55 s v3 video (`/bench`, 10 runs each). The still check was timed decoding both videos at
+480x270 from scratch and holding them in memory; `compare_reference` may be able to share that work, which was not tested.
+
+**Corners.** Five points in a row bend the same way, none by more than 40 degrees, and the straight pieces leave a smooth
+curve by at least 0.6 px at export size. Real polygons and curves drawn with `smooth` stayed quiet.
+`Frames 705-749: the outline of item <id> shows corners, up to 1.5 px off a smooth curve. Fine if meant.`
+
+**Part outside host.** A part follows a closed shape or shares its centre, reaches over 10% past its edge only while that
+shape changes size, and fits once it stops. This avoids the overlaps that sank DETAIL-R3.
+`Frames 407-413: item <id> reaches outside item <id> while that one changes size; it fits afterwards. Fine if meant.`
+
+**Still, reference.** Ours holds for at least 12 frames while the reference moves for at least half of them.
+`Frames 424-446: nothing moves in ours; the reference keeps moving. Fine if meant.`
+
+**Cap.** Three notes per check, largest first, then `N more not listed.` v3 as a whole gives 16 raw corner notes, because each layer
+reports alone; notes for the same frames should be merged into one. Merging and the cap were not tested.
+
+### Why the others fall short
+
+- **Jumps:** the dot's 429 px jump lands on frame 1075. The finish line's three snaps look the same to code, and the
+  reference makes them too.
+- **Tone:** a planted panel step was missed because it was strong enough to pass for a cut.
+- **Bounce:** the 0:47 ball is about 25 px wide, 0.033% of the frame; the tracker ignores anything under 0.05%.
+  The first rule also looked for the wrong movement. The ball lands, rebounds 28 px, then lands again; it never passes
+  its resting place, so TASTE-8's "below its resting point" is wrong. A rebound rule written afterwards (hindsight)
+  does flag the ball when fed its position directly, and stayed quiet on the rest of the film, but it misses the planted
+  overshoots. Both rules and tracking of small shapes would be needed.
+- **Reference clock hand:** the hands also merge with the hub. Rebuilding the scene brings the fault into our timeline,
+  where the host note does see it.
+- **Stillness:** holds are normal. FFmpeg's `freezedetect` also misses small movers: it calls 635-659 frozen while a
+  small orange dot still circles. That stretch was marked as a fault by mistake, so the still check's one miss is right.
+
+### Limits
+
+- One film and one style. Host has one real example, bounce and place jumps one each. Planted faults show that a check
+  works, not that it holds elsewhere.
+- The person marking already knew the TASTE-8 faults, and still missed several corners.
+- Not tried: whether an agent acts well on these notes, or spots the "agent's eyes" faults on today's sheet.
+
+### Outside sources
+
+Found with `/steroids`, then weighed with `/research2` in decision mode. Read for ideas; no code was copied or adapted.
+Licences were not confirmed (outside sites are blocked where this ran, so the licence files were not read), so check them before reusing any code. Commit ids
+are the short ones the search tool gave; the links were not opened.
+
+- [gg-framework](https://github.com/KenKaiii/gg-framework/blob/acb347de/packages/ggcoder/assets/motion/bin/motion-check.mjs#L15-L134):
+  tells a lasting cut from a glitch; authors declare holds.
+- [Gitruck/cli](https://github.com/Gitruck/cli/blob/4f744a6a/src/lib/qc.ts): fixed limits for freezes and short shots.
+- [pixel2motion](https://github.com/nolangz/pixel2motion/blob/ac0077c4/scripts/svg_path_audit.py#L25): warns when a path
+  turns over 8 degrees at a join. Also measures
+  [overshoot](https://github.com/nolangz/pixel2motion/blob/ac0077c4/scripts/measure_motion.py#L93-L110) after peak speed.
+- [motionmaxxing](https://github.com/Tejashmakwana/motionmaxxing/blob/8c8ec0f2/scripts/look.py#L136-L151): compares a
+  frame with the middle value of its neighbours.
+
+No project was found that checks a part against its host over time, or ends inside the frame edge. No repository was added
+to the search index. Scratch: git-ignored `.gg/detail-r4/`.
+
 ## Limits
 
 One template and one rebuild. Swatches in the scratch match were typed in, not measured. The frame
