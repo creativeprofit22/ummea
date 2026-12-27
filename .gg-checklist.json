@@ -115,6 +115,27 @@
         "Scope: re-check of the one recorded finding; the fix is not committed yet",
         "Not checked: ignored local file contents, GitHub Actions logs, release downloads, the built app; full test suite not run"
       ]
+    },
+    "tests": {
+      "checkedAt": "2026-12-27T17:12:55.244Z",
+      "commit": "d67ed83",
+      "uncommittedChanges": true,
+      "result": "issues",
+      "summary": "All three coverage gaps are fixed and all tests pass. Still open: the test command misses its 30 s limit on this PC, and so does the December 26 version, so load on the PC is the likely cause.",
+      "findings": [
+        "Medium: package.json `test` still exits 1 on its 30 s budget (40.2 and 63.8 s after the fixes). The December 26 commit, 24.8-28.1 s when recorded, took 34.5 and 36.7 s here today. Fix: re-time on a quiet PC; if still over, trim render tests or have the owner change the limit."
+      ],
+      "evidence": [
+        "bun run test after the fixes: 2157 pass, 1 skip, 0 fail; exit 1 on the time budget only",
+        "typecheck, lint and format:check: clean",
+        "Caption boxes and pill: 3 new tests in draw.test.ts; 4 deliberate code breaks each made one fail",
+        "Voice timing: 1 new test in sound-tools.test.ts; 2 deliberate code breaks each made it fail",
+        "Key and sign-in buttons: 11 new tests; 5 deliberate code breaks each made at least one fail; keys.tsx and claude-account.tsx now at 100% lines",
+        "Same-PC timing, alternating runs: Dec 26 commit 34.5 and 36.7 s, today's code 38.1 and 36.4 s",
+        "Tried splitting video-tools.test.ts: 34.6 and 42.2 s split, 49.7 and 39.4 s whole; no clear gain, so undone",
+        "Scope: re-check of the 4 recorded findings only",
+        "Not checked: timing on a quiet PC, the built app, live paid services, real Claude sign-in"
+      ]
     }
   }
 }
