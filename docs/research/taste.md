@@ -599,6 +599,38 @@ What the project shows about each point:
 - **0:17 clock hand:** ours sticks out of the growing clock face too (f409, f412). To be corrected in ours, not copied.
 - **0:45:** looking better than the clip was not a stated aim. The briefs asked for clearly visible shadows.
 
+### v5: the owner's points fixed (2026-12-27)
+
+Built on commit d165559 with smooth curves (GFX-20) and the app's own self-check after each build (AGENT-9). Model `claude-opus-5-5`, as before.
+
+| Run            | What it changed                                                        | Turns, build + check | Build | Check | List price          |
+| -------------- | ---------------------------------------------------------------------- | -------------------- | ----- | ----- | ------------------- |
+| 18-open-clock  | 0:02 lines and stripe; clock hands kept inside the face                | 12 + 4               | 285 s | 252 s | $2.22 (1.44 + 0.78) |
+| 19-route-heart | 0:22 route and large heart as smooth curves; both still slightly lumpy | 12 + 8               | 192 s | 276 s | $2.26 (1.06 + 1.20) |
+| 20-ball-bars   | 0:47 ball; bars at f321-326; capsule dot at f1072-1077                 | 15 + 4               | 351 s | 231 s | $2.33 (1.56 + 0.77) |
+| 21-route-arcs  | Route redrawn from true arcs                                           | 14 + 2               | 679 s | 447 s | $1.69 (1.17 + 0.52) |
+| 22-polish      | First track frame, fainter stripe, opening nought, shorter clock hand  | 16 + 1               | 542 s | 190 s | $2.06 (1.63 + 0.43) |
+| 23-exact       | Heart from two circles and a polygon; f49 lines from true arcs         | 13 + 2               | 263 s | 140 s | $1.64 (1.13 + 0.51) |
+
+All ended as `done`; $12.20 in all. No hand edits to the project.
+
+- **Self-check:** kept edits in two of six runs. It removed a kink in a lane line (18) and smoothed the lines inside the opening digits, which no brief had asked for (20). In 19 it tried two route fixes, saw both were worse and undid them. In 21, 22 and 23 it changed nothing.
+- **What it missed:** it called the lumpy heart of run 19 faultless. That was found by looking at the v4 export at full size.
+- **Help given:** the briefs named items, frames and causes. The ball's heights came from a scratch measuring script run on the clip outside the app, and the arcs (21) and heart (23) were worked out outside the app and given as numbers. So these runs don't show the agent could have found those shapes itself.
+- **Smooth curves were not enough for round shapes.** A curve through whole-number points still wobbles when enlarged about five times. True arcs and circles are exact.
+- **Tool gap:** after any edit, `view_frames` renders the whole 55 s draft. On a busy machine that passed the tool's 120 s limit in runs 21 and 22. A `render_draft` range took about 20 s.
+- **Export v5:** `render export done in 324333 ms, 1920x1080, encoder h264_nvenc, 1225 graphics draws`. ffprobe: 1920x1080, 24/1, 1,320 frames, 55.000000 s, video only. No black frames. A frame-by-frame comparison with v3 (through v4) shows changes only in the repaired stretches. The ball is within about 2 px of the clip from f1159 to f1182.
+
+Still different from the clip: our route bends are rounder than in v3 but tighter than the clip's; at f49 the lane arcs are wider than the clip's; the capsule dot reaches the bottom of its track a few frames later; the clock still stands still for about 1 s twice.
+
+### Owner's verdict on v5 (2026-12-27)
+
+Word for word, on the full-length side-by-side; no scene was singled out:
+
+```text
+FUCKING A, FUCKING WELL DONE, I FUCKING LOVE IT AND EVEN CAME A LITTLE IN MY PANTS!!!
+```
+
 ### Lessons
 
 - **The app's agent built the video; it did not direct it.** The story, words, icons, 27 briefs and most fault-finding came from outside the app.
