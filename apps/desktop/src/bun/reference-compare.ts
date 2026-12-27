@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { inputPath } from "@ummea/core";
 import type { Runner } from "./analyse";
 import { elapsed, runFfmpeg, type Log } from "./ffmpeg";
+import { round } from "./reference-colour";
 
 // Same frames as the scratch motion.py of LOOK-13: 96x54 grey at 30 fps.
 export const GREY_W = 96;
@@ -556,9 +557,4 @@ export async function compareReference(
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-}
-
-function round(n: number, places: number) {
-  const f = 10 ** places;
-  return Math.round(n * f) / f;
 }

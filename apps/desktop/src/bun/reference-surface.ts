@@ -1,5 +1,5 @@
 // Stroke width and background grain, sampled over a reference's frames.
-import { round } from "./reference-element-motion";
+import { round } from "./reference-colour";
 import type { SurfaceReading } from "./reference-elements";
 import type { Region } from "./reference-regions";
 

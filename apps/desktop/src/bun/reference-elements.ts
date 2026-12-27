@@ -3,12 +3,11 @@
 // same-colour regions grouped, and groups linked frame to frame by nearest centroid inside a shot.
 // Shapes that match their background are read apart from these, by shadow or line (reference-shading.ts).
 // Regions, shape readings, surface, tracks and element motion each live in their own reference-*.ts file.
-import type { Lab } from "./reference-colour";
+import { round, type Lab } from "./reference-colour";
 import {
   createElementBuilder,
   MAX_KEYS,
   refineKeys,
-  round,
   type THRESHOLD,
 } from "./reference-element-motion";
 import { colourTable, createRegionFinder, root, type Region } from "./reference-regions";

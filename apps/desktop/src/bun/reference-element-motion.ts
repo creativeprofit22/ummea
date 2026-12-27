@@ -1,4 +1,5 @@
 // Turns a finished track into an element: its keys, per-channel motion and easing.
+import { round } from "./reference-colour";
 import type {
   Box,
   Easing,
@@ -25,11 +26,6 @@ const SPRING_WINDOW = 5;
 const SPRING_SIZE = 1.25;
 // Box change (permille) that counts as moving.
 const MOVE_PERMILLE = 2;
-
-export const round = (n: number, places: number) => {
-  const f = 10 ** places;
-  return Math.round(n * f) / f + 0;
-};
 
 type Box2 = [number, number];
 

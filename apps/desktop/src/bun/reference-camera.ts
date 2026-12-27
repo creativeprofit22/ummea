@@ -1,6 +1,7 @@
 // Whole-frame camera moves per reference shot (LOOK-18, decision (b) in docs/research/reference-motion.md):
 // vidstabdetect's local motion fields, each frame step fitted to a similarity (shift + zoom + rotation)
 // by trimmed least squares, then composed per shot into a running transform sampled at 5 keys.
+import { round } from "./reference-colour";
 import { fitEasing, type Easing } from "./reference-elements";
 
 // Least-squares rounds and share of fields kept after each; fewer fields than MIN_FIELDS read as no step.
@@ -26,11 +27,6 @@ export type ShotCamera = {
   endS: number;
   keys: CameraKey[];
   easing?: Easing;
-};
-
-const round = (n: number, places: number) => {
-  const f = 10 ** places;
-  return Math.round(n * f) / f + 0;
 };
 
 // Per frame, the local motion fields of an ASCII vidstab result. Vectors are camera motion, so negated to content motion.

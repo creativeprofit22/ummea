@@ -1,7 +1,7 @@
 // Whether a reference's fast moves have sharp or motion-blurred edges (LOOK-25, docs/research/detail.md):
 // a moving edge's width against the same edge at rest, as a share of its travel per frame.
 import type { Box, ElementColour } from "./reference-elements";
-import { round } from "./reference-element-motion";
+import { round } from "./reference-colour";
 import { colourTable, createRegionFinder } from "./reference-regions";
 import { createTrackLinker, type Sample, type Track } from "./reference-tracks";
 
