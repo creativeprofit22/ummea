@@ -148,7 +148,11 @@ async function readCropPixels(options: TraceOptions, region: Region): Promise<Ui
     );
     rgb = await Bun.file(out)
       .bytes()
-      .catch(() => new Uint8Array());
+      .catch((error: NodeJS.ErrnoException) => {
+        // FFmpeg writes no file past the end; anything else is a real read failure.
+        if (error.code === "ENOENT") return new Uint8Array();
+        throw error;
+      });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

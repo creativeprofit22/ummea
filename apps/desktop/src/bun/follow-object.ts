@@ -450,7 +450,11 @@ async function eachFrame(options: FollowOptions, use: (rgb: Uint8Array) => void)
       ],
       { label: "follow object", signal, log },
     );
-    const file = await open(out, "r").catch(() => null);
+    const file = await open(out, "r").catch((error: NodeJS.ErrnoException) => {
+      // FFmpeg writes no file past the end; anything else is a real read failure.
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
     if (!file) return 0;
     try {
       const rgb = new Uint8Array(size.width * size.height * 3);

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_STYLE_PRESET } from "@ummea/core";
@@ -84,6 +84,14 @@ describe("traceShape", () => {
       "No #00ff00 shape in the region.",
     );
   });
+});
+
+test("a frame file that can't be read isn't reported as a missing frame", async () => {
+  const traced = (run: Runner) => traceShape({ ...base, run }).then(String, String);
+  expect(await traced(async () => {})).toContain("No frame at 0 s");
+  const unreadable = await traced(async (_exe, args) => void mkdirSync(args.at(-1)!));
+  expect(unreadable).toContain("Error");
+  expect(unreadable).not.toContain("No frame");
 });
 
 test("traceNotes pluralises holes and stays empty with nothing to say", () => {

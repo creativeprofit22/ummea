@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Runner } from "./analyse";
@@ -242,6 +242,30 @@ test("a miss in a shrunk region also suggests a smaller region", async () => {
     run: async (_exe, args) => writeFileSync(args.at(-1)!, new Uint8Array(1333 * 750 * 3 * 2)),
   });
   await expect(miss).rejects.toThrow("try a smaller region");
+});
+
+test("a frames file that can't be read isn't reported as a missing frame", async () => {
+  const followed = (run: Runner) =>
+    followObject({
+      ffmpeg: "ffmpeg",
+      source: {
+        path: join(tmpDir, "in.mp4"),
+        name: "in.mp4",
+        size: { width: W, height: H },
+        fps: 24,
+      },
+      range: { inFrame: 0, outFrame: 2 },
+      region: { x: 0, y: 0, width: W, height: H },
+      colour: hex(RED),
+      rgb: RED,
+      tolerance: 30,
+      tmpDir,
+      run,
+    }).then(String, String);
+  expect(await followed(async () => {})).toContain("No frame 0 in in.mp4");
+  const unreadable = await followed(async (_exe, args) => void mkdirSync(args.at(-1)!));
+  expect(unreadable).toContain("Error");
+  expect(unreadable).not.toContain("No frame");
 });
 
 // Two frames of one 40x40 block, `step` pixels further right in the second.
