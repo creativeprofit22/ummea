@@ -8,6 +8,24 @@ Defaults, not rules. The user's choice wins.
 - The metaphor shows the idea; it doesn't put the line's words on paper. Supa's worst draft was 68% frames of written-out voiceover.
 - One UI action per shot in product films; show digital ideas as physical space (Sandwich, Giant Ant, ManvsMachine; one web search, paraphrased).
 
+## Our own version of a reference element
+
+For making a reference our own. If the user asked for an exact copy, copy it.
+
+- **Name its job:** what would the shot lose without it? Data, a joke, mood, place or rhythm; often two.
+- **Keep the job and the visual role:** similar size, weight, position, timing and share of attention. Change the subject.
+- **Pick from the user's story:** an object, place, habit or line from the brief before a stock symbol. The best pick also adds something true about that moment.
+- **Check it reads:** at full size and playing speed, can you name it at a glance? If not, simplify it, trace a plain silhouette (`trace_shape`) or pick another subject.
+- **Do better where you can:** look for slips in the reference (a part poking out of its holder, a jump, uneven gaps, words gone too soon) and for weak spots. Correct them in ours instead of copying them.
+- **Override when** the element is plain structure (a dot, a line, a grid) or its literal meaning is the point: keep it.
+
+| Reference element                                       | Job                | User's story                   | Ours                                                      |
+| ------------------------------------------------------- | ------------------ | ------------------------------ | --------------------------------------------------------- |
+| Route outline by a race result, clean flat graphics     | joke, place        | "Third place, first cramp"     | a snail outline, same size and line                       |
+| Neon skyline sliding behind a singer, saturated footage | place, rhythm      | a song about a fishing village | masts and drying nets, passing on the same beat           |
+| Coins raining through a loud paper collage              | data, mood         | a library's year of loans      | book spines dropping onto a stack, one per thousand loans |
+| Candle burning down in a quiet serif film               | mood, time passing | a grandmother's bread recipe   | dough slowly rising under a cloth                         |
+
 ## Change something at every cut
 
 - Shot size (extreme close-up to extreme wide), angle, frame weight, depth and direction are the dials. Changing one or two across a cut gives contrast; keeping them gives affinity (Block; checked).

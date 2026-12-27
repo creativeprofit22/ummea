@@ -86,6 +86,13 @@ describe("video agent prompt", () => {
     );
   });
 
+  it("points at shot-design for our own version of a reference", () => {
+    expect(section("Craft")).toMatch(/shot-design \([^)]*our own version of a reference/);
+    expect(section("Work order")).toMatch(
+      /- Reference: .*our own instead, read shot-design before choosing subjects\./,
+    );
+  });
+
   it("names the export tool when finishing", () => {
     expect(section("Finishing")).toContain("export_video");
   });
