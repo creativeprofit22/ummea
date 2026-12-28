@@ -68,7 +68,8 @@ export function drawLayer(
     const { morph, view, paint } = scene;
     const paintShape = (c: Canvas2D) =>
       drawShape(c, layer, width, height, draw, palette, morph, view, paint);
-    // No shadow if the item or its leader turns in 3D, or any of its shapes has z points.
+    // No shadow if the item or its leader turns in 3D or is under the camera, or any of its shapes has
+    // z points.
     if (!layer.shadow || view) paintShape(ctx);
     else drawShadowedShape(ctx, layer, layer.shadow, scene, paintShape);
     return;

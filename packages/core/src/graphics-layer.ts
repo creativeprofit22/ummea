@@ -186,10 +186,10 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       morphTo: morphToSchema.optional(),
       // Absent: outlines are matched by length along them.
       morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
-      // One shadow for fill and stroke together; none if the item or its leader turns in 3D, or any
-      // of its shapes has z points.
+      // One shadow for fill and stroke together; none if the item or its leader turns in 3D or is
+      // under the camera, or any of its shapes has z points.
       shadow: itemShadowSchema
-        .describe("none if the item or its leader turns in 3D, or any of its shapes has z points")
+        .describe("none if it or its leader turns in 3D or is under a camera, or any shape has z")
         .optional(),
     })
     .strict()

@@ -13,6 +13,7 @@ Defaults, not rules. The user's choice wins.
 - `depthPermille` is in frame heights: 0 is the plane the camera looks at, 500 half a frame height behind it, -300 in front. At 2000 an item shows at half its size, so draw it larger.
 - `xPermille` and `yPermille` are the point looked at, from the frame centre. `zPermille` moves in: 1000 doubles what is at depth 0, 2000 reaches it. `rotationXMilliDegrees`, `rotationYMilliDegrees` and `rotationZMilliDegrees` turn the scene round that point. All six take keys, whose frames count from the sequence start.
 - Items without a depth stay fixed to the frame: captions, logos, legal lines, backgrounds. Followers take their leader's depth.
+- Under the camera, shape layers cast no shadow; rect and text layers keep theirs, tilted with the item. An item with a depth but no camera draws flat and keeps its shadow, as does an `upright` follower.
 - Nearer items cover further ones, whatever their track; at equal distance the track decides. Video between two graphics tracks keeps them apart. Put a card's parts in one item, or have them `follow` the card, or they can swap as the camera turns.
 - **Override when** the words are for reading: let the camera settle, or leave their item without a depth.
 

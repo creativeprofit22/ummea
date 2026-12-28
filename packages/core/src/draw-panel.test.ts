@@ -208,6 +208,16 @@ describe("panels", () => {
   });
 });
 
+const shadow = { color: "#000000", blurPermille: 20, offsetXPermille: 0, offsetYPermille: 10 };
+const shadowed: GraphicsItem = { ...item, layers: [{ ...outline(), shadow }] };
+// How many shape shadows an item casts.
+function shapeShadows(it: OverlayItem): number {
+  let calls = 0;
+  const group: ShadowGroup = () => calls++;
+  drawGraphicsFrame(createCanvas(S, S).getContext("2d"), [it], S, S, { frame: 0, group });
+  return calls;
+}
+
 describe("on a turned leader", () => {
   const leader = { ...turned([card]), id: "00000000-0000-4000-8000-000000000002" };
   const on = (it: GraphicsItem, upright?: boolean) => {
@@ -249,22 +259,8 @@ describe("on a turned leader", () => {
   });
 
   test("a shape follower casts no shadow on its plane, but keeps it when upright", () => {
-    const shadow = {
-      color: "#000000",
-      blurPermille: 20,
-      offsetXPermille: 0,
-      offsetYPermille: 10,
-    };
-    const shadowed: GraphicsItem = { ...item, layers: [{ ...outline(), shadow }] };
-    const shadows = (upright?: boolean) => {
-      let calls = 0;
-      const group: ShadowGroup = () => calls++;
-      const ctx = createCanvas(S, S).getContext("2d");
-      drawGraphicsFrame(ctx, [on(shadowed, upright)], S, S, { frame: 0, group });
-      return calls;
-    };
-    expect(shadows()).toBe(0);
-    expect(shadows(true)).toBe(1);
+    expect(shapeShadows(on(shadowed))).toBe(0);
+    expect(shapeShadows(on(shadowed, true))).toBe(1);
   });
 
   test("an upright follower is drawn flat, and a follower with nothing to tilt needs no picture", () => {
@@ -299,6 +295,12 @@ describe("under the camera", () => {
     const outside = leaderAttacher([flat], camera)(flat) as OverlayItem;
     expect(draw([outside]).panels).toEqual([]);
     expect(same(draw([outside]).data, draw([flat]).data)).toBe(true);
+  });
+
+  test("an untilted shape casts no shadow under it, but keeps it with a depth and no camera", () => {
+    const deep: GraphicsItem = { ...shadowed, depthPermille: 0 };
+    expect(shapeShadows(leaderAttacher([deep])(deep))).toBe(1);
+    expect(shapeShadows(under(shadowed, 0))).toBe(0);
   });
 
   test("a stroke thins with distance", () => {
