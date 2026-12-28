@@ -1,0 +1,199 @@
+# Drawing on the graphics card (GPU-R1)
+
+Decision research, 28 December 2026. `/steroids` code search, then `/research2` in decision mode. Trial
+scripts and raw output: git-ignored `.gg/runs/gpu-r1/`. No engine code changed. PC: Windows 10, i7-8700, GTX 1080, driver 561.17.
+
+## Decision
+
+**Keep today's CPU Skia (`@napi-rs/canvas`) for drawing shapes, text and Lottie. Send the pictures it
+makes to the card through WebGPU for tilting, blur, sample averaging and glow, and copy back one finished
+frame.** Use the `webgpu` package (Dawn), 0.6.2. With no usable card, today's code runs unchanged.
+
+| Option                              | Verdict       | Why                                                                                                                                                            |
+| ----------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CPU Skia + `webgpu` 0.6.2           | **Chosen**    | Fastest on tilting, blur and averaging. Text and Lottie stay as they are. Its averaging matches today's within 1.5/255                                         |
+| `skia-canvas` 4.0.2 for all drawing | Rejected      | No Lottie. Small light text on dark is thinner, thin curves are jagged, and averaging in 8 bits tints see-through colours. No clear speed win on a whole scene |
+| Electrobun 2.0.8's own WebGPU       | Rejected      | Works, but its wrapper has no `copyTextureToBuffer`, so a drawn picture can't be copied back; no lost-device event, card name or device options                |
+| Both `skia-canvas` and `webgpu`     | Rejected      | Two copies of Skia and two card drivers, for no tested gain                                                                                                    |
+| Everything on the CPU               | Fallback only | By far the slowest at tilting                                                                                                                                  |
+
+| Package             | Licence (read from the package)                                                                                                    | Installed size                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `webgpu` 0.6.2      | `LICENSE.md` is BSD-3-Clause; `package.json` says MIT. `dxcompiler.dll` has its own licence and notices files, which must ship too | 137,491,009 bytes for all systems. Windows needs `dawn.node` (12,177,408) and `dxcompiler.dll` (17,099,776) |
+| `skia-canvas` 4.0.2 | MIT                                                                                                                                | 250,549 bytes + 23,263,005 for Windows                                                                      |
+
+Copy only the Windows files into the app. Without `dxcompiler.dll` no shader compiles
+(`DynamicLib.Open: dxcompiler.dll Windows Error: 87`). A small test shader ran without
+`d3dcompiler_47.dll` (4,916,728 bytes); GPU-1 must check the real passes before leaving it out.
+
+## Does it load in Bun?
+
+Tried in 1.4.4 (the app's) and 1.4.5 (this PC's).
+
+| Approach                                | Result                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `skia-canvas`                           | Loads in both. Vulkan, `NVIDIA GeForce GTX 1080`                                                                                                                                                                                                                                                                   |
+| `webgpu`, card                          | Loads in both. Direct3D 12, `nvidia pascal`                                                                                                                                                                                                                                                                        |
+| `webgpu`, Windows' software card (WARP) | Loads in both with `create(["backend=d3d12", "adapter=Microsoft"])`. `forceFallbackAdapter` finds nothing                                                                                                                                                                                                          |
+| `webgpu`, Vulkan                        | Fails: `Couldn't load Vulkan: DynamicLib.Open: vulkan-1.dll Windows Error: 87`                                                                                                                                                                                                                                     |
+| Electrobun's binding                    | From its own release folder: loads, no window needed, a buffer round trip works, but the process did not exit by itself. Elsewhere it fails: `Electrobun FFI is unavailable ... Failed to open library ... ElectrobunCore.dll": error code 126`. The timing jobs fail: `enc.copyTextureToBuffer is not a function` |
+
+## Times at 1920x1080
+
+Median of 30 runs after 4 warm-up runs, as printed; two separate runs (first / second). One job at a time.
+These are script timings, not `/bench` runs, so compare sizes, not decimals.
+
+| Job                                          | Today (CPU)           | `skia-canvas`, card | `skia-canvas`, CPU    | WebGPU, card      | WebGPU, software        |
+| -------------------------------------------- | --------------------- | ------------------- | --------------------- | ----------------- | ----------------------- |
+| One tilted shadowed card, drawn              | 37.75 ms / 24.25 ms   | 10.65 ms / 8.31 ms  | 14.52 ms / 13.69 ms   | 0.22 ms / 0.18 ms | 5.21 ms / 5.35 ms       |
+| Wide blur, 24 px                             | 36.95 ms / 23.48 ms   | 8.92 ms / 7.06 ms   | 40.81 ms / 23.06 ms   | 5.35 ms / 4.80 ms | 1303.58 ms / 1298.57 ms |
+| Average 8 samples, already in place          | 47.22 ms / 42.61 ms   | 58.67 ms / 48.19 ms | 100.73 ms / 87.07 ms  | 0.27 ms / 0.30 ms | 23.04 ms / 22.54 ms     |
+| Copy the finished frame back                 | 3.55 ms / 2.69 ms     | 11.49 ms / 8.91 ms  | 5.80 ms / 2.65 ms     | 1.72 ms / 1.60 ms | 1.82 ms / 1.93 ms       |
+| **Whole frame: 8 tilts, average, copy back** | 295.23 ms / 214.82 ms | 22.63 ms / 19.52 ms | 165.49 ms / 105.80 ms | 2.25 ms / 2.34 ms | 69.19 ms / 64.45 ms     |
+
+How to read it:
+
+- "Today" is the app's own code. Its whole-frame job also finds the moving area first.
+- `skia-canvas` draws lazily: a one-pixel read printed 1.09 ms for the tilt but may not finish the work, so its
+  tilt row includes the copy back.
+- `skia-canvas` averages slowly here because the 8 frames came from memory. In the whole-frame job they were
+  already on the card.
+- WebGPU's blur is an exact 145-step blur each way, not tuned. Software WebGPU is too slow for that one.
+- First use costs more: opening the card took 208 ms and building the passes 336 ms, input files included.
+
+Moving pictures to the card, which can cancel the gain:
+
+| Job                                                | WebGPU, card        | WebGPU, software    |
+| -------------------------------------------------- | ------------------- | ------------------- |
+| Upload the card picture, 1920x1800                 | 3.74 ms / 3.57 ms   | 4.27 ms / 4.40 ms   |
+| Upload one 1920x1080 frame                         | 2.25 ms / 2.25 ms   | 2.55 ms / 2.55 ms   |
+| Upload 8 full frames, average, copy back           | 16.33 ms / 16.73 ms | 44.29 ms / 47.45 ms |
+| Whole frame, plus uploading its picture every time | 6.11 ms / 6.02 ms   | 70.68 ms / 70.52 ms |
+
+### A whole scene
+
+One tilted card is the best case. This is the graphics-led bench scene (text, lines, particles), 150 frames
+of 8 samples, textures as flat grey in every approach. It redraws everything, without the app's reuse of
+still items. "hybrid" is the chosen approach with only the averaging on the card:
+
+```
+today      150 frames x 8 samples: total 13814 ms | median 71.7 ms/frame | slowest 247.0 ms | drawing 4645 ms, rest 9169 ms
+hybrid     150 frames x 8 samples: total 9956 ms | median 52.2 ms/frame | slowest 250.7 ms | drawing 4880 ms, rest 5076 ms
+skia-card  150 frames x 8 samples: total 10340 ms | median 16.9 ms/frame | slowest 419.8 ms | GPU
+skia-cpu   150 frames x 8 samples: total 12349 ms | median 69.2 ms/frame | slowest 210.5 ms | CPU
+today      150 frames x 8 samples: total 13823 ms | median 71.5 ms/frame | slowest 254.7 ms | drawing 4665 ms, rest 9159 ms
+hybrid     150 frames x 8 samples: total 10179 ms | median 55.4 ms/frame | slowest 191.8 ms | drawing 4733 ms, rest 5446 ms
+skia-card  150 frames x 8 samples: total 11165 ms | median 18.9 ms/frame | slowest 423.0 ms | GPU
+skia-cpu   150 frames x 8 samples: total 12093 ms | median 67.6 ms/frame | slowest 208.1 ms | CPU
+```
+
+`/bench`, hybrid against `skia-canvas` on the card, up to 10 runs:
+
+> No clear answer: hybrid is between 27% higher and 18% lower on sceneMs than skia-card (not sure).
+
+So drawing on the card is no clear win over a whole scene: `skia-canvas` is quicker on a typical frame, much
+slower on particle-heavy ones. Speed is a tie; looks and Lottie decide it.
+
+## Where an export's time goes
+
+|                 | Footage-led (`render-bench.ts --quality export --blur`) | Graphics-led (`render-graphics-bench.ts`) |
+| --------------- | ------------------------------------------------------- | ----------------------------------------- |
+| Whole export    | 40572 ms                                                | 144553 ms                                 |
+| Draw            | 412 ms                                                  | 67518 ms                                  |
+| Read back       | 235 ms                                                  | 24132 ms                                  |
+| Blend (average) | 170 ms                                                  | 41839 ms                                  |
+
+Decode, filters and encode come from replaying each export's FFmpeg command, stopped after each stage, with
+one ready frame in place of drawing (two passes):
+
+```
+footage #1: decode only (6 inputs)               5137 ms
+footage #1: feed raw frames only                 5622 ms
+footage #1: decode + filters                     43493 ms
+footage #1: decode + filters + encode            45131 ms
+footage #2: decode only (6 inputs)               5092 ms
+footage #2: feed raw frames only                 5484 ms
+footage #2: decode + filters                     43629 ms
+footage #2: decode + filters + encode            44900 ms
+graphics #1: decode only (1 inputs)              1439 ms
+graphics #1: feed raw frames only                5557 ms
+graphics #1: decode + filters                    18480 ms
+graphics #1: decode + filters + encode           19720 ms
+graphics #2: decode only (1 inputs)              1642 ms
+graphics #2: feed raw frames only                5351 ms
+graphics #2: decode + filters                    18721 ms
+graphics #2: decode + filters + encode           19736 ms
+footage decode+encode 5431 ms, decode alone 1974 ms
+graphics decode+encode 5335 ms, decode alone 1829 ms
+```
+
+Stages overlap, so they do not add up. The footage replay is slower than the real export because its
+stand-in graphic covers every frame.
+
+What the card can realistically shorten:
+
+- **Graphics-led:** averaging, reading back and tilting. Drawing shapes and text stays on the CPU. With no
+  drawing at all, the same export still takes the replay's 19720 ms.
+- **Drafts:** tilting and focus blur only, since drafts have no motion blur.
+- **Footage-led:** almost nothing in this phase's scope. Filters are the bulk; decoding is a small part, and
+  encoding already runs on the card. GPU-4 should expect a small gain on projects like this one.
+
+## Feature gaps
+
+| Feature                                    | Chosen approach                                                                                                                 | `skia-canvas`                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Lottie (Skottie)                           | Unchanged: drawn by today's canvas, then sent as a picture                                                                      | None exported                                                                       |
+| Tilted panels (`render-graphics-panel.ts`) | The card tilts the picture itself, 4 samples a pixel. The PNG and the generated Lottie go away. Enlarged, it looks like today's | Has a perspective transform; also looks right                                       |
+| Letter spacing, font stretch               | Unchanged                                                                                                                       | Same measured widths in all 11 text samples                                         |
+| Text edge weight                           | Unchanged                                                                                                                       | Light text on dark is thinner; raising `textContrast` to 0.5 changed only dark text |
+| Canvas filters                             | Unchanged; wide blurs move to the card                                                                                          | `blur`, `brightness` and `drop-shadow` all draw                                     |
+
+The card gets `canvas.data()`, which is premultiplied, so passes work premultiplied and turn to straight alpha
+only at the end, for FFmpeg.
+
+## Rules
+
+1. **No usable card:** the render runs on today's CPU code and one log line gives the reason. This replaces
+   "shader layers have no CPU fallback" in `render.md`. Prove the card with a small real job, not by asking
+   for it: `requestAdapter()` throws for an unknown name and may return null.
+2. **Lost card:** the lost event fires, and jobs in flight and later ones fail with `AbortError`; none hung.
+   Restart that render on the CPU, and stay there until the next launch. Never mix the two in one video. A new
+   device took 118 ms and gave the same bytes, so retrying on the card is possible later.
+3. **CI and tests:** use the software card, `adapter=Microsoft`, on Windows, and fail if a different card
+   answers. Elsewhere, test the CPU path. Keep blur tests small: software blur is slow.
+4. **Allowed difference:**
+   - Same passes, card against software: 2/255 per channel (measured at most 1.8).
+   - Averaging against `blurAverage`: 2/255 (measured 1.5).
+   - Wide blur against today's: 6/255 (measured 4.2; alpha 5).
+   - Tilting against today's: no maximum works, since edges are sampled differently (86/255 at worst). On the
+     shared test card, at most 0.5% of pixels over 8/255 (measured 0.235%), and look at it enlarged.
+5. **Repeatability:** two runs on the same PC must match byte for byte. All four card jobs did, in separate
+   processes. Different cards or drivers may differ within rule 4.
+6. **Draft cache name:** add how the draft was drawn: `cpu`, or the card's name and driver from
+   `adapter.info`. It is known only at run time, so pass it into `draftName`'s recipe beside `DRAFT_RECIPE`, not
+   as a constant. A draft that fell back is saved under `cpu`. Bump `RENDER_RECIPE_VERSION` when passes change.
+7. **Keep the object from `create()` referenced** for the whole launch: once collected, it crashes the process
+   (TypeGPU, below).
+8. **Memory:** reuse one device and its textures. Over 300 whole-frame jobs the card stayed at 1696 MiB (all
+   programs together) and the process ended at 274 MB, from 289 MB. 20 devices opened and closed did not grow
+   the card's use either.
+
+## Where good projects disagree
+
+| Job                  | Stop the render                                                                                                                                                                                  | Carry on another way                                                                                                                                                                                                 | Choice here                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Card lost mid-render | [Remotion, lines 14-23](https://github.com/remotion-dev/remotion/blob/0af97f6829df0c7291a9381e55fc94fee4737ad1/packages/core/src/effects/gpu-device.ts#L14-L23): error asking to retry or switch | Same file, [lines 96-100](https://github.com/remotion-dev/remotion/blob/0af97f6829df0c7291a9381e55fc94fee4737ad1/packages/core/src/effects/gpu-device.ts#L96-L100): outside a render, returns no device from then on | Restart on the CPU: ummea has a full CPU path, and renders run unattended |
+
+Also used (all read, ideas only):
+
+- [TypeGPU test helper, lines 7-38](https://github.com/software-mansion/TypeGPU/blob/64d3f97ae1f149eca7a039a1a3e68e0422d023a8/packages/typegpu-testing-utility/src/gpu.ts#L7-L38): the crash in rule 7, and pinning the expected card in CI.
+- [Concat, lines 70-117](https://github.com/jub0t/Concat/blob/81012e14545df3854928043e831df9d190dc02ff/src/crates/concat-corpus/src/golden/bounds.rs#L70-L117) (AGPL-3.0): limits set between honest rounding and visible faults, with exceptions per kind of card.
+- [node-webgpu `index.js`, lines 9-13](https://github.com/dawn-gpu/node-webgpu/blob/e52cce582e2bef9f18fbdd82846c727d7a5deb23/index.js#L9-L13): the files Windows needs beside `dawn.node`.
+
+## Not tested
+
+- A real driver crash or reset; only a destroyed device was tried.
+- Any other card, Windows 11, macOS, Linux, or GitHub's CI machines.
+- The packaged app: `webgpu` was loaded from a trial folder only.
+- Glow itself. The wide blur stands in for its cost.
+- 4K frames, or `skia-canvas` averaging in more than 8 bits.
