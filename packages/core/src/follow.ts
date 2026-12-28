@@ -32,6 +32,8 @@ export type Leader = Turnable & {
   // On a repeated item's copies, and on a leader standing for its first copy, with that copy's time.
   copy?: Copy | undefined;
   startFrame?: number | undefined;
+  // The first frame a repeated item's copy shows, which its delayed or split keys don't start on.
+  shownFrom?: number | undefined;
   // Attached for drawing to an item that has a depth and follows nothing; what follows it shares it.
   camera?: Camera | undefined;
   depthPermille?: number | undefined;
@@ -203,7 +205,7 @@ export function sceneDistance(
   return throughPanel(matrix, ownMiddle(top, t, width, height))[2] / matrix.nearest;
 }
 
-// The most its flat layers are ever enlarged on screen, over its whole range whatever part is
+// The most its flat layers are ever enlarged on screen, over every frame it shows whatever part is
 // rendered, so a draft of a few frames draws them as a full render does.
 export function panelMagnification(item: Leader, width: number, height: number): number {
   const flat = (item.layers ?? []).filter((l) => l.kind !== "shape");
@@ -211,7 +213,8 @@ export function panelMagnification(item: Leader, width: number, height: number):
   const end = item.range.out.value;
   const still = !item.keyframes?.length && !item.drift && !leaderMoves(item);
   let most = 0;
-  for (let frame = Math.min(item.range.in.value, end - 1); frame < end; frame++) {
+  const start = item.shownFrom ?? item.range.in.value;
+  for (let frame = Math.min(start, end - 1); frame < end; frame++) {
     const matrix = panelMatrix(item, transformAt(item, frame), frame, width, height);
     most = Math.max(most, magnification(points, matrix));
     if (still) break;

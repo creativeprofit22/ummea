@@ -85,21 +85,24 @@ export const spreadHint = (spread: number): string =>
     : ` ${spread} of the frames needed are the copies' stagger: lowering the repeat's delayFrames also helps.`;
 
 // Every copy, first at the bottom, or the item itself when it isn't repeated. A copy's range starts
-// when its own keys do, so whether it shows is up to the item's range.
-export function copiesOf<T extends { kind: string }>(item: T): (T & { copy?: Copy })[] {
+// when its own keys do; it shows from shownFrom, the item's own start.
+export function copiesOf<T extends { kind: string }>(
+  item: T,
+): (T & { copy?: Copy; shownFrom?: number })[] {
   const source = item as unknown as GraphicsItem;
   if (item.kind !== "graphics" || !source.repeat) return [item];
   const { repeat, ...rest } = source;
   const { count, delayFrames = 0, startFrame = 0, colors, texts } = repeat;
   return Array.from({ length: count }, (_, i) => {
     const start = rest.range.in.value + i * delayFrames - startFrame;
-    const copy: GraphicsItem & { copy: Copy } = {
+    const copy: GraphicsItem & { copy: Copy; shownFrom: number } = {
       ...rest,
       id: `${rest.id}#${i}`,
       range: { ...rest.range, in: { ...rest.range.in, value: start } },
       layers: rest.layers.map((l) => layerFor(l, cycled(colors, i), cycled(texts, i))),
       copy: copyOf(source, i),
+      shownFrom: rest.range.in.value,
     };
-    return copy as unknown as T & { copy: Copy };
+    return copy as unknown as T & { copy: Copy; shownFrom: number };
   });
 }

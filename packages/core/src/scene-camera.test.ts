@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { leaderAttacher, leaderKey, leaderMoves, panelMatrix, placements } from "./follow";
+import {
+  leaderAttacher,
+  leaderKey,
+  leaderMoves,
+  panelMagnification,
+  panelMatrix,
+  placements,
+} from "./follow";
 import { projectSchema } from "./index";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { projectPanel } from "./panel";
@@ -175,6 +182,26 @@ describe("with follow, path and repeat", () => {
       const alone = item(1, { depthPermille: 400 }, { positionXPermille: 150 * i });
       near(at!, seen(camera, [alone])[0]!);
     });
+  });
+
+  test("delayed copies are sized for the closest the camera is while they show", () => {
+    const pullBack: Camera = {
+      keyframes: [
+        { property: "zPermille", frame: 0, value: 1_000, easing: "linear" },
+        { property: "zPermille", frame: 60, value: 0 },
+      ],
+    };
+    const row = item(1, {
+      range: { in: t(0), out: t(120) },
+      depthPermille: 0,
+      repeat: { count: 3, delayFrames: 30 },
+    });
+    const copies = copiesOf(leaderAttacher([row], pullBack)(row));
+    near(
+      copies.map((copy) => panelMagnification(copy, W, H)),
+      [2, 2, 2],
+    );
+    expect(copies.map((copy) => copy.range.in.value)).toEqual([0, 30, 60]);
   });
 });
 

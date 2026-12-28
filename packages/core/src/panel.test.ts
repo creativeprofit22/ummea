@@ -3,6 +3,7 @@ import { leaderAttacher, panelMagnification, panelMatrix, placements, type Leade
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { everTurns, matrixOf, outlineOnScreen, projectPanel } from "./panel";
 import { project, rotation3d, type Pt3 } from "./project-3d";
+import { copiesOf } from "./repeat";
 import type { GraphicsItem, GraphicsLayer, Keyframe, Transform } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -235,5 +236,25 @@ describe("over an item's life", () => {
     expect(panelMagnification(grown, W, H)).toBeCloseTo(3, 9);
     // A turned card's near side is nearer than flat, so larger.
     expect(panelMagnification(item(1, MILD), W, H)).toBeGreaterThan(1);
+  });
+
+  test("a repeat's copies are measured over the frames they show", () => {
+    const sizes = (it: GraphicsItem) =>
+      copiesOf(it).map((copy) => Number(panelMagnification(copy, W, H).toFixed(6)));
+    const shrinks = { keyframes: keys("scaleXPermille", 3_000, 1_000) };
+    // The leader has shrunk before the later copies' keys start.
+    const riders = item(2, {}, { ...ride(1), repeat: { count: 3, delayFrames: 10 } });
+    expect(sizes(attach([item(1, {}, shrinks), riders]))).toEqual([3, 3, 3]);
+    // Split 20 frames in, after both copies have shrunk.
+    const split = item(
+      1,
+      {},
+      {
+        ...shrinks,
+        range: { in: t(20), out: t(60) },
+        repeat: { count: 2, delayFrames: 5, startFrame: 20 },
+      },
+    );
+    expect(sizes(split)).toEqual([1, 1]);
   });
 });
