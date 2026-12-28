@@ -818,6 +818,8 @@ describe("graphics text layers", () => {
     const ok = (b: object) => projectSchema.safeParse(box(b)).success;
     expect(ok({ xPermille: -200, widthPermille: 1_400 })).toBe(true);
     expect(ok({ yPermille: 1_500, heightPermille: 3_000 })).toBe(true);
+    expect(ok({ xPermille: 369.62, widthPermille: 0.4 })).toBe(true);
+    expect(ok({ widthPermille: 0 })).toBe(false);
     expect(ok({ xPermille: -1_001 })).toBe(false);
     expect(ok({ widthPermille: 3_001 })).toBe(false);
   });
@@ -1158,6 +1160,15 @@ describe("graphics shape layers", () => {
       { type: "arc", centre: [500, 500], radius: 100, startDeg: 0, endDeg: 90 },
     ])
       expect(projectSchema.safeParse(withShape(geometry)).success).toBe(true);
+  });
+
+  test("points may be fractions of a thousandth, with or without a depth", () => {
+    const points = [
+      [0.25, 10.5],
+      [900.125, 10.5, 40],
+      [900.125, 700],
+    ];
+    expect(projectSchema.safeParse(withShape({ type: "polygon", points })).success).toBe(true);
   });
 
   test("a 2-sided regular polygon and an out-of-range point are rejected", () => {

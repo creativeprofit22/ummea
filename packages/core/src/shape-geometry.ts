@@ -6,7 +6,7 @@ export const MORPH_FORMS_MAX = 20;
 
 // Points are permille of frame width/height; lengths (radius, rx, ry) are permille of frame height.
 // One shared range, so the tool schema sends it once.
-const coordinate = int.min(-500).max(1_500);
+const coordinate = z.number().min(-500).max(1_500);
 export const pointSchema = z.tuple([coordinate, coordinate]);
 const lengthSchema = z.number().positive().max(2_000);
 // abort: too few points is the whole problem, so later checks add nothing.

@@ -26,6 +26,7 @@ import {
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import {
   everTurns,
+  isFlat,
   matrixOf,
   panelPoints,
   panelView,
@@ -89,10 +90,9 @@ export function isPanel(item: OverlayItem): item is Extract<OverlayItem, { kind:
   return liesOnPlane(item) || (everTurns(item) && solid.some(isFlat));
 }
 
-const isFlat = (layer: GraphicsLayer) => layer.kind !== "shape" && layer.kind !== "particles";
-
 // The 3D view of an item that isn't a panel, or undefined when it is flat (no turn, no depth). All
-// shape layers share one pivot, the centre of their 3D bounds, so a cube turns as one.
+// shape layers share one pivot, the centre of their 3D bounds, so a cube turns as one. Beside flat layers,
+// which are drawn at full size, depth 0 keeps its size too.
 function itemView(
   item: GraphicsItem,
   t: Transform,
@@ -110,7 +110,8 @@ function itemView(
   )
     return undefined;
   const points = panelPoints(shapes, width, height, morph);
-  return viewOf(t, points, item.perspectivePermille, width, height);
+  const view = viewOf(t, points, item.perspectivePermille, width, height);
+  return item.layers.some(isFlat) ? { ...view, pivot: [view.pivot[0], view.pivot[1], 0] } : view;
 }
 
 // Clears the canvas, then draws items in order (bottom first). Sizes are permille of the canvas.

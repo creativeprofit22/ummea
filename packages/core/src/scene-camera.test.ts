@@ -257,7 +257,7 @@ describe("focus", () => {
       near([blurAt(soft({ focusPermille: 300, zPermille }), [card])], [0]);
   });
 
-  test("one even blur for an upright follower, a shape with depth and particles", () => {
+  test("one even blur for an upright follower, a bare shape with depth and particles", () => {
     const lead = item(1, { depthPermille: 600 }, { rotationYMilliDegrees: 50_000 });
     const rider = item(
       2,
@@ -290,11 +290,21 @@ describe("focus", () => {
       shape: "dot",
     };
     const turn = { rotationYMilliDegrees: 50_000 };
-    for (const layers of [[cube], [card, cube], [dust]]) {
+    for (const layers of [[cube], [dust]]) {
       const [a, b, c] = line(soft(), [item(1, { depthPermille: 600, layers }, turn)])!;
       expect([a, b]).toEqual([0, 0]);
       expect(Math.abs(c)).toBeGreaterThan(1);
     }
+  });
+
+  test("a shape with depth on a flat layer goes soft along that layer", () => {
+    const turn = { rotationYMilliDegrees: 50_000 };
+    const solid = [item(1, { depthPermille: 600, layers: [card, cube] }, turn)];
+    const [near, far] = seen(soft(), solid, [
+      [600, 540, 0],
+      [1_320, 540, 0],
+    ]);
+    expect(blurAt(soft(), solid, far)).toBeGreaterThan(blurAt(soft(), solid, near) + 1);
   });
 
   test("nothing without a depth, a camera, a strength, or for one blurred evenly behind the eye", () => {

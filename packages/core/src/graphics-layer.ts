@@ -16,10 +16,10 @@ import { TYPE_ROLES } from "./type-scale";
 const boxSchema = z
   .object({
     // Boxes may bleed past the frame edge; the canvas crops them.
-    xPermille: int.min(-1_000).max(2_000),
-    yPermille: int.min(-1_000).max(2_000),
-    widthPermille: int.positive().max(3_000),
-    heightPermille: int.positive().max(3_000),
+    xPermille: z.number().min(-1_000).max(2_000),
+    yPermille: z.number().min(-1_000).max(2_000),
+    widthPermille: z.number().positive().max(3_000),
+    heightPermille: z.number().positive().max(3_000),
   })
   .strict();
 

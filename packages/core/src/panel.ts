@@ -27,6 +27,9 @@ export const everTurns = ({ layers, transform, keyframes }: Turnable): boolean =
 export const pivotMorphs = ({ layers }: Turnable): boolean =>
   !!layers?.some((l) => l.kind === "shape" && morphForms(l).length > 0);
 
+// Layers painted flat, at depth 0, and tilted as a picture.
+export const isFlat = ({ kind }: GraphicsLayer) => kind !== "shape" && kind !== "particles";
+
 // The corners of its flat layers and the outlines of its shapes. Particles never turn.
 export function panelPoints(
   layers: readonly GraphicsLayer[],

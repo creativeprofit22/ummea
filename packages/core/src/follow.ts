@@ -5,6 +5,7 @@ import { layerBounds } from "./draw-shape";
 import {
   boxCorners,
   everTurns,
+  isFlat,
   magnification,
   matrixOf,
   middleOf,
@@ -250,9 +251,9 @@ export function focusOf(
   return w < nearest ? undefined : [0, 0, blur * (1 - sharpAt(nearest) / w)];
 }
 
-// Shapes with real depth have no one plane, and particles face the eye.
+// Shapes with real depth have no one plane unless flat layers give them one, and particles face the eye.
 const blursEvenly = ({ layers = [] }: Leader) =>
-  layers.some((l) => l.kind === "shape" && hasDepth(l.geometry)) ||
+  (layers.some((l) => l.kind === "shape" && hasDepth(l.geometry)) && !layers.some(isFlat)) ||
   layers.every((l) => l.kind === "particles");
 
 const poseAt = (leader: Leader, frame: number | undefined): Transform =>

@@ -120,6 +120,29 @@ describe("panels", () => {
     expect(() => bare(turned([card]))).toThrow("needs a panel drawer");
   });
 
+  test("beside a flat layer, a shape at depth 0 keeps its size when nothing turns", () => {
+    const back = (z: number): GraphicsLayer => ({
+      kind: "shape",
+      geometry: {
+        type: "polygon",
+        points: [
+          [200, 200, 0],
+          [800, 200, 0],
+          [800, 800, z],
+          [200, 800, z],
+        ],
+      },
+      stroke: "#0000ff",
+      fill: "#0000ff",
+      strokeWidthPermille: 0.001,
+    });
+    // The front covers all but what juts out: nothing, as the far edge is smaller.
+    const { data } = draw([{ ...item, layers: [back(400), card] }]);
+    expect(same(data, draw([{ ...item, layers: [card] }]).data)).toBe(true);
+    const alone = draw([{ ...item, layers: [back(400)] }]).at;
+    expect(alone(100, 38)[3]).toBeGreaterThan(0);
+  });
+
   test("a shape in a mixed item turns about the middle of all its layers", () => {
     const small = outline(600, 800);
     const alone = draw([turned([small])]);
