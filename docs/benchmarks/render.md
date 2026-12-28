@@ -2524,3 +2524,65 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 3 runs re-done because the machine was busy.
 ```
+
+## GPU-3: motion blur and focus blur on the graphics card (2026-12-28)
+
+Before is a `git archive` copy of `e0004a9` with its own `node_modules` and FFmpeg; after is this tree. Same
+bench script and items in both, on the GTX 1080.
+
+The `on` scene of `render-focus.json` (`render-graphics-bench.ts --focus on`): the camera's focus moving between
+two tilted cards that move all the time. Output as printed:
+
+```
+**after is 88–90% lower on renderMs than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 13 s | 🟢 **88–90% lower** (8.3–10x faster) |
+| focus-two-depths-2s-1920x1080 | 13 s | 🟢 **88% lower** (8.4x faster) (before 112 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 113 s | 14 s |
+| CPU time | 115 s | 16 s |
+| Peak memory | 1,477 MB | 1,530 MB |
+
+Stopped after 10 of 10 runs.
+10 runs re-done because the machine was busy.
+```
+
+A footage-led export, `render-bench.ts --quality export --blur`, where only a few small graphics and a caption
+move. The noise check ran 2 rounds instead of 5. Output as printed:
+
+```
+**No clear answer: after is between 21% higher and 19% lower on renderMs than before (not sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 51 s | ❔ not sure (−21 to 19%) |
+| timeline-60s-1080x1920-blur | 51 s | ⚪ about even (before 52 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 53 s | 52 s |
+| CPU time | 211 s | 207 s |
+| Peak memory | 2,997 MB | 3,141 MB |
+
+Stopped after 10 of 10 runs.
+```

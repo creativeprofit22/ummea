@@ -565,6 +565,40 @@ test("a range starting after the clip audio has ended renders", async () => {
   expect(info.audio).toHaveLength(1);
 }, 30_000);
 
+test("an export with something moving inside the shutter is put together on the card", () => {
+  const at = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  const slide = {
+    keyframes: [
+      { property: "positionXPermille", frame: 0, value: 0 },
+      { property: "positionXPermille", frame: 9, value: 500 },
+    ],
+  };
+  const onCard = (
+    extra: object,
+    options: Parameters<typeof renderModule.rendersOnCard>[1] = { quality: "export" },
+    style: ReadonlyStylePreset = DEFAULT_STYLE_PRESET,
+    camera?: object,
+  ) => {
+    const range = { in: at(0), out: at(30) };
+    const item = { id: "a", kind: "graphics", range, transform: {}, layers: [], ...extra };
+    const sequence = { tracks: [{ kind: "graphics", items: [item] }], camera };
+    return renderModule.rendersOnCard(sequence as unknown as Sequence, options, style);
+  };
+  expect(onCard({})).toBe(false);
+  expect(onCard(slide)).toBe(true);
+  expect(onCard({ ...slide, motionBlur: false })).toBe(false);
+  expect(onCard({ ...slide, kind: "caption", text: "one" })).toBe(true);
+  expect(onCard(slide, { quality: "draft" })).toBe(false);
+  expect(onCard(slide, { quality: "export", motionBlur: NO_MOTION_BLUR })).toBe(false);
+  const off = resolveStylePreset({ motion: { blurSamples: 1 } });
+  expect(onCard(slide, { quality: "export" }, off)).toBe(false);
+  expect(onCard({ ...slide, motionBlur: true }, { quality: "export" }, off)).toBe(true);
+  // The camera's focus blur is drawn on it in drafts too.
+  const deep = { depthPermille: 900 };
+  expect(onCard(deep, { quality: "draft" }, DEFAULT_STYLE_PRESET, { blurPermille: 20 })).toBe(true);
+  expect(onCard(deep, { quality: "draft" }, DEFAULT_STYLE_PRESET, {})).toBe(false);
+});
+
 test("the card, its driver and the CPU each name their own draft", () => {
   const names = [CPU, "one, driver 1", "one, driver 2", "two, driver 1"].map((by) =>
     draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(by)),
@@ -587,7 +621,7 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
   const nameOf = (drawnBy: string) =>
     `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(drawnBy))}.mp4`;
   // drawnBy: what the fake render says it drew with.
-  function tilted(projectId: string, drawnBy: () => string) {
+  function tilted(projectId: string, drawnBy: () => string, scene: "tilted" | "soft" = "tilted") {
     const item = {
       id: "card",
       kind: "graphics",
@@ -595,8 +629,9 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
         in: { value: 0, rateNumerator: 30, rateDenominator: 1 },
         out: { value: 30, rateNumerator: 30, rateDenominator: 1 },
       },
-      transform: { rotationYMilliDegrees: 30_000 },
+      transform: scene === "tilted" ? { rotationYMilliDegrees: 30_000 } : {},
       layers: [{ kind: "rect" }],
+      ...(scene === "soft" ? { depthPermille: 900 } : {}),
     };
     const tracks = [{ kind: "graphics", items: [item] }];
     const render = spyOn(renderModule, "render").mockImplementation(async (_p, _s, options) => {
@@ -605,7 +640,8 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
       const size = { width: 160, height: 90 };
       return { ms: 1, ...size, encoder: "libx264", graphicsDraws: 0, drawnBy: drawnBy(), notes };
     });
-    const sequence = { id: "seq", width: 160, height: 90, tracks };
+    const camera = scene === "soft" ? { blurPermille: 20 } : undefined;
+    const sequence = { id: "seq", width: 160, height: 90, tracks, camera };
     const project = { activeSequenceId: "seq", sequences: [sequence] } as unknown as Project;
     const draft = createDraftRenderer({
       load: () => ({ project, revision: 1 }) as Snapshot,
@@ -619,16 +655,19 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
     return { draft, render, files: () => readdirSync(join(work, "drafts", projectId)).sort() };
   }
 
-  test("asked frames reuse the draft drawn on the card", async () => {
-    expect(by).toStartWith("microsoft-basic-render-driver, driver ");
-    const { draft, render } = tilted("on-card", () => by);
-    const full = await draft(undefined, signal);
-    expect(basename(full.path)).toBe(nameOf(by));
-    const [frame] = await draft.forFrames(undefined, signal, [4]);
-    expect(frame!.path).toBe(full.path);
-    expect(frame!.notes).toEqual(["a note"]);
-    expect(render).toHaveBeenCalledTimes(1);
-  });
+  test.each(["tilted", "soft"] as const)(
+    "asked frames reuse the %s draft drawn on the card",
+    async (scene) => {
+      expect(by).toStartWith("microsoft-basic-render-driver, driver ");
+      const { draft, render } = tilted(`on-card-${scene}`, () => by, scene);
+      const full = await draft(undefined, signal);
+      expect(basename(full.path)).toBe(nameOf(by));
+      const [frame] = await draft.forFrames(undefined, signal, [4]);
+      expect(frame!.path).toBe(full.path);
+      expect(frame!.notes).toEqual(["a note"]);
+      expect(render).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test("a card that fails part-way leaves a CPU draft, and nothing under the card's name", async () => {
     const { draft, files } = tilted("fell-back", () => CPU);

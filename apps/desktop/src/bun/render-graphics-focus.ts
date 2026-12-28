@@ -1,5 +1,6 @@
 // Softens items by their distance from the camera's focus (docs/research/scene.md): a few blurred copies
-// of the drawn item, each kept where its blur is about right by straight gradients, and added up.
+// of the drawn item, each kept where its blur is about right by straight gradients, and added up. The
+// graphics card does the same with the same numbers (render-graphics-card-focus.ts).
 import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import type { FocusBlur, FocusLine, OverlayItem } from "@ummea/core";
 import { drawnBox, type Rect } from "./render-graphics-blur";
@@ -13,7 +14,12 @@ const KEPT_BYTES = 64 * 1024 * 1024;
 // Skia blurs in steps: it averages three times over a whole number of pixels, and does nothing below
 // 0.8. So the copies use three settings whose spread is known, on a picture shrunk by a power of two.
 const SPREAD = { 1: 14 / 12, 2: 54 / 12, 3: 118 / 12 };
-type Copy = { shrink: number; setting: keyof typeof SPREAD | 0; radius: number; reach: number };
+export type Copy = {
+  shrink: number;
+  setting: keyof typeof SPREAD | 0;
+  radius: number;
+  reach: number;
+};
 const copyOf = (shrink: number, setting: keyof typeof SPREAD): Copy => ({
   shrink,
   setting,
@@ -55,6 +61,56 @@ function shareOf(copies: readonly Copy[], i: number, s: number): number {
   return next === undefined ? 0 : Math.max(0, 1 - (s - own) / (next - own));
 }
 
+// Where an item is blurred and how much of each copy shows, for a frame size. The room is the frame with
+// a margin around it, for what the blur carries in.
+export function focusMaths(width: number, height: number) {
+  const unit = height / 1080;
+  const most = MOST * unit;
+  const copies = copiesAt(height);
+  const margin = focusMargin(height);
+  // Work boxes keep to whole pixels of the smallest copy, or it would shimmer as they move.
+  const grid = copies.at(-1)!.shrink;
+  const roomW = roundUp(width + 2 * margin, grid);
+  const roomH = roundUp(height + 2 * margin, grid);
+  const frame = { x: 0, y: 0, w: width, h: height };
+
+  // On the grid and inside the room.
+  const grown = ({ x, y, w, h }: Rect, by: number): Rect => {
+    const left = Math.max(0, roundDown(x - by, grid));
+    const top = Math.max(0, roundDown(y - by, grid));
+    return {
+      x: left,
+      y: top,
+      w: Math.min(roomW, roundUp(x + w + by, grid)) - left,
+      h: Math.min(roomH, roundUp(y + h + by, grid)) - top,
+    };
+  };
+  const share = (i: number, s: number) => shareOf(copies, i, Math.min(most, Math.abs(s)));
+  return {
+    most,
+    copies,
+    margin,
+    roomW,
+    roomH,
+    share,
+    unseen: (line: FocusLine) => mostOver(line, frame) < LEAST * unit,
+    // All that something drawn in the room can reach, in the room's pixels like `drawn`.
+    boxOf: (drawn: Rect, [a, b, c]: FocusLine): Rect => {
+      const inRoom: FocusLine = [a, b, c - (a + b) * margin];
+      const widest = Math.min(most, mostOver(inRoom, grown(drawn, margin)));
+      return grown(drawn, copies.find((k) => k.radius >= widest)!.reach);
+    },
+    // Where the shares change course over a box; just one place when the blur is even.
+    bendsOver: (line: FocusLine, box: Rect): number[] => {
+      const [lo, hi] = rangeOver(line, box);
+      if (hi - lo < 1e-3 * unit) return [line[0] * box.x + line[1] * box.y + line[2]];
+      return [lo, hi, ...[...copies.map((k) => k.radius), most].flatMap((n) => [n, -n])]
+        .filter((s) => s >= lo && s <= hi)
+        .sort((p, q) => p - q);
+    },
+  };
+}
+
 type Kept = { key: string; canvas: Canvas; x: number; y: number };
 
 // keyOf: equal keys draw the same item the same way. Each item's last result is kept, so one holding
@@ -63,15 +119,10 @@ export function focusPainter(
   width: number,
   height: number,
 ): (keyOf: (item: OverlayItem) => string) => FocusBlur {
-  const unit = height / 1080;
-  const most = MOST * unit;
-  const all = copiesAt(height);
-  const margin = focusMargin(height);
-  // Work boxes keep to whole pixels of the smallest copy, or it would shimmer as they move.
-  const grid = all.at(-1)!.shrink;
-  const roomW = roundUp(width + 2 * margin, grid);
-  const roomH = roundUp(height + 2 * margin, grid);
-  const frame = { x: 0, y: 0, w: width, h: height };
+  const { copies, margin, roomW, roomH, share, unseen, boxOf, bendsOver } = focusMaths(
+    width,
+    height,
+  );
   const kept = new Map<string, Kept>();
   const scratch = createCanvas(1, 1);
   const sharp = createCanvas(1, 1);
@@ -119,21 +170,16 @@ export function focusPainter(
   // Adds up the copies of `sharp` along a line in its own pixels.
   const mixOnto = (out: SKRSContext2D, line: FocusLine, w: number, h: number) => {
     const [a, b, c] = line;
-    const [lo, hi] = rangeOver(line, { x: 0, y: 0, w, h });
-    const even = hi - lo < 1e-3 * unit;
-    // Where the shares change course.
-    const bends = [lo, hi, ...[...all.map((k) => k.radius), most].flatMap((n) => [n, -n])]
-      .filter((s) => s >= lo && s <= hi)
-      .sort((p, q) => p - q);
-    const share = (i: number, s: number) => shareOf(all, i, Math.min(most, Math.abs(s)));
+    const bends = bendsOver(line, { x: 0, y: 0, w, h });
+    const [lo, hi] = [bends[0]!, bends.at(-1)!];
     out.globalCompositeOperation = "lighter";
-    for (const [i, copy] of all.entries()) {
-      if (!(even ? [c] : bends).some((s) => share(i, s) > 0)) continue;
+    for (const [i, copy] of copies.entries()) {
+      if (!bends.some((s) => share(i, s) > 0)) continue;
       const ctx = cleared(layer, w, h);
       blurOnto(ctx, copy, w, h);
       ctx.globalCompositeOperation = "destination-in";
-      if (even) {
-        ctx.globalAlpha = share(i, c);
+      if (bends.length === 1) {
+        ctx.globalAlpha = share(i, lo);
         ctx.fillStyle = "#000000";
       } else {
         const steep = a * a + b * b;
@@ -152,7 +198,7 @@ export function focusPainter(
   };
 
   return (keyOf) => (ctx, item, line, paint) => {
-    if (mostOver(line, frame) < LEAST * unit) return paint(ctx);
+    if (unseen(line)) return paint(ctx);
     const stamp = ({ canvas, x, y }: Kept) => (ctx as SKRSContext2D).drawImage(canvas, x, y);
     const key = keyOf(item);
     const known = kept.get(item.id);
@@ -165,26 +211,17 @@ export function focusPainter(
     const drawn = drawnBox(scratch.data(), roomW, roomH);
     if (!drawn) return;
     const [a, b, c] = line;
-    const inRoom: FocusLine = [a, b, c - (a + b) * margin];
-    const widest = Math.min(most, mostOver(inRoom, grown(drawn, margin)));
-    const box = grown(drawn, all.find((k) => k.radius >= widest)!.reach);
+    const box = boxOf(drawn, line);
     const result = slotFor(item.id, box.w * box.h * 4);
     cleared(sharp, box.w, box.h).drawImage(scratch, -box.x, -box.y);
-    mixOnto(cleared(result, box.w, box.h), [a, b, inRoom[2] + a * box.x + b * box.y], box.w, box.h);
+    mixOnto(
+      cleared(result, box.w, box.h),
+      [a, b, c - (a + b) * margin + a * box.x + b * box.y],
+      box.w,
+      box.h,
+    );
     const made = { key, canvas: result, x: box.x - margin, y: box.y - margin };
     kept.set(item.id, made);
     stamp(made);
   };
-
-  // On the grid and inside the room.
-  function grown({ x, y, w, h }: Rect, by: number): Rect {
-    const left = Math.max(0, roundDown(x - by, grid));
-    const top = Math.max(0, roundDown(y - by, grid));
-    return {
-      x: left,
-      y: top,
-      w: Math.min(roomW, roundUp(x + w + by, grid)) - left,
-      h: Math.min(roomH, roundUp(y + h + by, grid)) - top,
-    };
-  }
 }

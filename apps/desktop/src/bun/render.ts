@@ -1,5 +1,5 @@
 // Renders a sequence to MP4 in one FFmpeg pass: sources composited in the filter graph, graphics
-// drawn at output size (tilted ones on the graphics card) and piped in through stdin, audio loudness-normalised in two passes.
+// drawn at output size (tilted, softened and motion-blurred ones on the graphics card) and piped in through stdin, audio loudness-normalised in two passes.
 import { rmSync } from "node:fs";
 import os from "node:os";
 import {
@@ -52,7 +52,7 @@ type RenderResult = {
   height: number;
   encoder: Encoder;
   graphicsDraws: number;
-  // CPU, or labelOf the card that tilted graphics were drawn on.
+  // CPU, or labelOf the card that such graphics were drawn on.
   drawnBy: string;
   // Advice only (ducking that missed its depth); never a failure.
   notes: string[];
@@ -153,8 +153,13 @@ export function graphicsBlurFor(
     : { blur, blurByDefault: true };
 }
 
-// Whether an export would blur a moving graphic that a draft shows sharp.
-export function exportBlursGraphics(sequence: Sequence, style: ReadonlyStylePreset): boolean {
+// Whether anything of these kinds moves while the shutter is open, so its frames are averaged.
+function blursInMotion(
+  sequence: Sequence,
+  options: Pick<RenderOptions, "motionBlur" | "quality">,
+  style: ReadonlyStylePreset,
+  kinds: readonly OverlayItem["kind"][],
+): boolean {
   const withLeader = leaderAttacher(
     sequence.tracks.flatMap((t) => t.items),
     // Focus is held through the shutter, so changing it never blurs.
@@ -163,13 +168,28 @@ export function exportBlursGraphics(sequence: Sequence, style: ReadonlyStylePres
   const items = sequence.tracks
     .filter((t) => t.kind !== "audio" && !t.hidden)
     .flatMap((t) => t.items)
-    .filter((i) => i.kind === "graphics");
-  const { blur, blurByDefault } = graphicsBlurFor({ quality: "export" }, style, items);
+    .filter((i) => i.kind === "graphics" || i.kind === "caption");
+  const { blur, blurByDefault } = graphicsBlurFor(options, style, items);
+  const blurred = (i: OverlayItem) =>
+    (i.kind === "graphics" ? i.motionBlur : undefined) ?? blurByDefault;
   return (
     blur.samples > 1 &&
-    items.some((i) => (i.motionBlur ?? blurByDefault) && moving(withoutHeld(withLeader(i))))
+    items.some((i) => kinds.includes(i.kind) && blurred(i) && moving(withoutHeld(withLeader(i))))
   );
 }
+
+// Whether an export would blur a moving graphic that a draft shows sharp.
+export const exportBlursGraphics = (sequence: Sequence, style: ReadonlyStylePreset): boolean =>
+  blursInMotion(sequence, { quality: "export" }, style, ["graphics"]);
+
+// Whether any of its frames are put together on the graphics card. For a draft it is usesCard alone,
+// which names the draft.
+export const rendersOnCard = (
+  sequence: Sequence,
+  options: Pick<RenderOptions, "motionBlur" | "quality">,
+  style: ReadonlyStylePreset,
+): boolean =>
+  usesCard(sequence) || blursInMotion(sequence, options, style, ["graphics", "caption"]);
 
 async function encodeOnce(
   plan: RenderPlan,
@@ -299,7 +319,7 @@ export async function render(
       }
     };
     const result =
-      sequence && usesCard(sequence) && !options.graphicsReference
+      sequence && !options.graphicsReference && rendersOnCard(sequence, options, style)
         ? await onCard({ log, card: encode, cpu: () => encode(null) })
         : await encode(null);
     const out = {

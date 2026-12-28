@@ -54,11 +54,11 @@ old code, byte for byte. The canvas still draws all text, shapes and Lottie:
 - **Tilting:** 4 samples a pixel, each placed through the inverse matrix and not `dpdx`/`dpdy`.
 - **Fades:** a see-through item of several layers is stacked by itself, then faded once.
 - **Kept on the card:** pictures (256 MB, as before) and each item's sheets, while its key holds.
-- **Read back:** once per frame. Motion blur averages on the CPU until GPU-3.
-- **Old path:** `cardTilts` is the one list. Masked items, items the camera's focus ever blurs, and items with
-  nothing flat to tilt are drawn by the canvas, and the card only stacks them.
-- **Choice:** `render()` opens the card only for a sequence `usesCard` accepts, and returns `drawnBy`, which is
-  part of the draft's name. `UMMEA_GPU=off` rules the card out; tests set it.
+- **Read back:** once per frame.
+- **Old path:** `cardTilts` is the one list. Masked items and items with nothing flat to tilt are drawn by the
+  canvas, and the card only stacks them. GPU-3 below adds focus blur.
+- **Choice:** `render()` opens the card for a sequence `usesCard` accepts (and, since GPU-3, for an export with
+  motion blur), and returns `drawnBy`, which is part of the draft's name. `UMMEA_GPU=off` rules the card out; tests set it.
 
 Against the CPU path at 1920x1080 on the GTX 1080 (captions, a dense table, an app window, six turning cards,
 thin lines, thin bars, a shrinking table and app window, a see-through phone; 24 frames): no pixel over 8/255, the
@@ -68,6 +68,28 @@ and edges. Shrinking cards needed no smaller copies.
 What costs time is `canvas.data()`, which copies the whole canvas (2.3 ms at 1080p, more during a render), and
 searching it for what was drawn (1.7 ms). Both run only when a layer really drew on the sheet. Tilting and
 stacking take under 1 ms a sample. Results: GPU-2 in [render.md](../benchmarks/render.md).
+
+## Built: motion blur and focus blur on the card (GPU-3)
+
+- **Motion blur:** every frame that changes inside the shutter goes to the card. Each stacked sample is added, as
+  premultiplied whole numbers times its weight, to a 32-bit sum (16-bit floats hold only about 8 samples exactly).
+  One last pass divides and turns to straight alpha, so only the finished frame is copied back. Two sum pictures
+  take turns: about 66 MB of card memory at 1080p, 265 MB at 4K.
+- **Focus blur** (`render-graphics-card-focus.ts`): the canvas's recipe with the same numbers, from `focusMaths`
+  in `render-graphics-focus.ts`. Canvas `blur(Npx)` is three plain averages over 2N, 2N and 2N + 1 pixels: the
+  weights match its output to the last digit for N = 1, 2 and 3. The item is drawn with `focusMargin` around the
+  frame, halved in steps, blurred, enlarged and mixed along the focus line in 16-bit floats.
+- **Still on the canvas:** the blur of an item cut by a still mask, as the mask is over the soft picture.
+- **Drawn area:** kept, by measuring. Copying and searching a full 1080p canvas cost about 8 ms a sample. One
+  run each of the 60 s graphics scene on the card: 263 s without the area, 162 s with it. Against the CPU path
+  that scene is about even: a `/bench` was stopped part-way, with its pairs going both ways on a busy PC. Items
+  that change in the shutter are drawn on a canvas the size of their area, found once per frame; those that hold
+  are drawn once. Particles and shadowed items still use the full canvas (`costlyToCover`).
+- **Differences from the CPU path**, on the software card at 320x180: averaging at 5, 8 and 64 samples within
+  2/255; focus blur at most 3/255 over 12 cases (6 allowed). A 540-line draft and a 1080-line export are equally
+  soft within 10%.
+
+Results: GPU-3 in [render.md](../benchmarks/render.md).
 
 ## Does it load in Bun?
 

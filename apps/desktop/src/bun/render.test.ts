@@ -1274,10 +1274,16 @@ test.if(process.platform === "win32")(
       { property: "rotationYMilliDegrees", frame: 0, value: -40_000 },
       { property: "rotationYMilliDegrees", frame: 7, value: 40_000 },
     ];
-    const p = boxProject([boxTrack(8), { id: id(22), kind: "graphics", items: [tilted] }]);
+    const soft = rect(41, 0, 8);
+    if (soft.kind !== "graphics") throw new Error("not graphics");
+    soft.depthPermille = 900;
+    const p = boxProject([boxTrack(8), { id: id(22), kind: "graphics", items: [soft, tilted] }]);
+    p.sequences[0]!.camera = { focusPermille: 0, blurPermille: 40 };
+    const motionBlur = { samples: 4, shutter: 0.5, start: "centred" } as const;
     const draw = async (name: string) => {
       const outPath = join(dir, name);
-      const { drawnBy } = await render(p, SEQ, { quality: "draft", outPath, toolsDir, log });
+      const options = { quality: "draft", motionBlur, outPath, toolsDir, log } as const;
+      const { drawnBy } = await render(p, SEQ, options);
       return { drawnBy, bytes: readFileSync(outPath) };
     };
     try {

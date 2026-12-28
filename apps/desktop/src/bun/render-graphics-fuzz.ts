@@ -8,6 +8,7 @@ import {
   type MotionBlur,
   type OverlayItem,
 } from "@ummea/core";
+import type { Card } from "./gpu";
 import { graphicsFrames } from "./render-graphics";
 
 export const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -353,6 +354,7 @@ export async function framesOf(
   reference: boolean,
   alwaysSnapshot = false,
   blurByDefault?: boolean,
+  card: Card | null = null,
 ) {
   const source = graphicsFrames({
     items,
@@ -365,6 +367,7 @@ export async function framesOf(
     fps: 30,
     reference,
     alwaysSnapshot,
+    card,
     ...(blurByDefault === undefined ? {} : { blurByDefault }),
   });
   const out: Uint8Array[] = [];

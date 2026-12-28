@@ -6,6 +6,15 @@ const REGION_MARGIN = 2;
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
+// The part of a box inside a w x h picture.
+export const inside = ({ x, y, w, h }: Rect, width: number, height: number): Rect | null => {
+  const [left, top] = [Math.max(0, x), Math.max(0, y)];
+  const [right, bottom] = [Math.min(width, x + w), Math.min(height, y + h)];
+  return right > left && bottom > top
+    ? { x: left, y: top, w: right - left, h: bottom - top }
+    : null;
+};
+
 // Sub-frame offsets in frames, fixed per sample (diffusion-studio-2 @9186df4 encoder.mjs:41-57,
 // blobbies runtime.mjs:72-78): centred straddles the frame; "frame" opens at it, so hits land clean.
 export function blurOffsets(blur: MotionBlur): number[] {
@@ -34,19 +43,22 @@ export function drawnBox(data: Uint8Array, width: number, height: number): Rect 
     data.byteOffset % 4 === 0
       ? new Uint32Array(data.buffer, data.byteOffset, width * height)
       : new Uint32Array(data.slice().buffer);
+  const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  const nothing = Buffer.alloc(width * 4);
   let x0 = width;
   let x1 = -1;
   let y0 = height;
   let y1 = -1;
   for (let y = 0; y < height; y++) {
     const row = y * width;
+    // Most rows are often empty, and comparing bytes is much faster than walking the pixels.
+    if (bytes.compare(nothing, 0, width * 4, row * 4, (row + width) * 4) === 0) continue;
     let a = 0;
-    while (a < width && px[row + a] === 0) a++;
-    if (a === width) continue;
+    while (a < x0 && px[row + a] === 0) a++;
+    x0 = a;
     let b = width - 1;
-    while (px[row + b] === 0) b--;
-    if (a < x0) x0 = a;
-    if (b > x1) x1 = b;
+    while (b > x1 && px[row + b] === 0) b--;
+    x1 = b;
     if (y < y0) y0 = y;
     y1 = y;
   }

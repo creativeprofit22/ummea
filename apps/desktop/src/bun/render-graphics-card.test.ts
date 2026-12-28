@@ -113,7 +113,14 @@ const device = (kind: "phone" | "window") =>
 async function draw(
   items: readonly OverlayItem[],
   on: Card | null,
-  { start = 0, end = 1, blur = NO_MOTION_BLUR as MotionBlur, width = W, height = H } = {},
+  {
+    start = 0,
+    end = 1,
+    blur = NO_MOTION_BLUR as MotionBlur,
+    blurByDefault = true,
+    width = W,
+    height = H,
+  } = {},
 ) {
   const source = graphicsFrames({
     items,
@@ -122,6 +129,7 @@ async function draw(
     width,
     height,
     blur,
+    blurByDefault,
     style: DEFAULT_STYLE_PRESET,
     lottie,
     fps: 30,
@@ -132,10 +140,24 @@ async function draw(
   return out;
 }
 
-// Percent of pixels over 8/255 apart, both laid over mid grey, so unseen pixels' colours don't count.
+// Laid over mid grey, so unseen pixels' colours don't count.
+const seen = (px: Uint8Array, i: number, k: number) =>
+  128 + ((px[i + k]! - 128) * px[i + 3]!) / 255;
+// The largest difference as seen, or in how solid a pixel is.
+function furthest(a: readonly Uint8Array[], b: readonly Uint8Array[]): number {
+  expect(a).toHaveLength(b.length);
+  let most = 0;
+  a.forEach((px, n) => {
+    for (let i = 0; i < px.length; i += 4) {
+      for (const k of [0, 1, 2])
+        most = Math.max(most, Math.abs(seen(px, i, k) - seen(b[n]!, i, k)));
+      most = Math.max(most, Math.abs(px[i + 3]! - b[n]![i + 3]!));
+    }
+  });
+  return most;
+}
+// Percent of pixels over 8/255 apart.
 function apart(a: Uint8Array, b: Uint8Array): number {
-  const seen = (px: Uint8Array, i: number, k: number) =>
-    128 + ((px[i + k]! - 128) * px[i + 3]!) / 255;
   let over = 0;
   for (let i = 0; i < a.length; i += 4)
     if ([0, 1, 2].some((k) => Math.abs(seen(a, i, k) - seen(b, i, k)) > 8)) over++;
@@ -149,6 +171,8 @@ const expectSame = (a: readonly Uint8Array[], b: readonly Uint8Array[]) => {
 };
 // The rule in docs/research/gpu.md.
 const TOLERANCE = 0.5;
+const AVERAGED = 2;
+const BLURRED = 6;
 
 describe.if(process.platform === "win32")("on the software card", () => {
   let on: Card;
@@ -170,19 +194,19 @@ describe.if(process.platform === "win32")("on the software card", () => {
     return mine;
   };
 
-  test("frames with nothing tilted are the same bytes, and the card isn't used", async () => {
+  test("frames with nothing tilted or blurred are the same bytes, and the card isn't used", async () => {
     const work = spyOn(on, "work");
     try {
       const { frames, count, width, height } = SIZES[0]!;
-      for (const [seed, blur] of [
-        [1, NO_MOTION_BLUR],
-        [2, BLURS[1]![1]],
-      ] as const) {
-        const items = fixture(seed, frames, count);
-        const options = { end: frames, blur, width, height };
-        expectSame(await draw(items, on, options), await draw(items, null, options));
-      }
+      const items = fixture(1, frames, count);
+      const options = { end: frames, width, height };
+      expectSame(await draw(items, on, options), await draw(items, null, options));
       expect(work).not.toHaveBeenCalled();
+      const blur = BLURS[1]![1];
+      const blurred = { ...options, blur };
+      const [mine, today] = [await draw(items, on, blurred), await draw(items, null, blurred)];
+      expect(furthest(mine, today)).toBeLessThanOrEqual(AVERAGED);
+      expect(work).toHaveBeenCalled();
     } finally {
       work.mockRestore();
     }
@@ -326,20 +350,120 @@ describe.if(process.platform === "win32")("on the software card", () => {
     await expectClose(items, { start: 2, end: 4, blur: BLURS[1]![1] });
   });
 
-  test("items the focus blurs stay as today's", async () => {
-    const items = [
-      item(1, [card()], {}, { depthPermille: 0 }),
-      item(2, [card("#ffd400", { box: box(0, 0, 300, 300) })], TURN, { depthPermille: 600 }),
+  for (const samples of [5, 8, 64])
+    test(`${samples} samples average as today's: see-through, dim and solid movers`, async () => {
+      const slide = (from: number, to: number) => ({
+        keyframes: keys("positionXPermille", from, to),
+      });
+      const items = [
+        item(1, [card("#ffd400", { box: box(300, 100, 100, 800) })], {}, slide(-300, 300)),
+        item(2, [card("#0a0604", { box: box(100, 300, 500, 300) })], {}, slide(200, -200)),
+        item(
+          3,
+          [card("#36c5ff", { box: box(200, 200, 90, 500) })],
+          { opacityPermille: 40 },
+          slide(-100, 700),
+        ),
+        item(
+          4,
+          [text("Dim", CARD), card("#ff5a3630", { box: box(0, 700, 400, 200) })],
+          { opacityPermille: 500 },
+          slide(0, 400),
+        ),
+        caption,
+      ];
+      const options = {
+        start: 2,
+        end: 5,
+        blur: { samples, shutter: 0.9, start: "centred" } as const,
+      };
+      const [mine, today] = [await draw(items, on, options), await draw(items, null, options)];
+      expect(furthest(mine, today)).toBeLessThanOrEqual(AVERAGED);
+    });
+
+  describe("focus blur", () => {
+    const CAMERA = { xPermille: 200, focusPermille: 0, blurPermille: 40 };
+    const deep = (n: number, layers: Layer[], transform: object = {}, extra: object = {}) =>
+      item(n, layers, transform, { depthPermille: 900, ...extra });
+    const still = { type: "ellipse", centre: [600, 500], rx: 200, ry: 200 } as const;
+    const FOCUS: [string, Item[]][] = [
+      ["a flat card", [deep(1, [card("#ff0000", { box: box(300, 300, 300, 300) }), text("Soft")])]],
+      ["a card run off the frame", [deep(1, [card("#ffd400", { box: box(-200, 500, 900, 900) })])]],
+      ["shapes", [deep(1, [shape(DOT, { fill: "#ff5a3680" }), shape(SHAPES[0]!)])]],
+      ["a solid", [deep(1, [shape(SHAPES[1]!, { fill: "#ff5a36" })], TURN)]],
+      ["particles", [deep(1, [embers()], {}, { range: { in: t(-20), out: t(12) } })]],
+      ["a card fading as one", [deep(1, [card(), text("Fade")], { opacityPermille: 400 })]],
+      ["a moving mask", [deep(1, [card()], { maskScalePermille: 800 }, { mask: still })]],
+      ["a tilted masked card", [deep(1, [card()], TURN, { mask: still })]],
+      ["a still mask", [deep(1, [card()], {}, { mask: still, maskStill: true })]],
+      ["a tilted card", [deep(1, [card(), text("Tilted")], TURN)]],
+      [
+        "a tilted phone fading",
+        [deep(1, device("phone") as Layer[], { ...TURN, opacityPermille: 600 })],
+      ],
+      [
+        "a card tilted through the focus",
+        [deep(1, [card()], { rotationYMilliDegrees: 60_000 }, { depthPermille: 0 })],
+      ],
     ];
-    const camera = { xPermille: 200, focusPermille: 0, blurPermille: 12 };
-    const shown = items.map((i) => leaderAttacher(items, camera)(i) as OverlayItem);
-    expect(shown.some(cardTilts)).toBe(false);
-    const own = item(3, [card("#36c5ff", { box: box(600, 100, 300, 300) })], TURN);
-    await expectClose([...shown, own]);
+    const filmed = (items: Item[]) =>
+      items.map((i) => leaderAttacher(items, CAMERA)(i) as OverlayItem);
+    for (const [name, items] of FOCUS)
+      test(`${name}: as today's`, async () => {
+        const shown = [backdrop, ...filmed(items)];
+        const [mine, today] = [await draw(shown, on), await draw(shown, null)];
+        expect(furthest(mine, today)).toBeLessThanOrEqual(BLURRED);
+      });
+  });
+
+  test("sharp items, still ones and counting numbers are as today's beside a blurred one, also once it stops", async () => {
+    const slide = { keyframes: keys("positionXPermille", -300, 300) };
+    const count = { from: 0, to: 900, decimals: 0 };
+    const items = [
+      item(1, [card("#224466")]),
+      item(
+        2,
+        [card("#ffd400", { box: box(300, 100, 80, 300) })],
+        {},
+        { ...slide, motionBlur: false },
+      ),
+      item(
+        3,
+        [card("#36c5ff", { box: box(300, 600, 80, 300) })],
+        {},
+        { ...slide, motionBlur: true },
+      ),
+      item(
+        4,
+        [text("{count}", box(100, 400, 800, 200), { count })],
+        { countPermille: 0 },
+        {
+          keyframes: keys("countPermille", 0, 1_000),
+        },
+      ),
+    ];
+    for (const blurByDefault of [true, false]) {
+      const options = { end: 11, blur: BLURS[1]![1], blurByDefault };
+      const [mine, today] = [await draw(items, on, options), await draw(items, null, options)];
+      expect(furthest(mine, today)).toBeLessThanOrEqual(AVERAGED);
+    }
   });
 
   test("two renders give the same bytes, and a range gives the whole's", async () => {
-    const items = [backdrop, item(1, device("phone"), {}, turning), caption];
+    const soft = item(3, [card("#ffd400", { box: box(0, 0, 300, 300) })], TURN, {
+      depthPermille: 600,
+      keyframes: keys("positionXPermille", 0, 300),
+    });
+    const camera = {
+      focusPermille: 0,
+      blurPermille: 30,
+      keyframes: [
+        { property: "focusPermille" as const, frame: 0, value: 0 },
+        { property: "focusPermille" as const, frame: 6, value: 600 },
+      ],
+    };
+    const filmed = leaderAttacher([soft], camera)(soft) as OverlayItem;
+    const items = [backdrop, item(1, device("phone"), {}, turning), filmed, caption];
     const blur = { ...BLURS[1]![1], samples: 3 };
     const whole = await draw(items, on, { end: 6, blur });
     expectSame(await draw(items, on, { end: 6, blur }), whole);
@@ -362,7 +486,13 @@ describe.if(process.platform === "win32")("on the software card", () => {
         end: 6,
       });
       expect(sent).toHaveBeenCalledTimes(3);
-      expect(live).toBe(5);
+      expect(live).toBe(7);
+      await on.release();
+      expect(live).toBe(0);
+      const deep = item(3, [card()], TURN, { depthPermille: 900 });
+      const camera = { xPermille: 200, focusPermille: 0, blurPermille: 40 };
+      await draw([leaderAttacher([deep], camera)(deep) as OverlayItem], on);
+      expect(live).toBeGreaterThan(7);
       await on.release();
       expect(live).toBe(0);
     } finally {

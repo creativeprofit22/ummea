@@ -1,5 +1,5 @@
 // Focus blur: the mixing itself on small canvases, then whole graphics frames under a camera.
-import { beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
 import {
   DEFAULT_STYLE_PRESET,
@@ -9,6 +9,7 @@ import {
   type FocusLine,
   type OverlayItem,
 } from "@ummea/core";
+import { type Card, openCard, resetCard } from "./gpu";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
 import { focusPainter } from "./render-graphics-focus";
@@ -109,9 +110,27 @@ describe("mixing the blurred copies", () => {
   });
 });
 
-describe("under a camera", () => {
+// The card is Windows' software one; elsewhere there is none to test.
+const PATHS = process.platform === "win32" ? ["canvas", "card"] : ["canvas"];
+describe.each(PATHS)("under a camera, on the %s", (path) => {
+  let on: Card | null = null;
+  beforeAll(async () => {
+    resetCard();
+    if (path === "card") on = await openCard({ log: () => {}, adapter: "Microsoft" });
+  });
+  afterAll(async () => {
+    await on?.release();
+    resetCard();
+  });
+  const drawn = (
+    shown: OverlayItem[],
+    frames: number,
+    width: number,
+    height: number,
+    blur = NO_MOTION_BLUR,
+  ) => framesOf(shown, frames, width, height, blur, false, false, undefined, on);
   const still = async (camera: Camera, items: Item[], width = W, height = H) =>
-    (await framesOf(filmed(camera, items), 1, width, height, NO_MOTION_BLUR, false)).frames[0]!;
+    (await drawn(filmed(camera, items), 1, width, height)).frames[0]!;
   // Pixels a row takes, going right from `from`, to rise from a tenth to nine tenths solid.
   const rise = (px: Uint8Array, y: number, from: number, step = 1, width = W) => {
     const crossing = (level: number) => {
@@ -162,6 +181,17 @@ describe("under a camera", () => {
     }
   });
 
+  test.if(path === "card")("a full-size export is just as soft as a 540-line draft", async () => {
+    // Between two copies, and at the most there is.
+    for (const depthPermille of [250, 1_500]) {
+      const items = [item(1, depthPermille)];
+      const draft = rise(await still(soft, items, 960, 540), 270, 60, 1, 960);
+      const full = rise(await still(soft, items, 1_920, 1_080), 540, 120, 1, 1_920);
+      expect(draft).toBeGreaterThan(4);
+      expect(Math.abs(full / 2 / draft - 1)).toBeLessThan(0.1);
+    }
+  });
+
   test("a soft card running off the frame stays solid at its border", async () => {
     const wide = item(1, 1_000, { layers: [card(box(-1_000, -1_000, 3_000, 3_000))] });
     for (const turn of [0, 15_000]) {
@@ -192,13 +222,14 @@ describe("under a camera", () => {
   test("a still blurred scene is drawn once", async () => {
     const items = [item(1, 0, {}, 40_000), item(2, 900)];
     for (const [, blur] of BLURS.slice(0, 2)) {
-      const { frames, stats } = await framesOf(filmed(soft, items), 12, 64, 36, blur, false);
+      const { frames, stats } = await drawn(filmed(soft, items), 12, 64, 36, blur);
       expect(stats.draws).toBe(1);
       expect(frames.every((f) => Buffer.compare(f, frames[0]!) === 0)).toBe(true);
     }
   });
 
-  describe("moving the focus with motion blur on", () => {
+  // The reference path is the canvas's own.
+  describe.if(path === "canvas")("moving the focus with motion blur on", () => {
     const blur = { ...BLURS[1]![1], samples: 4 };
     const pull = [
       { property: "focusPermille" as const, frame: 1, value: 0, easing: "linear" },

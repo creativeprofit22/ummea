@@ -1,10 +1,11 @@
-// Draws a frame with tilted items on the graphics card: flat pictures and everything else are painted by
-// the canvas as usual, and the card tilts, fades and stacks them (docs/research/gpu.md).
+// Puts a frame together on the graphics card: flat pictures and everything else are painted by the canvas as
+// usual, and the card tilts, fades and stacks them and averages motion blur (docs/research/gpu.md).
 import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   copiesOf,
   everBlurs,
   type FadeDrawer,
+  type FocusBlur,
   isFlat,
   isPanel,
   leaderAttacher,
@@ -24,7 +25,8 @@ import {
   TEXTURE,
 } from "./gpu";
 import type { GraphicsStats } from "./render-graphics";
-import { blurAverage, drawnBox, type Rect } from "./render-graphics-blur";
+import { drawnBox, inside, type Rect } from "./render-graphics-blur";
+import { cardFocus } from "./render-graphics-card-focus";
 import { moving } from "./render-graphics-items";
 import { cleared } from "./render-graphics-paint";
 import { type Flat, type Mat3, PICTURE_BYTES, type PanelPictures } from "./render-graphics-panel";
@@ -36,11 +38,18 @@ export const cardTilts = (item: OverlayItem): boolean =>
   isPanel(item) &&
   item.layers.some(isFlat) &&
   // The card has no clip shape.
-  !item.mask &&
-  // Focus blur works on canvas pictures.
-  !everBlurs(item);
+  !item.mask;
 
-// Whether any of a sequence is drawn on the card. The whole sequence, so a range draft agrees with it.
+// Whether the card softens the item for the camera's focus. Not one a still mask cuts, as the mask is over
+// the soft picture.
+const cardBlurs = (item: OverlayItem): boolean =>
+  item.kind === "graphics" && everBlurs(item) && !(item.mask && item.maskStill);
+
+// Whether every frame the item shows in goes to the card, so it never changes looks part-way.
+export const needsCard = (item: OverlayItem): boolean => cardTilts(item) || everBlurs(item);
+
+// Whether any of a sequence is drawn on the card, motion blur apart. The whole sequence, so a range draft
+// agrees with it.
 export function usesCard(sequence: Sequence): boolean {
   const withLeader = leaderAttacher(
     sequence.tracks.flatMap((t) => t.items),
@@ -49,7 +58,7 @@ export function usesCard(sequence: Sequence): boolean {
   return sequence.tracks
     .filter((t) => t.kind !== "audio" && !t.hidden)
     .flatMap((t) => t.items)
-    .some((i) => i.kind === "graphics" && copiesOf(withLeader(i)).some(cardTilts));
+    .some((i) => i.kind === "graphics" && copiesOf(withLeader(i)).some(needsCard));
 }
 
 const SHADER = `
@@ -64,6 +73,7 @@ struct Piece {
 @group(0) @binding(0) var<uniform> piece: Piece;
 @group(0) @binding(1) var soft: sampler;
 @group(1) @binding(0) var picture: texture_2d<f32>;
+@group(2) @binding(0) var summed: texture_2d<f32>;
 
 @vertex fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let unit = vec2f(f32(i & 1), f32(i >> 1));
@@ -90,12 +100,22 @@ fn seen(at: vec2f) -> vec4f {
   return sum * 0.25 * piece.opacity;
 }
 
+// Premultiplied whole numbers times the sample's weight, which 32 bits hold exactly.
+@fragment fn add(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let at = vec2i(p.xy);
+  return textureLoad(summed, at, 0) + round(textureLoad(picture, at, 0) * 255) * piece.opacity;
+}
+// opacity is the weight of all samples together.
 @fragment fn finish(@builtin(position) p: vec4f) -> @location(0) vec4f {
-  return straightened(textureLoad(picture, vec2i(p.xy), 0));
+  let sum = textureLoad(picture, vec2i(p.xy), 0);
+  if (sum.a <= 0) { return vec4f(0); }
+  return vec4f(sum.rgb / sum.a, sum.a / (255 * piece.opacity));
 }
 `;
-// Uniforms are read at steps of this many bytes.
-const PIECE_BYTES = 256;
+// Settings are read at steps of this many bytes, from buffers holding this many.
+const SETTINGS_BYTES = 256;
+const SETTINGS_KEPT = 64;
+const SUM_FORMAT = "rgba32float";
 
 type Passes = ReturnType<typeof passesFor>;
 const passes = new WeakMap<Card, Passes>();
@@ -107,7 +127,7 @@ function passesFor({ device }: Card) {
       {
         binding: 0,
         visibility: STAGE.VERTEX | STAGE.FRAGMENT,
-        buffer: { hasDynamicOffset: true, minBindingSize: 96 },
+        buffer: { hasDynamicOffset: true, minBindingSize: SETTINGS_BYTES },
       },
       { binding: 1, visibility: STAGE.FRAGMENT, sampler: {} },
     ],
@@ -115,26 +135,39 @@ function passesFor({ device }: Card) {
   const picture = device.createBindGroupLayout({
     entries: [{ binding: 0, visibility: STAGE.FRAGMENT, texture: {} }],
   });
-  const layout = device.createPipelineLayout({ bindGroupLayouts: [settings, picture] });
-  const over = { srcFactor: "one", dstFactor: "one-minus-src-alpha" } as const;
-  const pipeline = (vertex: string, fragment: string, blended: boolean) =>
-    device.createRenderPipeline({
-      layout,
-      vertex: { module, entryPoint: vertex },
-      fragment: {
-        module,
-        entryPoint: fragment,
-        targets: [{ format: FORMAT, ...(blended ? { blend: { color: over, alpha: over } } : {}) }],
+  // 32-bit pictures can only be read as they are, not smoothed.
+  const sum = device.createBindGroupLayout({
+    entries: [
+      {
+        binding: 0,
+        visibility: STAGE.FRAGMENT,
+        texture: { sampleType: "unfilterable-float" },
       },
+    ],
+  });
+  const over = { srcFactor: "one", dstFactor: "one-minus-src-alpha" } as const;
+  const pipeline = (
+    entryPoint: string,
+    pictures: GPUBindGroupLayout[],
+    target: GPUColorTargetState,
+    blended = false,
+  ) =>
+    device.createRenderPipeline({
+      layout: device.createPipelineLayout({ bindGroupLayouts: [settings, ...pictures] }),
+      vertex: { module, entryPoint: blended ? "corner" : "full_frame" },
+      fragment: { module, entryPoint, targets: [target] },
       primitive: { topology: blended ? "triangle-strip" : "triangle-list" },
     });
+  const stacked = { format: FORMAT, blend: { color: over, alpha: over } } as const;
   return {
     settings,
     picture,
+    sum,
     sampler: device.createSampler({ magFilter: "linear", minFilter: "linear" }),
-    place: pipeline("corner", "place", true),
-    tilt: pipeline("corner", "tilt", true),
-    finish: pipeline("full_frame", "finish", false),
+    place: pipeline("place", [picture], stacked, true),
+    tilt: pipeline("tilt", [picture], stacked, true),
+    add: pipeline("add", [picture, sum], { format: SUM_FORMAT }),
+    finish: pipeline("finish", [sum], { format: FORMAT }),
   };
 }
 
@@ -154,6 +187,11 @@ function backFrom(m: Mat3, { x, y }: Rect): number[] | null {
   return det !== 0 && Number.isFinite(scale) ? back.map((n) => n * scale) : null;
 }
 
+// A matrix by columns, each padded to four; none is straight.
+const columnsOf = (m: readonly number[] = [1, 0, 0, 0, 1, 0, 0, 0, 1]) =>
+  [0, 1, 2].flatMap((c) => [m[c]!, m[3 + c]!, m[6 + c]!, 0]);
+
+const moved = (box: Rect, by: number): Rect => ({ ...box, x: box.x + by, y: box.y + by });
 const around = (boxes: readonly Rect[]): Rect | null => {
   if (boxes.length === 0) return null;
   const x = Math.min(...boxes.map((b) => b.x));
@@ -166,7 +204,7 @@ const around = (boxes: readonly Rect[]): Rect | null => {
   };
 };
 
-type Held = { texture: GPUTexture; bind: GPUBindGroup };
+export type Held = { texture: GPUTexture; bind: GPUBindGroup };
 type Picture = Held & { flat: Flat; bytes: number };
 // back is set for a tilted picture; any other sits with its corner at the box's.
 type Piece = { on: Held; box: Rect; opacity: number; back?: number[] };
@@ -174,7 +212,10 @@ type Group = { group: Piece[]; box: Rect; opacity: number };
 type Step = Piece | Group;
 // What a run of items, or one tilted item, puts on the frame while its key holds.
 type Block = { key: string; steps: Step[]; sheets: Held[]; pictures: Set<Picture> };
-type Run = { slot: string; from: number; to: number; tilted: boolean };
+// own: a tilted or softened item by itself.
+type Run = { slot: string; from: number; to: number; own: boolean; changing: boolean };
+// What a picture is drawn onto: its size, and how far the frame's corner is from its own.
+type Room = { w: number; h: number; margin: number };
 
 // One moment of a frame: when its items are drawn, their keys, and its weight in the blur.
 export type CardSample = { at: number; keys: readonly string[]; weight: number };
@@ -183,22 +224,100 @@ type DrawItems = (
   shown: readonly OverlayItem[],
   at: number,
   frame: number,
-  own?: { panel?: PanelDrawer; fade?: FadeDrawer },
+  own?: { panel?: PanelDrawer; fade?: FadeDrawer; focus?: FocusBlur },
 ) => void;
 
-// Neighbouring items the canvas draws share a sheet, still ones apart from moving ones so they are kept.
-function runsOf(shown: readonly OverlayItem[]): Run[] {
+// Where items draw at any of these samples, or undefined when finding out costs more than it saves.
+type Cover = (
+  items: readonly OverlayItem[],
+  samples: readonly CardSample[],
+  frame: number,
+) => Rect | null | undefined;
+
+// Neighbouring items the canvas draws share a sheet. Those that hold through the shutter are apart from
+// those that change in it, unless they lie between two of them, so they are drawn once.
+function runsOf(shown: readonly OverlayItem[], samples: readonly CardSample[]): Run[] {
   const runs: (Run & { kind: string })[] = [];
+  const kinds = shown.map((item, n) => {
+    if (cardTilts(item) || cardBlurs(item)) return "own";
+    if (samples.some(({ keys }) => keys[n] !== samples[0]!.keys[n])) return "changing";
+    return moving(item) ? "held" : "still";
+  });
+  for (let n = 0, last = -1; n < kinds.length; n++) {
+    if (kinds[n] === "own") last = -1;
+    if (kinds[n] !== "changing") continue;
+    if (last >= 0) kinds.fill("changing", last, n);
+    last = n;
+  }
   for (const [n, item] of shown.entries()) {
-    const tilted = cardTilts(item);
-    const kind = tilted ? "tilted" : moving(item) ? "moving" : "still";
+    const kind = kinds[n]!;
+    const own = kind === "own";
     const last = runs.at(-1);
-    if (last && !tilted && last.kind === kind) {
+    if (last && !own && last.kind === kind) {
       last.to = n + 1;
       last.slot += `,${item.id}`;
-    } else runs.push({ slot: item.id, from: n, to: n + 1, tilted, kind });
+    } else
+      runs.push({ slot: item.id, from: n, to: n + 1, own, changing: kind === "changing", kind });
   }
   return runs;
+}
+
+export type CardDraw = Pick<ReturnType<typeof drawing>, "layouts" | "hold" | "set" | "begin">;
+
+// What both kinds of passes draw with: pictures on the card, and the settings each draw reads.
+function drawing(card: Card) {
+  const { device } = card;
+  const buffers: { buffer: GPUBuffer; bind: GPUBindGroup; data: Float32Array<ArrayBuffer> }[] = [];
+  let settingsUsed = 0;
+
+  const passesHere = () => {
+    let made = passes.get(card);
+    if (!made) passes.set(card, (made = passesFor(card)));
+    return made;
+  };
+  const hold = (w: number, h: number, usage: number, format: GPUTextureFormat = FORMAT): Held => {
+    const texture = card.texture({
+      size: { width: w, height: h },
+      format,
+      usage: usage | TEXTURE.BINDING,
+    });
+    const bind = device.createBindGroup({
+      layout: format === SUM_FORMAT ? passesHere().sum : passesHere().picture,
+      entries: [{ binding: 0, resource: texture.createView() }],
+    });
+    return { texture, bind };
+  };
+  const settingsBuffer = () => {
+    const size = SETTINGS_KEPT * SETTINGS_BYTES;
+    const buffer = card.buffer({ size, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+    const { settings: layout, sampler } = passesHere();
+    const bind = device.createBindGroup({
+      layout,
+      entries: [
+        { binding: 0, resource: { buffer, size: SETTINGS_BYTES } },
+        { binding: 1, resource: sampler },
+      ],
+    });
+    return { buffer, bind, data: new Float32Array(size / 4) };
+  };
+  // What the pass's next draw reads.
+  const set = (pass: GPURenderPassEncoder, values: readonly number[]) => {
+    const { bind, data } = (buffers[Math.floor(settingsUsed / SETTINGS_KEPT)] ??= settingsBuffer());
+    const at = (settingsUsed++ % SETTINGS_KEPT) * SETTINGS_BYTES;
+    data.set(values, at / 4);
+    pass.setBindGroup(0, bind, [at]);
+  };
+  const send = (encoder: GPUCommandEncoder) => {
+    for (let n = 0; n * SETTINGS_KEPT < settingsUsed; n++)
+      device.queue.writeBuffer(buffers[n]!.buffer, 0, buffers[n]!.data);
+    settingsUsed = 0;
+    device.queue.submit([encoder.finish()]);
+  };
+  const begin = (encoder: GPUCommandEncoder, texture: GPUTexture, loadOp: GPULoadOp = "clear") =>
+    encoder.beginRenderPass({
+      colorAttachments: [{ view: texture.createView(), loadOp, storeOp: "store" }],
+    });
+  return { passesHere, layouts: passesHere(), hold, set, send, begin };
 }
 
 export function cardPainter(
@@ -207,36 +326,25 @@ export function cardPainter(
   height: number,
   pictures: PanelPictures,
   drawItems: DrawItems,
+  cover: Cover,
   stats: GraphicsStats,
 ) {
   const { device } = card;
+  const draw = drawing(card);
+  const { passesHere, hold, set, send, begin } = draw;
+  const focus = cardFocus(card, draw, width, height);
   const blocks = new Map<string, Block>();
   const kept = new Map<string, Picture | null>();
   let sheet: Canvas | null = null;
+  let roomSheet: Canvas | null = null;
+  let smallSheet: Canvas | null = null;
   let target: Held | null = null;
   let grouped: Held | null = null;
-  const finished: GPUTexture[] = [];
-  const backs: GPUBuffer[] = [];
-  let settings: { buffer: GPUBuffer; bind: GPUBindGroup; data: Float32Array<ArrayBuffer> } | null =
-    null;
+  // Two that take turns, as a 32-bit picture can't be added to in place.
+  const sums: [Held | null, Held | null] = [null, null];
+  let finished: GPUTexture | null = null;
+  let back: GPUBuffer | null = null;
 
-  const passesHere = () => {
-    let made = passes.get(card);
-    if (!made) passes.set(card, (made = passesFor(card)));
-    return made;
-  };
-  const hold = (w: number, h: number, usage: number): Held => {
-    const texture = card.texture({
-      size: { width: w, height: h },
-      format: FORMAT,
-      usage: usage | TEXTURE.BINDING,
-    });
-    const bind = device.createBindGroup({
-      layout: passesHere().picture,
-      entries: [{ binding: 0, resource: texture.createView() }],
-    });
-    return { texture, bind };
-  };
   // Part of a canvas, premultiplied as it is.
   const upload = (canvas: Canvas, { x, y, w, h }: Rect, pixels = canvas.data()): Held => {
     const held = hold(w, h, TEXTURE.COPY_DST);
@@ -285,46 +393,75 @@ export function cardPainter(
     blocks.delete(slot);
   };
 
+  // area: where items that aren't drawn by themselves draw, when it is known.
   const record = (
     key: string,
     items: readonly OverlayItem[],
-    tilted: boolean,
+    own: boolean,
     at: number,
     frame: number,
+    area: Rect | null | undefined,
   ): Block => {
     const block: Block = { key, steps: [], sheets: [], pictures: new Set() };
-    if (!sheet) cleared((sheet = createCanvas(width, height)), width, height);
-    const canvas = sheet;
+    if (area === null) return block;
+    if (area) {
+      const { x, y, w, h } = area;
+      const small = (smallSheet ??= createCanvas(1, 1));
+      const sctx = cleared(small, w, h);
+      sctx.save();
+      sctx.translate(-x, -y);
+      drawItems(sctx, items, at, frame);
+      sctx.restore();
+      const on = upload(small, { x: 0, y: 0, w, h });
+      block.sheets.push(on);
+      block.steps.push({ on, box: area, opacity: 1 });
+      return block;
+    }
+    // Both are left clear.
+    let canvas = (sheet ??= createCanvas(width, height));
+    let room: Room = { w: width, h: height, margin: 0 };
     const ctx = canvas.getContext("2d");
     let into: Step[] = block.steps;
     const endSheet = () => {
       const pixels = canvas.data();
-      const box = drawnBox(pixels, width, height);
+      const box = drawnBox(pixels, room.w, room.h);
       if (!box) return;
       const on = upload(canvas, box, pixels);
       block.sheets.push(on);
-      into.push({ on, box, opacity: 1 });
-      ctx.save();
-      cleared(canvas, width, height);
-      ctx.restore();
+      into.push({ on, box: moved(box, -room.margin), opacity: 1 });
+      const c = canvas.getContext("2d");
+      c.save();
+      cleared(canvas, room.w, room.h);
+      c.restore();
     };
-    if (!tilted) {
+    if (!own) {
       drawItems(ctx, items, at, frame);
       endSheet();
       return block;
     }
+    const item = items[0] as Panel["item"];
     // Layers dealt with so far. Copying and searching a sheet is slow, so only when a layer drew on it.
     let done = 0;
     const endSheetBefore = (layer: number) => {
       if (layer > done) endSheet();
       done = layer;
     };
-    const layerCount = (items[0] as Panel["item"]).layers.length;
+    const layerCount = item.layers.length;
+    // Restored before the sheet is cleared, or a mask would keep some of it.
+    const paintAll = (c: Parameters<FadeDrawer>[0], paint: Parameters<FadeDrawer>[2]) => {
+      c.save();
+      paint(c);
+      c.restore();
+      endSheetBefore(layerCount);
+    };
     const panel: PanelDrawer = (c, flat) => {
       if (c.globalAlpha === 0) return;
       const picture = pictureFor(flat);
       const box = picture && pictures.boxOf(picture.flat, flat.matrix);
-      const back = box && backFrom(pictures.planeFrom(picture.flat, flat.matrix), box);
+      // The picture's plane starts at its margin's corner, the box at the frame's.
+      const back =
+        box &&
+        backFrom(pictures.planeFrom(picture.flat, flat.matrix), moved(box, picture.flat.margin));
       if (!back) return;
       const from = flat.item.layers.indexOf(flat.layers[0]!);
       endSheetBefore(from);
@@ -334,67 +471,75 @@ export function cardPainter(
     };
     // As drawFaded does: a see-through item of several layers is stacked by itself, then faded as one.
     const fade: FadeDrawer = (c, opacity, paint) => {
+      const outer = into;
       const group: Piece[] = [];
       into = group;
-      paint(c);
-      endSheetBefore(layerCount);
-      into = block.steps;
+      paintAll(c, paint);
+      into = outer;
       const box = around(group.map((p) => p.box));
       if (box) into.push({ group, box, opacity });
     };
-    drawItems(ctx, items, at, frame, { panel, fade });
+    const soften: FocusBlur = (c, _item, line, paint) => {
+      if (focus.unseen(line)) return paint(c);
+      const { roomW: w, roomH: h, margin } = focus;
+      const sharp: Step[] = [];
+      [canvas, room, into] = [(roomSheet ??= createCanvas(w, h)), { w, h, margin }, sharp];
+      const rctx = canvas.getContext("2d");
+      rctx.save();
+      rctx.translate(margin, margin);
+      paintAll(rctx, paint);
+      rctx.restore();
+      into = block.steps;
+      // A fade is all there is, and comes after the blur.
+      const [only] = sharp;
+      const faded = only && "group" in only ? only : null;
+      const pieces = faded ? faded.group : (sharp as Piece[]);
+      const box = around(pieces.map((p) => p.box));
+      const drawn = box && inside(moved(box, margin), w, h);
+      if (!drawn) return;
+      const encoder = device.createCommandEncoder();
+      const pass = begin(encoder, focus.room().texture);
+      for (const piece of pieces) put(pass, piece, room);
+      pass.end();
+      const made = focus.soften(encoder, drawn, line);
+      send(encoder);
+      if (!made) return;
+      block.sheets.push(made.on);
+      into.push({ ...made, opacity: faded?.opacity ?? 1 });
+    };
+    drawItems(ctx, items, at, frame, {
+      fade,
+      ...(cardTilts(item) ? { panel } : {}),
+      ...(cardBlurs(item) ? { focus: soften } : {}),
+    });
     endSheetBefore(layerCount);
     return block;
   };
 
-  const settingsFor = (pieces: number) => {
-    if (settings && settings.data.byteLength >= pieces * PIECE_BYTES) return settings;
-    if (settings) card.free(settings.buffer);
-    const size = Math.max(16, 2 * pieces) * PIECE_BYTES;
-    const buffer = card.buffer({ size, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
-    const { settings: layout, sampler } = passesHere();
-    const bind = device.createBindGroup({
-      layout,
-      entries: [
-        { binding: 0, resource: { buffer, size: 96 } },
-        { binding: 1, resource: sampler },
-      ],
-    });
-    settings = { buffer, bind, data: new Float32Array(size / 4) };
-    return settings;
+  const whole: Room = { w: width, h: height, margin: 0 };
+  const put = (
+    pass: GPURenderPassEncoder,
+    { on, box, opacity, back }: Piece,
+    { w, h, margin }: Room = whole,
+    from?: readonly [number, number],
+  ) => {
+    const { place, tilt } = passesHere();
+    const { x, y } = moved(box, margin);
+    pass.setPipeline(back ? tilt : place);
+    set(pass, [x, y, box.w, box.h, w, h, ...(from ?? [x, y]), ...columnsOf(back), opacity]);
+    pass.setBindGroup(1, on.bind);
+    pass.draw(4);
+  };
+  const fill = (pass: GPURenderPassEncoder, { x, y, w, h }: Rect, opacity: number) => {
+    pass.setScissorRect(x, y, w, h);
+    set(pass, [x, y, w, h, width, height, 0, 0, ...columnsOf(), opacity]);
+    pass.draw(3);
   };
 
-  // Stacks the steps, bottom first, into the nth finished picture.
-  const stack = (steps: readonly Step[], n: number) => {
-    const { place, tilt, finish } = passesHere();
-    const count = steps.reduce((sum, s) => sum + 1 + ("group" in s ? s.group.length : 0), 0);
-    const { buffer, bind, data } = settingsFor(count);
-    const encoder = device.createCommandEncoder();
-    const begin = (texture: GPUTexture, loadOp: GPULoadOp) => {
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [{ view: texture.createView(), loadOp, storeOp: "store" }],
-      });
-      return pass;
-    };
-    let used = 0;
-    const put = (
-      pass: GPURenderPassEncoder,
-      { on, box, opacity, back }: Piece,
-      from: readonly [number, number] = [box.x, box.y],
-    ) => {
-      const m = back ?? [1, 0, 0, 0, 1, 0, 0, 0, 1];
-      // The matrix by columns, each padded to four.
-      const columns = [0, 1, 2].flatMap((c) => [m[c]!, m[3 + c]!, m[6 + c]!, 0]);
-      const values = [box.x, box.y, box.w, box.h, width, height, ...from, ...columns, opacity];
-      data.set(values, (used * PIECE_BYTES) / 4);
-      pass.setPipeline(back ? tilt : place);
-      pass.setBindGroup(0, bind, [used * PIECE_BYTES]);
-      pass.setBindGroup(1, on.bind);
-      pass.draw(4);
-      used++;
-    };
+  // Stacks the steps, bottom first, into the target.
+  const stack = (encoder: GPUCommandEncoder, steps: readonly Step[]) => {
     target ??= hold(width, height, TEXTURE.TARGET);
-    let pass = begin(target.texture, "clear");
+    let pass = begin(encoder, target.texture);
     for (const step of steps) {
       if (!("group" in step)) {
         put(pass, step);
@@ -402,46 +547,63 @@ export function cardPainter(
       }
       pass.end();
       grouped ??= hold(width, height, TEXTURE.TARGET);
-      const inner = begin(grouped.texture, "clear");
+      const inner = begin(encoder, grouped.texture);
       for (const piece of step.group) put(inner, piece);
       inner.end();
-      pass = begin(target.texture, "load");
-      put(pass, { on: grouped, box: step.box, opacity: step.opacity }, [0, 0]);
+      pass = begin(encoder, target.texture, "load");
+      put(pass, { on: grouped, box: step.box, opacity: step.opacity }, whole, [0, 0]);
     }
     pass.end();
-    finished[n] ??= card.texture({
+    return target;
+  };
+
+  // Adds the stacked sample to the sum of those before it, over all that any of them drew on.
+  const addToSum = (encoder: GPUCommandEncoder, sample: Held, area: Rect, weight: number) => {
+    const make = () => hold(width, height, TEXTURE.TARGET, SUM_FORMAT);
+    const before = (sums[0] ??= make());
+    const after = (sums[1] ??= make());
+    const pass = begin(encoder, after.texture);
+    pass.setPipeline(passesHere().add);
+    pass.setBindGroup(1, sample.bind);
+    pass.setBindGroup(2, before.bind);
+    fill(pass, area, weight);
+    pass.end();
+    sums.reverse();
+  };
+  const clearSum = () => {
+    if (!sums[0]) return;
+    const encoder = device.createCommandEncoder();
+    begin(encoder, sums[0].texture).end();
+    send(encoder);
+  };
+
+  // The sum over its weight, as straight-alpha pixels in rows of rowBytesFor its width.
+  const readBack = async (area: Rect, weight: number) => {
+    const { x, y, w, h } = area;
+    finished ??= card.texture({
       size: { width, height },
       format: FORMAT,
       usage: TEXTURE.TARGET | TEXTURE.COPY_SRC,
     });
-    const last = begin(finished[n], "clear");
-    last.setPipeline(finish);
-    last.setBindGroup(0, bind, [0]);
-    last.setBindGroup(1, target.bind);
-    last.draw(3);
-    last.end();
-    device.queue.writeBuffer(buffer, 0, data, 0, (used * PIECE_BYTES) / 4);
-    device.queue.submit([encoder.finish()]);
-  };
-
-  // The finished pictures' pixels, each over its own area, in rows of rowBytesFor its width.
-  const readBack = async (areas: readonly Rect[]) => {
-    const encoder = device.createCommandEncoder();
-    const sizes = areas.map(({ x, y, w, h }, n) => {
-      backs[n] ??= card.buffer({
-        size: rowBytesFor(width) * height,
-        usage: BUFFER.MAP_READ | BUFFER.COPY_DST,
-      });
-      encoder.copyTextureToBuffer(
-        { texture: finished[n]!, origin: { x, y } },
-        { buffer: backs[n], bytesPerRow: rowBytesFor(w) },
-        { width: w, height: h },
-      );
-      return rowBytesFor(w) * h;
+    back ??= card.buffer({
+      size: rowBytesFor(width) * height,
+      usage: BUFFER.MAP_READ | BUFFER.COPY_DST,
     });
-    device.queue.submit([encoder.finish()]);
-    await Promise.all(sizes.map((size, n) => backs[n]!.mapAsync(MAP_READ, 0, size)));
-    return sizes.map((size, n) => new Uint8Array(backs[n]!.getMappedRange(0, size)));
+    const encoder = device.createCommandEncoder();
+    const pass = begin(encoder, finished);
+    pass.setPipeline(passesHere().finish);
+    pass.setBindGroup(1, sums[0]!.bind);
+    fill(pass, area, weight);
+    pass.end();
+    encoder.copyTextureToBuffer(
+      { texture: finished, origin: { x, y } },
+      { buffer: back, bytesPerRow: rowBytesFor(w) },
+      { width: w, height: h },
+    );
+    send(encoder);
+    const size = rowBytesFor(w) * h;
+    await back.mapAsync(MAP_READ, 0, size);
+    return new Uint8Array(back.getMappedRange(0, size));
   };
 
   // Straight-alpha pixels of a frame: its samples averaged, or its only one.
@@ -452,63 +614,52 @@ export function cardPainter(
   ): Promise<Uint8Array> =>
     card.work(async () => {
       const started = performance.now();
-      const runs = runsOf(shown);
-      const first: string[] = [];
-      const moved: Rect[] = [];
-      const changed = new Set<string>();
-      const boxes = new Map<string, Rect[]>();
-      let whole: Rect | null = null;
-      for (const [n, { at, keys }] of samples.entries()) {
-        const steps = runs.flatMap(({ slot, from, to, tilted }, r) => {
+      const runs = runsOf(shown, samples);
+      const areas = new Map<string, Rect | null | undefined>();
+      let area: Rect | null = null;
+      clearSum();
+      for (const { at, keys, weight } of samples) {
+        const steps = runs.flatMap(({ slot, from, to, own, changing }) => {
           const key = keys.slice(from, to).join(",");
           let block = blocks.get(slot);
           if (block?.key !== key) {
             forgetBlock(slot);
-            block = record(key, shown.slice(from, to), tilted, at, frame);
+            const items = shown.slice(from, to);
+            if (changing && !areas.has(slot)) {
+              const theirs = samples.map((s) => ({ ...s, keys: s.keys.slice(from, to) }));
+              areas.set(slot, cover(items, theirs, frame));
+            }
+            block = record(key, items, own, at, frame, areas.get(slot));
             blocks.set(slot, block);
           }
-          if (n === 0) first[r] = key;
-          else if (key !== first[r]) changed.add(slot);
-          boxes.set(slot, [...(boxes.get(slot) ?? []), ...block.steps.map((s) => s.box)]);
           return block.steps;
         });
-        if (n === 0) whole = around(steps.map((s) => s.box));
-        stack(steps, n);
+        const drawn = around(steps.map((s) => s.box));
+        const seen = drawn && inside(drawn, width, height);
+        if (seen) {
+          area = area ? around([area, seen])! : seen;
+          const encoder = device.createCommandEncoder();
+          addToSum(encoder, stack(encoder, steps), area, weight);
+          send(encoder);
+        }
         forgetPictures();
       }
       const slots = new Set(runs.map((r) => r.slot));
       for (const slot of blocks.keys()) if (!slots.has(slot)) forgetBlock(slot);
-      for (const slot of changed) moved.push(...boxes.get(slot)!);
       stats.drawMs += performance.now() - started;
 
       const pixels = new Uint8Array(width * height * 4);
-      // Outside what moves, every sample is the same as the first.
-      const region = around(moved);
-      if (!whole && !region) return pixels;
+      if (!area) return pixels;
       const reading = performance.now();
-      const base = whole ?? region!;
-      const read = await readBack([base, ...(region ? samples.slice(1).map(() => region) : [])]);
-      const row = base.w * 4;
-      for (let y = 0; y < base.h; y++) {
-        const from = y * rowBytesFor(base.w);
-        pixels.set(read[0]!.subarray(from, from + row), ((base.y + y) * width + base.x) * 4);
+      const weight = samples.reduce((sum, s) => sum + s.weight, 0);
+      const read = await readBack(area, weight);
+      for (let y = 0; y < area.h; y++) {
+        const from = y * rowBytesFor(area.w);
+        const to = ((area.y + y) * width + area.x) * 4;
+        pixels.set(read.subarray(from, from + area.w * 4), to);
       }
-      const blending = performance.now();
-      stats.readMs += blending - reading;
-      if (region) {
-        const stride = rowBytesFor(region.w);
-        const own = { px: pixels, at: (region.y * width + region.x) * 4, stride: width * 4 };
-        const rest = read.slice(1).map((px) => ({ px, at: 0, stride }));
-        blurAverage(
-          pixels,
-          width,
-          region,
-          [own, ...rest].map((s, n) => ({ ...s, weight: samples[n]!.weight })),
-          samples.reduce((sum, s) => sum + s.weight, 0),
-        );
-        stats.blendMs += performance.now() - blending;
-      }
-      for (const n of read.keys()) backs[n]!.unmap();
+      back!.unmap();
+      stats.readMs += performance.now() - reading;
       return pixels;
     });
 }

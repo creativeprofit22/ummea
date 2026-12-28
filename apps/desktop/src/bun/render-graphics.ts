@@ -1,5 +1,5 @@
 // Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin. With a graphics
-// card, frames with tilted items are put together there (render-graphics-card.ts).
+// card, frames with tilted, softened or motion-blurred items are put together there (render-graphics-card.ts).
 import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   copiesOf,
@@ -20,7 +20,7 @@ import {
   type Rect,
   sampleGroups,
 } from "./render-graphics-blur";
-import { cardPainter, cardTilts } from "./render-graphics-card";
+import { cardPainter, needsCard } from "./render-graphics-card";
 import { costlyToCover, itemKey, moving, opaque, withHeldAt } from "./render-graphics-items";
 import { fadePainter, lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
@@ -46,7 +46,7 @@ export type FrameSource = {
 // move inside the shutter.
 type FrameKeys = { itemKeys: string[]; at: number; sampleKeys: string[][] | null };
 
-type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade">;
+type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade" | "focus">;
 
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
 // items at the same keyframed values and caption word state reuse one buffer, so a still title is
@@ -250,15 +250,17 @@ export function graphicsFrames({
       });
 
     let cover: Canvas | null = null;
-    // Pixels any moving item draws at any sample, as a box; null when none draws anything.
-    const coverage = (movers: readonly OverlayItem[], ats: readonly number[], frame: number) => {
+    // Pixels any of the items draws at its times, as a box; null when none draws anything.
+    const coverage = (
+      moments: readonly { items: readonly OverlayItem[]; at: number }[],
+      frame: number,
+    ) => {
       cover ??= createCanvas(width, height);
       const cctx = cover.getContext("2d");
       timed("drawMs", () => {
         cctx.clearRect(0, 0, width, height);
-        const solid = movers.map(opaque);
         const outline = { paint: flatPaint, panel: panels.cover };
-        for (const at of ats) drawItems(cctx, solid, at, frame, outline);
+        for (const { items, at } of moments) drawItems(cctx, items.map(opaque), at, frame, outline);
         flush(cctx);
       });
       const data = timed("readMs", () => cover!.data());
@@ -321,8 +323,7 @@ export function graphicsFrames({
       const r = movers.some(costlyToCover)
         ? full
         : coverage(
-            movers,
-            runs.map(({ s }) => frame + offsets[s]!),
+            runs.map(({ s }) => ({ items: movers, at: frame + offsets[s]! })),
             frame,
           );
       paint(shown, frame + offsets[0]!, frame, sampleKeys[0]!, still);
@@ -355,7 +356,26 @@ export function graphicsFrames({
           )
         : drawPlain(shown, keys.at, frame);
 
-    const paintOnCard = card && cardPainter(card, width, height, pictures, drawItems, stats);
+    const paintOnCard =
+      card &&
+      cardPainter(
+        card,
+        width,
+        height,
+        pictures,
+        drawItems,
+        (items, samples, frame) =>
+          items.some(costlyToCover)
+            ? undefined
+            : coverage(
+                samples.map(({ at, keys }, n) => ({
+                  at,
+                  items: items.filter((_, i) => n === 0 || keys[i] !== samples[n - 1]!.keys[i]),
+                })),
+                frame,
+              ),
+        stats,
+      );
     const drawOnCard = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
       const { itemKeys, at, sampleKeys } = keys;
       const samples = sampleKeys
@@ -378,7 +398,7 @@ export function graphicsFrames({
       let pixels = cache.get(cacheKey);
       if (!pixels) {
         pixels =
-          paintOnCard && shown.some(cardTilts)
+          paintOnCard && (keys.sampleKeys || shown.some(needsCard))
             ? await drawOnCard(shown, frame, keys)
             : (reference ? drawReference : drawFast)(shown, frame, keys);
         remember(cacheKey, pixels);
