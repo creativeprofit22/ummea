@@ -222,6 +222,11 @@ layers at depth 0 make the front and hide the far wall. The tool list measured 4
 limit stayed. Two engine changes came with it: boxes and points take fractions, and in an item with flat layers
 depth 0 keeps its size (unturned) and focus blur runs along the flat plane.
 
+**SCENE-5 as built:** the phone's rim, bezel, buttons and lens are nested layers read from supa's measured
+brightness profiles (`device-shape.ts`), only at the steps that show at 1080p. A highlight keeps its measured
+brightness; the steps round it dim on light metal and on buttons, or it would not show. A blank phone is 55 layers,
+the most its test allows.
+
 ## Sources
 
 Read at the pinned commits; ideas only, no code copied.

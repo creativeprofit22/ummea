@@ -4,10 +4,13 @@ import { deviceLayers, deviceSchema, deviceScreen } from "./device";
 import { pastScreen } from "./device-screen";
 import { PHONE_SHAPE } from "./device-shape";
 import { item, renderAt } from "./draw-fixtures";
+import { createCanvas } from "@napi-rs/canvas";
+import { drawGraphicsFrame } from "./draw";
 import { panelMatrix } from "./follow";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { projectPanel } from "./panel";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
+import { linearGradient } from "./texture";
 import type { GraphicsLayer } from "./timeline";
 import { typeSize } from "./type-scale";
 
@@ -149,6 +152,83 @@ describe("the phone", () => {
   });
 });
 
+describe("the phone's front, painted large", () => {
+  const [W, H] = [1_000, 2_000];
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  // Without its shadow, so whatever is not phone stays empty.
+  const layers = build({ kind: "phone", heightPermille: 1_000 }, { width: W, height: H }).slice(1);
+  drawGraphicsFrame(ctx, [{ ...item, layers }], W, H, {
+    paint: (c, texture, bounds) => {
+      if (texture.kind !== "linearGradient") throw new Error("gradients only");
+      return linearGradient(c, texture, bounds, DEFAULT_STYLE_PRESET.colour.palette);
+    },
+  });
+  const { data } = ctx.getImageData(0, 0, W, H);
+  const at = (x: number, y: number) => (Math.floor(y) * W + Math.floor(x)) * 4;
+  const alpha = (x: number, y: number) => data[at(x, y) + 3]!;
+  const light = (x: number, y: number) => {
+    const i = at(x, y);
+    return 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!;
+  };
+  const left = (W - H / PHONE_SHAPE.aspect) / 2;
+  const { rim, bezel, camera, buttons } = PHONE_SHAPE;
+  const rimAt = (share: number) => light(left + share * rim.left * H, H / 2);
+  const bezelAt = (share: number) => light(left + (rim.left + share * bezel.left) * H, H / 2);
+  const shares = Array.from({ length: 49 }, (_, i) => 0.02 + i * 0.02);
+
+  test("the rim is brightest a third of the way in and darkest at its inner edge", () => {
+    const seen = shares.map(rimAt);
+    const brightest = shares[seen.indexOf(Math.max(...seen))]!;
+    expect(brightest).toBeGreaterThan(0.24);
+    expect(brightest).toBeLessThan(0.4);
+    expect(rimAt(0.2)).toBeLessThan(0.85 * rimAt(0.32));
+    expect(rimAt(0.55)).toBeLessThan(0.85 * rimAt(0.32));
+    expect(rimAt(0.03)).toBeLessThan(rimAt(0.2));
+    expect(rimAt(0.96)).toBe(Math.min(...seen));
+  });
+
+  test("the bezel is lightest by the rim and ends in a dark seam at the screen", () => {
+    expect(bezelAt(0.2)).toBeGreaterThan(bezelAt(0.6));
+    expect(bezelAt(0.95)).toBeLessThan(bezelAt(0.6));
+    const screen = light(left + (PHONE_SHAPE.screen.x + 0.002) * H, H / 2);
+    expect(bezelAt(0.95)).toBeLessThan(screen);
+  });
+
+  test("each button is brighter in its middle than at its outer edge, with round outer corners", () => {
+    for (const { side, top, length, depth } of buttons) {
+      const across = (share: number) =>
+        side === "left" ? left - (1 - share) * depth * H : W - left + (1 - share) * depth * H;
+      const middle = (top + length / 2) * H;
+      expect(light(across(0.42), middle)).toBeGreaterThan(1.2 * light(across(0.08), middle));
+      // Set back in depth it sits a little nearer the middle, so its ends are found, not assumed.
+      const rows = Array.from({ length: Math.round(1.2 * length * H) }, (_, i) =>
+        Math.round((top - 0.1 * length) * H + i),
+      ).filter((y) => alpha(across(0.5), y) > 200);
+      expect(rows.length).toBeGreaterThan(0.95 * length * H);
+      for (const y of [rows[0]!, rows.at(-1)!]) expect(alpha(across(0.1), y)).toBeLessThan(40);
+    }
+  });
+
+  test("the lens has a ring lighter than its glass, and two glints on the glass", () => {
+    const radius = (camera.diameter / 2) * H;
+    const lens = (x: number, y: number) =>
+      light(W / 2 + x * radius, camera.top * H + radius + y * radius);
+    const glass = lens(0, 0.35);
+    expect(lens(0, 0.54)).toBeGreaterThan(glass + 4);
+    expect(lens(0, 0.54)).toBeGreaterThan(lens(0, 0.8) + 4);
+    expect(lens(0, 0.97)).toBeLessThan(lens(0, 0.8));
+    // Up and left, and down and right.
+    expect(lens(-0.2, -0.2)).toBeGreaterThan(glass + 20);
+    expect(lens(0.14, 0.22)).toBeGreaterThan(glass + 20);
+    expect(lens(0.2, -0.2)).toBeLessThan(glass + 6);
+  });
+
+  test("a blank one stays small enough to send to the agent", () => {
+    expect(build({ kind: "phone" }).length).toBeLessThanOrEqual(55);
+  });
+});
+
 describe("the app window", () => {
   const size = (look: Look, frame = WIDE) => pixels(front(build(look, frame)), frame);
 
@@ -201,9 +281,12 @@ describe("layers drawn on the screen", () => {
   const blank = build({ kind: "phone", heightPermille: 800 });
   // The screen's own share of the frame's height: 0.9579 of 800.
   const scale = 0.76632;
+  const shown = build({ kind: "phone", heightPermille: 800, assetId: ASSET });
+  const screen = pixels(picture(shown));
+  // The lens is whatever is drawn over the screen.
+  const lens = shown.length - 1 - shown.indexOf(picture(shown));
   const own = (...layers: GraphicsLayer[]) =>
-    build({ kind: "phone", heightPermille: 800, layers }).slice(blank.length - 3, -3);
-  const screen = pixels(picture(build({ kind: "phone", heightPermille: 800, assetId: ASSET })));
+    build({ kind: "phone", heightPermille: 800, layers }).slice(blank.length - lens, -lens);
 
   test("places, text and strokes are sized to the screen, under the camera hole", () => {
     const line: ShapeLayer = {

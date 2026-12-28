@@ -3,7 +3,14 @@
 import { z } from "zod";
 import { cornerPoints, inset, roundedOutline, type Rect } from "./device-outline";
 import { boxInFrame, inFrame, onScreen, type Frame, type Screen } from "./device-screen";
-import { PHONE_SHAPE } from "./device-shape";
+import {
+  BEZEL_PROFILE,
+  BUTTON_PROFILE,
+  CAMERA_GLINTS,
+  CAMERA_PROFILE,
+  PHONE_SHAPE,
+  RIM_PROFILE,
+} from "./device-shape";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { int } from "./item-fields";
 import type { GraphicsLayer } from "./timeline";
@@ -85,12 +92,60 @@ const WINDOW = { thickness: 0.014, radius: 0.028, edge: 0.0022, aspect: 1.6 };
 const WINDOW_COLOR = "#f4f5f7";
 // The seams between wall pieces are closed by a stroke this wide, in the piece's own colour.
 const SEAM = 0.8;
+// A button is only a few times wider than that, so its own are thinner.
+const NUB_SEAM = 0.3;
+// The steps of the measured profiles that show at normal size: where each starts, and where it is read.
+const RIM_STEPS = [
+  [0, 0],
+  [0.11, 0.11],
+  [0.25, 0.32],
+  [0.39, 0.54],
+  [0.75, 0.82],
+  [0.89, 1],
+] as const;
+const BEZEL_STEPS = [
+  [0.05, 0.1],
+  [0.4, 0.55],
+  [0.9, 1],
+] as const;
+const BUTTON_STEPS = [
+  [0, 0],
+  [0.22, 0.42],
+  [0.6, 0.75],
+] as const;
+// From the edge in, as shares of the radius.
+const LENS_STEPS = [
+  [1, 1],
+  [0.94, 0.8],
+  [0.6, 0.5],
+  [0.45, 0.3],
+] as const;
+// The rim is lit from above, as the side wall is.
+const RIM_LIGHT = [1.08, 1, 0.9];
+// How much the rest of a button dims, so its highlight, about a pixel wide, still shows.
+const NUB_DIM = 0.75;
 // The eye of an item that never turns, in permille of the frame's height (panel.ts).
 const EYE = 2_000;
 
 // Light from the upper left: how bright a side facing (x, y) is.
 const facing = (x: number, y: number) =>
   0.6 + 0.5 * Math.max(0, -0.45 * x - 0.9 * y) - 0.14 * Math.max(0, y);
+
+// A profile's value at a place, blended between the points either side.
+function level(profile: readonly (readonly [number, number])[], at: number): number {
+  const i = Math.max(
+    1,
+    profile.findIndex(([place]) => place >= at),
+  );
+  const [[a, from], [b, to]] = [profile[i - 1]!, profile[i]!];
+  return from + ((to - from) * (at - a)) / (b - a);
+}
+
+// A metal profile's value, dimmed unless it is the highlight.
+const shade = (profile: Parameters<typeof level>[0], at: number, dim: number) => {
+  const by = level(profile, at);
+  return by > 1.2 ? by : by * dim;
+};
 
 function deviceParts(look: Look, frame: Frame): Parts {
   const wide = (1000 * frame.width) / frame.height;
@@ -259,44 +314,50 @@ function phone(body: Rect, look: Look, frame: Frame): Parts {
       ) / 1000,
   };
   const [near, far] = [Math.round(depth * 0.3), Math.round(depth * 0.7)];
+  // Light metal has little room above its own colour, so the rest dims for the highlight to show.
+  const dim = 1 - 0.5 * Math.max(0, brightness(color) - 0.5);
   const nubs = buttons.flatMap(({ side, top, length, depth: out }) => {
     const way = side === "left" ? -1 : 1;
     // Set back in depth it looks smaller, so it stands out that much more to show as measured.
-    const edge = way * (body.w / 2);
-    const tip = way * (body.w / 2 + out * h) * (1 + near / EYE);
-    const y = body.y + top * h;
-    const end = y + length * h;
-    const outer = solid(
-      frame,
-      [
-        [tip, y],
-        [tip, end],
-      ],
-      near,
-      far,
-      sheen(color, facing(way, 0) * 1.3),
-    );
+    const grow = 1 + near / EYE;
+    const [foot, base, reach] = [(way * body.w) / 2, ((way * body.w) / 2) * grow, out * h * grow];
+    // Its outline shrunk by a share of how far it stands out, its corners as round as that is deep.
+    const outline = (by: number): Pair[] => {
+      const r = reach * (1 - by);
+      const y = body.y + top * h + reach * by;
+      const box = { x: base - r, y, w: 2 * r, h: length * h - 2 * reach * by };
+      const round = (side === "left" ? [3, 0] : [1, 2]).flatMap((i) => cornerPoints(box, r, i, 4));
+      return [[foot, round[0]![1]], ...round, [foot, round.at(-1)![1]]];
+    };
+    const outer = solid(frame, outline(0), near, far, sheen(color, facing(way, 0) * 1.3));
     // A dark line sets it off from the wall it stands on.
     outer.stroke = lit(color, 0.42);
-    const face = solid(
-      frame,
-      [
-        [edge, y],
-        [tip, y],
-        [tip, end],
-        [edge, end],
-      ],
-      near,
-      near,
-      lit(color, 0.86),
-    );
-    return [outer, face];
+    outer.strokeWidthPermille = NUB_SEAM;
+    const faces = BUTTON_STEPS.map(([start, at]) => {
+      const by = shade(BUTTON_PROFILE, at, dim * NUB_DIM);
+      const face = solid(frame, outline(start), near, near, lit(color, by));
+      if (!start) face.stroke = outer.stroke;
+      face.strokeWidthPermille = NUB_SEAM;
+      return face;
+    });
+    return [outer, ...faces];
   });
-  const lens = (share: number, fill: Fill) => {
-    const d = camera.diameter * h * share;
-    const y = body.y + (camera.top + camera.diameter / 2) * h - d / 2;
-    return rect(frame, { x: -d / 2, y, w: d, h: d }, d / 2, fill);
+  // A disc on the lens, sized and moved by shares of its radius.
+  const lens = (share: number, fill: Fill, right = 0, down = 0) => {
+    const r = (camera.diameter * h) / 2;
+    const [x, y] = [right * r, body.y + camera.top * h + r + down * r];
+    const box = { x: x - r * share, y: y - r * share, w: 2 * r * share, h: 2 * r * share };
+    return rect(frame, box, r * share, fill);
   };
+  const lensColor = (at: number) =>
+    hex(
+      [0, 1, 2].map((i) =>
+        level(
+          CAMERA_PROFILE.map(([p, c]) => [p, c[i]!]),
+          at,
+        ),
+      ) as Rgb,
+    );
   return {
     below: [
       shadowed(frame, body, radius, lit(color, 0.3)),
@@ -304,12 +365,14 @@ function phone(body: Rect, look: Look, frame: Frame): Parts {
       ring(frame, body, radius, Math.round(depth * 0.12), lit(color, 1.7), 1),
       ring(frame, body, radius, Math.round(depth * 0.94), lit(color, 1.3), 1),
       ...nubs,
-      front(0, 0, gradient(color, 90, 0.72, 0.6, 0.5)),
-      front(0.16, 0, gradient(color, 70, 1.75, 1.3, 1.15, 1.5)),
-      front(0.4, 0, gradient(color, 90, 0.96, 0.8, 0.78, 0.9)),
-      front(0.8, 0, { color: lit(color, 0.22) }),
-      front(1, 0, { color: "#0c0c0e" }),
-      front(1, 0.9, { color: "#020203" }),
+      ...RIM_STEPS.map(([start, at]) => {
+        const by = shade(RIM_PROFILE, at, dim);
+        return front(start, 0, gradient(color, 90, ...RIM_LIGHT.map((light) => by * light)));
+      }),
+      ...BEZEL_STEPS.map(([start, at]) => {
+        const grey = level(BEZEL_PROFILE, at);
+        return front(1, start, { color: hex([grey, grey, grey]) });
+      }),
       rect(frame, screen, screen.radius, {
         color: "#0a0b0d",
         texture: {
@@ -321,9 +384,10 @@ function phone(body: Rect, look: Look, frame: Frame): Parts {
     ],
     screen,
     above: [
-      lens(1, { color: "#060607" }),
-      lens(0.62, { color: "#15171b" }),
-      lens(0.44, { color: "#0a141d" }),
+      ...LENS_STEPS.map(([share, at]) => lens(share, { color: lensColor(at) })),
+      ...CAMERA_GLINTS.map(({ offset: [right, up], size, color: glint }) =>
+        lens(size, { color: hex([...glint]) }, right, -up),
+      ),
     ],
   };
 }
