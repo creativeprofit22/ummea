@@ -100,9 +100,11 @@ Both MIT, so porting is allowed with the notice kept.
 - GFX-7: core resamples both shapes by arc length to one count, aligns, lerps; 0 and 1000 draw the
   true shapes.
 - GFX-8: points with z, rotation X/Y/Z milli-degrees, perspective distance; no back-edge dimming.
-  Built: turn order Z, then X, then Y (Y about the screen vertical); all shape layers of an item
-  share one pivot (centre of their 3D bounds) so a cube turns as one; eye 2000 permille of frame
-  height unless `perspectivePermille` says otherwise.
+  Built: turn order Z, then X, then Y (Y about the screen vertical); the shape layers of a
+  shape-only item share one pivot (centre of their 3D bounds) so a cube turns as one; eye 2000
+  permille of frame height unless `perspectivePermille` says otherwise. Changed by SCENE-1
+  ([scene.md](scene.md)): once an item has flat layers (text, rect, picture, Lottie), the shared
+  pivot covers every layer but particles.
 - FX-2: stateless, integer hash, draws batched by opacity step.
 - FX-3: seeded tiles made once per render, `createPattern` fills (text included). No Skottie noise.
   Built: noise, halftone, stripes and image fills on text, rect and shape layers; tiles cached per render; a pattern fill's glyph edges match mid-grey solid text (Skia tunes solid-colour text by brightness).
@@ -134,9 +136,11 @@ All fields are optional and for graphics items only; old saves parse unchanged.
 ### Fields
 
 Follow. A leader is any video, image or graphics item in the same sequence. It passes on position,
-scale and rotation, never opacity, mask, 3D turn or tint. The follower's own position and keys are
-its offset, in the leader's space; attaching rewrites nothing. `upright` carries only the point: the
-follower keeps its own size and angle. A graphics item with no layers is an invisible controller.
+scale, rotation and its 3D turn, never opacity, mask or tint: a follower lies in its turned leader's
+plane (changed by SCENE-1, see [scene.md](scene.md)). The follower's own position and keys are its
+offset, in the leader's space; attaching rewrites nothing. `upright` carries only the point, as
+projected on screen: the follower keeps its own size and angle. A graphics item with no layers is an
+invisible controller.
 
 ```json
 { "follow": { "itemId": "00000000-0000-4000-8000-000000000001", "upright": true } }
@@ -289,7 +293,7 @@ that moves along the path above (drawn in scratch and looked at: they ride and t
 | Leader hidden, other band, out of draft range | Still leads: the chain is attached before items are dropped                                                                                                                                                                                                                  | `collectOverlay`                             |
 | Follower split                                | Both halves keep `follow`; Lottie and particles restart in the right half, as in any split today                                                                                                                                                                             | `sliceItem`                                  |
 | Delayed repeat split                          | Right piece keeps its keys plus a `repeat.startFrame` written by the split (checked)                                                                                                                                                                                         | `sliceKeys`, `SLICED_KEYS`, `checkKeyframes` |
-| Own keys, fades, masks, 3D turns              | Own keys add on top; fades, masks and 3D turns stay local, per copy                                                                                                                                                                                                          | `transformAt`, `clipToMask`, `shapePoints3d` |
+| Own keys, fades, masks, 3D turns              | Own keys add on top; fades and masks stay local, per copy. A leader's 3D turn carries to its followers (SCENE-1, [scene.md](scene.md))                                                                                                                                       | `transformAt`, `clipToMask`, `panelMatrix`   |
 | Motion blur                                   | The leader is sampled at the follower's own sample time                                                                                                                                                                                                                      | `timeOf`                                     |
 | Still-frame reuse                             | Keyed by the whole chain's pose and each copy's time, or a follower without keys freezes                                                                                                                                                                                     | `moving`, `itemKey`, `stillCount`            |
 | Undo                                          | Ordinary inverse commands; no new kind                                                                                                                                                                                                                                       | `applyCommands`                              |
