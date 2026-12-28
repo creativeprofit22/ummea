@@ -12,9 +12,9 @@ This file is the dated decision record. The code is current: `apps/desktop/src/b
 - No `-hwaccel d3d11va`: sources are decoded in software.
 - The log line is `render export done in N ms, WxH, encoder X, N graphics draws`.
 - Motion blur is built: on by default for export (8 samples, 180° centred shutter, from the style preset's `motion`), off for drafts.
-- Not built yet (deferred): the WebCodecs `VideoDecoder` + mp4box.js live preview and WebGPU shaders with the `gpu_unavailable` error.
+- Not built yet (deferred): the WebCodecs `VideoDecoder` + mp4box.js live preview, and WebGPU passes. Those follow [gpu.md](gpu.md): with no usable card the render runs on today's CPU code and logs the reason.
 - The encoder ladder is `encoderLadder` in `media.ts` (NVENC, then 7.1 NVENC, then `h264_mf` on Windows, then libx264), not h264_mf → libx264.
-- Superseded by [gpu.md](gpu.md) (2026-12-28): the "Shaders and 3D" row, GPU fallback rule 6 (shader layers now fall back to the CPU) and "GPU vs CPU compositing". Drawing stays on CPU Skia; tilting, blur, averaging and glow move to WebGPU.
+- Superseded by [gpu.md](gpu.md) (2026-12-28): the "Shaders and 3D" row, GPU fallback rule 6 (shader layers now fall back to the CPU), "GPU vs CPU compositing", and the "Electrobun WebGPU" (now rejected) and "webgpu (dawn.node)" (now chosen for the app) verdicts in the repo table. Drawing stays on CPU Skia; tilting, blur, averaging and glow move to WebGPU.
 
 Researched 2026-12-12 with /steroids then /research2 in decision mode. Machine: Windows 10, i7-8700 (6 cores), GTX 1080 (Pascal), driver 561, spinning E: drive. Research only: nothing here was run or benchmarked on this PC. Every "unverified" item needs a local test in a later phase.
 
@@ -135,7 +135,7 @@ How closely each repo was read: inspected (files read) = editly, electrobun, nod
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------- |
 | Drawing export frames | Native Skia in-process, piped to FFmpeg ([editly](https://github.com/mifi/editly/blob/dc46674052eacd15ef6e0f563a58eb378b3804ad/src/index.ts#L224-L256)) | Headless Chrome page encoding its own frames with WebCodecs ([motlab](https://github.com/staryone/motlab/blob/db8c84108c46fed05234afa15445b9926f857518/src/page/runtime.js#L158)) | scenes are pure draw code and Windows reliability matters       | scenes need full HTML/CSS layout or web-only libraries    |
 | Preview/export parity | Same draw code, two Skia backends, checked by SSIM (chosen)                                                                                             | Same exact binary on both sides: CanvasKit WASM, or supa's render-ahead packs (`7de30c35:docs/adr/0007-graphics-live-preview.md:5`)                                               | speed matters and small antialiasing differences are acceptable | exact pixels matter more than export speed                |
-| Graphics surface      | CPU raster (exact hashes)                                                                                                                               | GPU raster (faster: 22 vs 7.4 fps in supa, `7de30c35:docs/benchmarks/graphics-render.md:20-23`)                                                                                   | determinism and simple tests                                    | a measured CPU bottleneck with a tolerance check in place |
+| Graphics surface      | CPU raster (exact hashes). Now measured: drawing stays here; tilting, blur, averaging and glow go to WebGPU, see [gpu.md](gpu.md)                       | GPU raster (faster: 22 vs 7.4 fps in supa, `7de30c35:docs/benchmarks/graphics-render.md:20-23`)                                                                                   | determinism and simple tests                                    | a measured CPU bottleneck with a tolerance check in place |
 
 ## Pattern library
 
@@ -166,8 +166,8 @@ Save with /unbox2 learn.
 
 ## Open items (need a local test in a later phase)
 
-- `webgpu` (dawn.node) loading under Bun on Windows (Node-API support). `@napi-rs/canvas` is settled: adopted, CPU Skia on one thread.
-- Electrobun WebGPU on this GTX 1080 / Windows 10: the docs page `blackboard.sh/electrobun/docs/apis/webgpu` returned 404 on 2026-12-12, so this rests on the source code above.
+- Settled 2026-12-28: `webgpu` (dawn.node) 0.6.2 loads in Bun 1.4.4 and 1.4.5 on Windows ([gpu.md](gpu.md)). `@napi-rs/canvas` is settled: adopted, CPU Skia on one thread.
+- Settled 2026-12-28: Electrobun WebGPU was tried on this PC and rejected; its wrapper has no `copyTextureToBuffer` ([gpu.md](gpu.md)).
 - NVENC with an FFmpeg build on n12.2 headers (test above).
 - Speed of CPU Skia export frames per second on this PC, measured with `/bench`.
 
