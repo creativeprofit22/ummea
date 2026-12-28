@@ -22,7 +22,6 @@ export {
   glowNoise,
   glowRoom,
   type GlowRoom,
-  glowShrink,
   type GlowSizes,
   glowSizes,
   type GlowStep,

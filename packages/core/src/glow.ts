@@ -6,7 +6,7 @@ import type { OverlayItem } from "./draw-types";
 type Drawn = Extract<OverlayItem, { kind: "graphics" }>;
 type GlowLayer = GraphicsLayer & { glow: NonNullable<GraphicsLayer["glow"]> };
 
-export const layerGlows = (layer: GraphicsLayer): layer is GlowLayer => layer.glow !== undefined;
+const layerGlows = (layer: GraphicsLayer): layer is GlowLayer => layer.glow !== undefined;
 export const hasGlow = (item: { kind: string }): boolean =>
   item.kind === "graphics" && (item as GraphicsItem).layers.some(layerGlows);
 

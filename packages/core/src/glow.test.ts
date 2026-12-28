@@ -7,12 +7,12 @@ import {
   glowNoise,
   GRAIN,
   glowRoom,
-  glowShrink,
   glowSizes,
   glowSteps,
   type OverlayItem,
   softLimit,
 } from "./index";
+import { glowShrink } from "./glow";
 import { copiesOf } from "./repeat";
 import type { GraphicsItem, GraphicsLayer } from "./timeline";
 

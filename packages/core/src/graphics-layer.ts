@@ -291,4 +291,3 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
 
 export type FillTexture = z.infer<typeof fillTextureSchema>;
 export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
-export type Glow = z.infer<typeof glowSchema>;
