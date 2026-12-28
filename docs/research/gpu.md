@@ -171,7 +171,18 @@ only at the end, for FFmpeg.
    processes. Different cards or drivers may differ within rule 4.
 6. **Draft cache name:** add how the draft was drawn: `cpu`, or the card's name and driver from
    `adapter.info`. It is known only at run time, so pass it into `draftName`'s recipe beside `DRAFT_RECIPE`, not
-   as a constant. A draft that fell back is saved under `cpu`. Bump `RENDER_RECIPE_VERSION` when passes change.
+   as a constant. Bump `RENDER_RECIPE_VERSION` when passes change.
+   - **One recipe per call:** `forFrames` reads the device once, and uses that recipe both to look for drafts
+     and in the `draftOf` calls it makes. If only `draftOf` changes, `forFrames` never finds its drafts and
+     renders them again.
+   - **Fallback mid-render:** `draftOf` picks its name before rendering. A draft that fell back needs the `cpu`
+     name for the video, its notes file and the returned path, or CPU pictures are saved as the card's.
+   - **Agent bench:** `check` in `scripts/agent-bench.ts` rebuilds the name with the default recipe, so
+     it can't tell how the draft was drawn. Take the draft's path from the run, or match
+     `r<revision>-<sequence>-<hash>.mp4` with any hash. Range drafts,
+     notes and `.part.mp4` files don't count.
+   - **GPU-2 tests:** on the card path, `forFrames` reuses a draft made by `draftOf`; a fallback mid-render
+     leaves no file under the card's name, and the returned path is the `cpu` one.
 7. **Keep the object from `create()` referenced** for the whole launch: once collected, it crashes the process
    (TypeGPU, below).
 8. **Memory:** reuse one device and its textures. Over 300 whole-frame jobs the card stayed at 1696 MiB (all
