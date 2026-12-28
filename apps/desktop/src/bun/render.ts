@@ -205,10 +205,11 @@ async function encodeOnce(
   const source =
     g && blur
       ? stackedFrames(
-          g.layers.map((items) =>
+          g.layers.map((items, k) =>
             graphicsFrames({
               ...blur,
               items,
+              light: g.lights[k],
               startFrame: g.startFrame,
               endFrame: g.endFrame,
               width: plan.width,

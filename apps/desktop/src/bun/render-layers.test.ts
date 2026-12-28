@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 import {
   compileRenderPlan,
   DEFAULT_BUILD,
+  DEFAULT_STYLE_PRESET,
+  NO_MOTION_BLUR,
   projectSchema,
   type Keyframe,
   type MediaInfo,
@@ -16,6 +18,8 @@ import {
 import * as ffmpeg from "./ffmpeg";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
 import { render } from "./render";
+import { gradeLut } from "./render-grade";
+import { graphicsFrames } from "./render-graphics";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
@@ -239,6 +243,120 @@ describe("blend and alpha", () => {
       expect(red[0]!).toBeGreaterThanOrEqual(230);
       expect(red[1]!).toBeLessThanOrEqual(30);
       expect(red[2]!).toBeLessThanOrEqual(30);
+    }, 30_000);
+});
+
+describe("glow over footage", () => {
+  const STOCK = id(6);
+  const [W, H] = [160, 90];
+  let stock: string;
+  // Every colour, near-black and near-white included.
+  beforeAll(async () => {
+    stock = join(fxDir, "stock.mp4");
+    const graph = "testsrc2=s=160x90:r=30:d=0.4,format=yuv420p";
+    const args = ["-f", "lavfi", "-i", graph, "-c:v", "libx264", "-qp", "0", "-y", stock];
+    await runFfmpeg(tools.ffmpeg, args, { label: "fixture stock" });
+  });
+  // Before any encoder: the finished picture's brightness, and red, green and blue as they are before video
+  // shares colour between neighbouring pixels.
+  async function finished(strengthPermille: number, grade: Parameters<typeof gradeLut>[0] | null) {
+    const lamp = {
+      id: id(40),
+      kind: "graphics" as const,
+      range: range(0, 6),
+      transform,
+      layers: [
+        {
+          kind: "rect" as const,
+          box: { xPermille: 450, yPermille: 300, widthPermille: 100, heightPermille: 400 },
+          color: "#2040ff",
+          ...(strengthPermille ? { glow: { strengthPermille, reachPermille: 300 } } : {}),
+        },
+      ],
+    };
+    const source = { kind: "asset" as const, assetId: STOCK };
+    const p = project([
+      {
+        id: id(20),
+        kind: "video",
+        items: [
+          {
+            id: id(30),
+            kind: "video",
+            range: range(0, 6),
+            source,
+            sourceIn: t(0),
+            transform,
+            gainMilliDecibels: 0,
+          },
+        ],
+      },
+      { id: id(21), kind: "graphics", items: [lamp] },
+    ]);
+    p.assets.push({ id: STOCK, name: "stock", path: stock, media: "video" });
+    const plan = compileRenderPlan({
+      project: p,
+      sequenceId: SEQ,
+      media: new Map([[STOCK, await probeMedia(tools.ffprobe, stock)]]),
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "unused.mp4",
+      grade: grade && gradeLut(grade, fxDir, log),
+    });
+    const g = plan.graphics!;
+    const { frames } = graphicsFrames({
+      items: g.items,
+      endFrame: g.endFrame,
+      width: W,
+      height: H,
+      blur: NO_MOTION_BLUR,
+      style: DEFAULT_STYLE_PRESET,
+      light: g.lights[0]!,
+    });
+    const read = (format: string, name: string) => {
+      const out = join(fxDir, `${name}-${strengthPermille}-${!!grade}.raw`);
+      return { out, args: ["-map", `[${name}]`, "-pix_fmt", format, "-f", "rawvideo", "-y", out] };
+    };
+    const chains = plan.videoFilter.split(";");
+    const delivery = chains.pop()!;
+    const [grey, colour] = [read("gray", "y"), read("rgb24", "c")];
+    await runFfmpeg(
+      tools.ffmpeg,
+      [
+        ...plan.inputs.flat(),
+        "-filter_complex",
+        `${chains.join(";")};[g]split[c][last];${delivery.replace("[g]", "[last]").replace("[vout]", "[y]")}`,
+        ...grey.args,
+        ...colour.args,
+      ],
+      { label: "glow over footage", input: frames },
+    );
+    const bytes = async (path: string) => new Uint8Array(await Bun.file(path).arrayBuffer());
+    return { grey: await bytes(grey.out), colour: await bytes(colour.out) };
+  }
+
+  for (const graded of [false, true])
+    test(`it brightens and never darkens${graded ? ", with a grade that lifts black" : ""}`, async () => {
+      const grade = graded
+        ? { ...DEFAULT_STYLE_PRESET.colour.grade, shadows: 0.6, gradeGraphics: true }
+        : null;
+      const [plain, lit] = [await finished(0, grade), await finished(1_500, grade)];
+      expect(lit.grey).toHaveLength(6 * W * H);
+      let [darkest, brighter] = [0, 0];
+      lit.grey.forEach((v, n) => {
+        darkest = Math.min(darkest, v - plain.grey[n]!);
+        const [x, y] = [n % W, Math.floor(n / W) % H];
+        const near = x >= 60 && x < 100 && y >= 20 && y < 70;
+        const inside = x >= 71 && x < 89 && y >= 26 && y < 64;
+        if (near && !inside && v - plain.grey[n]! > 2) brighter++;
+      });
+      expect(darkest).toBeGreaterThanOrEqual(-1);
+      expect(brighter).toBeGreaterThan(3_000);
+      const drops = lit.colour.map((v, n) => Math.max(0, plain.colour[n]! - v));
+      expect(Math.max(...drops)).toBeLessThanOrEqual(1);
+      // Beyond the reach nothing changes.
+      for (let n = 0; n < lit.grey.length; n += W)
+        expect(Math.abs(lit.grey[n]! - plain.grey[n]!)).toBeLessThanOrEqual(1);
     }, 30_000);
 });
 

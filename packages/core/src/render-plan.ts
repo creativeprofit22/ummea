@@ -12,6 +12,7 @@ import {
   type MediaInfo,
 } from "./media";
 import type { OverlayItem } from "./draw";
+import { hasGlow } from "./glow";
 import { grainCrop } from "./grain";
 import { DEFAULT_STYLE_PRESET, type Palette } from "./style-preset";
 import { compileAudio, type Duck, type LoudnessResult, type LoudnessTarget } from "./render-audio";
@@ -27,7 +28,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 64;
+export const RENDER_RECIPE_VERSION = 65;
 
 export type RenderQuality = "draft" | "export";
 
@@ -53,8 +54,10 @@ type GraphicsInput = {
   endFrame: number;
   // Every drawn item, bottom first.
   items: OverlayItem[];
-  // The items of each band, bottom band first; band k fills rows k*height..(k+1)*height-1.
+  // The items of each band, bottom band first. A band fills the next `height` rows, then as many hold
+  // its light when lights says so.
   layers: OverlayItem[][];
+  lights: boolean[];
   // Lottie file path by asset id, for every lottie layer drawn.
   lottie: Record<string, string>;
   // Image path by asset id, for every image texture drawn.
@@ -93,8 +96,9 @@ type CompileOptions = {
   encoder: Encoder;
   outPath: string;
   loudness?: LoudnessTarget;
-  // A non-neutral grade as a .cube file; graphics true also grades graphics and captions.
-  grade?: { lutPath: string; graphics: boolean } | null;
+  // A non-neutral grade as a .cube file; graphics true also grades graphics and captions. black: what it
+  // makes of black, 0 to 1.
+  grade?: { lutPath: string; graphics: boolean; black?: readonly number[] } | null;
   // The grain plate (grain.ts) as a raw yuv420p file; null or unset renders without grain.
   grain?: GrainInput | null;
   // Colours for item tints given as palette names.
@@ -132,8 +136,16 @@ export function planSize(
   return renderSize(base.width, base.height, quality);
 }
 
-// The rawvideo stdin input the graphics are drawn into: one band per layer, stacked top to bottom
-// in one frame W x H*bands, cut back apart and overlaid where each band sits in the track order.
+// Black adds nothing, so a grade that lifts it would haze the whole frame: taken off again.
+function lightFilter(black: readonly number[] | undefined): string {
+  if (!black?.some((v) => v > 0)) return "format=gbrp";
+  const less = ["r", "g", "b"].map((c, n) => `${c}=max(val-${Math.round(255 * black[n]!)}\\,0)`);
+  return `format=gbrp,lutrgb=${less.join(":")}`;
+}
+
+// The rawvideo stdin input the graphics are drawn into: each band, then its light if any of it glows,
+// stacked top to bottom in one frame, cut back apart and laid in where each band sits in the track
+// order. Light is added with screen, which brightens what is there and never darkens it.
 function graphicsInput(
   collected: ReturnType<typeof collectItems>,
   fps: number,
@@ -142,6 +154,7 @@ function graphicsInput(
   H: number,
   rateText: string,
   lut: string | null,
+  black: readonly number[] | undefined,
   range: FrameRange | null,
   offset: string,
 ): { input: string[]; graphics: GraphicsInput; chains: string[]; last: string } {
@@ -154,11 +167,17 @@ function graphicsInput(
     ...(lut ? [lut3d(lut)] : []),
   ];
   const n = bands.length;
+  const lights = bands.map((b) => b.items.some(hasGlow));
+  const rows = bands.flatMap((_, k) => (lights[k] ? [`${k}`, `${k}g`] : [`${k}`]));
+  const many = rows.length > 1;
   const src = `[${index}:v:0]`;
-  const split = n > 1 ? [...pre, `split=${n}${bands.map((_, k) => `[gs${k}]`).join("")}`] : pre;
-  const head = split.length ? [`${src}${split.join(",")}${n > 1 ? "" : "[gl]"}`] : [];
-  const into = (k: number) => (n > 1 ? `[gl${k}]` : pre.length ? "[gl]" : src);
-  const crops = n > 1 ? bands.map((_, k) => `[gs${k}]crop=${W}:${H}:0:${k * H}[gl${k}]`) : [];
+  const split = many
+    ? [...pre, `split=${rows.length}${rows.map((r) => `[gs${r}]`).join("")}`]
+    : pre;
+  const head = split.length ? [`${src}${split.join(",")}${many ? "" : "[gl]"}`] : [];
+  const into = (k: number) => (many ? `[gl${k}]` : pre.length ? "[gl]" : src);
+  const crops = many ? rows.map((r, k) => `[gs${r}]crop=${W}:${H}:0:${k * H}[gl${r}]`) : [];
+  const lit = lightFilter(lut ? black : undefined);
   const out = (k: number) => (n > 1 ? `g${k}` : "g");
   // Only whole bracketed labels: filterPath escapes brackets, so a path can't hold one.
   const named = (chain: string) =>
@@ -171,8 +190,16 @@ function graphicsInput(
   const chains = [...collected.chains];
   for (let k = n - 1; k >= 0; k--) {
     const band = bands[k]!;
-    const overlay = `[${bare(band.below)}]${into(k)}overlay=x=0:y=0:format=auto:eof_action=pass[${out(k)}]`;
-    chains.splice(band.at, 0, ...(k === 0 ? [...head, ...crops] : []), overlay);
+    const laid = lights[k] ? `go${k}` : out(k);
+    const overlay = `[${bare(band.below)}]${into(k)}overlay=x=0:y=0:format=auto:eof_action=pass[${laid}]`;
+    const light = lights[k]
+      ? [
+          `[${laid}]format=gbrp[gb${k}]`,
+          `[gl${k}g]${lit}[gg${k}]`,
+          `[gb${k}][gg${k}]blend=all_mode=screen:eof_action=pass[${out(k)}]`,
+        ]
+      : [];
+    chains.splice(band.at, 0, ...(k === 0 ? [...head, ...crops] : []), overlay, ...light);
   }
   return {
     input: [
@@ -181,7 +208,7 @@ function graphicsInput(
       "-pix_fmt",
       "rgba",
       "-s",
-      `${W}x${H * n}`,
+      `${W}x${H * rows.length}`,
       "-r",
       rateText,
       "-i",
@@ -192,6 +219,7 @@ function graphicsInput(
       endFrame: range ? Math.min(range.outFrame, endFrame) : endFrame,
       items,
       layers: bands.map((b) => b.items),
+      lights,
       lottie: collected.lottie,
       textures: collected.textures,
       fps,
@@ -333,6 +361,7 @@ type VideoOptions = {
   rateText: string;
   fps: number;
   graphicsLut: string | null;
+  black: readonly number[] | undefined;
   range: FrameRange | null;
   rangeIn: string;
   pix: string;
@@ -385,6 +414,7 @@ function buildVideo(
       o.H,
       o.rateText,
       o.graphicsLut,
+      o.black,
       o.range,
       o.rangeIn,
     );
@@ -433,6 +463,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     rateText,
     fps: rate.numerator / rate.denominator,
     graphicsLut: options.grade?.graphics ? lut : null,
+    black: options.grade?.black,
     range,
     rangeIn: range ? seconds(us(range.inFrame)) : "",
     pix: encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder),

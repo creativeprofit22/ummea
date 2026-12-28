@@ -62,12 +62,12 @@ function shareOf(copies: readonly Copy[], i: number, s: number): number {
 }
 
 // Where an item is blurred and how much of each copy shows, for a frame size. The room is the frame with
-// a margin around it, for what the blur carries in.
-export function focusMaths(width: number, height: number) {
+// a margin around it, for what the blur carries in, on top of any room wanted outside anyway.
+export function focusMaths(width: number, height: number, outside = 0) {
   const unit = height / 1080;
   const most = MOST * unit;
   const copies = copiesAt(height);
-  const margin = focusMargin(height);
+  const margin = outside + focusMargin(height);
   // Work boxes keep to whole pixels of the smallest copy, or it would shimmer as they move.
   const grid = copies.at(-1)!.shrink;
   const roomW = roundUp(width + 2 * margin, grid);
@@ -118,10 +118,12 @@ type Kept = { key: string; canvas: Canvas; x: number; y: number };
 export function focusPainter(
   width: number,
   height: number,
+  outside = 0,
 ): (keyOf: (item: OverlayItem) => string) => FocusBlur {
   const { copies, margin, roomW, roomH, share, unseen, boxOf, bendsOver } = focusMaths(
     width,
     height,
+    outside,
   );
   const kept = new Map<string, Kept>();
   const scratch = createCanvas(1, 1);

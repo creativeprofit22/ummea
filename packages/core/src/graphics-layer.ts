@@ -36,6 +36,14 @@ const shadowSchema = (color: typeof colorSchema) =>
     .strict();
 export const layerShadowSchema = shadowSchema(colorSchema);
 const itemShadowSchema = shadowSchema(layerColorSchema);
+// Light the layer gives off in its own colours. hotPermille whitens the layer's brightest parts.
+const glowSchema = z
+  .object({
+    strengthPermille: int.min(0).max(4_000).describe("1000 = natural; key glowPermille"),
+    reachPermille: z.number().min(10).max(500).describe("of frame height"),
+    hotPermille: int.min(0).max(1_000).describe("white centre").optional(),
+  })
+  .strict();
 // Replaces a layer's flat fill. Scales are permille of frame height; colours ramp low to high.
 const textureScale = z.number().min(1).max(1_000);
 const textureAngle = z.number().min(-360).max(360).optional();
@@ -150,6 +158,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: itemShadowSchema.optional(),
       texture: fillTextureSchema.optional(),
+      glow: glowSchema.optional(),
     })
     .strict()
     .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
@@ -168,6 +177,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: itemShadowSchema.optional(),
       texture: fillTextureSchema.optional(),
+      glow: glowSchema.optional(),
     })
     .strict(),
   z
@@ -201,6 +211,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       shadow: itemShadowSchema
         .describe("none with a 3D turn (its or its leader's), camera or any z")
         .optional(),
+      glow: glowSchema.optional(),
     })
     .strict()
     .refine((l) => l.morphTo === undefined || l.geometry.type !== "arc", {
@@ -231,6 +242,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       speedPermille: int.min(1).max(10_000).optional(),
       // Past the last frame: wrap when true, else hold the last frame.
       loop: z.boolean().optional(),
+      glow: glowSchema.optional(),
     })
     .strict(),
   // Seeded particles: the same seed and settings draw the same frame every time.
@@ -260,6 +272,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       shape: z
         .enum(["dot", "streak", "shard", "lightning", "glass", "smoke"])
         .describe("lightning: bolt per particle; glass: area shatters into ~rate shards at start"),
+      glow: glowSchema.optional(),
     })
     .strict()
     .refine((l) => liveParticleMax(l) <= PARTICLE_LIVE_MAX, {
@@ -278,3 +291,4 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
 
 export type FillTexture = z.infer<typeof fillTextureSchema>;
 export type GraphicsLayer = z.infer<typeof graphicsLayerSchema>;
+export type Glow = z.infer<typeof glowSchema>;

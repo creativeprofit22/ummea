@@ -56,7 +56,7 @@ fn texel(at: vec2i) -> vec4f {
   return textureSampleLevel(picture, soft, uv, 0) * share;
 }
 `;
-const WORK_FORMAT = "rgba16float";
+export const WORK_FORMAT = "rgba16float";
 
 // Canvas blur(Npx) is three plain averages in a row, over 2N, 2N and 2N + 1 pixels: the weights of a pixel
 // and of those to one side.
@@ -94,22 +94,13 @@ function passesFor(card: Card, { settings, picture }: CardDraw["layouts"]) {
   };
 }
 
-export function cardFocus(card: Card, draw: CardDraw, width: number, height: number) {
-  const maths = focusMaths(width, height);
-  const { copies, most, margin, roomW, roomH } = maths;
-  let room: Held | null = null;
-  // The room at half, a quarter and so on, from 1 up.
-  const smaller: Held[] = [];
-  let across: Held | null = null;
-  let down: Held | null = null;
-  const work = (shrink: number) =>
-    draw.hold(roomW / shrink, roomH / shrink, TEXTURE.TARGET, WORK_FORMAT);
+// Halving a picture and spreading it along rows and columns, as focus blur and light both do.
+export function softener(card: Card, draw: CardDraw) {
   const passesHere = () => {
     let made = passes.get(card);
     if (!made) passes.set(card, (made = passesFor(card, draw.layouts)));
     return made;
   };
-
   const pass = (
     encoder: GPUCommandEncoder,
     pipeline: GPURenderPipeline,
@@ -127,6 +118,43 @@ export function cardFocus(card: Card, draw: CardDraw, width: number, height: num
     p.draw(3);
     p.end();
   };
+  // weights: a pixel's, then those to one side; twelve at most.
+  const blur = (
+    encoder: GPUCommandEncoder,
+    from: Held,
+    across: Held,
+    down: Held,
+    box: Rect,
+    weights: readonly number[],
+  ) => {
+    const { spread } = passesHere();
+    const values = (x: number, y: number) => [
+      ...Array.from({ length: 11 }, () => 0),
+      weights.length - 1,
+      x,
+      y,
+      0,
+      0,
+      ...weights,
+    ];
+    pass(encoder, spread, from, across, box, values(1, 0));
+    pass(encoder, spread, across, down, box, values(0, 1));
+  };
+  return { passesHere, pass, blur };
+}
+
+// outside: room kept around the frame besides, which the softened picture then covers too.
+export function cardFocus(card: Card, draw: CardDraw, width: number, height: number, outside = 0) {
+  const maths = focusMaths(width, height, outside);
+  const { copies, most, margin, roomW, roomH } = maths;
+  let room: Held | null = null;
+  // The room at half, a quarter and so on, from 1 up.
+  const smaller: Held[] = [];
+  let across: Held | null = null;
+  let down: Held | null = null;
+  const work = (shrink: number) =>
+    draw.hold(roomW / shrink, roomH / shrink, TEXTURE.TARGET, WORK_FORMAT);
+  const { passesHere, pass, blur } = softener(card, draw);
 
   return {
     ...maths,
@@ -136,9 +164,14 @@ export function cardFocus(card: Card, draw: CardDraw, width: number, height: num
     // back with; null when none of it shows. drawn: where the room was drawn on, in its own pixels.
     soften: (encoder: GPUCommandEncoder, drawn: Rect, line: FocusLine) => {
       const box = maths.boxOf(drawn, line);
-      const shown = inside({ ...box, x: box.x - margin, y: box.y - margin }, width, height);
-      if (!shown) return null;
-      const { halve, spread, mixed } = passesHere();
+      const seen = inside(
+        { ...box, x: box.x - margin + outside, y: box.y - margin + outside },
+        width + 2 * outside,
+        height + 2 * outside,
+      );
+      if (!seen) return null;
+      const shown = { ...seen, x: seen.x - outside, y: seen.y - outside };
+      const { halve, mixed } = passesHere();
       const on = draw.hold(shown.w, shown.h, TEXTURE.TARGET, WORK_FORMAT);
       const bends = maths.bendsOver(line, shown);
       const boxAt = (shrink: number) => ({
@@ -163,17 +196,7 @@ export function cardFocus(card: Card, draw: CardDraw, width: number, height: num
           const weights = blurWeights(setting);
           across ??= work(1);
           down ??= work(1);
-          const values = (x: number, y: number) => [
-            ...Array.from({ length: 11 }, () => 0),
-            weights.length - 1,
-            x,
-            y,
-            0,
-            0,
-            ...weights,
-          ];
-          pass(encoder, spread, copy, across, boxAt(shrink), values(1, 0));
-          pass(encoder, spread, across, down, boxAt(shrink), values(0, 1));
+          blur(encoder, copy, across, down, boxAt(shrink), weights);
           // As large as the room whatever the copy's size, which is what mixed divides by.
           copy = down;
         }

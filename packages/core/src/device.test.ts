@@ -405,6 +405,19 @@ describe("layers drawn on the screen", () => {
     }
   });
 
+  test("a glow is sized to the screen, and stays on a rect cut to it", () => {
+    const glow = { strengthPermille: 1_000, reachPermille: 100 };
+    const [inside, cut] = own(
+      fill(box(100, 100, 200, 100), { glow }),
+      fill(box(-50, 400, 300, 100), { glow }),
+    );
+    expect([inside!.kind, cut!.kind]).toEqual(["rect", "shape"]);
+    for (const layer of [inside!, cut!]) {
+      expect(layer.glow!.strengthPermille).toBe(1_000);
+      expect(layer.glow!.reachPermille).toBeCloseTo(100 * scale, 2);
+    }
+  });
+
   test("names the layers that run past it, by place in the list", () => {
     const words = (b: ReturnType<typeof box>): GraphicsLayer => ({
       kind: "text",

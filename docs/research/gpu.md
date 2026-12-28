@@ -266,9 +266,26 @@ Also used (all read, ideas only):
 - [Concat, lines 70-117](https://github.com/jub0t/Concat/blob/81012e14545df3854928043e831df9d190dc02ff/src/crates/concat-corpus/src/golden/bounds.rs#L70-L117) (AGPL-3.0): limits set between honest rounding and visible faults, with exceptions per kind of card.
 - [node-webgpu `index.js`, lines 9-13](https://github.com/dawn-gpu/node-webgpu/blob/e52cce582e2bef9f18fbdd82846c727d7a5deb23/index.js#L9-L13): the files Windows needs beside `dawn.node`.
 
+## Glow (GFX-23)
+
+Blurred at several sizes in 16-bit floats, on a grid of 540 to 1079 lines, and added back as light. Drawing time
+per frame at 1920x1080 with 8 blur samples and a reach of 130, by a script on the GTX 1080; without glow in brackets:
+
+| Scene         | Card            | CPU             |
+| ------------- | --------------- | --------------- |
+| Still ring    | 0 ms, first 434 | 0 ms, first 341 |
+| Swelling ring | 51 ms (0)       | 173 ms (0)      |
+| Sliding ring  | 262 ms (113)    | 401 ms (115)    |
+| Turning card  | 245 ms (89)     | 407 ms (142)    |
+
+- Most of it is painting the glowing layer again, alone and as what hides its light, once per blur sample.
+- The widest reach (500) at 3840x2160 took about 570 MB more on the card (all programs together).
+- Card against CPU: at most 1 level apart on flat layers, 0.003% of values over 3 levels on tilted ones.
+- One level of noise per colour did not survive H.264: rings showed at near-black. Two levels of grey and of
+  colour two pixels wide did.
+
 ## Not tested
 
 - A real driver crash or reset; only a destroyed device was tried.
 - Any other card, Windows 11, macOS, Linux, or GitHub's CI machines.
-- Glow itself. The wide blur stands in for its cost.
-- 4K frames, or `skia-canvas` averaging in more than 8 bits.
+- Averaging 4K frames, or `skia-canvas` averaging in more than 8 bits.

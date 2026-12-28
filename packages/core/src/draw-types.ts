@@ -73,9 +73,14 @@ export interface Canvas2D {
   ): { addColorStop(offset: number, colour: string): void };
 }
 
-// leader and camera are attached when a render collects its items, copy when a repeat is drawn; none is
-// saved.
-type DrawnGraphics = GraphicsItem & { leader?: Leader; camera?: Camera; copy?: Copy };
+// leader and camera are attached when a render collects its items, copy when a repeat is drawn and part (from
+// a layer up to another) when only some layers are; none is saved.
+type DrawnGraphics = GraphicsItem & {
+  leader?: Leader;
+  camera?: Camera;
+  copy?: Copy;
+  part?: readonly [from: number, to: number];
+};
 export type OverlayItem = DrawnGraphics | CaptionItem;
 
 export type Palette = ReadonlyStylePreset["colour"]["palette"];

@@ -146,7 +146,7 @@ function checkVisualKeyframes(
 // Without what it drives the value would do nothing, silently.
 function checkUnused(
   item: GraphicsItem,
-  property: "pathPermille" | "flowPermille" | "drawStartPermille",
+  property: "pathPermille" | "flowPermille" | "drawStartPermille" | "glowPermille",
   needs: string,
   itemPath: Path,
   issue: Report,
@@ -154,7 +154,8 @@ function checkUnused(
   const message = `${property} needs ${needs}`;
   const key = item.keyframes?.findIndex((k) => k.property === property) ?? -1;
   if (key >= 0) issue(message, [...itemPath, "keyframes", key, "property"]);
-  if (item.transform[property]) issue(message, [...itemPath, "transform", property]);
+  const value = item.transform[property] ?? IDENTITY_TRANSFORM[property];
+  if (value !== IDENTITY_TRANSFORM[property]) issue(message, [...itemPath, "transform", property]);
 }
 
 type Repeat = NonNullable<GraphicsItem["repeat"]>;
@@ -267,6 +268,8 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
         );
       if (!item.layers.some((l) => l.kind === "shape"))
         checkUnused(item, "drawStartPermille", "a shape layer", itemPath, ctx.issue);
+      if (!item.layers.some((l) => l.glow))
+        checkUnused(item, "glowPermille", "a layer with glow", itemPath, ctx.issue);
       checkRepeat(item, itemPath, ctx.issue);
       item.layers.forEach((layer, l) => {
         if (layer.kind === "lottie")

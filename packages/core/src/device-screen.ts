@@ -167,6 +167,8 @@ export function onScreen(
         offsetXPermille: length(out.shadow.offsetXPermille),
         offsetYPermille: length(out.shadow.offsetYPermille),
       };
+    if (out.glow)
+      out.glow = { ...out.glow, reachPermille: Math.max(10, length(out.glow.reachPermille)) };
     if ("texture" in out && out.texture && "scalePermille" in out.texture) {
       const { scalePermille } = out.texture;
       if (scalePermille !== undefined)
@@ -187,7 +189,7 @@ export function onScreen(
         if (!cut) return [{ ...l, box: boxInFrame(frame, box), radiusPermille: radius }];
         if (cut.length < 3) return [];
         const points = cut.map(([x, y]) => inFrame(frame, x, y));
-        const { color, texture } = l;
+        const { color, texture, glow } = l;
         return [
           {
             kind: "shape",
@@ -196,6 +198,7 @@ export function onScreen(
             strokeWidthPermille: 0.001,
             fill: color,
             ...(texture && { texture }),
+            ...(glow && { glow }),
           },
         ];
       }

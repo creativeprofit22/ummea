@@ -329,21 +329,22 @@ function drawLayers(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemH
   forEachLayer(item, t, (layer, draw) => drawLayer(ctx, layer, { ...scene, view }, draw));
 }
 
-// Each layer with its own stroke progress, 0..1000.
+// Each layer of its part with its own stroke progress, 0..1000, as in the whole item.
 function forEachLayer(
-  item: GraphicsItem,
+  item: Extract<OverlayItem, { kind: "graphics" }>,
   t: Transform,
   visit: (layer: GraphicsLayer, draw: number) => void,
 ): void {
   const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
   const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
   let shapeIndex = 0;
-  for (const layer of item.layers) {
+  const [from, to] = item.part ?? [0, item.layers.length];
+  for (const [n, layer] of item.layers.entries()) {
     const own =
       layer.kind === "shape"
         ? strokeDraw(draw, shapeIndex++, shapeCount, item.drawStaggerPermille)
         : draw;
-    visit(layer, own);
+    if (n >= from && n < to) visit(layer, own);
   }
 }
 

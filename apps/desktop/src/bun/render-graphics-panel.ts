@@ -216,6 +216,8 @@ export function panelPictures(
   height: number,
   lottieAt: LottieAt,
   fill: TexturePaint,
+  // Room kept around the frame besides, for light from out there.
+  outside = 0,
 ) {
   const wanted = new Map<string, number>();
   const texts = new WeakMap<Layer, string>();
@@ -236,7 +238,7 @@ export function panelPictures(
     return text;
   };
   // Past the frame, for the camera's blur to carry in.
-  const marginFor = (item: PanelItem) => (everBlurs(item) ? focusMargin(height) : 0);
+  const marginFor = (item: PanelItem) => outside + (everBlurs(item) ? focusMargin(height) : 0);
   const keyOf = ({ item, layers, count, flow, relFrame }: Panel) => {
     let key = `${scaleFor(item)}+${marginFor(item)}`;
     for (const layer of layers) {

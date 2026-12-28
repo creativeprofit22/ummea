@@ -1397,6 +1397,74 @@ describe("path travel", () => {
   });
 });
 
+describe("glow", () => {
+  const glow = { strengthPermille: 1_000, reachPermille: 120 };
+  const with_ = (layer: Loose, transform: Loose = {}, value?: number) =>
+    mutate((p) => {
+      const track = p.sequences[0].tracks.find((t: Loose) => t.kind === "graphics");
+      const item = track.items[0];
+      item.layers = [layer];
+      if (value !== undefined) item.keyframes = [{ property: "glowPermille", frame: 0, value }];
+      item.transform = { ...item.transform, ...transform };
+    });
+  const messages = (input: unknown) => issues(input).map((i) => i.message);
+  const box = { xPermille: 0, yPermille: 0, widthPermille: 100, heightPermille: 100 };
+  const rect = { kind: "rect", box, color: "#ffffff" };
+  const line = { type: "line", from: [0, 0], to: [100, 100] };
+  const LAYERS: Loose[] = [
+    rect,
+    { kind: "text", box, text: "Hi", color: "#ffffff", fontSizePermille: 50 },
+    {
+      kind: "shape",
+      geometry: { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 },
+      stroke: "#ffffff",
+      strokeWidthPermille: 5,
+    },
+    {
+      kind: "particles",
+      seed: 1,
+      source: line,
+      ratePerSecond: 10,
+      lifetimeMs: 100,
+      speedPermille: 0,
+      directionDeg: 0,
+      spreadDeg: 0,
+      sizePermille: [1, 1],
+      opacityPermille: [1_000, 0],
+      colors: ["#ffffff"],
+      shape: "dot",
+    },
+  ];
+
+  test("any layer can glow, and the strength can be keyed", () => {
+    for (const layer of LAYERS) {
+      const project = with_({ ...layer, glow: { ...glow, hotPermille: 400 } }, {}, 0);
+      expect(projectSchema.parse(project)).toEqual(project as Loose);
+    }
+  });
+
+  test("values past the limits are refused", () => {
+    for (const wrong of [
+      { strengthPermille: 4_001 },
+      { reachPermille: 9 },
+      { reachPermille: 501 },
+      { hotPermille: 1_001 },
+      { color: "#ffffff" },
+    ])
+      expect(issues(with_({ ...rect, glow: { ...glow, ...wrong } }))).toHaveLength(1);
+    expect(messages(with_({ ...rect, glow }, {}, 4_001))).toEqual([
+      "Keyframe value is out of range for glowPermille",
+    ]);
+  });
+
+  test("glowPermille without a glow is an error, except at rest", () => {
+    const needs = "glowPermille needs a layer with glow";
+    expect(messages(with_(rect, {}, 500))).toEqual([needs]);
+    expect(messages(with_(rect, { glowPermille: 0 }))).toEqual([needs]);
+    expect(projectSchema.safeParse(with_(rect, { glowPermille: 1_000 })).success).toBe(true);
+  });
+});
+
 describe("gradient flow", () => {
   const on = (texture: Loose, transform: Loose = {}, value?: number) =>
     mutate((p) => {

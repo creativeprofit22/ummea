@@ -5,9 +5,12 @@ import {
   copiesOf,
   drawGraphicsItems,
   type DrawOptions,
+  glowRoom,
+  glowSteps,
   inDepthOrder,
   type MotionBlur,
   type OverlayItem,
+  type PanelDrawer,
   type ReadonlyStylePreset,
   type TexturePaint,
 } from "@ummea/core";
@@ -20,10 +23,12 @@ import {
   type Rect,
   sampleGroups,
 } from "./render-graphics-blur";
-import { cardPainter, needsCard } from "./render-graphics-card";
+import { cardDraw, cardPainter, cardReader, cardStacker, needsCard } from "./render-graphics-card";
+import { cardLight } from "./render-graphics-card-light";
 import { costlyToCover, itemKey, moving, opaque, withHeldAt } from "./render-graphics-items";
 import { fadePainter, lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
+import { blackFrame, type KeyOf, lightPainter } from "./render-graphics-light";
 import { panelPainter, panelPictures } from "./render-graphics-panel";
 
 export { blurAverage, type BlurSample } from "./render-graphics-blur";
@@ -72,6 +77,7 @@ export function graphicsFrames({
   alwaysSnapshot = false,
   blurByDefault = true,
   card = null,
+  light = false,
 }: {
   items: readonly OverlayItem[];
   startFrame?: number;
@@ -94,6 +100,8 @@ export function graphicsFrames({
   blurByDefault?: boolean;
   // Null draws everything on the CPU.
   card?: Card | null;
+  // Each frame is followed by one as large of the light its glowing layers give off, on black.
+  light?: boolean;
 }): FrameSource {
   const { type, layout, captionLook } = style;
   const palette = style.colour.palette;
@@ -136,14 +144,21 @@ export function graphicsFrames({
     // Mid grey, as Skia tunes text edges to a solid colour's brightness and grey matches a pattern.
     const flatPaint: TexturePaint = () => "#808080";
     flatPaint.edge = () => "#808080";
+    type Painters = { paint: TexturePaint; panel: PanelDrawer; focus: typeof focusBlur };
     const drawAt = (
       c: SKRSContext2D,
       shown: readonly OverlayItem[],
       at: number,
       frame: number,
       own: OwnDrawers = {},
+      size: { width: number; height: number } = { width, height },
+      { paint, panel, focus }: Painters = {
+        paint: paintTexture,
+        panel: panels.draw,
+        focus: focusBlur,
+      },
     ) => {
-      drawGraphicsItems(c, shown, width, height, {
+      drawGraphicsItems(c, shown, size.width, size.height, {
         font: DEFAULT_FONT,
         frame: at,
         focusFrame: frame,
@@ -152,10 +167,10 @@ export function graphicsFrames({
         captionLook,
         palette,
         lottie: drawLottie,
-        paint: paintTexture,
+        paint,
         group: shadowGroup,
-        panel: panels.draw,
-        focus: focusBlur((i) => itemKey(i, at, frame, captionLook, lottieAt)),
+        panel,
+        focus: focus((i) => itemKey(i, at, frame, captionLook, lottieAt)),
         fade,
         ...own,
       });
@@ -169,13 +184,14 @@ export function graphicsFrames({
       at: number,
       frame: number,
       own?: OwnDrawers,
+      ...sized: [size?: { width: number; height: number }, painters?: Painters]
     ) => {
-      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, frame, own);
+      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, frame, own, ...sized);
       for (let a = 0; a < shown.length;) {
         const time = timeOf(shown[a]!, at, frame);
         let b = a + 1;
         while (b < shown.length && timeOf(shown[b]!, at, frame) === time) b++;
-        drawAt(c, shown.slice(a, b), time, frame, own);
+        drawAt(c, shown.slice(a, b), time, frame, own, ...sized);
         a = b;
       }
     };
@@ -356,12 +372,15 @@ export function graphicsFrames({
           )
         : drawPlain(shown, keys.at, frame);
 
-    const paintOnCard =
-      card &&
-      cardPainter(
+    const onCard = card && cardDraw(card);
+    const readCard = onCard && cardReader(card, onCard, width, height);
+    const stacker =
+      onCard &&
+      cardStacker(
         card,
-        width,
-        height,
+        onCard,
+        { width, height },
+        { w: width, h: height, margin: 0 },
         pictures,
         drawItems,
         (items, samples, frame) =>
@@ -374,8 +393,8 @@ export function graphicsFrames({
                 })),
                 frame,
               ),
-        stats,
       );
+    const paintOnCard = stacker && cardPainter(card!, width, height, stacker, readCard!, stats);
     const drawOnCard = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
       const { itemKeys, at, sampleKeys } = keys;
       const samples = sampleKeys
@@ -387,6 +406,53 @@ export function graphicsFrames({
         : [{ at, keys: itemKeys, weight: 1 }];
       draws += samples.length;
       return paintOnCard!(shown, frame, samples);
+    };
+
+    // Glowing layers are drawn at a working size with room around the frame, so with painters of their own.
+    let sources: readonly OverlayItem[] = [];
+    const lightRoom = async () => {
+      const room = glowRoom(items, width, height);
+      const { width: w, height: h, margin } = room;
+      const paint = await texturePainter(textures, h, palette);
+      const theirs = panelPictures(w, h, lottieAt, paint, margin);
+      const panel = panelPainter(w, h, theirs, () => sources, timesAhead).draw;
+      const painters = { paint, panel, focus: focusPainter(w, h, margin) };
+      const drawInRoom = (
+        c: SKRSContext2D,
+        shown: readonly OverlayItem[],
+        at: number,
+        frame: number,
+        own: OwnDrawers = {},
+      ) => drawItems(c, shown, at, frame, own, room, painters);
+      const keyOf: KeyOf = (i, at, frame) =>
+        itemKey(i, timeOf(i, at, frame), frame, captionLook, lottieAt);
+      if (!stacker)
+        return { paint: lightPainter(width, height, room, drawInRoom, drawItems, keyOf) };
+      const all = () => undefined;
+      const inRoom = cardStacker(card!, onCard!, room, room, theirs, drawInRoom, all);
+      const size = { width, height };
+      return {
+        paint: cardLight(card!, onCard!, size, room, inRoom, stacker, readCard!, keyOf),
+        tidy: inRoom.tidy,
+      };
+    };
+    const lit = light ? await lightRoom() : null;
+    const black = light ? blackFrame(width, height) : null;
+    const lightAt = async (
+      shown: readonly OverlayItem[],
+      frame: number,
+      { at, sampleKeys }: FrameKeys,
+    ): Promise<Uint8Array> => {
+      const steps = glowSteps(shown);
+      if (!steps.length) return black!;
+      sources = steps.flatMap((s) => s.source);
+      // coverage() times its own stages, so what they grow by is left out of this one.
+      const counted = () => stats.drawMs + stats.readMs + stats.blendMs;
+      const before = counted();
+      const started = performance.now();
+      const out = await lit!.paint(steps, frame, sampleKeys ? offsets.map((o) => frame + o) : [at]);
+      stats.drawMs += performance.now() - started - (counted() - before);
+      return out;
     };
 
     const cacheKeyOf = ({ itemKeys, sampleKeys }: FrameKeys) =>
@@ -401,12 +467,16 @@ export function graphicsFrames({
           paintOnCard && (keys.sampleKeys || shown.some(needsCard))
             ? await drawOnCard(shown, frame, keys)
             : (reference ? drawReference : drawFast)(shown, frame, keys);
+        if (light) pixels = joined([pixels, await lightAt(shown, frame, keys)]);
+        stacker?.tidy();
+        lit?.tidy?.();
         remember(cacheKey, pixels);
       }
       shown.forEach((i, n) => lastKey.set(i.id, keys.itemKeys[n]!));
       return pixels;
     };
 
+    const nothing = black ? joined([empty, black]) : empty;
     // Copies start at their own times but all show for as long as their item does.
     const drawn = items.map((i) => ({ range: i.range, copies: copiesOf(i) }));
     for (let frame = startFrame; frame < endFrame; frame++) {
@@ -417,7 +487,7 @@ export function graphicsFrames({
         .flatMap(({ copies }) => copies.map((i) => withHeldAt(i, frame)));
       const shown = inDepthOrder(visible, frame, width, height);
       onScreen = shown;
-      yield shown.length === 0 ? empty : await pixelsAt(shown, frame);
+      yield shown.length === 0 ? nothing : await pixelsAt(shown, frame);
     }
   }
   return {
@@ -427,8 +497,18 @@ export function graphicsFrames({
   };
 }
 
+function joined(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
 // One source per graphics band, drawn in lockstep and stacked into one frame per output frame
-// (band k at rows k*height..), the layout render-plan.ts crops back apart.
+// (each band's rows, then those of its light if it has any), the layout render-plan.ts crops back apart.
 export function stackedFrames(sources: readonly FrameSource[]): FrameSource {
   const sum = <K extends keyof GraphicsStats>(k: K) =>
     sources.reduce((n, s) => n + s.stats()[k], 0);
@@ -444,14 +524,7 @@ export function stackedFrames(sources: readonly FrameSource[]): FrameSource {
     for (;;) {
       const next = await Promise.all(sources.map((s) => s.frames.next()));
       if (next.some((r) => r.done)) return;
-      const size = next.reduce((n, r) => n + (r.value as Uint8Array).length, 0);
-      const out = new Uint8Array(size);
-      let at = 0;
-      for (const r of next) {
-        out.set(r.value as Uint8Array, at);
-        at += (r.value as Uint8Array).length;
-      }
-      yield out;
+      yield joined(next.map((r) => r.value as Uint8Array));
     }
   }
   return { frames: frames(), draws: () => sum("draws"), stats };

@@ -1348,6 +1348,64 @@ describe("track order", () => {
   });
 });
 
+describe("glow", () => {
+  const lit = (item: TimelineItem): TimelineItem =>
+    ({
+      ...item,
+      layers: [
+        {
+          ...(item as Extract<TimelineItem, { kind: "graphics" }>).layers[0]!,
+          glow: { strengthPermille: 1_000, reachPermille: 100 },
+        },
+      ],
+    }) as TimelineItem;
+  const compile = (items: [TimelineItem, TimelineItem], extra: object = {}) =>
+    compileRenderPlan({
+      project: project([
+        { id: id(23), kind: "graphics", items: [items[0]] },
+        { id: id(20), kind: "video", items: [clip(30, 0, 30)] },
+        { id: id(24), kind: "graphics", items: [{ ...items[1], id: id(41) }] },
+      ]),
+      sequenceId: SEQ,
+      media,
+      quality: "draft",
+      encoder: "libx264",
+      outPath: "C:/o/out.mp4",
+      ...extra,
+    });
+
+  test("a band with glow is followed by its light, laid straight over it with screen", () => {
+    const p = compile([graphic, lit(graphic)]);
+    expect(p.graphics!.lights).toEqual([false, true]);
+    expect(p.inputs.at(-1)).toContain("540x2880");
+    const chains = p.videoFilter.split(";");
+    expect(chains).toContain("[1:v:0]split=3[gs0][gs1][gs1g]");
+    expect(chains).toContain("[gs1g]crop=540:960:0:1920[gl1g]");
+    expect(chains.slice(-5, -1)).toEqual([
+      "[c0][gl1]overlay=x=0:y=0:format=auto:eof_action=pass[go1]",
+      "[go1]format=gbrp[gb1]",
+      "[gl1g]format=gbrp[gg1]",
+      "[gb1][gg1]blend=all_mode=screen:eof_action=pass[g1]",
+    ]);
+  });
+
+  test("a lower band's light stays below the footage over it", () => {
+    const chains = compile([lit(graphic), graphic]).videoFilter.split(";");
+    const at = (part: string) => chains.findIndex((c) => c.includes(part));
+    expect(at("blend=all_mode=screen")).toBeLessThan(at("[g0][v0]overlay"));
+  });
+
+  test("graded light loses what the grade makes of black, or it would haze the frame", () => {
+    const grade = { lutPath: "C:/a.cube", graphics: true, black: [0.1, 0, 0.05] };
+    const { videoFilter } = compile([graphic, lit(graphic)], { grade });
+    expect(videoFilter).toContain(
+      "[gl1g]format=gbrp,lutrgb=r=max(val-26\\,0):g=max(val-0\\,0):b=max(val-13\\,0)[gg1]",
+    );
+    const own = compile([graphic, lit(graphic)], { grade: { ...grade, graphics: false } });
+    expect(own.videoFilter).toContain("[gl1g]format=gbrp[gg1]");
+  });
+});
+
 describe("film grain", () => {
   const grain = { platePath: "plate.yuv", width: 2_176, height: 1_336, seed: 1 };
   const compile = (options: Partial<Parameters<typeof compileRenderPlan>[0]> = {}) =>

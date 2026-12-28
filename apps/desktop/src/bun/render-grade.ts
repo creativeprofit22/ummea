@@ -1,11 +1,18 @@
 // The style's colour grade as a cached .cube LUT for FFmpeg.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gradeToCube, inputPath, isNeutralGrade, parseCube, type Grade } from "@ummea/core";
+import {
+  applyCube,
+  gradeToCube,
+  inputPath,
+  isNeutralGrade,
+  parseCube,
+  type Grade,
+} from "@ummea/core";
 import type { Log } from "./ffmpeg";
 import { ms } from "./render-shared";
 
-export type PlanGrade = { lutPath: string; graphics: boolean } | null;
+export type PlanGrade = { lutPath: string; graphics: boolean; black: number[] } | null;
 
 function importedCube(grade: Readonly<Grade>) {
   if (grade.cubePath === undefined) return undefined;
@@ -45,5 +52,6 @@ export function gradeLut(
     }
     log(`grade lut ${short} written in ${ms(started)} ms`);
   }
-  return { lutPath: file, graphics: grade.gradeGraphics };
+  const black = [...applyCube(parseCube(text), [0, 0, 0])];
+  return { lutPath: file, graphics: grade.gradeGraphics, black };
 }

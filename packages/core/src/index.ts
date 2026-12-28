@@ -16,6 +16,24 @@ export {
 } from "./texture";
 export { edgeField, edgePixels, type EdgeField } from "./edge-light";
 export { drawShape, layerBounds } from "./draw-shape";
+export {
+  fromLinear,
+  glowGrain,
+  glowNoise,
+  glowRoom,
+  type GlowRoom,
+  glowShrink,
+  type GlowSizes,
+  glowSizes,
+  type GlowStep,
+  glowSteps,
+  hasGlow,
+  hotAt,
+  NOISE_SIDE,
+  GRAIN,
+  softLimit,
+  toLinear,
+} from "./glow";
 export { foldingMorphSteps, type MorphFold } from "./shape-morph";
 export type { Point } from "./trace";
 export { maskScore, toPermillePoints, traceField } from "./trace";

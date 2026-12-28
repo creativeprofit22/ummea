@@ -155,6 +155,33 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("a glow and its keyed strength are set in one step, and one undo takes both off", async () => {
+    const { item, call, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const before = structuredClone(item(id(30)));
+    const layers = (before.layers as object[]).map((layer) => ({
+      ...layer,
+      glow: { strengthPermille: 800, reachPermille: 120, hotPermille: 300 },
+    }));
+    const keyframes = [
+      { property: "glowPermille", frame: 0, value: 0, easing: "easeOut" },
+      { property: "glowPermille", frame: 6, value: 1_000 },
+    ];
+    const set = (key: string, value: unknown) => ({
+      type: "setProperty",
+      target: "item",
+      id: id(30),
+      key,
+      value,
+    });
+    const commands = [set("layers", layers), set("keyframes", keyframes)];
+    expect((await call("editTimeline", { commands })).content).toStartWith("Done.");
+    expect(item(id(30))).toMatchObject({ layers, keyframes });
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    expect(item(id(30))).toEqual(before);
+    journal.close();
+  });
+
   test("the craft doc's camera is taken as written, and half a scene gives a note", async () => {
     const { call, journal } = setup();
     await call("editTimeline", { commands: items });

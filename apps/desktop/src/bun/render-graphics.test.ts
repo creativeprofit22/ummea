@@ -791,6 +791,22 @@ describe("texture fills", () => {
       expect(keyAt(plain, 1)).toBe(keyAt(plain, 2));
     });
 
+    test("the item key follows the glow's strength, and only where a layer glows", () => {
+      const keyAt = (item: OverlayItem, frame: number) =>
+        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0);
+      const swell = [
+        { property: "glowPermille" as const, frame: 0, value: 0, easing: "linear" },
+        { property: "glowPermille" as const, frame: 8, value: 2_000 },
+      ];
+      const plain = { kind: "rect", box: full, color: "#ffffff" };
+      const glow = { strengthPermille: 1_000, reachPermille: 100 };
+      const lit = sky({ layers: [{ ...plain, glow }], keyframes: swell });
+      expect(keyAt(lit, 1)).not.toBe(keyAt(lit, 2));
+      expect(keyAt(lit, 9)).toBe(keyAt(lit, 10));
+      const dark = sky({ layers: [plain], keyframes: swell });
+      expect(keyAt(dark, 1)).toBe(keyAt(dark, 2));
+    });
+
     describe("along an outline", () => {
       const slide = [
         { property: "drawStartPermille" as const, frame: 0, value: -100, easing: "linear" },

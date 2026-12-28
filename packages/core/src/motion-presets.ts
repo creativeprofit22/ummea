@@ -335,6 +335,7 @@ const NEVER_ENTRANCE: ReadonlySet<Keyframe["property"]> = new Set([
   "countPermille",
   "pathPermille",
   "flowPermille",
+  "glowPermille",
   "drawStartPermille",
 ] as const);
 
