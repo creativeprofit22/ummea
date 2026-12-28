@@ -41,7 +41,7 @@ Defaults, not rules. The user's choice wins.
 - One `edit_timeline` call places it: `"device": {"kind":"phone","itemId":"<new UUID>","trackId":"<graphics track>","startFrame":0,"endFrame":90,"assetId":"<image>","rotationYMilliDegrees":25000}`. `kind` is `phone` or `window`. `commands` in the same call run first, so they can add the track.
 - The screen shows an image (`assetId`, filled and cropped) or your own `layers`, not both; neither leaves it blank. `layers` count in thousandths of the screen, text sizes too, and pass under the phone's camera hole: keep the top 5% clear in the middle.
 - Optional: `color` (`#rrggbb`, the phone's metal or the window's panel, light by default), `heightPermille`, `aspect` (windows; the picture's own, else 1.6), `xPermille`, `yPermille` (from the frame's middle), `rotationXMilliDegrees`, `rotationYMilliDegrees`, `depthPermille`.
-- It becomes an ordinary graphics item: key, fade, follow or put it under the camera like any other. To change its screen, send `device` again with the same `itemId`; repeat its `kind`, `color`, `heightPermille` and `aspect`, as those left out return to their defaults. Its place, keys and timing stay.
+- It becomes an ordinary graphics item: key, fade, follow or put it under the camera like any other. To change its screen, send `device` again with the same `itemId`; repeat its `kind`, `color`, `heightPermille` and `aspect`, as those left out return to their defaults. Its place, keys and timing stay. `flowPermille` moves only gradients in your own `layers`, never the body's shading.
 - **Override when** it would turn past about 75°: beyond that the thickness stops looking right, and past 90° shows a mirrored front.
 
 ## Along a path

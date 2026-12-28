@@ -93,7 +93,7 @@ export type LottieDrawer = (
 // A fill style for texture over bounds (pixels, in the layer's own space), so it moves with its
 // layer: a tile is anchored at their top-left, a gradient or cover image spans them. Injected by the
 // host, like LottieDrawer.
-// flow is the item's flowPermille, which only gradients read.
+// flow is the item's flowPermille, which only gradients read, unless still.
 // opaque says every texel is, so a card's shadow can be cast by a flat rect instead.
 export type TexturePaint = ((
   ctx: Canvas2D,

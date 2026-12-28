@@ -70,11 +70,8 @@ export const commandSchema = z.discriminatedUnion("type", [
       type: z.literal("splitItem"),
       sequenceId: z.uuid(),
       itemId: z.uuid(),
-      frame: positiveInt.describe("Sequence frame to cut at, inside the item"),
-      newItemId: z
-        .uuid()
-        .optional()
-        .describe("Id for the right piece; omitted, it is derived from itemId and frame"),
+      frame: positiveInt.describe("Sequence frame, inside the item"),
+      newItemId: z.uuid().optional().describe("Right piece's id; default derived"),
     })
     .strict(),
   z
@@ -85,9 +82,9 @@ export const commandSchema = z.discriminatedUnion("type", [
         .array(z.uuid())
         .min(1)
         .refine((ids) => new Set(ids).size === ids.length, "trackIds must not repeat")
-        .describe("Tracks to cut; later items on them move left, other tracks stay"),
-      startFrame: nonNegativeInt.describe("First sequence frame removed"),
-      endFrame: positiveInt.describe("First sequence frame kept (half-open range)"),
+        .describe("Later items on these move left; other tracks stay"),
+      startFrame: nonNegativeInt.describe("First frame removed"),
+      endFrame: positiveInt.describe("First frame kept"),
     })
     .strict()
     .refine((c) => c.endFrame > c.startFrame, {

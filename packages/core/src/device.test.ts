@@ -10,7 +10,7 @@ import { panelMatrix } from "./follow";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { projectPanel } from "./panel";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
-import { gradientFill } from "./texture";
+import { gradientFill, isGradient } from "./texture";
 import type { GraphicsLayer } from "./timeline";
 import { typeSize } from "./type-scale";
 
@@ -150,6 +150,29 @@ describe("the phone", () => {
     for (const layer of [...plain, ...build({ kind: "window", assetId: ASSET, color: "#101216" })])
       expect(graphicsLayerSchema.safeParse(layer).error).toBeUndefined();
   });
+});
+
+test("the body's gradients are still, and the user's own is not", () => {
+  const texture = { kind: "linearGradient" as const, colors: ["#ff0000", "#0000ff"] };
+  const box = { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 500 };
+  const own: GraphicsLayer = { kind: "rect", box, color: "#ff0000", texture };
+  for (const look of [
+    { kind: "phone" },
+    { kind: "window" },
+    { kind: "window", color: "#101216" },
+  ] as const) {
+    const stills = (layers: GraphicsLayer[]) =>
+      layers.flatMap((l) =>
+        "texture" in l && l.texture && isGradient(l.texture) ? [l.texture.still] : [],
+      );
+    const body = stills(build(look));
+    // The two long sides and the front, at least.
+    expect(body.length).toBeGreaterThanOrEqual(3);
+    expect(body.every((still) => still === true)).toBe(true);
+    const all = stills(build({ ...look, layers: [own] }));
+    expect(all.filter((still) => still === undefined)).toHaveLength(1);
+    expect(all).toHaveLength(body.length + 1);
+  }
 });
 
 describe("the phone's front, painted large", () => {

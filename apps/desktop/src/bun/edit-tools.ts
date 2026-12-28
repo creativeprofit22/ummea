@@ -147,7 +147,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
       // Its fields are in the craft doc and its errors, as the tool list's size is a budget.
       device: z
         .unknown()
-        .describe("solid phone or app window; fields in read_craft_doc motion-and-graphics")
+        .describe("phone or app window; fields in read_craft_doc motion-and-graphics")
         .optional(),
     }),
     // addAsset carries a file path, so it gets the same folder check as import_media.

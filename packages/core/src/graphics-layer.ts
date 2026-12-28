@@ -53,7 +53,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("halftone"),
       scalePermille: textureScale.describe("dot spacing"),
-      dotPermille: int.min(50).max(1_000).describe("dot diameter share of spacing").optional(),
+      dotPermille: int.min(50).max(1_000).describe("dot size, share of spacing").optional(),
       angleDeg: textureAngle,
       colors: z.array(layerColorSchema).min(1).max(2).describe("[dots, paper]"),
     })
@@ -86,6 +86,7 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
       angleDeg: textureAngle.describe(
         "linear: 0 = right, 90 = down; key flowPermille, 1000 per loop",
       ),
+      still: z.literal(true).describe("ignores flowPermille").optional(),
     })
     .strict()
     .refine((t) => t.kind !== "radialGradient" || t.angleDeg === undefined, {
@@ -186,7 +187,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       // Covers geometry and every morphTo form.
       smooth: z
         .boolean()
-        .describe("curve through line/polygon points, z too; repeat a point for a sharp corner")
+        .describe("curve through line/polygon points, z too; repeated point = sharp corner")
         .optional(),
       morphTo: morphToSchema.optional(),
       // Absent: outlines are matched by length along them.
@@ -194,7 +195,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       // One shadow for fill and stroke together; none if the item or its leader turns in 3D or is
       // under the camera, or any of its shapes has z points.
       shadow: itemShadowSchema
-        .describe("none if it or its leader turns in 3D or is under a camera, or any shape has z")
+        .describe("not if it or its leader turns in 3D or is under a camera, or any shape has z")
         .optional(),
     })
     .strict()

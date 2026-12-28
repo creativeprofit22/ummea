@@ -1429,6 +1429,9 @@ describe("gradient flow", () => {
     expect(messages(on(undefined, {}, 0))).toEqual([needs]);
     expect(messages(on(undefined, { flowPermille: 200 }))).toEqual([needs]);
     expect(messages(on({ kind: "stripes", scalePermille: 20, colors }, {}, 5))).toEqual([needs]);
+    const still = { kind: "linearGradient", colors, still: true };
+    expect(messages(on(still, {}, 5))).toEqual([needs]);
+    expect(messages(on(still, { flowPermille: 200 }))).toEqual([needs]);
     expect(projectSchema.safeParse(on(undefined, { flowPermille: 0 })).success).toBe(true);
   });
 

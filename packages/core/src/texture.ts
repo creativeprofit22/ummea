@@ -24,8 +24,12 @@ type Rgba = [number, number, number, number];
 
 export const isGradient = (texture: FillTexture): texture is Gradient =>
   texture.kind === "linearGradient" || texture.kind === "radialGradient";
+// One that flowPermille moves; a still gradient does not count.
 export const hasGradient = (layer: GraphicsLayer): boolean =>
-  "texture" in layer && layer.texture !== undefined && isGradient(layer.texture);
+  "texture" in layer &&
+  layer.texture !== undefined &&
+  isGradient(layer.texture) &&
+  !layer.texture.still;
 
 const TEXTURE_TILE_MAX = 1024;
 // Image tiles may be larger: a full-frame 16:9 picture at 4K fits.
@@ -326,14 +330,15 @@ function steadyStops(stops: readonly Stop[], far: number, palette: Palette): Sto
   return [...stops, { ...last, offset: far }, ...hidden, { ...last, offset: 2 * far }];
 }
 
-// flow is flowPermille; without it the gradient is still.
+// flowPermille is ignored by a still gradient.
 export function gradientFill(
   ctx: Canvas2D,
   texture: Gradient,
   bounds: Bounds,
   palette: Palette,
-  flow?: number,
+  flowPermille?: number,
 ): unknown {
+  const flow = texture.still ? undefined : flowPermille;
   const round = texture.kind === "radialGradient";
   const radius = Math.min(bounds.width, bounds.height) / 2;
   let stops: Stop[];

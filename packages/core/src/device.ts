@@ -58,7 +58,7 @@ type Pair = [number, number];
 type Rgb = [number, number, number];
 type Fill = {
   color: string;
-  texture?: { kind: "linearGradient"; colors: string[]; angleDeg: number };
+  texture?: { kind: "linearGradient"; colors: string[]; angleDeg: number; still: true };
 };
 
 const rgb = (color: string) =>
@@ -81,9 +81,15 @@ const brightness = (color: string) => {
   const [r, g, b] = rgb(color);
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 };
+// Body gradients are still, so flowPermille moves only the user's own.
 const gradient = (color: string, angleDeg: number, ...steps: number[]): Fill => ({
   color,
-  texture: { kind: "linearGradient", colors: steps.map((by) => lit(color, by)), angleDeg },
+  texture: {
+    kind: "linearGradient",
+    colors: steps.map((by) => lit(color, by)),
+    angleDeg,
+    still: true,
+  },
 });
 
 // Thickness and lines, as shares of the body's height.
@@ -242,7 +248,7 @@ function wall(
     const side = solid(frame, ends, 0, depth, shade(90 * (i + 1)));
     // The long sides pass from the shade of the corner above to that of the corner below.
     const colors = (i === 1 ? [78, 90, 102] : [102, 90, 78]).map((a) => shade(90 * i + a));
-    if (i % 2) side.texture = { kind: "linearGradient", colors, angleDeg: 90 };
+    if (i % 2) side.texture = { kind: "linearGradient", colors, angleDeg: 90, still: true };
     return side;
   });
   // Corners last, so they cover the ends of the sides' strokes, which can't take the gradient.
@@ -379,6 +385,7 @@ function phone(body: Rect, look: Look, frame: Frame): Parts {
           kind: "linearGradient",
           colors: ["#1b1c20", "#0b0c0f", "#08090c"],
           angleDeg: 65,
+          still: true,
         },
       }),
     ],

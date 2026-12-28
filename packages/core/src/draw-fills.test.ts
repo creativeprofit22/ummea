@@ -360,6 +360,28 @@ describe("texture fills", () => {
           expect(most(at(250), at(500))).toBeGreaterThan(80);
         });
 
+    test("a still gradient keeps its pixels while the one beside it flows", () => {
+      const half = (xPermille: number, still?: true) =>
+        ({
+          kind: "rect",
+          box: { xPermille, yPermille: 0, widthPermille: 500, heightPermille: 1000 },
+          color: "#ffffff",
+          texture: { ...redToBlue, ...(still && { still }) },
+        }) as GraphicsLayer;
+      const at = (flowPermille?: number) => {
+        const transform = { ...item.transform, flowPermille };
+        const px = paintWith([{ ...item, transform, layers: [half(0, true), half(500)] }], paint);
+        const side = (from: number) =>
+          Array.from({ length: 100 }, (_, x) => [10, 50, 90].map((y) => px(from + x, y)));
+        return { still: side(0), flowing: side(100) };
+      };
+      const unset = at();
+      expect(unset.still[10]![0]![3]).toBe(255);
+      expect(at(0).still).toEqual(unset.still);
+      expect(at(250).still).toEqual(unset.still);
+      expect(at(250).flowing).not.toEqual(unset.flowing);
+    });
+
     test("letters keep their weight as colours move through them", () => {
       for (const [kind, ...colors] of [
         ["linearGradient", "#ffffff", "#000000", "#ffd400"],
