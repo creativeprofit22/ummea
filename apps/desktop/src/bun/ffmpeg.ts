@@ -46,8 +46,9 @@ export class FfmpegError extends Error {
     readonly stderr = "",
     // Only "exit" says anything about the encoder; stalls and input errors are not its fault.
     readonly failure?: "exit" | "stalled" | "input",
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, { cause });
     this.name = "FfmpegError";
   }
 }
@@ -256,7 +257,13 @@ async function run(exe: string, args: string[], options: RunOptions): Promise<st
   }
   if (inputError) {
     log?.(`${tag} failed in ${elapsed(started)} ms: input failed: ${inputError.message}`);
-    throw new FfmpegError("failed", `${tag} input failed: ${inputError.message}`, stderr, "input");
+    throw new FfmpegError(
+      "failed",
+      `${tag} input failed: ${inputError.message}`,
+      stderr,
+      "input",
+      inputError,
+    );
   }
   if (code !== 0) {
     const reason = failureReason(stderr);

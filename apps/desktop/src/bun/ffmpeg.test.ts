@@ -207,9 +207,10 @@ describe("runFfmpeg", () => {
   });
 
   test("an input that throws fails the run even when FFmpeg exits 0", async () => {
+    const broke = new Error("frame draw broke");
     async function* frames() {
       yield new Uint8Array(16 * 16 * 4);
-      throw new Error("frame draw broke");
+      throw broke;
     }
     const error = await runFfmpeg(
       tools.ffmpeg,
@@ -219,9 +220,26 @@ describe("runFfmpeg", () => {
     expect(error).toBeInstanceOf(FfmpegError);
     expect((error as FfmpegError).code).toBe("failed");
     expect((error as Error).message).toBe("ffmpeg piped input failed: frame draw broke");
+    expect((error as Error).cause).toBe(broke);
     expect(
       lines.some((l) => /^ffmpeg piped failed in \d+ ms: input failed: frame draw broke$/.test(l)),
     ).toBe(true);
+  });
+
+  test("a cancelled run doesn't carry the input's error as its cause", async () => {
+    const controller = new AbortController();
+    async function* frames() {
+      yield new Uint8Array(16 * 16 * 4);
+      controller.abort();
+      throw new Error("frame draw broke");
+    }
+    const error = await runFfmpeg(
+      tools.ffmpeg,
+      ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "16x16", "-i", "pipe:0", "-f", "null", "-"],
+      { label: "piped", log, input: frames(), signal: controller.signal },
+    ).catch((e: unknown) => e);
+    expect((error as FfmpegError).code).toBe("cancelled");
+    expect((error as Error).cause).toBeUndefined();
   });
 });
 

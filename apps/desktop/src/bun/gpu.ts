@@ -283,6 +283,12 @@ export function openCard(options: OpenOptions): Promise<Card> {
   return opened;
 }
 
+// FFmpeg reports a frame that failed to draw as its own error, with the card's error as the cause.
+function gpuErrorIn(error: unknown): GpuError | null {
+  for (let e = error; e instanceof Error; e = e.cause) if (e instanceof GpuError) return e;
+  return null;
+}
+
 // Runs `card`; if the graphics card fails, runs `cpu` from the start, so one video never mixes the
 // two. Other errors, such as a cancelled render, are passed on.
 export async function onCard<T>({
@@ -298,8 +304,9 @@ export async function onCard<T>({
       await ready.release();
     }
   } catch (error) {
-    if (!(error instanceof GpuError)) throw error;
-    turnOff(error, options.log);
+    const failed = gpuErrorIn(error);
+    if (!failed) throw error;
+    turnOff(failed, options.log);
   }
   return cpu();
 }

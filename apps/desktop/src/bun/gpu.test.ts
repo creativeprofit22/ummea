@@ -2,6 +2,7 @@
 // Elsewhere only the CPU path runs. Order matters: the shared card is destroyed part-way.
 import { beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET, NO_MOTION_BLUR } from "@ummea/core";
+import { FfmpegError } from "./ffmpeg";
 import { type Card, GpuError, onCard, openCard, type OpenOptions, resetCard } from "./gpu";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
@@ -106,6 +107,15 @@ describe.if(process.platform === "win32")("on the software card", () => {
     expect(lines).toEqual([]);
   });
 
+  test("an FFmpeg failure that isn't the card's is passed on: no CPU run, card still on", async () => {
+    const broke = new Error("draw broke");
+    const failed = new FfmpegError("failed", "input failed: draw broke", "", "input", broke);
+    const run = onCard({ log, card: () => Promise.reject(failed), cpu: unreachable });
+    expect(await run.catch((e) => e)).toBe(failed);
+    expect(await onCard({ log, card: async (c) => c.name, cpu: onCpu })).toBe(card.name);
+    expect(lines).toEqual([]);
+  });
+
   test("a card lost during a job: one log line, and the CPU draws the whole render", async () => {
     registerFonts(() => {});
     const draw = async () => {
@@ -141,6 +151,18 @@ describe.if(process.platform === "win32")("on the software card", () => {
       expect.stringMatching(
         /^graphics card off until the next launch, using the CPU: the graphics card was lost: /,
       ),
+    ]);
+  });
+
+  test("a card failure wrapped by FFmpeg: one log line with the card's reason, and the CPU result", async () => {
+    resetCard();
+    await openCard({ ...software, log: () => {} });
+    const lost = new GpuError("lost", "the graphics card was lost: unplugged");
+    const failed = new FfmpegError("failed", "ffmpeg input failed", "", "input", lost);
+    expect(await onCard({ log, card: () => Promise.reject(failed), cpu: onCpu })).toBe("cpu");
+    expect(await openCard({ log }).catch((e) => e)).toBe(lost);
+    expect(lines).toEqual([
+      "graphics card off until the next launch, using the CPU: the graphics card was lost: unplugged",
     ]);
   });
 
