@@ -92,7 +92,7 @@ const EYE = 2_000;
 const facing = (x: number, y: number) =>
   0.6 + 0.5 * Math.max(0, -0.45 * x - 0.9 * y) - 0.14 * Math.max(0, y);
 
-export function deviceLayers(look: Look, frame: Frame, type: TypeScale): GraphicsLayer[] {
+function deviceParts(look: Look, frame: Frame): Parts {
   const wide = (1000 * frame.width) / frame.height;
   const aspect = look.kind === "phone" ? 1 / PHONE_SHAPE.aspect : (look.aspect ?? WINDOW.aspect);
   const room = look.kind === "phone" ? 820 : 700;
@@ -101,10 +101,16 @@ export function deviceLayers(look: Look, frame: Frame, type: TypeScale): Graphic
   // Shape points reach half a frame past its edges.
   if (w > 1.9 * wide)
     throw new Error(
-      `heightPermille ${Math.round(h)} makes it ${(w / wide).toFixed(1)} frames wide; use ${Math.floor((1.9 * wide) / aspect)} or less.`,
+      `device.heightPermille: ${Math.round(h)} makes it ${(w / wide).toFixed(1)} frames wide; use ${Math.floor((1.9 * wide) / aspect)} or less.`,
     );
   const body: Rect = { x: -w / 2, y: -h / 2, w, h };
-  const parts = look.kind === "phone" ? phone(body, look, frame) : appWindow(body, look, frame);
+  return look.kind === "phone" ? phone(body, look, frame) : appWindow(body, look, frame);
+}
+
+export const deviceScreen = (look: Look, frame: Frame): Screen => deviceParts(look, frame).screen;
+
+export function deviceLayers(look: Look, frame: Frame, type: TypeScale): GraphicsLayer[] {
+  const parts = deviceParts(look, frame);
   const content = (): GraphicsLayer[] => {
     if (look.assetId)
       return [
@@ -200,7 +206,7 @@ const ring = (
   kind: "shape" as const,
   geometry: {
     type: "polygon" as const,
-    points: roundedOutline(inset(body, wide / 2), radius - wide / 2, 6).map(
+    points: roundedOutline(inset(body, wide / 2), Math.max(0, radius - wide / 2), 6).map(
       ([x, y]) => [...inFrame(frame, x, y), z] as [number, number, number],
     ),
   },

@@ -21,7 +21,7 @@ import {
 } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded, journaledTool } from "./agent-tools";
-import { deviceCommands, deviceNote } from "./device-edit";
+import { deviceCommands, deviceItemId, deviceNote } from "./device-edit";
 import { probeMedia, toolsFor } from "./ffmpeg";
 import { importMedia } from "./projects";
 import { patchStyle } from "./reference";
@@ -49,14 +49,21 @@ function withFullStyle(commands: Command[], project: Project): Command[] {
 const MAX_NOTED_ITEMS = 5;
 
 // Says when a morph this edit added or changed folds on screen, or was drawn with other matching to avoid it.
-function foldNote(commands: Command[], before: Project, after: Project): string | undefined {
-  const edited = new Set(
-    commands.flatMap((c) => {
+// alsoEdited: items changed by something other than the given commands.
+function foldNote(
+  commands: Command[],
+  before: Project,
+  after: Project,
+  alsoEdited: string[] = [],
+): string | undefined {
+  const edited = new Set([
+    ...alsoEdited,
+    ...commands.flatMap((c) => {
       if (c.type === "addItem") return [c.item.id];
       if (c.type === "addTrack") return c.track.items.map((i) => i.id);
       return c.type === "setProperty" && c.target === "item" && c.key === "layers" ? [c.id] : [];
     }),
-  );
+  ]);
   if (edited.size === 0) return undefined;
   const editedGraphics = (project: Project) =>
     project.sequences.flatMap(({ width, height, tracks }) =>
@@ -154,9 +161,9 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
     },
     notes: ({ commands = [], device }, before, after) =>
       [
-        foldNote(commands, before, after),
+        foldNote(commands, before, after, device === undefined ? [] : [deviceItemId(device)]),
         sceneNote(before, after),
-        device !== undefined && deviceNote(device, before),
+        device !== undefined && deviceNote(device, before, after),
       ]
         .filter(Boolean)
         .join("\n"),

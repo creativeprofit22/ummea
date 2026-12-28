@@ -4,6 +4,7 @@ import {
   applyCommands,
   deviceLayers,
   deviceSchema,
+  deviceScreen,
   pastScreen,
   type Command,
   type Device,
@@ -30,6 +31,8 @@ function parse(input: unknown): Device {
   const { path, message } = error.issues[0]!;
   throw new Error(`${["device", ...path].join(".")}: ${message}.`);
 }
+
+export const deviceItemId = (input: unknown): string => parse(input).itemId;
 
 function findItem(project: Project, itemId: string) {
   for (const sequence of project.sequences)
@@ -118,13 +121,15 @@ function placing(project: Project, device: Device, style: ReadonlyStylePreset): 
 }
 
 // before is the project ahead of the edit, which is what decides whether the item was there already.
-export function deviceNote(input: unknown, before: Project): string | undefined {
+export function deviceNote(input: unknown, before: Project, after: Project): string | undefined {
   const device = parse(input);
-  const past = pastScreen(device.layers ?? []);
+  const { layers } = device;
+  const frame = findItem(after, device.itemId)?.sequence;
+  const past = layers && frame ? pastScreen(layers, deviceScreen(device, frame)) : [];
   const given = PLACING.filter((key) => device[key] !== undefined);
   const notes = [
     past.length > 0 &&
-      `Note: device.layers ${past.join(", ")} (from 0) run past the screen's edge or corner and show there. Keep them inside 0-1000, clear of the corners.`,
+      `Note: device.layers ${past.join(", ")} (from 0) run past the screen's edge or corner and show there. Keep them inside 0-1000 (radii are of its height), clear of the corners.`,
     given.length > 0 &&
       findItem(before, device.itemId) &&
       `Note: item ${device.itemId} kept its own place and timing; ${given.join(", ")} did nothing. Move it with commands.`,

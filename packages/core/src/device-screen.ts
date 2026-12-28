@@ -1,7 +1,10 @@
 // Fits layers drawn in thousandths of a device's screen onto that screen, in the frame.
 import { roundedOutline, type Rect } from "./device-outline";
+import { layerBounds, shapePoints3d } from "./draw-shape";
+import { graphicsLayerSchema } from "./graphics-layer";
+import { boxCorners } from "./panel";
 import type { GraphicsLayer } from "./timeline";
-import type { FillTexture } from "./timeline-items";
+import { morphForms, type FillTexture } from "./timeline-items";
 import { typeSize, type TypeScale } from "./type-scale";
 
 // The screen in permille of the frame's height, measured from the frame's middle.
@@ -30,12 +33,6 @@ export function boxInFrame(frame: Frame, { x, y, w, h }: Rect) {
   };
 }
 
-const within = ({
-  xPermille: x,
-  yPermille: y,
-  widthPermille: w,
-  heightPermille: h,
-}: RectLayer["box"]) => x >= 0 && y >= 0 && x + w <= 1000 && y + h <= 1000;
 const fillsScreen = ({ box: b, rotationMilliDegrees }: RectLayer) =>
   !rotationMilliDegrees &&
   b.xPermille <= 0 &&
@@ -45,22 +42,88 @@ const fillsScreen = ({ box: b, rotationMilliDegrees }: RectLayer) =>
 // A cut rect becomes a shape, which can't show a tilted picture or a shadow.
 const canCut = (l: RectLayer) => !l.rotationMilliDegrees && !l.shadow && !isPicture(l.texture);
 
-// Which layers run past the screen and are drawn that way, by index.
-export function pastScreen(layers: readonly GraphicsLayer[]): number[] {
-  return layers.flatMap((l, i) => {
-    if (l.kind === "particles") return [];
-    if (l.kind === "rect") {
-      if (fillsScreen(l) || canCut(l)) return [];
-      const touchesCorner =
-        [0, 1000 - l.box.widthPermille].includes(l.box.xPermille) &&
-        [0, 1000 - l.box.heightPermille].includes(l.box.yPermille);
-      return within(l.box) && !touchesCorner ? [] : [i];
-    }
-    if (l.kind !== "shape") return within(l.box) ? [] : [i];
-    const g = l.geometry;
-    const points = "points" in g ? g.points : [g.centre];
-    return points.every(([x, y]) => Math.min(x, y) >= 0 && Math.max(x, y) <= 1000) ? [] : [i];
-  });
+// Under a pixel or so, too little to see, in thousandths of the screen's height.
+const SLACK = 1;
+
+// Which layers run past the screen and are drawn that way, by index. Measured on the screen alone, as
+// a canvas 1000 high.
+export function pastScreen(layers: readonly GraphicsLayer[], screen: Screen): number[] {
+  const height = 1000;
+  const width = (screen.w / screen.h) * height;
+  const corner = (screen.radius / screen.h) * height;
+  // Whether a circle of radius `reach` round every point stays on a screen with corners this round.
+  const fits = (points: readonly (readonly number[])[], reach: number, radius: number) => {
+    const r = Math.max(radius, reach);
+    return points.every(([x = 0, y = 0]) => {
+      const dx = Math.max(r - x, x - (width - r), 0);
+      const dy = Math.max(r - y, y - (height - r), 0);
+      return Math.hypot(dx, dy) <= r - reach + SLACK;
+    });
+  };
+  const shapeFits = (l: Shape) => {
+    const half = l.strokeWidthPermille / 2;
+    return [l.geometry, ...morphForms(l)].every((_, form) => {
+      const { points, closed } = shapePoints3d(l, width, height, form * 1000);
+      if (!closed && l.cap && l.cap !== "butt") return fits(points, half, corner);
+      // Both sides of the stroke, so a line may end flush with the edge.
+      const sides = points.flatMap((a, i) => {
+        const b = points[i + 1] ?? (closed ? points[0]! : a);
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const by = half / (Math.hypot(dx, dy) || 1);
+        const [nx, ny] = [-dy * by, dx * by];
+        return [a, b].flatMap(([x, y]) => [
+          [x + nx, y + ny],
+          [x - nx, y - ny],
+        ]);
+      });
+      return fits(sides, 0, corner);
+    });
+  };
+  const layerFits = (l: GraphicsLayer) => {
+    if (l.kind === "particles") return true;
+    if (l.kind === "shape") return shapeFits(l);
+    const b = layerBounds(l, width, height);
+    // Text and Lottie rarely fill their box, so only its straight edges count.
+    if (l.kind !== "rect") return fits(boxCorners(l, b), 0, 0);
+    if (fillsScreen(l) || canCut(l)) return true;
+    const r = Math.min(l.radiusPermille ?? 0, b.width / 2, b.height / 2);
+    const centres = { x: b.x + r, y: b.y + r, width: b.width - 2 * r, height: b.height - 2 * r };
+    return fits(boxCorners(l, centres), r, corner);
+  };
+  return layers.flatMap((l, i) => (layerFits(l) ? [] : [i]));
+}
+
+const valueAt = (layer: GraphicsLayer, path: readonly PropertyKey[]) =>
+  path.reduce<unknown>((o, key) => (o as Record<PropertyKey, unknown> | undefined)?.[key], layer);
+
+// Why a layer, fine as given, can't be drawn at this size, in the terms it was given in.
+function sizeProblem(
+  given: GraphicsLayer,
+  drawn: GraphicsLayer,
+  screen: Screen,
+  frame: Frame,
+): string | undefined {
+  const issue = graphicsLayerSchema.safeParse(drawn).error?.issues[0];
+  if (!issue) return undefined;
+  const { path, message } = issue;
+  const now = valueAt(drawn, path);
+  const big = issue.code === "too_big";
+  const limit = big ? issue.maximum : issue.code === "too_small" ? issue.minimum : undefined;
+  if (typeof now !== "number" || limit === undefined) return `${path.join(".")}: ${message}.`;
+  const [key, parent] = [path.at(-1), path.at(-2)];
+  const across =
+    key === "xPermille" ||
+    key === "widthPermille" ||
+    (key === 0 && parent !== "dashPermille" && parent !== "sizePermille");
+  const size = across ? (screen.w * frame.height) / frame.width / 1000 : screen.h / 1000;
+  const past = (now - Number(limit)) / size;
+  // Only a length that must be over 0 can be too small for a small device.
+  const device = `${!big && Number(limit) === 0 ? "raise" : "lower"} device.heightPermille`;
+  if (given.kind === "text" && given.step !== undefined && key === "fontSizePermille")
+    return `step: ${given.step} is too big at this device size; use fontSizePermille ${Math.floor(Number(limit) / size)} or less instead, or ${device}.`;
+  const value = valueAt(given, path) as number;
+  const use = big ? `${Math.floor(value - past)} or less` : `${Math.ceil(value - past)} or more`;
+  return `${path.join(".")}: ${value} is too ${big ? "big" : "small"} at this device size; use ${use}, or ${device}.`;
 }
 
 export function onScreen(
@@ -111,7 +174,7 @@ export function onScreen(
     return out as L;
   };
 
-  return layers.flatMap((raw): GraphicsLayer[] => {
+  const fit = (raw: GraphicsLayer): GraphicsLayer[] => {
     const l = filled(raw);
     switch (l.kind) {
       case "rect": {
@@ -174,6 +237,14 @@ export function onScreen(
           },
         ];
     }
+  };
+  return layers.flatMap((given, i) => {
+    const fitted = fit(given);
+    for (const drawn of fitted) {
+      const problem = sizeProblem(given, drawn, screen, frame);
+      if (problem) throw new Error(`device.layers.${i}.${problem}`);
+    }
+    return fitted;
   });
 }
 

@@ -1,6 +1,6 @@
 // The phone and app window: their measured shape, which side shows when turned, and what fits the screen.
 import { describe, expect, test } from "bun:test";
-import { deviceLayers, deviceSchema } from "./device";
+import { deviceLayers, deviceSchema, deviceScreen } from "./device";
 import { pastScreen } from "./device-screen";
 import { PHONE_SHAPE } from "./device-shape";
 import { item, renderAt } from "./draw-fixtures";
@@ -168,16 +168,19 @@ describe("the app window", () => {
 
   test("the smallest and narrowest are still layers the user could have made", () => {
     const box = { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 };
-    const layers: GraphicsLayer[] = [{ kind: "rect", box, color: "#123456" }];
-    for (const aspect of [0.2, 1.6])
-      for (const heightPermille of [50, 200])
-        for (const layer of build({ kind: "window", aspect, heightPermille, layers }))
+    const full: GraphicsLayer[] = [{ kind: "rect", box, color: "#123456" }];
+    const looks: Look[] = [0.2, 1, 1.6, 5].flatMap((aspect) =>
+      [50, 100, 200, 268].map((heightPermille) => ({ kind: "window", aspect, heightPermille })),
+    );
+    for (const look of [...looks, { kind: "phone", heightPermille: 50 } as const])
+      for (const layers of [undefined, full])
+        for (const layer of build({ ...look, layers }))
           expect(graphicsLayerSchema.safeParse(layer).error).toBeUndefined();
   });
 
   test("one too wide to draw says what would fit", () => {
     expect(() => build({ kind: "window", aspect: 5, heightPermille: 1_000 })).toThrow(
-      "use 675 or less",
+      "device.heightPermille: 1000 makes it 2.8 frames wide; use 675 or less.",
     );
   });
 });
@@ -279,8 +282,10 @@ describe("layers drawn on the screen", () => {
       fontSizePermille: 30,
     });
     const photo = { texture: { kind: "image", assetId: ASSET, fit: "cover" } };
+    const past = (layers: GraphicsLayer[], look: Look = { kind: "phone" }) =>
+      pastScreen(layers, deviceScreen(look, WIDE));
     expect(
-      pastScreen([
+      past([
         fill(box(-20, 0, 1_040, 90)),
         words(box(100, 100, 950, 50)),
         words(box(100, 100, 800, 50)),
@@ -289,6 +294,68 @@ describe("layers drawn on the screen", () => {
         fill(box(0, 100, 1_000, 300), photo),
       ]),
     ).toEqual([1, 3]);
+
+    const shape = (geometry: ShapeLayer["geometry"], extra: Partial<ShapeLayer> = {}) =>
+      ({
+        kind: "shape",
+        geometry,
+        stroke: "#ff0000",
+        strokeWidthPermille: 2,
+        ...extra,
+      }) as ShapeLayer;
+    const circle = (r: number) =>
+      ({ type: "ellipse", centre: [500, 500], rx: r, ry: r }) satisfies ShapeLayer["geometry"];
+    const bar = (y: number) =>
+      ({
+        type: "line",
+        points: [
+          [0, y],
+          [1_000, y],
+        ],
+      }) satisfies ShapeLayer["geometry"];
+    const shadow = { color: "#000000", blurPermille: 10, offsetXPermille: 0, offsetYPermille: 4 };
+    // The phone's screen is 447 thousandths of its own height across.
+    const runsPast: GraphicsLayer[] = [
+      shape(circle(500)),
+      shape(circle(230)),
+      shape({ type: "arc", centre: [500, 500], radius: 300, startDeg: 0, endDeg: 180 }),
+      shape({ type: "regularPolygon", centre: [500, 500], radius: 300, sides: 6 }),
+      shape(circle(100), { morphTo: [circle(200), circle(300), circle(100)] }),
+      shape(bar(0), { strokeWidthPermille: 20 }),
+      shape(bar(500), { strokeWidthPermille: 20, cap: "round" }),
+      shape(
+        {
+          type: "line",
+          points: [
+            [500, 300],
+            [500, 900],
+          ],
+        },
+        { rotationMilliDegrees: 90_000 },
+      ),
+      fill(box(5, 2, 990, 300), { shadow }),
+      fill(box(100, 400, 800, 300), { rotationMilliDegrees: 45_000 }),
+      { ...words(box(0, 400, 1_000, 200)), rotationMilliDegrees: 30_000 } as GraphicsLayer,
+    ];
+    expect(past(runsPast)).toEqual(runsPast.map((_, i) => i));
+    expect(
+      past([
+        shape(circle(220)),
+        // The right half of a circle whose left half would run past.
+        shape({ type: "arc", centre: [100, 500], radius: 300, startDeg: 0, endDeg: 180 }),
+        shape(circle(100), { morphTo: [circle(200), circle(50)] }),
+        shape(bar(500), { strokeWidthPermille: 20 }),
+        fill(box(5, 2, 990, 300), { shadow, radiusPermille: 80 }),
+        fill(box(0, 0, 1_000, 1_000), { shadow }),
+        fill(box(-20, 0, 1_040, 90)),
+        fill(box(300, 400, 400, 100), { shadow, rotationMilliDegrees: 45_000 }),
+        words(box(0, 0, 1_000, 1_000)),
+      ]),
+    ).toEqual([]);
+    // A window is wider than it is high, and its corners are tighter.
+    const window: Look = { kind: "window" };
+    expect(past([shape(circle(490)), fill(box(20, 20, 960, 300), { shadow })], window)).toEqual([]);
+    expect(past([shape(circle(510))], window)).toEqual([0]);
   });
 });
 

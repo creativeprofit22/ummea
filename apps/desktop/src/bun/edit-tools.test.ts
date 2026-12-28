@@ -655,16 +655,56 @@ describe("edit tools", () => {
         color: "ink",
         fontSizePermille: 40,
       };
+      const ellipse = {
+        kind: "shape",
+        geometry: { type: "ellipse", centre: [500, 500], rx: 500, ry: 500 },
+        stroke: "ink",
+        strokeWidthPermille: 1,
+      };
       const r = await call("editTimeline", {
-        device: { kind: "phone", itemId: PHONE, layers: [text], xPermille: 50 },
+        device: { kind: "phone", itemId: PHONE, layers: [text, ellipse], xPermille: 50 },
       });
       const { layers, ...after } = item(PHONE);
       expect(after).toEqual(kept);
-      expect(layers).toHaveLength((before as unknown[]).length + 1);
+      expect(layers).toHaveLength((before as unknown[]).length + 2);
       expect(r.content.split("\n").slice(1)).toEqual([
-        "Note: device.layers 0 (from 0) run past the screen's edge or corner and show there. Keep them inside 0-1000, clear of the corners.",
+        "Note: device.layers 0, 1 (from 0) run past the screen's edge or corner and show there. Keep them inside 0-1000 (radii are of its height), clear of the corners.",
         `Note: item ${PHONE} kept its own place and timing; xPermille did nothing. Move it with commands.`,
       ]);
+      journal.close();
+    });
+
+    test("a morph on the screen that folds is noted, only when it is new", async () => {
+      const { call, journal } = setup();
+      const corners = [
+        [100, 100],
+        [400, 100],
+        [400, 600],
+        [900, 600],
+        [900, 900],
+        [100, 900],
+      ];
+      const folding = [...corners.slice(2), ...corners.slice(0, 2)];
+      const layer = (points: number[][], stroke = "#ffffff") => ({
+        kind: "shape",
+        geometry: { type: "polygon", points: corners },
+        morphTo: { type: "polygon", points },
+        morphMatch: "points",
+        stroke,
+        strokeWidthPermille: 10,
+      });
+      const show = async (device: object, commands?: object[]) =>
+        (await call("editTimeline", { commands, device: { kind: "phone", ...device } })).content;
+      const note = `\nNote: morph drawn with nearest points, so it no longer folds: item ${PHONE} step 1. To keep "points", list corners in the same order around each form.`;
+
+      const placed = await show({ ...place, layers: [layer(folding)] }, items);
+      expect(placed).toBe(`Done. Revision 1.${note}`);
+      const rebuild = (...layers: object[]) => show({ itemId: PHONE, layers });
+      expect(await rebuild(layer(folding), layer(corners))).toBe("Done. Revision 2.");
+      expect(await rebuild(layer(folding, "#ff0000"))).toBe(`Done. Revision 3.${note}`);
+      expect(await rebuild(layer(corners))).toBe("Done. Revision 4.");
+      const other = { ...place, itemId: id(41), startFrame: 50, endFrame: 80 };
+      expect(await show({ ...other, layers: [layer(corners)] })).toBe("Done. Revision 5.");
       journal.close();
     });
 
@@ -683,6 +723,17 @@ describe("edit tools", () => {
       const shape = (screen!.widthPermille! * 160) / (screen!.heightPermille! * 90);
       expect(shape).toBeCloseTo(3, 1);
       rmSync(dir, { recursive: true, force: true });
+      journal.close();
+    });
+
+    test("the smallest window is placed", async () => {
+      const { call, item, journal } = setup();
+      const r = await call("editTimeline", {
+        commands: items.slice(0, 1),
+        device: { kind: "window", ...place, heightPermille: 50 },
+      });
+      expect(r).toEqual({ content: "Done. Revision 1." });
+      expect(item(PHONE)).toMatchObject({ kind: "graphics" });
       journal.close();
     });
 
@@ -716,7 +767,59 @@ describe("edit tools", () => {
         `device.itemId: ${id(32)} is not a graphics item; use a new UUID.`,
       );
       expect(await refused({ ...place, assetId: id(78) })).toContain(`No asset ${id(78)}`);
+      expect(await refused({ ...place, kind: "window", aspect: 5, heightPermille: 1_500 })).toBe(
+        "device.heightPermille: 1500 makes it 4.2 frames wide; use 675 or less.",
+      );
       expect(journal.load(PROJECT).revision).toBe(revision);
+      journal.close();
+    });
+
+    test("a layer too big for the device's size is named as given, with what fits", async () => {
+      const { call, journal } = setup();
+      await call("editTimeline", { commands: items });
+      const { revision } = journal.load(PROJECT);
+      const show = (layers: object[], heightPermille = 2_000) =>
+        call("editTimeline", { device: { kind: "phone", ...place, heightPermille, layers } });
+      const words = { kind: "text", box, text: "Hi", color: "ink" };
+      const text = (fontSizePermille: number) => ({ ...words, fontSizePermille });
+      const line = (y: number, strokeWidthPermille = 10) => ({
+        kind: "shape",
+        geometry: {
+          type: "line",
+          points: [
+            [500, 500],
+            [500, y],
+          ],
+        },
+        stroke: "ink",
+        strokeWidthPermille,
+      });
+      const tooBig = (field: string, fits: string) =>
+        `device.layers.${field} at this device size; use ${fits}, or lower device.heightPermille.`;
+      // Off the screen, so it draws nothing; the next layer still counts as 1.
+      const off = { kind: "rect", box: { ...box, xPermille: 1_500 }, color: "ink" };
+      const cases: [object[], string, number?][] = [
+        [[text(600)], tooBig("0.fontSizePermille: 600 is too big", "522 or less")],
+        [[off, line(600, 150)], tooBig("1.strokeWidthPermille: 150 is too big", "104 or less")],
+        [[line(1_500)], tooBig("0.geometry.points.1.1: 1500 is too big", "1025 or less")],
+        [[line(-500)], tooBig("0.geometry.points.1.1: -500 is too small", "-18 or more")],
+        [
+          [{ ...words, step: 8 }],
+          tooBig("0.step: 8 is too big", "fontSizePermille 521 or less instead"),
+        ],
+        [
+          [{ ...text(40), box: { ...box, widthPermille: 0.001 } }],
+          "device.layers.0.box.widthPermille: 0.001 is too small at this device size; use 1 or more, or raise device.heightPermille.",
+          50,
+        ],
+      ];
+      for (const [layers, content, height] of cases)
+        expect(await show(layers, height)).toMatchObject({ isError: true, content });
+      expect(journal.load(PROJECT).revision).toBe(revision);
+
+      // What each error says to use does fit.
+      const fitting = [text(522), line(1_025), line(-18), line(600, 104)];
+      expect((await show(fitting)).isError).toBeUndefined();
       journal.close();
     });
   });
