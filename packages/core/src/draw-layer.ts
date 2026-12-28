@@ -10,7 +10,14 @@ import {
   shadowReach,
   type LayerShadow,
 } from "./draw-shadow";
-import { drawShape, layerBox, type Box, type BoxLayer, type ShapeLayer } from "./draw-shape";
+import {
+  drawShape,
+  layerBox,
+  type Box,
+  type BoxLayer,
+  type ShapeLayer,
+  type ShapeView,
+} from "./draw-shape";
 import { drawText, needsSave } from "./draw-text";
 import type {
   Canvas2D,
@@ -20,7 +27,6 @@ import type {
   ShadowGroup,
   TexturePaint,
 } from "./draw-types";
-import type { View } from "./project-3d";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsLayer } from "./timeline";
 
@@ -43,9 +49,11 @@ export interface LayerScene {
   lottie: LottieDrawer | undefined;
   morph: number;
   count: number;
-  view: View | undefined;
+  view: ShapeView | undefined;
   paint: TexturePaint | undefined;
   group: ShadowGroup | undefined;
+  // Canvas shadows ignore the transform, so a picture drawn larger than the frame enlarges them itself.
+  shadowScale: number;
 }
 
 // draw is the layer's own stroke progress, 0..1000.
@@ -78,12 +86,12 @@ function drawShadowedShape(
   ctx: Canvas2D,
   layer: ShapeLayer,
   shadow: LayerShadow,
-  { width, height, palette, morph, group }: LayerScene,
+  { width, height, palette, morph, group, shadowScale }: LayerScene,
   paint: (c: Canvas2D) => void,
 ): void {
   if (!group) throw new Error("Shape shadows need a shadow group");
   ctx.save();
-  applyShadow(ctx, shadow, height, palette);
+  applyShadow(ctx, shadow, height * shadowScale, palette);
   group(ctx, shadowedBounds(layer, width, height, morph), shadowReach(ctx), paint);
   ctx.restore();
 }
@@ -115,7 +123,7 @@ function drawFilledLayer(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: Lay
   const styled = !!layer.rotationMilliDegrees || layer.shadow !== undefined;
   if (styled) {
     ctx.save();
-    pivotAndShadow(ctx, layer, box, scene.height, scene.palette);
+    pivotAndShadow(ctx, layer, box, scene.height * scene.shadowScale, scene.palette);
   }
   if (layer.kind === "text" && layer.count && layer.shadow) {
     drawShadowedCount(ctx, layer, box, scene);
@@ -171,7 +179,7 @@ function pivotAndShadow(
   ctx: Canvas2D,
   layer: StyledLayer,
   box: Box,
-  height: number,
+  shadowHeight: number,
   palette: Palette,
 ) {
   if (layer.rotationMilliDegrees) {
@@ -181,5 +189,5 @@ function pivotAndShadow(
     ctx.rotate((layer.rotationMilliDegrees / 1000 / 180) * Math.PI);
     ctx.translate(-cx, -cy);
   }
-  if (layer.shadow) applyShadow(ctx, layer.shadow, height, palette);
+  if (layer.shadow) applyShadow(ctx, layer.shadow, shadowHeight, palette);
 }

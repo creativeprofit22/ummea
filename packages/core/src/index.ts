@@ -11,7 +11,7 @@ export {
   opaqueGradient,
   textureTile,
 } from "./texture";
-export { drawShape } from "./draw-shape";
+export { drawShape, layerBounds } from "./draw-shape";
 export { foldingMorphSteps, type MorphFold } from "./shape-morph";
 export type { Point } from "./trace";
 export { maskScore, toPermillePoints, traceField } from "./trace";
@@ -55,10 +55,18 @@ export {
   settingsSchema,
   sourceFilter,
 } from "./media";
-export type { LottieDrawer, LottieLayer, OverlayItem, ShadowGroup, TexturePaint } from "./draw";
+export type {
+  LottieDrawer,
+  LottieLayer,
+  OverlayItem,
+  Panel,
+  PanelDrawer,
+  ShadowGroup,
+  TexturePaint,
+} from "./draw";
 export type { ParticlesLayer } from "./particles";
 export { unit } from "./particles";
-export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, lottieFrame } from "./draw";
+export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, isPanel, lottieFrame } from "./draw";
 export type { CaptionLook } from "./caption-style";
 export { captionColour, captionStateKey } from "./caption-style";
 export { countText } from "./text-count";
@@ -96,7 +104,8 @@ export {
   stylePresetSchema,
 } from "./style-preset";
 export { grainPlate, grainPlateSize } from "./grain";
-export { leaderAttacher, leaderKey, leaderMoves } from "./follow";
+export { leaderAttacher, leaderKey, leaderMoves, panelMagnification, panelMatrix } from "./follow";
+export { boxCorners, outlineOnScreen, planeOf, type PanelMatrix } from "./panel";
 export { copiesOf } from "./repeat";
 export { timelineNotes } from "./timeline-notes";
 export { sampleKeyframes, transformAt } from "./keyframes";

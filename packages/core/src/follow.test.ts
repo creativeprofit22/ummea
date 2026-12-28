@@ -260,8 +260,36 @@ describe("attaching leaders", () => {
       "scaleXPermille",
       "scaleYPermille",
       "rotationMilliDegrees",
+      "rotationXMilliDegrees",
+      "rotationYMilliDegrees",
+      "rotationZMilliDegrees",
       "pathPermille",
     ]);
+  });
+
+  test("a morph moves followers only of a turned leader that morphs, as it moves its middle", () => {
+    const morphing: Keyframe[] = [
+      { property: "morphPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "morphPermille", frame: 10, value: 1_000 },
+    ];
+    const blob: GraphicsItem["layers"] = [
+      {
+        kind: "shape",
+        geometry: { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 },
+        morphTo: { type: "ellipse", centre: [700, 500], rx: 100, ry: 100 },
+        stroke: "#ffffff",
+        strokeWidthPermille: 5,
+      },
+    ];
+    const rider = (leader: Partial<Transform>, layers = blob) =>
+      attach([item(1, leader, { keyframes: morphing, layers }), item(2, {}, follow(1))], 2);
+    const turned = { rotationYMilliDegrees: 40_000 };
+    expect(leaderMoves(rider(turned))).toBe(true);
+    expect(leaderKey(rider(turned), 0)).not.toBe(leaderKey(rider(turned), 5));
+    for (const still of [rider({}), rider(turned, [])]) {
+      expect(leaderMoves(still)).toBe(false);
+      expect(leaderKey(still, 0)).toBe(leaderKey(still, 5));
+    }
   });
 
   test("an item that follows nothing is returned as it is", () => {

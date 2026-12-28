@@ -1,6 +1,7 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
 import type { Canvas2D, TexturePaint } from "./draw-types";
+import { outlineOnScreen, projectPanel, type PanelMatrix } from "./panel";
 import { particleSourceBounds, type ParticlesLayer } from "./particles";
 import { project, type Pt3, type View } from "./project-3d";
 import {
@@ -12,6 +13,7 @@ import {
   regularPolygonPoints,
   toCanvasAngle,
   type Outline,
+  type Pt,
 } from "./shape-morph";
 import type { ReadonlyStylePreset } from "./style-preset";
 import { textureFallback } from "./texture";
@@ -106,6 +108,22 @@ function shapePath(
   if (g.type !== "line") ctx.closePath();
 }
 
+type MaskPolygon = Exclude<MaskGeometry, { type: "ellipse" }>;
+
+function maskCorners(g: MaskPolygon, scale: number, width: number, height: number): Pt[] {
+  if (g.type === "regularPolygon")
+    return regularPolygonPoints({ ...g, radius: g.radius * scale }, width, height);
+  const points = pixelPoints(g.points, width, height);
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  return points.map(([x, y]) => [cx + (x - cx) * scale, cy + (y - cy) * scale]);
+}
+
+const trace = (ctx: Canvas2D, points: readonly Pt[]) =>
+  points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+
 // The mask outline at `scale` (> 0) about its centre (the polygon's bounding-box centre). Scaled
 // here rather than with ctx.scale, which a 0 scale would break.
 function maskPath(ctx: Canvas2D, g: MaskGeometry, scale: number, width: number, height: number) {
@@ -118,35 +136,48 @@ function maskPath(ctx: Canvas2D, g: MaskGeometry, scale: number, width: number, 
     ctx.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
     return;
   }
-  const points =
-    g.type === "regularPolygon"
-      ? regularPolygonPoints({ ...g, radius: g.radius * scale }, width, height)
-      : pixelPoints(g.points, width, height);
-  let [cx, cy] = [0, 0];
-  if (g.type === "polygon") {
-    const xs = points.map((p) => p[0]);
-    const ys = points.map((p) => p[1]);
-    cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  }
-  points.forEach(([x, y], i) => {
-    const [px, py] = g.type === "polygon" ? [cx + (x - cx) * scale, cy + (y - cy) * scale] : [x, y];
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  });
+  trace(ctx, maskCorners(g, scale, width, height));
+  ctx.closePath();
+}
+
+// Enough that a frame-high circle strays under a tenth of a pixel.
+const MASK_ELLIPSE_POINTS = 180;
+
+function tiltedMaskPath(
+  ctx: Canvas2D,
+  g: MaskGeometry,
+  scale: number,
+  width: number,
+  height: number,
+  matrix: PanelMatrix,
+) {
+  const flat =
+    g.type === "ellipse"
+      ? Array.from({ length: MASK_ELLIPSE_POINTS }, (_, i): Pt => {
+          const a = (2 * Math.PI * i) / MASK_ELLIPSE_POINTS;
+          return [
+            (g.centre[0] * width + g.rx * height * scale * Math.cos(a)) / 1000,
+            (g.centre[1] * height + g.ry * height * scale * Math.sin(a)) / 1000,
+          ];
+        })
+      : maskCorners(g, scale, width, height);
+  const shown = outlineOnScreen(flat, matrix);
+  if (!shown.length) return;
+  trace(ctx, shown);
   ctx.closePath();
 }
 
 // Layers live within -1..5 frames of the item's origin, so this rect stands in for "everything".
 const INVERT_REACH = 8;
 
-// Clips to the item's mask; false when the mask hides everything.
+// Clips to the item's mask, tilted by matrix if given; false when the mask hides everything.
 export function clipToMask(
   ctx: Canvas2D,
   item: GraphicsItem,
   t: Transform,
   width: number,
   height: number,
+  matrix?: PanelMatrix,
 ) {
   if (!item.mask) return true;
   const scale = Math.max(0, t.maskScalePermille ?? 1000) / 1000;
@@ -159,7 +190,8 @@ export function clipToMask(
       (2 * INVERT_REACH + 1) * width,
       (2 * INVERT_REACH + 1) * height,
     );
-  maskPath(ctx, item.mask, scale, width, height);
+  if (matrix) tiltedMaskPath(ctx, item.mask, scale, width, height, matrix);
+  else maskPath(ctx, item.mask, scale, width, height);
   ctx.clip(item.maskInvert ? "evenodd" : "nonzero");
   return true;
 }
@@ -277,25 +309,35 @@ export function shapePoints3d(
   return { points, closed };
 }
 
+// How a shape turns: about its item's own middle, in item pixels, or all the way to the screen when
+// it lies on a leader's plane.
+export type ShapeView = View | PanelMatrix;
+const onScreen = (view: ShapeView): view is PanelMatrix => "rows" in view;
+
 type ScreenPath = { points: [number, number][]; closed: boolean };
 
-// The layer's outline in screen space, or undefined when the camera can't show it.
+// The layer's outline as seen, or undefined when the camera can't show it. A screen one is in pixels
+// as large as the item's are, so its stroke and texture keep their size on the panel.
 function projectShape(
   layer: ShapeLayer,
   width: number,
   height: number,
   morph: number,
-  view: View,
+  view: ShapeView,
 ): ScreenPath | undefined {
   const { points, closed } = shapePoints3d(layer, width, height, morph);
-  const screen = project(points, view);
-  return screen && { points: screen, closed };
+  if (!onScreen(view)) {
+    const screen = project(points, view);
+    return screen && { points: screen, closed };
+  }
+  const screen = view.stretch > 0 ? projectPanel(points, view) : undefined;
+  return screen && { points: screen.map(([x, y]) => [x / view.stretch, y / view.stretch]), closed };
 }
 
 // Traces an already-projected outline; returns its stroke length.
 function traceScreenPath(ctx: Canvas2D, path: ScreenPath): () => number {
   ctx.beginPath();
-  path.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  trace(ctx, path.points);
   if (path.closed) ctx.closePath();
   return () => pathLength(path.points, path.closed);
 }
@@ -381,18 +423,21 @@ export function drawShape(
   draw: number,
   palette: Palette,
   morph = 0,
-  view?: View,
+  view?: ShapeView,
   paint?: TexturePaint,
 ): void {
   const projected = view && projectShape(layer, width, height, morph, view);
   if (view && !projected) return;
   ctx.save();
+  const screen = view !== undefined && onScreen(view);
+  if (screen) ctx.scale(view.stretch, view.stretch);
   const length = projected
     ? traceScreenPath(ctx, projected)
     : traceFlatShape(ctx, layer, width, height, morph);
   // A shape turned in 3D can be almost flat before its turn, so a fill drawn once spans what shows.
   const boundsFor = (texture: FillTexture) =>
-    projected && (texture.kind === "linearGradient" || (texture.kind === "image" && texture.fit))
+    projected &&
+    (screen || texture.kind === "linearGradient" || (texture.kind === "image" && texture.fit))
       ? pointBounds(projected.points, (layer.strokeWidthPermille * height) / 2000)
       : layerBounds(layer, width, height, morph);
   fillShape(ctx, layer, palette, boundsFor, paint);

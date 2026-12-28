@@ -127,6 +127,14 @@ describe("timelineNotes: corners", () => {
     const s = sequence(graphics(800, [leader], true), graphics(801, [follower]));
     expect(timelineNotes(s)).toEqual([note(2, "0-8", "1.7")]);
   });
+
+  test("a follower on a turned leader's plane counts as 3D, an upright one does not", () => {
+    const leader = item(1, [], {}, { rotationYMilliDegrees: 30_000 });
+    const rider = (upright?: boolean) =>
+      item(2, [shape()], { follow: { itemId: id(1), ...(upright ? { upright } : {}) } });
+    expect(notesOf(leader, rider())).toEqual([]);
+    expect(notesOf(leader, rider(true))).toEqual([note(2, "0-8", "3.4")]);
+  });
 });
 
 const keys = (property: TransformProperty, ...at: [frame: number, value: number][]): Keyframe[] =>

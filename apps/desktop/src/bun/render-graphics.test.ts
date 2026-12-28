@@ -9,6 +9,7 @@ import { type Canvas, createCanvas, DOMMatrix, type SKRSContext2D } from "@napi-
 import {
   DEFAULT_STYLE_PRESET,
   drawGraphicsFrame,
+  leaderAttacher,
   NO_MOTION_BLUR,
   textureTile,
   type OverlayItem,
@@ -21,11 +22,13 @@ import { registerFonts } from "./render-fonts";
 import { blurAverage, type BlurSample, graphicsFrames } from "./render-graphics";
 import {
   BLURS,
+  IDENTITY,
   SIZES,
   emberSweep,
   fastEqualsReference,
   fixture,
   framesOf,
+  id,
   t,
 } from "./render-graphics-fuzz";
 
@@ -1079,5 +1082,321 @@ describe("followers", () => {
     const blurred = await framesOf([counting], 12, 64, 36, BLURS[1]![1], false);
     plain.frames.forEach((f, n) => expect(Buffer.compare(blurred.frames[n]!, f)).toBe(0));
     expect(new Set(plain.frames.map((f) => Buffer.from(f).toString("base64"))).size).toBe(10);
+  });
+});
+
+describe("flat layers turned in 3D", () => {
+  type Item = Extract<OverlayItem, { kind: "graphics" }>;
+  const [W, H] = [320, 180];
+  const box = (x: number, y: number, w: number, h: number) => ({
+    xPermille: x,
+    yPermille: y,
+    widthPermille: w,
+    heightPermille: h,
+  });
+  const CARD = box(200, 200, 600, 600);
+  const card = (extra: object = {}): GraphicsLayer => ({
+    kind: "rect",
+    box: CARD,
+    color: "#ff0000",
+    ...extra,
+  });
+  const outline = (fill: string): GraphicsLayer => ({
+    kind: "shape",
+    geometry: {
+      type: "polygon",
+      points: [
+        [200, 200],
+        [800, 200],
+        [800, 800],
+        [200, 800],
+      ],
+    },
+    stroke: fill,
+    strokeWidthPermille: 0.001,
+    fill,
+  });
+  const panel = (layers: GraphicsLayer[], extra: Partial<Item> = {}, transform = {}): Item => ({
+    id: id(1),
+    kind: "graphics",
+    range: { in: t(0), out: t(12) },
+    transform: { ...IDENTITY, rotationYMilliDegrees: 60_000, ...transform },
+    layers,
+    ...extra,
+  });
+  const frames = async (
+    items: OverlayItem[],
+    { width = W, height = H, start = 0, count = 1, textures = {} } = {},
+  ) => {
+    const source = graphicsFrames({
+      items,
+      startFrame: start,
+      endFrame: start + count,
+      width,
+      height,
+      blur: NO_MOTION_BLUR,
+      style: DEFAULT_STYLE_PRESET,
+      textures,
+    });
+    const out: Uint8Array[] = [];
+    for await (const px of source.frames) out.push(px.slice());
+    return out;
+  };
+  const still = async (items: OverlayItem[], options = {}) => (await frames(items, options))[0]!;
+  const at = (px: Uint8Array, x: number, y: number, width = W) => [
+    ...px.subarray((y * width + x) * 4, (y * width + x) * 4 + 4),
+  ];
+  // Leftmost and rightmost pixels at least half covered on a row.
+  const span = (px: Uint8Array, y: number, width = W) => {
+    const on = Array.from({ length: width }, (_, x) => x).filter(
+      (x) => at(px, x, y, width)[3]! >= 128,
+    );
+    return [on[0]!, on.at(-1)!] as [number, number];
+  };
+  const TILTS = [
+    { rotationXMilliDegrees: 6_000, rotationYMilliDegrees: 20_000 },
+    { rotationXMilliDegrees: 8_000, rotationYMilliDegrees: 60_000 },
+  ];
+
+  test("a card's edges are a shape's on the same panel, at two tilts", async () => {
+    for (const tilt of TILTS) {
+      const px = await still([panel([card()], {}, tilt)]);
+      const shape = await still([panel([outline("#ff0000")], {}, tilt)]);
+      let worst = 0;
+      for (let i = 3; i < px.length; i += 4) worst = Math.max(worst, Math.abs(px[i]! - shape[i]!));
+      // Edge pixels are smoothed in two ways, so a slanted edge may differ by a fifth of a pixel.
+      expect(worst).toBeLessThan(52);
+      expect(at(px, 160, 90)).toEqual([255, 0, 0, 255]);
+    }
+  });
+
+  test("order, rounded corners and gradients tilt with it", async () => {
+    const sky = { kind: "linearGradient" as const, colors: ["#ff0000", "#0000ff"] };
+    const px = await still([
+      panel([
+        card({ radiusPermille: 200, texture: sky }),
+        outline("#00ff00"),
+        card({ box: box(300, 300, 400, 400), color: "#ffffff" }),
+      ]),
+    ]);
+    const [left, right] = span(px, 90);
+    // The green shape covers the first card, and the last card covers the shape.
+    expect(at(px, left + 2, 90)).toEqual([0, 255, 0, 255]);
+    expect(at(px, 160, 90)).toEqual([255, 255, 255, 255]);
+    const round = await still([panel([card({ radiusPermille: 200, texture: sky })])]);
+    const square = await still([panel([card()])]);
+    // The square corner shows where the rounded one is cut away.
+    const top = Array.from({ length: H }, (_, y) => y).find(
+      (y) => at(square, left + 1, y)[3] === 255,
+    )!;
+    expect(at(round, left + 1, top + 2)[3]).toBe(0);
+    const [near, far] = [at(round, left + 3, 90), at(round, right - 3, 90)];
+    expect(near[0]).toBeGreaterThan(230);
+    expect(far[2]).toBeGreaterThan(230);
+    // It turns about its middle, so the middle colour stays there.
+    expect(Math.abs(at(round, 160, 90)[0]! - 128)).toBeLessThan(6);
+  });
+
+  test("an image fill is mirrored on the back, and the front shows it the right way", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-panel-"));
+    try {
+      const canvas = createCanvas(320, 180);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ff0000";
+      ctx.fillRect(0, 0, 160, 180);
+      ctx.fillStyle = "#0000ff";
+      ctx.fillRect(160, 0, 160, 180);
+      const path = join(dir, "halves.png");
+      writeFileSync(path, canvas.toBuffer("image/png"));
+      const photo = card({ texture: { kind: "image", assetId: id(5), fit: "cover" } });
+      const seen = async (rotationYMilliDegrees: number) => {
+        const px = await still([panel([photo], {}, { rotationYMilliDegrees })], {
+          textures: { [id(5)]: path },
+        });
+        return [at(px, 130, 90), at(px, 190, 90)];
+      };
+      const [red, blue] = [
+        [255, 0, 0, 255],
+        [0, 0, 255, 255],
+      ];
+      expect(await seen(40_000)).toEqual([red, blue]);
+      expect(await seen(140_000)).toEqual([blue, red]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("half opacity is even right across, layers and all", async () => {
+    const two = [card(), card({ box: box(300, 300, 400, 400) })];
+    const px = await still([panel(two, {}, { opacityPermille: 500 })]);
+    const [left, right] = span(px, 90);
+    for (let x = left + 2; x < right - 1; x++)
+      expect(Math.abs(at(px, x, 90)[3]! - 128)).toBeLessThanOrEqual(1);
+  });
+
+  test("text running past its box, and a card's shadow, are not cut off", async () => {
+    const long: GraphicsLayer = {
+      kind: "text",
+      box: box(300, 200, 120, 60),
+      text: "Unbreakableandverylongword",
+      color: "#ffffff",
+      fontSizePermille: 90,
+    };
+    // Turned so little that it must cover what the flat drawing does.
+    const turn = { rotationYMilliDegrees: 1 };
+    const shadow = { color: "#000000", blurPermille: 60, offsetXPermille: 80, offsetYPermille: 80 };
+    for (const layer of [long, card({ shadow })]) {
+      const extent = async (transform: object) => {
+        const px = await still([panel([layer], {}, transform)]);
+        const xs: number[] = [];
+        const ys: number[] = [];
+        for (let i = 0; i < W * H; i++)
+          if (px[i * 4 + 3]! > 8) {
+            xs.push(i % W);
+            ys.push(Math.floor(i / W));
+          }
+        return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      };
+      const flat = await extent({ rotationYMilliDegrees: 0 });
+      // Never cut short; the larger picture's shadow fades out a little further.
+      (await extent(turn)).forEach((edge, i) => {
+        const further = i % 2 ? edge - flat[i]! : flat[i]! - edge;
+        expect(further).toBeGreaterThanOrEqual(0);
+        expect(further).toBeLessThanOrEqual(2);
+      });
+    }
+  });
+
+  test("a draft shows the same tilt as an export, and a range the same pixels as the whole", async () => {
+    const items = [
+      panel([card()], {
+        keyframes: [
+          { property: "rotationYMilliDegrees", frame: 0, value: 0, easing: "linear" },
+          { property: "rotationYMilliDegrees", frame: 11, value: 70_000 },
+          { property: "scaleXPermille", frame: 0, value: 400, easing: "linear" },
+          { property: "scaleXPermille", frame: 11, value: 1_200 },
+        ],
+      }),
+    ];
+    const whole = await frames(items, { count: 12 });
+    const part = await frames(items, { start: 7, count: 2 });
+    part.forEach((f, n) => expect(Buffer.compare(f, whole[7 + n]!)).toBe(0));
+    const large = await still(items, { width: 2 * W, height: 2 * H, start: 7 });
+    for (const y of [60, 90, 120]) {
+      const [left, right] = span(whole[7]!, y);
+      const [wideLeft, wideRight] = span(large, 2 * y, 2 * W);
+      expect(Math.abs(wideLeft / 2 - left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(wideRight / 2 - right)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  describe("with motion blur, fast frames equal reference frames", () => {
+    const turning = (extra: Partial<Item> = {}, layers = [card()]) =>
+      panel(layers, {
+        keyframes: [
+          { property: "rotationYMilliDegrees", frame: 1, value: 0, easing: "linear" },
+          { property: "rotationYMilliDegrees", frame: 7, value: 100_000 },
+        ],
+        ...extra,
+      });
+    const shadow = {
+      color: "#000000cc",
+      blurPermille: 60,
+      offsetXPermille: 0,
+      offsetYPermille: 60,
+    };
+    const under: Item = {
+      ...panel([card({ color: "#224466", box: box(0, 0, 1_000, 500) })]),
+      id: id(2),
+    };
+    under.transform = IDENTITY;
+    const rider = (layers: GraphicsLayer[], extra: Partial<Item> = {}): Item => ({
+      ...panel(layers, {}, { rotationYMilliDegrees: 0, positionXPermille: 100 }),
+      id: id(3),
+      follow: { itemId: id(1) },
+      ...extra,
+    });
+    const led = (...items: Item[]) => items.map((i) => leaderAttacher(items)(i) as OverlayItem);
+    const number: GraphicsLayer = {
+      kind: "text",
+      box: CARD,
+      text: "{count}",
+      color: "#ffffff",
+      fontSizePermille: 300,
+      count: { from: 0, to: 8 },
+    };
+    const CASES: [string, OverlayItem[]][] = [
+      ["a shadowed card turning past edge-on", [under, turning({}, [card({ shadow })])]],
+      [
+        "followers of a turning leader, one upright",
+        led(
+          turning(),
+          rider([card({ color: "#ffff00", box: box(400, 400, 200, 200) }), outline("#00ff0080")]),
+          rider([card({ color: "#ffffff", box: box(450, 100, 100, 100) })], {
+            id: id(4),
+            follow: { itemId: id(1), upright: true },
+          }),
+        ),
+      ],
+      [
+        "text counting on it",
+        [
+          turning(
+            {
+              keyframes: [
+                ...turning().keyframes!,
+                { property: "countPermille", frame: 0, value: 0, easing: "linear" },
+                { property: "countPermille", frame: 8, value: 1_000 },
+              ],
+            },
+            [card(), number],
+          ),
+        ],
+      ],
+      [
+        "a Lottie playing on it",
+        [turning({}, [card(), { kind: "lottie", assetId: id(9), box: CARD, loop: true }])],
+      ],
+      [
+        "a moving mask, and a panel kept sharp sharing its picture",
+        [
+          turning({ mask: { type: "ellipse", centre: [500, 500], rx: 250, ry: 250 } }),
+          { ...turning({ motionBlur: false }), id: id(6) },
+        ],
+      ],
+    ];
+    for (const [name, items] of CASES)
+      test(name, async () => {
+        // A playing Lottie loads a picture per sample, 50 ms each, so it gets fewer.
+        const lottie = name.includes("Lottie");
+        const blur = lottie ? { ...BLURS[1]![1], samples: 2 } : BLURS[1]![1];
+        const end = lottie ? 4 : 9;
+        const reference = await framesOf(items, end, 64, 36, blur, true);
+        const fast = await framesOf(items, end, 64, 36, blur, false, true);
+        fast.frames.forEach((f, n) => expect(Buffer.compare(f, reference.frames[n]!)).toBe(0));
+        // Nothing froze: each frame of the turn is its own picture.
+        const seen = reference.frames.slice(1, 7).map((f) => Buffer.from(f).toString("base64"));
+        expect(new Set(seen).size).toBe(seen.length);
+      });
+
+    test("a render starting mid-turn", async () => {
+      const blur = BLURS[1]![1];
+      // The first thing drawn is what blur covers, with fills in flat grey, which must not be kept.
+      const texture = { kind: "linearGradient" as const, colors: ["#ff8a5b", "#7b5cff"] };
+      const items = [under, turning({}, [card({ shadow, texture })])];
+      const whole = await framesOf(items, 9, 64, 36, blur, true);
+      const source = graphicsFrames({
+        items,
+        startFrame: 4,
+        endFrame: 6,
+        width: 64,
+        height: 36,
+        blur,
+        style: DEFAULT_STYLE_PRESET,
+      });
+      let n = 4;
+      for await (const px of source.frames) expect(Buffer.compare(px, whole.frames[n++]!)).toBe(0);
+      expect(n).toBe(6);
+    });
   });
 });

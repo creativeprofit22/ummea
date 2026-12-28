@@ -1,5 +1,6 @@
 // The types every drawing module shares: the canvas, what is drawn on it and what the host injects.
 import type { Leader } from "./follow";
+import type { PanelMatrix } from "./panel";
 import type { Copy } from "./repeat";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer } from "./timeline";
@@ -95,6 +96,20 @@ export type TexturePaint = ((
   texture: FillTexture,
   bounds: { x: number; y: number; width: number; height: number },
 ) => unknown) & { opaque?: (texture: FillTexture) => boolean };
+
+// Neighbouring flat layers of an item that turns in 3D, drawn as one picture and tilted as one.
+// matrix takes item pixels to ctx's. paint draws the layers flat onto a canvas already scaled by
+// scale from item pixels, filling textures with fill; what it draws depends only on layers, count and
+// relFrame, so it can be kept. Injected by the host, like LottieDrawer.
+export type Panel = {
+  item: GraphicsItem & { leader?: Leader; copy?: Copy };
+  layers: readonly GraphicsLayer[];
+  matrix: PanelMatrix;
+  relFrame: number;
+  count: number;
+  paint: (c: Canvas2D, scale: number, fill?: TexturePaint) => void;
+};
+export type PanelDrawer = (ctx: Canvas2D, panel: Panel) => void;
 
 // Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
 // (canvas shadows are per draw call). bounds (user space) holds the picture and reach (pixels) its

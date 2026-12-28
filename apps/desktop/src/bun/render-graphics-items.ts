@@ -3,6 +3,7 @@ import {
   captionLookFor,
   captionStateKey,
   countText,
+  isPanel,
   leaderKey,
   leaderMoves,
   transformAt,
@@ -23,10 +24,11 @@ const lottieLayers = (i: OverlayItem): LottieLayer[] =>
 const hasParticles = (i: OverlayItem) =>
   i.kind === "graphics" && i.layers.some((l) => l.kind === "particles");
 
-// Drawing these a second time, for coverage, costs more than averaging the whole frame.
+// Drawing these a second time, for coverage, costs more than averaging the whole frame. A panel's
+// shadows are inside its picture, which coverage only outlines.
 export const costlyToCover = (i: OverlayItem) =>
   i.kind === "graphics" &&
-  i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow));
+  i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow && !isPanel(i)));
 
 type TextLayer = Extract<
   Extract<OverlayItem, { kind: "graphics" }>["layers"][number],

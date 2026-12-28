@@ -2,22 +2,24 @@
 import type { CaptionLook } from "./caption-style";
 import { drawCaption } from "./draw-caption";
 import { drawLayer, type LayerScene } from "./draw-layer";
-import { clipToMask, shapePoints3d, strokeDraw, type ShapeLayer } from "./draw-shape";
+import { clipToMask, strokeDraw } from "./draw-shape";
 import type {
   Canvas2D,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
   Palette,
+  PanelDrawer,
   ShadowGroup,
   TexturePaint,
 } from "./draw-types";
-import { placements, type Placement } from "./follow";
+import { leaderTurns, panelMatrix, placements, type Leader, type Placement } from "./follow";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
-import { rotation3d, type View } from "./project-3d";
+import { everTurns, panelPoints, panelView, projectPanel, viewOf } from "./panel";
+import type { View } from "./project-3d";
 import { copiesOf } from "./repeat";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
-import type { CaptionItem, GraphicsItem, Transform } from "./timeline";
+import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
 import { hasDepth, MORPH_FORMS_MAX } from "./timeline-items";
 
 export { captionBox, captionLookFor } from "./draw-caption";
@@ -27,6 +29,8 @@ export type {
   LottieDrawer,
   LottieLayer,
   OverlayItem,
+  Panel,
+  PanelDrawer,
   ShadowGroup,
   TexturePaint,
 } from "./draw-types";
@@ -56,10 +60,18 @@ export function lottieFrame(
   return Math.round(Math.max(0, f) * 1000) / 1000;
 }
 
-const DEFAULT_PERSPECTIVE_PERMILLE = 2_000;
+// Whether its layers tilt together as one panel: flat layers that ever turn, or anything lying on a
+// turned leader. Shapes turning on their own need no picture, and particles never tilt.
+export function isPanel(item: OverlayItem): item is Extract<OverlayItem, { kind: "graphics" }> {
+  if (item.kind !== "graphics") return false;
+  const solid = item.layers.filter((l) => l.kind !== "particles");
+  return solid.length > 0 && (leaderTurns(item) || (everTurns(item) && solid.some(isFlat)));
+}
 
-// The item's 3D view, or undefined when it is flat (no turn, no depth): flat items draw exactly as
-// before. All shape layers share one pivot, the centre of their 3D bounds, so a cube turns as one.
+const isFlat = (layer: GraphicsLayer) => layer.kind !== "shape" && layer.kind !== "particles";
+
+// The 3D view of an item that isn't a panel, or undefined when it is flat (no turn, no depth). All
+// shape layers share one pivot, the centre of their 3D bounds, so a cube turns as one.
 function itemView(
   item: GraphicsItem,
   t: Transform,
@@ -70,25 +82,14 @@ function itemView(
   const x = t.rotationXMilliDegrees ?? 0;
   const y = t.rotationYMilliDegrees ?? 0;
   const z = t.rotationZMilliDegrees ?? 0;
-  const shapes = item.layers.filter((l): l is ShapeLayer => l.kind === "shape");
+  const shapes = item.layers.filter((l) => l.kind === "shape");
   if (
     shapes.length === 0 ||
     (x === 0 && y === 0 && z === 0 && !shapes.some((l) => hasDepth(l.geometry)))
   )
     return undefined;
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
-  for (const layer of shapes)
-    for (const p of shapePoints3d(layer, width, height, morph).points)
-      for (let i = 0; i < 3; i++) {
-        lo[i] = Math.min(lo[i]!, p[i]!);
-        hi[i] = Math.max(hi[i]!, p[i]!);
-      }
-  return {
-    matrix: rotation3d(x, y, z),
-    pivot: [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2],
-    distance: ((item.perspectivePermille ?? DEFAULT_PERSPECTIVE_PERMILLE) * height) / 1000,
-  };
+  const points = panelPoints(shapes, width, height, morph);
+  return viewOf(t, points, item.perspectivePermille, width, height);
 }
 
 // Clears the canvas, then draws items in order (bottom first). Sizes are permille of the canvas.
@@ -104,7 +105,8 @@ export function drawGraphicsFrame(
   drawGraphicsItems(ctx, items, width, height, options);
 }
 
-// Anything left out takes the default style; lottie, paint and group are the desktop's drawing helpers.
+// Anything left out takes the default style; lottie, paint, group and panel are the desktop's drawing
+// helpers.
 export interface DrawOptions {
   font?: string;
   frame?: number;
@@ -115,6 +117,7 @@ export interface DrawOptions {
   lottie?: LottieDrawer;
   paint?: TexturePaint;
   group?: ShadowGroup;
+  panel?: PanelDrawer;
 }
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
@@ -133,6 +136,7 @@ export function drawGraphicsItems(
     lottie,
     paint,
     group,
+    panel,
   }: DrawOptions = {},
 ): void {
   const host: ItemHost = {
@@ -147,6 +151,8 @@ export function drawGraphicsItems(
     lottie,
     paint,
     group,
+    panel,
+    shadowScale: 1,
   };
   for (const item of items.flatMap(copiesOf)) {
     ctx.save();
@@ -160,6 +166,7 @@ export function drawGraphicsItems(
 interface ItemHost extends Omit<LayerScene, "relFrame" | "seconds" | "morph" | "count" | "view"> {
   frame: number | undefined;
   captionLook: Readonly<CaptionLook>;
+  panel: PanelDrawer | undefined;
 }
 
 function drawCaptionItem(ctx: Canvas2D, item: CaptionItem, host: ItemHost): void {
@@ -174,10 +181,63 @@ function drawGraphicsItem(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): vo
   const t = frame === undefined ? item.transform : transformAt(item, frame);
   // A still mask clips before the item moves, any other moves with it.
   const heldShows = !item.maskStill || clipToMask(ctx, item, t, width, height);
+  if (isPanel(item)) {
+    if (heldShows) drawPanel(ctx, item, t, host);
+    return;
+  }
   placeItem(ctx, item, t, host);
   const shows = item.maskStill ? heldShows : clipToMask(ctx, item, t, width, height);
   if (shows) drawLayers(ctx, item, t, host);
 }
+
+// An item whose layers tilt together. Runs of flat layers go to the host as one picture each; shapes
+// between them are projected point by point, and particles stay flat.
+function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost): void {
+  const { width, height, frame } = host;
+  const matrix = panelMatrix(item, t, frame, width, height);
+  if (!item.maskStill && !clipToMask(ctx, item, t, width, height, matrix)) return;
+  ctx.globalAlpha = t.opacityPermille / 1000;
+  const flat = layerScene(item, t, host);
+  const own = leaderTurns(item) ? undefined : panelView(item, t, width, height);
+  const scene = { ...flat, view: own ?? matrix };
+  const points = panelPoints(item.layers, width, height, flat.morph);
+  const visible = matrix.stretch > 0 && projectPanel(points, matrix) !== undefined;
+  const drawPlaced = (paint: () => void) => {
+    ctx.save();
+    for (const p of placements(item, t, frame, width, height))
+      applyPlacement(ctx, p, width, height);
+    paint();
+    ctx.restore();
+  };
+  const drawRun = (layers: GraphicsLayer[]) => {
+    if (!host.panel) throw new Error("Turning text, rects or Lottie in 3D needs a panel drawer");
+    const { relFrame, count } = flat;
+    const paint = (c: Canvas2D, scale: number, fill?: TexturePaint) => {
+      const enlarged = { ...flat, paint: fill, shadowScale: scale };
+      for (const layer of layers) drawLayer(c, layer, enlarged, 1000);
+    };
+    host.panel(ctx, { item, layers, matrix, relFrame, count, paint });
+  };
+  let run: GraphicsLayer[] = [];
+  const endRun = () => {
+    if (run.length && visible) drawRun(run);
+    run = [];
+  };
+  forEachLayer(item, t, (layer, draw) => {
+    if (isFlat(layer)) {
+      run.push(layer);
+      return;
+    }
+    endRun();
+    if (layer.kind === "particles") drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+    else if (!visible) return;
+    else if (own) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+    else drawLayer(ctx, layer, scene, draw);
+  });
+  endRun();
+}
+
+type PanelItem = GraphicsItem & { leader?: Leader };
 
 function placeItem(ctx: Canvas2D, item: OverlayItem, t: Transform, host: ItemHost): void {
   const { width, height, frame } = host;
@@ -186,8 +246,18 @@ function placeItem(ctx: Canvas2D, item: OverlayItem, t: Transform, host: ItemHos
 }
 
 function drawLayers(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
-  const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
   const scene = layerScene(item, t, host);
+  const view = itemView(item, t, host.width, host.height, scene.morph);
+  forEachLayer(item, t, (layer, draw) => drawLayer(ctx, layer, { ...scene, view }, draw));
+}
+
+// Each layer with its own stroke progress, 0..1000.
+function forEachLayer(
+  item: GraphicsItem,
+  t: Transform,
+  visit: (layer: GraphicsLayer, draw: number) => void,
+): void {
+  const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
   const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
   let shapeIndex = 0;
   for (const layer of item.layers) {
@@ -195,7 +265,7 @@ function drawLayers(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemH
       layer.kind === "shape"
         ? strokeDraw(draw, shapeIndex++, shapeCount, item.drawStaggerPermille)
         : draw;
-    drawLayer(ctx, layer, scene, own);
+    visit(layer, own);
   }
 }
 
@@ -209,6 +279,6 @@ function layerScene(item: GraphicsItem, t: Transform, host: ItemHost): LayerScen
     seconds: (relFrame * start.rateDenominator) / start.rateNumerator,
     morph,
     count: t.countPermille ?? 1000,
-    view: itemView(item, t, host.width, host.height, morph),
+    view: undefined,
   };
 }

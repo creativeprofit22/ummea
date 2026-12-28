@@ -1,0 +1,249 @@
+// How a turned item hands its layers over: which run becomes a picture, what is projected, and what
+// stays as it was. The pictures themselves are tested in the desktop's render-graphics.test.ts.
+import { describe, expect, test } from "bun:test";
+import { createCanvas } from "@napi-rs/canvas";
+import { drawGraphicsFrame, type OverlayItem, type Panel, type PanelDrawer } from "./index";
+import { leaderAttacher, panelMatrix } from "./follow";
+import { projectPanel } from "./panel";
+import type { GraphicsItem, GraphicsLayer, Transform } from "./timeline";
+import { item, t } from "./draw-fixtures";
+
+const S = 200;
+const box = (x: number, y: number, w: number, h: number) => ({
+  xPermille: x,
+  yPermille: y,
+  widthPermille: w,
+  heightPermille: h,
+});
+const card: GraphicsLayer = { kind: "rect", box: box(200, 200, 600, 600), color: "#ff0000" };
+const words: GraphicsLayer = {
+  kind: "text",
+  box: box(250, 250, 500, 200),
+  text: "Hi",
+  color: "#ffffff",
+  fontSizePermille: 100,
+};
+const outline = (from = 200, to = 800): Extract<GraphicsLayer, { kind: "shape" }> => ({
+  kind: "shape",
+  geometry: {
+    type: "polygon",
+    points: [
+      [from, from],
+      [to, from],
+      [to, to],
+      [from, to],
+    ],
+  },
+  stroke: "#00ff00",
+  strokeWidthPermille: 10,
+  fill: "#0000ff",
+});
+const turned = (layers: GraphicsLayer[], extra: Partial<Transform> = {}): GraphicsItem => ({
+  ...item,
+  layers,
+  transform: { ...item.transform, rotationYMilliDegrees: 60_000, ...extra },
+});
+
+// Stands in for the desktop: fills each picture's own box as it lands on screen.
+function draw(items: OverlayItem[], frame = 0) {
+  const panels: Panel[] = [];
+  const panel: PanelDrawer = (ctx, p) => {
+    panels.push(p);
+    const [layer] = p.layers;
+    if (layer?.kind !== "rect") return;
+    const { xPermille: x, yPermille: y, widthPermille: w, heightPermille: h } = layer.box;
+    const corners = [
+      [x, y],
+      [x + w, y],
+      [x + w, y + h],
+      [x, y + h],
+    ].map(([a, b]): [number, number, number] => [(a! * S) / 1000, (b! * S) / 1000, 0]);
+    ctx.fillStyle = layer.color;
+    ctx.beginPath();
+    projectPanel(corners, p.matrix)!.forEach(([a, b], i) =>
+      i ? ctx.lineTo(a, b) : ctx.moveTo(a, b),
+    );
+    ctx.fill();
+  };
+  const canvas = createCanvas(S, S);
+  drawGraphicsFrame(canvas.getContext("2d"), items, S, S, { frame, panel });
+  const data = canvas.data();
+  const at = (x: number, y: number) => [...data.subarray((y * S + x) * 4, (y * S + x) * 4 + 4)];
+  return { panels, data, at };
+}
+const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+
+describe("panels", () => {
+  test("neighbouring flat layers are one picture, and shapes keep their place between them", () => {
+    const top: GraphicsLayer = { ...card, box: box(400, 400, 200, 200), color: "#ffff00" };
+    const { panels, at } = draw([turned([card, words, outline(300, 700), top])]);
+    expect(panels.map((p) => p.layers)).toEqual([[card, words], [top]]);
+    // Halfway down, from the middle outwards: the last rect, the shape, then the first rect.
+    expect(at(100, 100)).toEqual([255, 255, 0, 255]);
+    expect(at(84, 100)).toEqual([0, 0, 255, 255]);
+    expect(at(72, 100)).toEqual([255, 0, 0, 255]);
+  });
+
+  test("a flat layer and a shape over the same area land on the same edges", () => {
+    for (const rotationYMilliDegrees of [20_000, 60_000]) {
+      const tilt = { rotationYMilliDegrees, rotationXMilliDegrees: 8_000 };
+      const shape = {
+        ...outline(),
+        strokeWidthPermille: 0.001,
+        fill: "#ff0000",
+        stroke: "#ff0000",
+      };
+      const both = draw([turned([card, shape], tilt)]).data;
+      const only = draw([turned([card], tilt)]).data;
+      for (let i = 3; i < both.length; i += 4)
+        if (only[i] === 0) expect(both[i]).toBeLessThanOrEqual(1);
+        else if (only[i] === 255) expect(both[i]).toBe(255);
+    }
+  });
+
+  test("shapes alone, and items that never turn, need no drawer", () => {
+    const bare = (it: GraphicsItem) =>
+      drawGraphicsFrame(createCanvas(S, S).getContext("2d"), [it], S, S, { frame: 0 });
+    expect(() => bare(turned([outline()]))).not.toThrow();
+    expect(() => bare({ ...item, layers: [card, outline()] })).not.toThrow();
+    const deep = outline();
+    deep.geometry = { type: "line", points: [[100, 100, 200] as never, [900, 900]] };
+    expect(() => bare({ ...item, layers: [card, deep] })).not.toThrow();
+    expect(() => bare(turned([card]))).toThrow("needs a panel drawer");
+  });
+
+  test("a shape in a mixed item turns about the middle of all its layers", () => {
+    const small = outline(600, 800);
+    const alone = draw([turned([small])]);
+    const mixed = draw([turned([card, small])]);
+    // Alone it turns about 700 permille, 140 px; on the card about the frame's middle.
+    expect(alone.at(140, 140)).toEqual([0, 0, 255, 255]);
+    expect(mixed.at(140, 140)).not.toEqual([0, 0, 255, 255]);
+    expect(mixed.at(118, 137)).toEqual([0, 0, 255, 255]);
+  });
+
+  test("it is a panel for its whole life, also before the turn starts", () => {
+    const later: GraphicsItem = {
+      ...item,
+      layers: [card],
+      keyframes: [
+        { property: "rotationYMilliDegrees", frame: 10, value: 0 },
+        { property: "rotationYMilliDegrees", frame: 20, value: 40_000 },
+      ],
+    };
+    expect(draw([later], 0).panels).toHaveLength(1);
+    expect(draw([{ ...later, keyframes: later.keyframes!.slice(0, 1) }], 0).panels).toEqual([]);
+  });
+
+  test("a corner at the eye hides the panel and its shapes, not its particles", () => {
+    const dust: GraphicsLayer = {
+      kind: "particles",
+      seed: 1,
+      source: { type: "area", box: box(0, 0, 1_000, 1_000) },
+      ratePerSecond: 200,
+      lifetimeMs: 1_000,
+      speedPermille: 0,
+      directionDeg: 0,
+      spreadDeg: 0,
+      sizePermille: [40, 40],
+      opacityPermille: [1_000, 1_000],
+      colors: ["#ffffff"],
+      shape: "dot",
+    };
+    const near = { rotationYMilliDegrees: 90_000 };
+    const hidden = { ...turned([card, outline(), dust], near), perspectivePermille: 300 };
+    const { panels, data } = draw([hidden], 20);
+    expect(panels).toEqual([]);
+    expect(same(data, draw([{ ...item, layers: [dust] }], 20).data)).toBe(true);
+    expect(data.some((b) => b !== 0)).toBe(true);
+  });
+
+  const mask = {
+    type: "ellipse" as const,
+    centre: [500, 500] as [number, number],
+    rx: 200,
+    ry: 200,
+  };
+
+  test("a travelling mask tilts with the panel and cuts pictures and shapes alike", () => {
+    for (const layers of [[card], [card, { ...outline(), fill: "#ff0000", stroke: "#ff0000" }]]) {
+      const { at } = draw([{ ...turned(layers), mask }]);
+      const matrix = panelMatrix(turned(layers), turned(layers).transform, 0, S, S);
+      const [[left], , [, top]] = projectPanel(
+        [
+          [60, 100, 0],
+          [140, 100, 0],
+          [100, 60, 0],
+        ],
+        matrix,
+      ) as [[number, number], [number, number], [number, number]];
+      // A circle of 40 px, seen turned: about 21 px left of the middle and still 40 above it.
+      expect(at(Math.ceil(left) + 1, 100)).toEqual([255, 0, 0, 255]);
+      expect(at(Math.floor(left) - 1, 100)[3]).toBe(0);
+      expect(at(100, Math.ceil(top) + 1)[3]).toBe(255);
+      expect(at(100, Math.floor(top) - 1)[3]).toBe(0);
+    }
+  });
+
+  test("a mask held still stays flat in the frame", () => {
+    const { at } = draw([{ ...turned([card]), mask, maskStill: true }]);
+    const wide = draw([turned([card])]);
+    // The card shows from about 65 px, which the flat circle from 60 px leaves whole.
+    for (const x of [68, 100, 120]) expect(at(x, 100)).toEqual(wide.at(x, 100));
+    expect(at(100, 50)[3]).toBe(0);
+    expect(wide.at(100, 50)[3]).toBe(255);
+  });
+
+  test("a mask turned inside out keeps what is outside the tilted hole", () => {
+    const { at } = draw([{ ...turned([card]), mask, maskInvert: true }]);
+    expect(at(100, 100)[3]).toBe(0);
+    expect(at(72, 100)[3]).toBe(255);
+  });
+});
+
+describe("on a turned leader", () => {
+  const leader = { ...turned([card]), id: "00000000-0000-4000-8000-000000000002" };
+  const on = (it: GraphicsItem, upright?: boolean) => {
+    const follower = { ...it, follow: { itemId: leader.id, ...(upright ? { upright } : {}) } };
+    return leaderAttacher([leader, follower])(follower) as OverlayItem;
+  };
+
+  test("flat layers become a picture on its plane, and shapes land as they do on the leader", () => {
+    expect(draw([on({ ...item, layers: [words] })]).panels).toHaveLength(1);
+    const own = draw([{ ...leader, layers: [card, outline(300, 600)] }]).at;
+    const { panels, at } = draw([leader, on({ ...item, layers: [outline(300, 600)] })]);
+    expect(panels).toHaveLength(1);
+    for (const x of [76, 80, 90, 105, 112]) expect(at(x, 90)).toEqual(own(x, 90));
+  });
+
+  test("a stroke scales with the follower, as it does flat", () => {
+    const flat = { ...leader, transform: { ...item.transform, rotationYMilliDegrees: 1 } };
+    const line: GraphicsLayer = {
+      kind: "shape",
+      geometry: {
+        type: "line",
+        points: [
+          [0, 500],
+          [1_000, 500],
+        ],
+      },
+      stroke: "#ffffff",
+      strokeWidthPermille: 40,
+    };
+    const thin: GraphicsItem = {
+      ...item,
+      layers: [line],
+      transform: { ...item.transform, scaleXPermille: 500, scaleYPermille: 500 },
+      follow: { itemId: flat.id },
+    };
+    const { at } = draw([leaderAttacher([flat, thin])(thin) as OverlayItem]);
+    // 8 px at half size: 98 to 102.
+    expect([96, 98, 101, 103].map((y) => at(100, y)[3])).toEqual([0, 255, 255, 0]);
+  });
+
+  test("an upright follower is drawn flat, and a follower with nothing to tilt needs no picture", () => {
+    expect(draw([on({ ...item, layers: [card] }, true)]).panels).toEqual([]);
+    const { panels } = draw([on({ ...item, layers: [], range: { in: t(0), out: t(9) } })]);
+    expect(panels).toEqual([]);
+  });
+});

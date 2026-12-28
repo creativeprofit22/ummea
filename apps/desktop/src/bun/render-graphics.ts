@@ -5,6 +5,7 @@ import {
   drawGraphicsItems,
   type MotionBlur,
   type OverlayItem,
+  type PanelDrawer,
   type ReadonlyStylePreset,
   type TexturePaint,
 } from "@ummea/core";
@@ -18,6 +19,7 @@ import {
 } from "./render-graphics-blur";
 import { costlyToCover, itemKey, moving, opaque, withCountAt } from "./render-graphics-items";
 import { lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
+import { panelPainter } from "./render-graphics-panel";
 
 export { blurAverage, type BlurSample } from "./render-graphics-blur";
 
@@ -96,8 +98,18 @@ export function graphicsFrames({
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext("2d");
     const { lottieAt, drawLottie } = lottiePlayer(lottie, fps);
-    const shadowGroup = shadowStamp(width, height);
+    const shadowGroup = shadowStamp();
+    let drawing = startFrame;
+    let onScreen: readonly OverlayItem[] = [];
+    function* timesAhead(item: OverlayItem) {
+      for (let frame = drawing; frame < Math.min(endFrame, item.range.out.value); frame++) {
+        if (offsets.length === 0 || sharp(item)) yield frame;
+        else for (const o of offsets) yield frame + o;
+      }
+    }
     const paintTexture = await texturePainter(textures, height, palette);
+    const shownNow = () => onScreen;
+    const panels = panelPainter(width, height, lottieAt, paintTexture, shownNow, timesAhead);
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();
     const timed = <T>(field: "drawMs" | "readMs" | "blendMs", run: () => T): T => {
@@ -115,6 +127,7 @@ export function graphicsFrames({
       shown: readonly OverlayItem[],
       at: number,
       paint: TexturePaint = paintTexture,
+      panel: PanelDrawer = panels.draw,
     ) => {
       drawGraphicsItems(c, shown, width, height, {
         font: DEFAULT_FONT,
@@ -126,6 +139,7 @@ export function graphicsFrames({
         lottie: drawLottie,
         paint,
         group: shadowGroup,
+        panel,
       });
       stats.itemDraws += shown.length;
     };
@@ -137,13 +151,14 @@ export function graphicsFrames({
       at: number,
       frame: number,
       paint?: TexturePaint,
+      panel?: PanelDrawer,
     ) => {
-      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, paint);
+      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, paint, panel);
       for (let a = 0; a < shown.length;) {
         const time = timeOf(shown[a]!, at, frame);
         let b = a + 1;
         while (b < shown.length && timeOf(shown[b]!, at, frame) === time) b++;
-        drawAt(c, shown.slice(a, b), time, paint);
+        drawAt(c, shown.slice(a, b), time, paint, panel);
         a = b;
       }
     };
@@ -225,7 +240,7 @@ export function graphicsFrames({
       timed("drawMs", () => {
         cctx.clearRect(0, 0, width, height);
         const solid = movers.map(opaque);
-        for (const at of ats) drawItems(cctx, solid, at, frame, flatPaint);
+        for (const at of ats) drawItems(cctx, solid, at, frame, flatPaint, panels.cover);
         flush(cctx);
       });
       const data = timed("readMs", () => cover!.data());
@@ -341,9 +356,11 @@ export function graphicsFrames({
     const drawn = items.map((i) => ({ range: i.range, copies: copiesOf(i) }));
     for (let frame = startFrame; frame < endFrame; frame++) {
       if (signal?.aborted) return;
+      drawing = frame;
       const shown = drawn
         .filter(({ range }) => range.in.value <= frame && frame < range.out.value)
         .flatMap(({ copies }) => copies.map((i) => withCountAt(i, frame)));
+      onScreen = shown;
       yield shown.length === 0 ? empty : pixelsAt(shown, frame);
     }
   }

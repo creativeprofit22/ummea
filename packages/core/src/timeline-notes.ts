@@ -6,7 +6,7 @@ import {
   strokeDraw,
   type ShapeLayer,
 } from "./draw-shape";
-import { leaderAttacher, placements, type Leader } from "./follow";
+import { leaderAttacher, leaderTurns, placements, type Leader } from "./follow";
 import { transformAt } from "./keyframes";
 import { overlaps, type FrameRange } from "./render-walk";
 import { copiesOf } from "./repeat";
@@ -148,9 +148,10 @@ const mayCurve = (layer: ShapeLayer) =>
   [layer.geometry, ...morphForms(layer)].some((g) => listsPoints(g) && g.points.length >= WINDOW);
 
 // An item in 3D is drawn through a camera, so its flat outline would give wrong pixels.
-const in3d = (t: Transform, shapes: readonly ShapeLayer[]) =>
+const in3d = (item: GraphicsItem, t: Transform) =>
+  leaderTurns(item) ||
   !!(t.rotationXMilliDegrees || t.rotationYMilliDegrees || t.rotationZMilliDegrees) ||
-  shapes.some((l) => hasDepth(l.geometry));
+  shapesOf(item).some((l) => hasDepth(l.geometry));
 
 // The layers that put something on screen; none for an item too faint or fully masked away. A partly
 // open mask or partly drawn stroke counts as showing.
@@ -169,7 +170,7 @@ function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
 
 function itemCorner(item: GraphicsItem, frame: number, width: number, height: number): number {
   const t = transformAt(item, frame);
-  if (in3d(t, shapesOf(item))) return 0;
+  if (in3d(item, t)) return 0;
   let worst = 0;
   for (const layer of shownLayers(item, t)) {
     if (
@@ -238,7 +239,7 @@ function drawnPoints(
   height: number,
 ): Pt[] | undefined {
   const t = transformAt(item, frame);
-  if (in3d(t, shapesOf(item))) return undefined;
+  if (in3d(item, t)) return undefined;
   return layers.flatMap((layer) => {
     const drawn =
       layer.kind === "shape" && drawnOutline(item, layer, t, frame, width, height)?.points;

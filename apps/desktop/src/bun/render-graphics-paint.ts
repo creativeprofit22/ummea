@@ -78,12 +78,13 @@ export function lottiePlayer(lottie: Readonly<Record<string, string>>, fps: numb
   return { lottieAt, drawLottie };
 }
 
-export function shadowStamp(width: number, height: number): ShadowGroup {
+export function shadowStamp(): ShadowGroup {
   // A shadowed shape is drawn here unshadowed, then stamped once with the shadow on.
   const shape = createCanvas(1, 1);
   const shadowGroup: ShadowGroup = (c, bounds, reach, paint) => {
     const ctx2 = c as SKRSContext2D;
     const m = ctx2.getTransform();
+    const { width, height } = ctx2.canvas;
     const xs: number[] = [];
     const ys: number[] = [];
     for (const x of [bounds.x, bounds.x + bounds.width])
@@ -91,7 +92,7 @@ export function shadowStamp(width: number, height: number): ShadowGroup {
         xs.push(m.a * x + m.c * y + m.e);
         ys.push(m.b * x + m.d * y + m.f);
       }
-    // Only what can show or cast into the frame.
+    // Only what can show or cast into the canvas.
     const x0 = Math.floor(Math.max(-reach, Math.min(...xs) - 1));
     const y0 = Math.floor(Math.max(-reach, Math.min(...ys) - 1));
     const w = Math.ceil(Math.min(width + reach, Math.max(...xs) + 1)) - x0;

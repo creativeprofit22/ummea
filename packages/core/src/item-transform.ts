@@ -24,7 +24,7 @@ export const transformSchema = z
       .optional(),
     // How far text layers' count has run from `from` to `to`; absent = 1000, the final value.
     countPermille: int.min(0).max(1_000).optional(),
-    // 3D turn of a graphics item's shape layers about their shared centre: Z, then X, then Y.
+    // 3D turn of a graphics item's layers (not particles) about their shared centre: Z, then X, then Y.
     // +Y turns the right edge away, +X the top edge away, +Z clockwise. Absent = 0, flat.
     rotationXMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
     rotationYMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),

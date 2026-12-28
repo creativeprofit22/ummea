@@ -1,0 +1,436 @@
+// Tilts flat layers in 3D: they are painted once as a picture, which Skottie (inside the canvas
+// package) turns in true perspective at twice the size, then it is shrunk 2:1.
+import {
+  type Canvas,
+  createCanvas,
+  LottieAnimation,
+  PngFilter,
+  type SKRSContext2D,
+} from "@napi-rs/canvas";
+import {
+  boxCorners,
+  countText,
+  isPanel,
+  layerBounds,
+  outlineOnScreen,
+  type OverlayItem,
+  type Panel,
+  type PanelDrawer,
+  panelMagnification,
+  panelMatrix,
+  type PanelMatrix,
+  planeOf,
+  type TexturePaint,
+  transformAt,
+} from "@ummea/core";
+import { drawnBox, type Rect } from "./render-graphics-blur";
+import type { LottieAt } from "./render-graphics-items";
+
+type PanelItem = Panel["item"];
+type Layer = Panel["layers"][number];
+type Mat3 = ReturnType<typeof planeOf>;
+
+const SUPERSAMPLE = 2;
+// Clear border, so Skottie's own sampling softens the picture's edge.
+const BORDER = 4;
+const MAX_SIDE = 4096;
+const PROBE_SIDE = 1024;
+const PICTURE_BYTES = 256 * 1024 * 1024;
+// Poses are fixed when Skottie loads a picture, so this many are loaded with it: a load costs 50 ms or
+// more however few it holds.
+const POSES_AHEAD = 2_000;
+const TILTED_BYTES = 64 * 1024 * 1024;
+
+type Area = { x: number; y: number; width: number; height: number };
+type Picture = {
+  png: string;
+  width: number;
+  height: number;
+  scale: number;
+  area: Area;
+  bytes: number;
+  poses: Map<string, number>;
+  animation: LottieAnimation | undefined;
+};
+type Tilted = { key: string; canvas: Canvas; box: Rect };
+
+const around = (points: readonly (readonly [number, number])[], grow = 0): Area => {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const [x, y] = [Math.min(...xs) - grow, Math.min(...ys) - grow];
+  return { x, y, width: Math.max(...xs) + grow - x, height: Math.max(...ys) + grow - y };
+};
+const cornersOf = ({ x, y, width, height }: Area): [number, number][] => [
+  [x, y],
+  [x + width, y],
+  [x + width, y + height],
+  [x, y + height],
+];
+const union = (areas: readonly Area[]) => around(areas.flatMap(cornersOf));
+
+// Room for a layer and its shadow. Text can run past its box, by less than `slack`.
+function roomFor(layer: Layer, width: number, height: number, slack: number): Area {
+  const box = layerBounds(layer, width, height);
+  const shadow = "shadow" in layer ? layer.shadow : undefined;
+  const reach = shadow
+    ? ((2 * shadow.blurPermille +
+        Math.max(Math.abs(shadow.offsetXPermille), Math.abs(shadow.offsetYPermille))) *
+        height) /
+      1000
+    : 0;
+  const bottom = Math.max(box.y + box.height, slack ? height : 0) + slack;
+  const grown = {
+    x: box.x - slack,
+    y: box.y - slack,
+    width: box.width + 2 * slack,
+    height: bottom - box.y + slack,
+  };
+  // Turned about the box's middle, which the grown one doesn't share.
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const [w, h] = [
+    Math.max(cx - grown.x, grown.x + grown.width - cx),
+    Math.max(cy - grown.y, grown.y + grown.height - cy),
+  ];
+  const about = { x: cx - w, y: cy - h, width: 2 * w, height: 2 * h };
+  return around(boxCorners(layer, about), reach);
+}
+
+// Rounded up to quarter steps of two, so copies and nearly equal items share a picture.
+const stepUp = (scale: number) => 2 ** (Math.ceil(4 * Math.log2(scale) - 1e-9) / 4);
+
+type Pose = { turn: [number, number, number]; spin: number; size: number[]; at: number[] };
+
+// Splits a plane's matrix (picture pixels to screen) into what Skottie takes: a spin of the picture,
+// a stretch, then a turn in space and a position before a camera `distance` from the frame's middle.
+export function poseFor(m: Mat3, width: number, height: number, distance: number): Pose | null {
+  const inSpace = (i: number) => [
+    m[i]! - (width / 2) * m[6 + i]!,
+    m[3 + i]! - (height / 2) * m[6 + i]!,
+    distance * m[6 + i]!,
+  ];
+  const [u, v, at] = [inSpace(0), inSpace(1), inSpace(2)] as [number[], number[], number[]];
+  const dot = (a: number[], b: number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+  const [uu, vv, uv] = [dot(u, u), dot(v, v), dot(u, v)];
+  const even = Math.abs(uu - vv) + Math.abs(2 * uv) <= 1e-9 * (uu + vv);
+  const angle = even ? 0 : Math.atan2(2 * uv, uu - vv) / 2;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const a = u.map((n, i) => n * cos + v[i]! * sin);
+  const b = v.map((n, i) => n * cos - u[i]! * sin);
+  const [sizeA, sizeB] = [Math.sqrt(dot(a, a)), Math.sqrt(dot(b, b))];
+  if (!(sizeA > 0 && sizeB > 0)) return null;
+  const [p, q] = [a.map((n) => n / sizeA), b.map((n) => n / sizeB)] as [number[], number[]];
+  const normal = [
+    p[1]! * q[2]! - p[2]! * q[1]!,
+    p[2]! * q[0]! - p[0]! * q[2]!,
+    p[0]! * q[1]! - p[1]! * q[0]!,
+  ];
+  // Skottie turns Z, then Y, then X. Side-on to the camera, X and Z are the same turn.
+  const side = Math.min(1, Math.max(-1, normal[0]!));
+  const sideOn = Math.abs(side) > 1 - 1e-12;
+  const degrees = (radians: number) => (radians * 180) / Math.PI;
+  return {
+    turn: [
+      sideOn ? 0 : degrees(Math.atan2(-normal[1]!, normal[2]!)),
+      degrees(Math.asin(side)),
+      degrees(sideOn ? Math.atan2(p[1]!, q[1]!) : Math.atan2(-q[0]!, p[0]!)),
+    ],
+    spin: degrees(-angle),
+    size: [100 * sizeA, 100 * sizeB, 100],
+    at: [width / 2 + at[0]!, height / 2 + at[1]!, at[2]! - distance],
+  };
+}
+
+const NO_TURN = { rx: { k: 0 }, ry: { k: 0 }, or: { k: [0, 0, 0] }, o: { k: 100 } };
+const LAYER = { ddd: 1, sr: 1, ip: 0, op: 1e6, st: 0, bm: 0 };
+
+// The picture as a one-layer 3D Lottie with one held key per pose: frame n draws pose n.
+function load(picture: Picture, poses: readonly Pose[], width: number, height: number) {
+  const distance = 2 * height;
+  const key = (of: (pose: Pose) => number[]) =>
+    poses.length === 1
+      ? { a: 0, k: of(poses[0]!) }
+      : { a: 1, k: poses.map((pose, t) => ({ t, s: of(pose), h: 1 })) };
+  const camera = {
+    ...LAYER,
+    ind: 1,
+    ty: 13,
+    pe: { k: distance },
+    // Skottie's camera sits one pixel further back than told.
+    ks: { ...NO_TURN, rz: { k: 0 }, p: { k: [width / 2, height / 2, 1 - distance] } },
+  };
+  const image = {
+    ...LAYER,
+    ind: 2,
+    ty: 2,
+    refId: "picture",
+    parent: 3,
+    ks: {
+      ...NO_TURN,
+      rz: key((p) => [p.spin]),
+      p: { k: [0, 0, 0] },
+      a: { k: [0, 0, 0] },
+      s: { k: [100, 100, 100] },
+    },
+  };
+  const pose = {
+    ...LAYER,
+    ind: 3,
+    ty: 3,
+    ks: {
+      o: { k: 100 },
+      or: { k: [0, 0, 0] },
+      rx: key((p) => [p.turn[0]]),
+      ry: key((p) => [p.turn[1]]),
+      rz: key((p) => [p.turn[2]]),
+      p: key((p) => p.at),
+      a: { k: [0, 0, 0] },
+      s: key((p) => p.size),
+    },
+  };
+  const { png: p, width: w, height: h } = picture;
+  return LottieAnimation.loadFromData(
+    JSON.stringify({
+      v: "5.7.0",
+      fr: 30,
+      ip: 0,
+      op: Math.max(2, poses.length),
+      w: width,
+      h: height,
+      ddd: 1,
+      assets: [{ id: "picture", w, h, u: "", p, e: 1 }],
+      layers: [camera, image, pose],
+    }),
+  );
+}
+
+// shown: the items on screen now. timesAhead: when an item is drawn from now on, soonest first. A pose
+// they miss is loaded when it is drawn and gives the same pixels, only slower.
+export function panelPainter(
+  width: number,
+  height: number,
+  lottieAt: LottieAt,
+  fill: TexturePaint,
+  shown: () => readonly OverlayItem[],
+  timesAhead: (item: PanelItem) => Iterable<number>,
+): { draw: PanelDrawer; cover: PanelDrawer } {
+  const pictures = new Map<string, Picture | null>();
+  const wanted = new Map<string, number>();
+  const texts = new WeakMap<Layer, string>();
+  const tilted = new Map<string, Tilted>();
+  const flat = createCanvas(1, 1);
+  const large = createCanvas(1, 1);
+
+  const cleared = (canvas: Canvas, w: number, h: number): SKRSContext2D => {
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return ctx;
+  };
+  const scaleFor = (item: PanelItem) => {
+    let scale = wanted.get(item.id);
+    if (scale === undefined) {
+      const most = panelMagnification(item, width, height);
+      scale = stepUp(SUPERSAMPLE * (most > 0 ? most : 1));
+      wanted.set(item.id, scale);
+    }
+    return scale;
+  };
+  const textOf = (layer: Layer) => {
+    let text = texts.get(layer);
+    if (text === undefined) texts.set(layer, (text = JSON.stringify(layer)));
+    return text;
+  };
+  const keyOf = ({ item, layers, count, relFrame }: Panel) => {
+    let key = String(scaleFor(item));
+    for (const layer of layers) {
+      key += textOf(layer);
+      if (layer.kind === "text" && layer.count) key += `%${countText(layer.count, count)}`;
+      if (layer.kind === "lottie") key += `~${lottieAt(layer, relFrame)}`;
+    }
+    return key;
+  };
+
+  // What the layers cover: their boxes, and text as drawn, found on a small copy.
+  const areaOf = ({ layers, paint }: Panel): Area | null => {
+    const boxes = layers.filter((l) => l.kind !== "text").map((l) => roomFor(l, width, height, 0));
+    if (boxes.length === layers.length) return union(boxes);
+    const room = union(
+      layers.map((l) => roomFor(l, width, height, l.kind === "text" ? 1.5 * height : 0)),
+    );
+    const scale = Math.min(1, PROBE_SIDE / Math.max(room.width, room.height));
+    const [w, h] = [Math.ceil(room.width * scale), Math.ceil(room.height * scale)];
+    const ctx = cleared(flat, w, h);
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, -room.x * scale, -room.y * scale);
+    paint(ctx, scale, fill);
+    ctx.restore();
+    const drawn = drawnBox(flat.data(), w, h);
+    if (drawn)
+      boxes.push({
+        x: room.x + drawn.x / scale,
+        y: room.y + drawn.y / scale,
+        width: drawn.w / scale,
+        height: drawn.h / scale,
+      });
+    return boxes.length ? union(boxes) : null;
+  };
+
+  const paintPicture = (panel: Panel): Picture | null => {
+    const area = areaOf(panel);
+    if (!area) return null;
+    const fit = (MAX_SIDE - 2 * BORDER) / Math.max(area.width, area.height);
+    const scale = Math.min(scaleFor(panel.item), fit);
+    const w = Math.max(1, Math.ceil(area.width * scale - 1e-6)) + 2 * BORDER;
+    const h = Math.max(1, Math.ceil(area.height * scale - 1e-6)) + 2 * BORDER;
+    const ctx = cleared(flat, w, h);
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, BORDER - area.x * scale, BORDER - area.y * scale);
+    panel.paint(ctx, scale, fill);
+    ctx.restore();
+    const png = flat.toBuffer("image/png", { compressionLevel: 1, filters: PngFilter.None });
+    return {
+      png: `data:image/png;base64,${png.toString("base64")}`,
+      width: w,
+      height: h,
+      scale,
+      area,
+      bytes: w * h * 4 + png.length * 2,
+      poses: new Map(),
+      animation: undefined,
+    };
+  };
+
+  const pictureFor = (key: string, panel: Panel): Picture | null => {
+    let picture = pictures.get(key);
+    if (picture === undefined) picture = paintPicture(panel);
+    // Moved to the end: the longest unused go first.
+    pictures.delete(key);
+    pictures.set(key, picture);
+    let bytes = 0;
+    for (const p of pictures.values()) bytes += p?.bytes ?? 0;
+    for (const [old, p] of pictures) {
+      if (bytes <= PICTURE_BYTES || old === key) break;
+      bytes -= p?.bytes ?? 0;
+      pictures.delete(old);
+    }
+    return picture;
+  };
+
+  // Item pixels to screen, made to start from the picture's own pixels.
+  const planeFrom = ({ scale, area }: Picture, matrix: PanelMatrix): Mat3 => {
+    const m = planeOf(matrix);
+    const [x, y] = [area.x - BORDER / scale, area.y - BORDER / scale];
+    const row = (i: number) =>
+      [m[i]! / scale, m[i + 1]! / scale, m[i]! * x + m[i + 1]! * y + m[i + 2]!] as const;
+    return [...row(0), ...row(3), ...row(6)];
+  };
+  const poseIn = (picture: Picture, matrix: PanelMatrix) =>
+    poseFor(planeFrom(picture, matrix), width, height, 2 * height);
+  const poseKey = (matrix: PanelMatrix) => planeOf(matrix).join(",");
+
+  const textsOf = (layers: readonly Layer[]) => layers.map(textOf).join();
+  const loadPoses = (picture: Picture, { layers, matrix }: Panel) => {
+    const poses: Pose[] = [];
+    picture.poses = new Map();
+    const add = (m: PanelMatrix) => {
+      const key = poseKey(m);
+      const pose = picture.poses.has(key) ? null : poseIn(picture, m);
+      if (!pose) return;
+      picture.poses.set(key, poses.length);
+      poses.push(pose);
+    };
+    add(matrix);
+    // Every item drawing this picture, or copies of one would keep reloading it for each other.
+    const run = textsOf(layers);
+    const sharing = shown().filter((i) => isPanel(i) && textsOf(i.layers).includes(run));
+    for (const item of sharing as PanelItem[]) {
+      let left = Math.ceil(POSES_AHEAD / sharing.length);
+      for (const at of timesAhead(item)) {
+        if (left-- <= 0) break;
+        add(panelMatrix(item, transformAt(item, at), at, width, height));
+      }
+    }
+    picture.animation = poses.length ? load(picture, poses, width, height) : undefined;
+  };
+
+  // The whole pixels the tilted picture can touch.
+  const boxOf = ({ area, scale }: Picture, matrix: PanelMatrix): Rect | null => {
+    const grow = BORDER / scale;
+    const shown = outlineOnScreen(cornersOf(around(cornersOf(area), grow)), matrix);
+    if (!shown.length) return null;
+    const seen = around(shown, 1);
+    const x = Math.max(0, Math.floor(seen.x));
+    const y = Math.max(0, Math.floor(seen.y));
+    const w = Math.min(width, Math.ceil(seen.x + seen.width)) - x;
+    const h = Math.min(height, Math.ceil(seen.y + seen.height)) - y;
+    return w > 0 && h > 0 ? { x, y, w, h } : null;
+  };
+
+  // One canvas per run of layers, so a panel holding still under something moving is tilted once.
+  const slotFor = (id: string, { w, h }: Rect): Canvas => {
+    let canvas = tilted.get(id)?.canvas;
+    tilted.delete(id);
+    let bytes = w * h * 4;
+    for (const { box } of tilted.values()) bytes += box.w * box.h * 4;
+    for (const [oldest, { canvas: freed, box }] of tilted) {
+      if (bytes <= TILTED_BYTES) break;
+      bytes -= box.w * box.h * 4;
+      tilted.delete(oldest);
+      canvas ??= freed;
+    }
+    return canvas ?? createCanvas(1, 1);
+  };
+
+  const tilt = (panel: Panel, pictureKey: string, picture: Picture): Tilted | null => {
+    const pose = poseKey(panel.matrix);
+    const id = `${panel.item.id}:${panel.item.layers.indexOf(panel.layers[0]!)}`;
+    const key = `${pose}|${pictureKey}`;
+    const known = tilted.get(id);
+    if (known?.key === key) return known;
+    const box = boxOf(picture, panel.matrix);
+    if (!box) return null;
+    if (!picture.poses.has(pose)) loadPoses(picture, panel);
+    const frame = picture.poses.get(pose);
+    if (frame === undefined || !picture.animation) return null;
+    const k = SUPERSAMPLE;
+    const lctx = cleared(large, box.w * k, box.h * k);
+    picture.animation.seekFrame(frame);
+    picture.animation.render(lctx, {
+      x: -box.x * k,
+      y: -box.y * k,
+      width: width * k,
+      height: height * k,
+    });
+    const canvas = slotFor(id, box);
+    const sctx = cleared(canvas, box.w, box.h);
+    // At exactly 2:1 this averages each two by two pixels; "high" gives the same, far slower.
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = "low";
+    sctx.drawImage(large, 0, 0, box.w, box.h);
+    const made = { key, canvas, box };
+    tilted.set(id, made);
+    return made;
+  };
+
+  return {
+    draw: (ctx, panel) => {
+      if (ctx.globalAlpha === 0) return;
+      const key = keyOf(panel);
+      const picture = pictureFor(key, panel);
+      const made = picture && tilt(panel, key, picture);
+      if (made) (ctx as SKRSContext2D).drawImage(made.canvas, made.box.x, made.box.y);
+    },
+    // Fills all the panel could touch, without tilting it.
+    cover: (ctx, panel) => {
+      const picture = pictureFor(keyOf(panel), panel);
+      const box = picture && boxOf(picture, panel.matrix);
+      if (!box) return;
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+    },
+  };
+}

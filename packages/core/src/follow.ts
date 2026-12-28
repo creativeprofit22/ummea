@@ -1,13 +1,25 @@
 // Where an item is drawn: on its path if it has one, and as one more layer inside its leader if it
-// follows another item.
-import { IDENTITY_TRANSFORM, transformAt, type Keyed } from "./keyframes";
+// follows another item, tilted with that leader if it turns in 3D.
+import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
+import {
+  everTurns,
+  magnification,
+  matrixOf,
+  panelPoints,
+  panelView,
+  pivotMorphs,
+  projectPanel,
+  type PanelMatrix,
+  type Step,
+  type Turnable,
+} from "./panel";
 import { pathPose } from "./path-travel";
 import { firstCopy, withCopy, type Copy } from "./repeat";
-import type { TimelineItem, Transform, TransformProperty } from "./timeline";
+import type { GraphicsItem, TimelineItem, Transform, TransformProperty } from "./timeline";
 import type { Follow, PathTravel } from "./timeline-items";
 
 // What a pose needs of an item. Its leader, with its own leader and so on, is attached for drawing.
-export type Leader = Keyed & {
+export type Leader = Turnable & {
   range: { out: { value: number } };
   follow?: Follow | undefined;
   leader?: Leader | undefined;
@@ -57,40 +69,98 @@ const heldPose = (leader: Leader, frame: number): Transform =>
       (leader.startFrame ?? 0),
   );
 
+// Whether a leader whose plane the item lies on ever turns. Upright followers only take its point.
+export function leaderTurns(item: Leader): boolean {
+  const leader = item.follow?.upright ? undefined : leaderOf(item);
+  return !!leader && (everTurns(leader) || leaderTurns(leader));
+}
+
 // Steps from the top leader down to the item, whose own transform is t. Leaders are sampled at the
 // item's frame; outside its own range each holds its first or last pose.
-export function placements(
+function stepsTo(
   item: Leader,
   t: Transform,
   frame: number | undefined,
   width: number,
   height: number,
-): Placement[] {
-  const own = placementOf(item, t, width, height);
+): Step[] {
+  const placement = placementOf(item, t, width, height);
+  const own = { placement, view: panelView(item, t, width, height) };
   const leader = leaderOf(item);
   if (!leader) return [own];
   const pose =
     frame === undefined ? (leader.transform ?? IDENTITY_TRANSFORM) : heldPose(leader, frame);
-  const chain = placements(leader, pose, frame, width, height);
+  const chain = stepsTo(leader, pose, frame, width, height);
   if (!item.follow?.upright) return [...chain, own];
+  return [{ ...own, placement: uprightIn(chain, placement, width, height) }];
+}
+
+// Level and at its own size, at the point its place in the leader has on screen.
+function uprightIn(chain: Step[], own: Placement, width: number, height: number): Placement {
   let { x, y } = own;
-  for (const p of chain.reverse()) {
+  if (chain.some((step) => step.view)) {
+    const at = projectPanel([[x, y, 0]], matrixOf(chain, width, height))?.[0];
+    // Behind the eye there is no such point, so nothing of it shows.
+    return at ? { ...own, x: at[0], y: at[1] } : { ...own, scaleX: 0, scaleY: 0 };
+  }
+  for (const { placement: p } of chain.reverse()) {
     const dx = (x - width / 2) * p.scaleX;
     const dy = (y - height / 2) * p.scaleY;
     const [cos, sin] = [Math.cos(p.radians), Math.sin(p.radians)];
     x = p.x + dx * cos - dy * sin;
     y = p.y + dx * sin + dy * cos;
   }
-  return [{ ...own, x, y }];
+  return { ...own, x, y };
 }
 
-// What a follower takes from its leader, as in leaderKey: never its count, fade, drawing or morph.
+// The flat part of its place on screen: turns in 3D are left out, but for the point an upright
+// follower takes.
+export const placements = (
+  item: Leader,
+  t: Transform,
+  frame: number | undefined,
+  width: number,
+  height: number,
+): Placement[] => stepsTo(item, t, frame, width, height).map((step) => step.placement);
+
+// Its own pixels to the screen, turns and all.
+export const panelMatrix = (
+  item: Leader,
+  t: Transform,
+  frame: number | undefined,
+  width: number,
+  height: number,
+): PanelMatrix => matrixOf(stepsTo(item, t, frame, width, height), width, height);
+
+// The most its flat layers are ever enlarged on screen, over its whole range whatever part is
+// rendered, so a draft of a few frames draws them as a full render does.
+export function panelMagnification(item: Leader, width: number, height: number): number {
+  const flat = (item.layers ?? []).filter((l) => l.kind !== "shape");
+  const points = panelPoints(flat, width, height, 0);
+  const end = item.range.out.value;
+  const still = !item.keyframes?.length && !item.drift && !leaderMoves(item);
+  let most = 0;
+  for (let frame = Math.min(item.range.in.value, end - 1); frame < end; frame++) {
+    const matrix = panelMatrix(item, transformAt(item, frame), frame, width, height);
+    most = Math.max(most, magnification(points, matrix));
+    if (still) break;
+  }
+  return most;
+}
+
+// A turned leader turns about the middle of its layers, which a morph can move.
+const morphLeads = (leader: Leader) => everTurns(leader) && pivotMorphs(leader);
+
+// What a follower takes from its leader, as in leaderKey: never its count, fade or drawing.
 const INHERITED: ReadonlySet<TransformProperty> = new Set<TransformProperty>([
   "positionXPermille",
   "positionYPermille",
   "scaleXPermille",
   "scaleYPermille",
   "rotationMilliDegrees",
+  "rotationXMilliDegrees",
+  "rotationYMilliDegrees",
+  "rotationZMilliDegrees",
   "pathPermille",
 ]);
 
@@ -99,6 +169,7 @@ export function leaderMoves(item: Leader): boolean {
   return (
     !!leader &&
     (!!leader.keyframes?.some((k) => INHERITED.has(k.property)) ||
+      (morphLeads(leader) && !!leader.keyframes?.some((k) => k.property === "morphPermille")) ||
       !!leader.drift ||
       leaderMoves(leader))
   );
@@ -109,7 +180,10 @@ export function leaderKey(item: Leader, frame: number): string {
   const leader = leaderOf(item);
   if (!leader) return "";
   const t = heldPose(leader, frame);
-  return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}:${t.pathPermille ?? 0}${leaderKey(leader, frame)}`;
+  const turn = everTurns(leader)
+    ? `/${t.rotationXMilliDegrees ?? 0}:${t.rotationYMilliDegrees ?? 0}:${t.rotationZMilliDegrees ?? 0}:${morphLeads(leader) ? (t.morphPermille ?? 0) : 0}`
+    : "";
+  return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}:${t.pathPermille ?? 0}${turn}${leaderKey(leader, frame)}`;
 }
 
 // Attaches each follower's chain of leaders, found among all the sequence's items: hidden leaders
@@ -121,14 +195,20 @@ export function leaderAttacher(items: readonly TimelineItem[]) {
     if (!found || seen.has(found.id) || !("transform" in found))
       throw new Error(`Item ${follow.itemId} can't be followed`);
     const { range, transform, keyframes, drift } = found;
-    const { follow: up, path } =
-      found.kind === "graphics" ? found : { follow: undefined, path: undefined };
+    const {
+      follow: up,
+      path,
+      layers,
+      perspectivePermille,
+    }: Partial<GraphicsItem> = found.kind === "graphics" ? found : {};
     return {
       range,
       transform,
       keyframes,
       drift,
       path,
+      layers,
+      perspectivePermille,
       ...(found.kind === "graphics" && firstCopy(found)),
       ...(up && { follow: up, leader: leaderFor(up, new Set([...seen, found.id])) }),
     };

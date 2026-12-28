@@ -13,11 +13,17 @@ Defaults, not rules. The user's choice wins.
 
 - **Default** set `follow: { itemId }` on a graphics item that should ride another (a dot on a card, a ribbon on a medal), instead of keying both. Its own position and keys become its offset inside the leader.
 - `upright: true` takes only the leader's point: heads and labels stay level and at their own size on something that turns or scales.
+- A follower of an item turned in 3D lies in the leader's plane, so a badge stays stuck to its tilted card. An invisible controller turned in 3D tilts its whole group about the frame centre.
 - To move a whole group, follow one graphics item with no `layers`: an invisible controller.
 - To crop moving words or a list inside a still window, give the item a `mask` (frame permille) and `maskStill: true`. Keys, follow, path, repeat, drift and 3D turns then move the item, never the window; only `maskScalePermille` resizes it. A wipe replaces it.
 - Fades don't pass on. Splitting a leader also splits the followers across the cut.
 - Before deleting a leader, clear `follow` on its followers in the same edit (`setProperty` with no value).
 - **Override when** the parts should drift apart or land at different times: key them separately.
+
+## Tilted panels
+
+- **Default** tilt a panel (`rotationXMilliDegrees`, `rotationYMilliDegrees`) to show a screen, card or picture as an object, 15–35° and turning slowly. The item's text, rects, pictures and shapes tilt as one; particles stay flat.
+- **Override when** the words are for reading: keep them flat, or settle the turn at 0 first. Past 90° shows the mirrored back. Text that types or counts, or a playing Lottie, renders slowly on a tilted panel.
 
 ## Along a path
 

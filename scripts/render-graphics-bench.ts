@@ -7,7 +7,8 @@
 // plain path (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
 // --textures renders the RENDER-8 texture and particle project instead (see below);
 // .gg/bench/render-textures.json runs it on a copy of the code before the change and on this one.
-// Fixtures are built once, outside the timing.
+// --panels tilted|flat renders two seconds of cards turned in 3D, or the same cards flat (SCENE-1);
+// .gg/bench/render-scene.json races them. Fixtures are built once, outside the timing.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -743,6 +744,109 @@ const shapesProject: Project = {
   activeSequenceId: id(12),
 };
 
+// --panels tilted (SCENE-1): two seconds at 1920x1080 of two shadowed cards, each with text, a gradient
+// picture and a drawn line, sliding and turning in 3D, one with a badge following it. --panels flat
+// slides the same cards without the turn.
+const panels = arg("--panels");
+function panelItems(): GraphicsItem[] {
+  const card = (n: number, x: number, turn: number): GraphicsItem => ({
+    id: id(n),
+    kind: "graphics",
+    range: range(0, 60),
+    transform,
+    layers: [
+      {
+        kind: "rect",
+        box: box(x, 200, 380, 600),
+        color: "#ffffff",
+        radiusPermille: 40,
+        shadow: { color: "#00000066", blurPermille: 30, offsetXPermille: 0, offsetYPermille: 14 },
+      },
+      {
+        kind: "text",
+        box: box(x + 30, 240, 320, 80),
+        text: "Hello, Lisa.",
+        color: "#3b5bdb",
+        fontSizePermille: 60,
+      },
+      {
+        kind: "text",
+        box: box(x + 30, 340, 320, 120),
+        text: "The first email is the school newsletter for October.",
+        color: "#222233",
+        fontSizePermille: 24,
+      },
+      {
+        kind: "rect",
+        box: box(x + 30, 500, 320, 250),
+        color: "#ff8a5b",
+        radiusPermille: 24,
+        texture: { kind: "linearGradient", colors: ["#ff8a5b", "#7b5cff"] },
+      },
+      {
+        kind: "shape",
+        geometry: {
+          type: "line",
+          points: [
+            [x + 50, 700],
+            [x + 150, 600],
+            [x + 230, 640],
+            [x + 330, 540],
+          ],
+        },
+        stroke: "#ffffff",
+        strokeWidthPermille: 6,
+      },
+    ],
+    keyframes: [
+      { property: "positionXPermille", frame: 0, value: -20, easing: "linear" },
+      { property: "positionXPermille", frame: 59, value: 20 },
+      ...(panels === "tilted"
+        ? ([
+            { property: "rotationXMilliDegrees", frame: 0, value: 8_000 },
+            { property: "rotationYMilliDegrees", frame: 0, value: turn, easing: "easeInOut" },
+            { property: "rotationYMilliDegrees", frame: 59, value: turn / 3 },
+          ] as const)
+        : []),
+    ],
+  });
+  const badge: GraphicsItem = {
+    id: id(8003),
+    kind: "graphics",
+    range: range(0, 60),
+    transform,
+    follow: { itemId: id(8001) },
+    layers: [
+      { kind: "rect", box: box(400, 170, 90, 60), color: "#e03150", radiusPermille: 30 },
+      {
+        kind: "text",
+        box: box(400, 175, 90, 50),
+        text: "New",
+        color: "#ffffff",
+        fontSizePermille: 30,
+      },
+    ],
+  };
+  return [card(8001, 80, 45_000), card(8002, 540, -45_000), badge];
+}
+const panelsProject: Project = {
+  id: id(96),
+  name: "Render tilted panels bench",
+  assets: [],
+  sequences: [
+    {
+      id: id(13),
+      name: "Panels",
+      rate: { numerator: 30, denominator: 1 },
+      width: 1920,
+      height: 1080,
+      audioSampleRate: 48_000,
+      tracks: [{ id: id(25), kind: "graphics", items: panelItems() }],
+    },
+  ],
+  activeSequenceId: id(13),
+};
+
 // --hash prints a hash of every drawn frame instead of rendering, to check both scenes draw the same.
 if (process.argv.includes("--hash")) {
   registerFonts(log);
@@ -763,12 +867,18 @@ const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
 await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
-const scenes = shapes ? shapesProject : textures ? textureProject : project;
+const scenes = panels
+  ? panelsProject
+  : shapes
+    ? shapesProject
+    : textures
+      ? textureProject
+      : project;
 const result = await render(scenes, scenes.activeSequenceId!, {
   quality: "export",
   outPath: join(
     dir,
-    `out${shapes ? `-shapes-${shapes}` : textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
+    `out${panels ? `-panels-${panels}` : shapes ? `-shapes-${shapes}` : textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
   ),
   toolsDir,
   log,

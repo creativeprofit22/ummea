@@ -2358,3 +2358,62 @@ Stopped after 10 of 10 runs.
 32 runs re-done because the machine was busy. 4 runs taken on a busy machine were kept because their re-runs ran out.
 Checked for a busy machine only before each run of separate, repeat after its first 3 runs all looked busy while they ran (likely its own helper processes).
 ```
+
+## SCENE-1: panels tilted in 3D (2026-12-27)
+
+`bench run .gg/bench/render-scene.json`: two seconds at 1920x1080 of two shadowed cards (text, gradient
+picture, drawn line) and a badge, with motion blur. `flat` slides them; `tilted` also turns them in 3D.
+The extra time is in drawing, as every blur sample tilts each card again. Output as printed:
+
+```
+**tilted is 194–205% higher on renderMs than flat (sure).**
+
+🟢 = tilted better · ⚪ = about even · 🔴 = tilted worse · ❔ = not sure. "67% less" means tilted needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | tilted | vs flat |
+|---|---|---|
+| All items (tested) | 29 s | 🔴 **194–205% higher** |
+| tilted-panels-2s-1920x1080 | 29 s | 🔴 **199% higher** (flat 9.57 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | flat | tilted |
+|---|---|---|
+| Wall time | 10 s | 29 s |
+| CPU time | 12 s | 32 s |
+| Peak memory | 1,206 MB | 1,026 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+Flat scenes: the 60 s scene of `render-graphics-bench.ts` on its normal fast path, a copy of the code
+before the change (`b021a81`) against this one. All its frames hash the same. Output as printed:
+
+```
+**after and before score the same on renderMs: any difference is under 2% (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 155 s | ⚪ about even |
+| graphics-90-items-60s-1920x1080 | 155 s | ⚪ about even (before 155 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 155 s | 155 s |
+| CPU time | 252 s | 252 s |
+| Peak memory | 1,783 MB | 1,752 MB |
+
+Stopped after 10 of 10 runs.
+```
