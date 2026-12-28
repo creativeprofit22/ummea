@@ -97,13 +97,43 @@ function shortenRefs(node: unknown): unknown {
   );
 }
 
+// A shared part referenced once costs more than writing it where it is used, which means the same.
+function inlineOnce(schema: Record<string, unknown>): Record<string, unknown> {
+  const { $defs, ...rest } = schema;
+  if (!$defs) return schema;
+  const defs = $defs as Record<string, Record<string, unknown>>;
+  const uses = new Map<string, number>();
+  const nameOf = (ref: unknown) => String(ref).slice("#/$defs/".length);
+  JSON.stringify(schema, (key, value) => {
+    if (key === "$ref") uses.set(nameOf(value), (uses.get(nameOf(value)) ?? 0) + 1);
+    return value;
+  });
+  const written = new Set<string>();
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (typeof node !== "object" || node === null) return node;
+    const { $ref, ...own } = node as Record<string, unknown>;
+    const name = nameOf($ref);
+    const def = $ref !== undefined && uses.get(name) === 1 ? defs[name] : undefined;
+    // Two limits of one kind both hold, so neither may replace the other.
+    if (def && !Object.keys(own).some((key) => key !== "description" && key in def)) {
+      written.add(name);
+      return walk({ ...def, ...own });
+    }
+    return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, walk(value)]));
+  };
+  const root = walk(rest) as Record<string, unknown>;
+  const kept = Object.entries(defs).map(([name, def]) => [name, walk(def)] as const);
+  return { ...root, $defs: Object.fromEntries(kept.filter(([name]) => !written.has(name))) };
+}
+
 // Repeated parts (such as the timeline item union) are sent once under $defs and referenced.
 function inputSchema(tool: AgentTool): Record<string, unknown> {
   const { $schema: _drop, ...schema } = z.toJSONSchema(tool.parameters, {
     io: "input",
     reused: "ref",
   });
-  return shortenRefs(dropFormatPatterns(schema)) as Record<string, unknown>;
+  return inlineOnce(shortenRefs(dropFormatPatterns(schema)) as Record<string, unknown>);
 }
 
 function toResult(tool: AgentTool, returned: unknown, log: Log): ToolCallResult {

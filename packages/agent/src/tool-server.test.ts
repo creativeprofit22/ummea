@@ -122,6 +122,37 @@ describe("tool server", () => {
     expect(isError(ok)).toBe(true);
   });
 
+  it("writes a part used once where it is used, with every limit kept", async () => {
+    const once = z.object({ size: z.number().min(1).max(9) }).describe("inner");
+    const twice = z.string().min(2).max(5);
+    const nested = defineTool({
+      name: "nested",
+      description: "Nested parts.",
+      parameters: z.object({
+        a: once.optional().describe("outer"),
+        b: twice,
+        c: z.object({ d: twice }).optional(),
+      }),
+      effect: "read",
+      tier: "auto",
+      execute: async () => "ok",
+    });
+    const { request } = connectClient({ tools: [nested] });
+    const list = (await request("tools/list")).result as { tools: { inputSchema: object }[] };
+    const schema = list.tools[0]!.inputSchema as {
+      properties: Record<string, unknown>;
+      $defs: Record<string, unknown>;
+    };
+    expect(schema.properties.a).toMatchObject({
+      type: "object",
+      description: "outer",
+      properties: { size: { minimum: 1, maximum: 9 } },
+    });
+    expect(Object.values(schema.$defs)).toEqual([{ type: "string", minLength: 2, maxLength: 5 }]);
+    const refs = [...JSON.stringify(schema).matchAll(/"\$ref":"#\/\$defs\/([^"]+)"/g)];
+    expect(refs.map(([, name]) => name)).toEqual(Array(2).fill(Object.keys(schema.$defs)[0]));
+  });
+
   it("calls a tool with checked arguments", async () => {
     const { request, calls } = connectClient();
     const reply = await request("tools/call", { name: "add", arguments: { a: 2, b: 3 } });
