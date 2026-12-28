@@ -2586,3 +2586,35 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## GFX-25: faster moving glows (2026-12-28)
+
+Before is a worktree of `ddc5d30` with its own `node_modules` and FFmpeg; after is this tree. Same bench script in
+both, on the GTX 1080. `render-graphics-bench.ts --glow` exports one second of a ring sliding 300 thousandths of the
+width and a card turning 80 degrees, with and without their glow; `glowMs` is the difference. The gain depends on
+speed: a layer that moves fast keeps all its blur moments. Output as printed:
+
+```
+**after is 43–74% lower on glowMs than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ glowMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 1.87 s | 🟢 **43–74% lower** (1.8–3.8x faster) |
+| glow-ring-and-card-1s-1920x1080 | 1.87 s | ⚪ about even (before 4.52 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 14 s | 7.24 s |
+| CPU time | 19 s | 12 s |
+| Peak memory | 1,660 MB | 1,371 MB |
+
+Stopped after 10 of 10 runs.
+```

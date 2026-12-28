@@ -9,8 +9,9 @@
 // .gg/bench/render-textures.json runs it on a copy of the code before the change and on this one.
 // --panels tilted|flat renders two seconds of cards turned in 3D, or the same cards flat (SCENE-1);
 // .gg/bench/render-scene.json races them. With --focus on|off the tilted cards stand at two depths under
-// a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those. Fixtures
-// are built once, outside the timing.
+// a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those. --glow
+// renders a second of a sliding ring and a turning card, with and without their glow (GFX-25), and prints the
+// difference as BENCH glowMs=. Fixtures are built once, outside the timing.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -863,6 +864,62 @@ const panelsProject: Project = {
   activeSequenceId: id(13),
 };
 
+// --glow (GFX-25): speeds of ordinary motion, as what a glow costs depends on how far it moves in a frame.
+const glowProject = (glows: boolean): Project => {
+  const lit = glows ? { glow: { strengthPermille: 1_000, reachPermille: 130 } } : {};
+  const words = (y: number, text: string, fontSizePermille: number) => ({
+    kind: "text" as const,
+    box: box(630, y, 240, 120),
+    text,
+    color: "#ffffff",
+    fontSizePermille,
+  });
+  const over = (
+    n: number,
+    property: "positionXPermille" | "rotationYMilliDegrees",
+    to: number,
+    layers: GraphicsItem["layers"],
+  ): GraphicsItem => ({
+    id: id(n),
+    kind: "graphics",
+    range: range(0, 30),
+    transform,
+    layers,
+    keyframes: [
+      { property, frame: 0, value: -to, easing: "easeInOut" },
+      { property, frame: 29, value: to },
+    ],
+  });
+  const items = [
+    over(8101, "rotationYMilliDegrees", 40_000, [
+      {
+        kind: "rect",
+        box: box(600, 250, 300, 500),
+        color: "#7b5cff",
+        radiusPermille: 40,
+        ...lit,
+      },
+      words(300, "Hello", 70),
+      words(450, "It glows as it turns.", 34),
+    ]),
+    over(8102, "positionXPermille", 150, [
+      {
+        kind: "shape",
+        geometry: { type: "ellipse", centre: [300, 500], rx: 180, ry: 180 },
+        stroke: "#36c5ff",
+        strokeWidthPermille: 14,
+        ...lit,
+      },
+    ]),
+  ];
+  const [sequence] = panelsProject.sequences;
+  return {
+    ...panelsProject,
+    name: "Render glow bench",
+    sequences: [{ ...sequence!, tracks: [{ id: id(26), kind: "graphics", items }] }],
+  };
+};
+
 // --hash prints a hash of every drawn frame instead of rendering, to check both scenes draw the same.
 if (process.argv.includes("--hash")) {
   registerFonts(log);
@@ -883,24 +940,33 @@ const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
 await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
-const scenes = panels
-  ? panelsProject
+const timeOf = async (scenes: Project, name: string) => {
+  const { ms } = await render(scenes, scenes.activeSequenceId!, {
+    quality: "export",
+    outPath: join(dir, `out${name}${reference ? "-reference" : ""}.mp4`),
+    toolsDir,
+    log,
+    motionBlur: motionBlurFrom(DEFAULT_STYLE_PRESET.motion),
+    style: DEFAULT_STYLE_PRESET,
+    cacheDir: join(dir, "cache"),
+    graphicsReference: reference,
+  });
+  return ms;
+};
+if (process.argv.includes("--glow")) {
+  // Once first, so neither timing pays for opening the card.
+  await timeOf(glowProject(true), "-glow");
+  const without = await timeOf(glowProject(false), "-no-glow");
+  const withGlow = await timeOf(glowProject(true), "-glow");
+  log(`with glow ${withGlow} ms, without ${without} ms`);
+  console.log(`BENCH glowMs=${withGlow - without}`);
+  process.exit(0);
+}
+const [scenes, name] = panels
+  ? [panelsProject, focus ? `-focus-${focus}` : `-panels-${panels}`]
   : shapes
-    ? shapesProject
+    ? [shapesProject, `-shapes-${shapes}`]
     : textures
-      ? textureProject
-      : project;
-const result = await render(scenes, scenes.activeSequenceId!, {
-  quality: "export",
-  outPath: join(
-    dir,
-    `out${focus ? `-focus-${focus}` : panels ? `-panels-${panels}` : shapes ? `-shapes-${shapes}` : textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
-  ),
-  toolsDir,
-  log,
-  motionBlur: motionBlurFrom(DEFAULT_STYLE_PRESET.motion),
-  style: DEFAULT_STYLE_PRESET,
-  cacheDir: join(dir, "cache"),
-  graphicsReference: reference,
-});
-console.log(`BENCH renderMs=${result.ms}`);
+      ? [textureProject, `-textures-${texH}`]
+      : [project, ""];
+console.log(`BENCH renderMs=${await timeOf(scenes, name)}`);

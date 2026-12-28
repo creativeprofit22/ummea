@@ -279,6 +279,33 @@ per frame at 1920x1080 with 8 blur samples and a reach of 130, by a script on th
 | Turning card  | 245 ms (89)     | 407 ms (142)    |
 
 - Most of it is painting the glowing layer again, alone and as what hides its light, once per blur sample.
+
+What a moving glow adds, split before GFX-25 (`ddc5d30`): ms per frame, two runs, same size, samples and card. The
+script waits for the card after each part, so the parts add up to a little more than the glow really costs. The
+ring slides 300 thousandths of the width in a second; the card turns 80 degrees, with two lines of text on it.
+
+| Part                                  | Ring, card | Turning card, card | Ring, CPU | Turning card, CPU |
+| ------------------------------------- | ---------- | ------------------ | --------- | ----------------- |
+| Drawing the glowing layer, 8 times    | 63 to 81   | 17 to 30           | 58 to 62  | 69 to 80          |
+| Blurring it, once                     | 2 to 4     | 3                  | 23 to 25  | 34 to 35          |
+| What the layer itself covers, 8 times | 27 to 37   | 27 to 50           | 66 to 71  | 151 to 167        |
+| What lies over it, 8 times            | 0 to 1     | 27 to 60           | 0         | 78 to 88          |
+| Adding it up and finishing, once      | 2 to 3     | 3 to 4             | 61 to 62  | 66 to 70          |
+
+After GFX-25 the card's parts were 42 to 62, 2, 21 to 34, 0 and 2 to 4 for the ring, and 2 to 5, 1 to 2, 3, 2 to 5
+and 2 to 3 for the turning card (three runs):
+
+- Tilted layers: the card copied and searched an empty full-size sheet for each layer before the one asked for, and
+  after it. Now it doesn't, with the same bytes.
+- The glowing layer is drawn at half the blur moments, never under 4, while it moves at most half the narrowest
+  blur's radius between them (`glowMoments`). What covers the light keeps every moment, as its edges are hard.
+- Under 4 moments the light was up to 3.4 levels of 255 off, as the canvas rounds where edges fall and few moments
+  don't average that out. With 4 it is at most 2 off, but up to 5 for a reach under 32 working pixels, so those
+  tight glows keep every moment.
+- The ring at that speed uses 7 of 8 moments on average, so it gains little. The CPU gains little too: each full-size
+  cover is still drawn 8 times. Finding the drawn area before adding up a cover made the CPU slower.
+- At 3 times the speed where all 8 moments are used, a thin bar's light shows separate copies, as it did before.
+
 - The widest reach (500) at 3840x2160 took about 570 MB more on the card (all programs together).
 - Card against CPU: at most 1 level apart on flat layers, 0.003% of values over 3 levels on tilted ones.
 - One level of noise per colour did not survive H.264: rings showed at near-black. Two levels of grey and of

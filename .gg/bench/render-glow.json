@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "before", "command": "bash", "args": ["-c", "cd ${UMMEA_BASE_DIR:-.} && bun scripts/render-graphics-bench.ts --glow"] },
+    { "name": "after", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --glow"] }
+  ],
+  "items": ["glow-ring-and-card-1s-1920x1080"],
+  "metric": "glowMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}
