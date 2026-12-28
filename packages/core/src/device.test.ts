@@ -10,7 +10,7 @@ import { panelMatrix } from "./follow";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { projectPanel } from "./panel";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
-import { linearGradient } from "./texture";
+import { gradientFill } from "./texture";
 import type { GraphicsLayer } from "./timeline";
 import { typeSize } from "./type-scale";
 
@@ -161,7 +161,7 @@ describe("the phone's front, painted large", () => {
   drawGraphicsFrame(ctx, [{ ...item, layers }], W, H, {
     paint: (c, texture, bounds) => {
       if (texture.kind !== "linearGradient") throw new Error("gradients only");
-      return linearGradient(c, texture, bounds, DEFAULT_STYLE_PRESET.colour.palette);
+      return gradientFill(c, texture, bounds, DEFAULT_STYLE_PRESET.colour.palette);
     },
   });
   const { data } = ctx.getImageData(0, 0, W, H);

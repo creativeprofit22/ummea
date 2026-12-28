@@ -80,13 +80,18 @@ const fillTextureSchema = z.discriminatedUnion("kind", [
     }),
   z
     .object({
-      kind: z.literal("linearGradient"),
+      // Radial: first colour at the centre, last from the layer's nearest edge outwards.
+      kind: z.enum(["linearGradient", "radialGradient"]),
       colors: textureRamp,
       angleDeg: textureAngle.describe(
-        "0 = left to right, 90 = top to bottom; spans the layer once",
+        "linear: 0 = right, 90 = down; key flowPermille, 1000 per loop",
       ),
     })
-    .strict(),
+    .strict()
+    .refine((t) => t.kind !== "radialGradient" || t.angleDeg === undefined, {
+      path: ["angleDeg"],
+      message: "A radialGradient has no angle; leave out angleDeg",
+    }),
 ]);
 // Tilt about the layer box centre, or a shape's bounding-box centre.
 const layerRotationSchema = int.min(-360_000).max(360_000);

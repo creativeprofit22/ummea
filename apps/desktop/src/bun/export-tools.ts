@@ -124,7 +124,7 @@ export function createExportTool(ctx: VideoToolsContext, { load, styleOf }: Deps
   return defineTool({
     name: "export_video",
     description:
-      "Export the final MP4 (+ .srt if captioned) to the project's exports folder, never overwriting. No aspect = sequence size; crop keeps focus (0-1000) in frame, pad letterboxes.",
+      "Export the final MP4 (+ .srt if captioned) to the exports folder, never overwriting. No aspect = sequence size; crop keeps focus (0-1000) in frame, pad letterboxes.",
     parameters: z.object({
       sequenceId: uuid.optional(),
       aspect: z.enum(aspects).optional(),

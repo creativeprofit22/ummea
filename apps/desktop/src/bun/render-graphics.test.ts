@@ -10,6 +10,7 @@ import {
   DEFAULT_STYLE_PRESET,
   deviceLayers,
   drawGraphicsFrame,
+  isGradient,
   leaderAttacher,
   NO_MOTION_BLUR,
   textureTile,
@@ -21,6 +22,7 @@ type GraphicsLayer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number
 type TextTexture = Extract<GraphicsLayer, { kind: "text" }>["texture"];
 import { registerFonts } from "./render-fonts";
 import { blurAverage, type BlurSample, graphicsFrames } from "./render-graphics";
+import { itemKey, withHeldAt } from "./render-graphics-items";
 import {
   BLURS,
   IDENTITY,
@@ -608,8 +610,7 @@ describe("texture fills", () => {
     }));
     const tiles = new Map<string, { canvas: Canvas; scaleX: number; scaleY: number }>();
     const tileFor = (texture: Parameters<TexturePaint>[1]) => {
-      if (texture.kind === "image" || texture.kind === "linearGradient")
-        throw new Error("only tiles here");
+      if (texture.kind === "image" || isGradient(texture)) throw new Error("only tiles here");
       const key = JSON.stringify(texture);
       const cached = tiles.get(key);
       if (cached) return cached;
@@ -713,6 +714,107 @@ describe("texture fills", () => {
       const reference = await framesOf(items, 3, W, H, blur, true);
       fast.frames.forEach((px, f) => expect(Buffer.compare(px, reference.frames[f]!)).toBe(0));
     }
+  });
+
+  describe("gradient flow", () => {
+    const flow = [
+      { property: "flowPermille" as const, frame: 0, value: 0, easing: "linear" },
+      { property: "flowPermille" as const, frame: 8, value: 1_000 },
+    ];
+    const cloud: TextTexture = { kind: "radialGradient", colors: ["#ff5a36", "#36c5ff80"] };
+    const sky = (extra: object = {}, texture = cloud): OverlayItem => ({
+      ...card([
+        {
+          kind: "rect",
+          box: { xPermille: 100, yPermille: 150, widthPermille: 500, heightPermille: 600 },
+          color: "#ffffff",
+          texture,
+        },
+        {
+          kind: "text",
+          box: { xPermille: 400, yPermille: 300, widthPermille: 500, heightPermille: 400 },
+          text: "POW",
+          color: "#ffffff",
+          fontSizePermille: 300,
+          weight: 900,
+          texture: { kind: "linearGradient", colors: ["#202020", "#f0f0f0", "#36c5ff"] },
+        },
+      ]),
+      range: { in: t(0), out: t(12) },
+      keyframes: flow,
+      ...extra,
+    });
+    const blur = BLURS[1]![1];
+
+    test("each step is a new frame, drawn once even with blur on, and the loop closes", async () => {
+      const plain = await framesOf([sky()], 12, W, H, NO_MOTION_BLUR, false);
+      const blurred = await framesOf([sky()], 12, W, H, blur, false);
+      plain.frames.forEach((px, f) => expect(Buffer.compare(px, blurred.frames[f]!)).toBe(0));
+      const unique = new Set(plain.frames.map((px) => Buffer.from(px).toString("base64")));
+      expect(unique.size).toBe(8);
+      expect(blurred.stats.draws).toBe(9);
+      expect(Buffer.compare(plain.frames[0]!, plain.frames[8]!)).toBe(0);
+    });
+
+    for (const [name, extra] of [
+      ["flat", {}],
+      ["sliding", { positionXPermille: 0 }],
+      ["tilted", { rotationYMilliDegrees: 35_000 }],
+    ] as const)
+      test(`${name}, over a still item: fast frames equal reference frames`, async () => {
+        const slide = [
+          { property: "positionXPermille" as const, frame: 0, value: -80, easing: "linear" },
+          { property: "positionXPermille" as const, frame: 8, value: 60 },
+        ];
+        const moving = sky({
+          transform: { ...IDENTITY, ...extra },
+          keyframes: name === "sliding" ? [...flow, ...slide] : flow,
+        });
+        const under = { ...sky({ keyframes: [] }), id: id(7) };
+        // Each flowing picture on a panel loads anew, about 50 ms.
+        const [w, h, end] = [64, 36, 3];
+        const fast = await framesOf([under, moving], end, w, h, blur, false);
+        const reference = await framesOf([under, moving], end, w, h, blur, true);
+        fast.frames.forEach((px, f) =>
+          expect(Buffer.compare(px, reference.frames[f]!), `frame ${f}`).toBe(0),
+        );
+        for (let f = 1; f < end; f++)
+          expect(Buffer.compare(fast.frames[f]!, fast.frames[f - 1]!)).not.toBe(0);
+      });
+
+    test("the item key follows the flow, and only where a gradient shows it", () => {
+      const keyAt = (item: OverlayItem, frame: number) =>
+        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0);
+      expect(keyAt(sky(), 1)).not.toBe(keyAt(sky(), 2));
+      expect(keyAt(sky(), 9)).toBe(keyAt(sky(), 10));
+      const plain = sky({ layers: [{ kind: "rect", box: full, color: "#ffffff" }] });
+      expect(keyAt(plain, 1)).toBe(keyAt(plain, 2));
+    });
+
+    test("a see-through round fill's shadow fades with it", async () => {
+      const shadow = {
+        color: "#000000",
+        blurPermille: 0,
+        offsetXPermille: 0,
+        offsetYPermille: 500,
+      };
+      const px = await still([
+        {
+          kind: "rect",
+          box: { xPermille: 300, yPermille: 50, widthPermille: 200, heightPermille: 400 },
+          color: "#ffffff",
+          texture: { kind: "radialGradient", colors: ["#ff0000", "#00000000"] },
+          shadow,
+        },
+      ]);
+      // Centre 80, 25 and 20 px round, its shadow 50 px lower.
+      for (const [x, want] of [
+        [80, 249],
+        [90, 121],
+        [99, 6],
+      ] as const)
+        expect(Math.abs(alpha(px, x, 75) - want)).toBeLessThanOrEqual(8);
+    });
   });
 
   test("a see-through gradient's shadow fades with it", async () => {

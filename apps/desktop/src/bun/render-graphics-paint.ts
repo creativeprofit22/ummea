@@ -14,7 +14,9 @@ import {
   coverTileSize,
   type FadeDrawer,
   imageTileSize,
-  linearGradient,
+  type Gradient,
+  gradientFill,
+  isGradient,
   lottieFrame,
   type FillTexture,
   type LottieDrawer,
@@ -166,7 +168,7 @@ export async function texturePainter(
   // 1080px image), and each fill takes its own copy of the transform set for its anchor.
   // Image tiles are shared across angles, as a large one is costly to hold twice.
   const tiles = new Map<string, Tile>();
-  const tileFor = (texture: Exclude<FillTexture, { kind: "linearGradient" }>) => {
+  const tileFor = (texture: Exclude<FillTexture, Gradient>) => {
     const key =
       texture.kind === "image"
         ? `image:${texture.scalePermille}:${texture.assetId}`
@@ -228,8 +230,8 @@ export async function texturePainter(
     );
     return pattern;
   };
-  const paintTexture: TexturePaint = (c, texture, bounds) => {
-    if (texture.kind === "linearGradient") return linearGradient(c, texture, bounds, palette);
+  const paintTexture: TexturePaint = (c, texture, bounds, flow) => {
+    if (isGradient(texture)) return gradientFill(c, texture, bounds, palette, flow);
     if (texture.kind === "image" && texture.fit)
       return paintCover(c as SKRSContext2D, texture, bounds);
     const tile = tileFor(texture);
@@ -240,7 +242,7 @@ export async function texturePainter(
     return pattern;
   };
   paintTexture.opaque = (texture) => {
-    if (texture.kind === "linearGradient") return opaqueGradient(texture, palette);
+    if (isGradient(texture)) return opaqueGradient(texture, palette);
     const tile =
       texture.kind === "image" && texture.fit ? coverTile(texture.assetId, 0) : tileFor(texture);
     return (tile.opaque ??= tile.canvas

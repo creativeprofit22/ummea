@@ -31,6 +31,9 @@ export const transformSchema = z
     rotationZMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
     // How far along its path a graphics item is: 1000 = the end, or one lap. Absent = 0, the start.
     pathPermille: int.min(-1_000_000).max(1_000_000).optional(),
+    // How far gradient textures' colours have moved along their angle, or outwards: 1000 = one loop
+    // through every colour and back to the first. Absent = 0, as listed.
+    flowPermille: int.min(-1_000_000).max(1_000_000).optional(),
   })
   .strict();
 
@@ -49,6 +52,7 @@ export const TRANSFORM_PROPERTIES = [
   "rotationYMilliDegrees",
   "rotationZMilliDegrees",
   "pathPermille",
+  "flowPermille",
 ] as const satisfies readonly (keyof Transform)[];
 
 // Keyed properties only graphics items have (their shape layers), with what each drives.
@@ -61,6 +65,7 @@ export const GRAPHICS_ONLY_PROPERTIES = {
   rotationYMilliDegrees: "3D turn",
   rotationZMilliDegrees: "3D turn",
   pathPermille: "path travel",
+  flowPermille: "gradient flow",
 } as const satisfies Partial<Record<(typeof TRANSFORM_PROPERTIES)[number], string>>;
 
 export const isGraphicsOnly = (

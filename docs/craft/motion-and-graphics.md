@@ -33,7 +33,7 @@ Defaults, not rules. The user's choice wins.
 ## Tilted panels
 
 - **Default** tilt a panel (`rotationXMilliDegrees`, `rotationYMilliDegrees`) to show a screen, card or picture as an object, 15–35° and turning slowly. The item's text, rects, pictures and shapes tilt as one; particles stay flat.
-- **Override when** the words are for reading: keep them flat, or settle the turn at 0 first. Past 90° shows the mirrored back. Text that types or counts, or a playing Lottie, renders slowly on a tilted panel.
+- **Override when** the words are for reading: keep them flat, or settle the turn at 0 first. Past 90° shows the mirrored back. Text that types or counts, a gradient that flows, or a playing Lottie renders slowly on a tilted panel.
 
 ## Phones and app windows
 
@@ -112,6 +112,8 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - **Default** `motion_preset` `pattern` calls follow `motionFeel`'s timing (`entrance`/`exit` presets keep their own); open a shot with its `open` pattern and change shots by its `change`. **Override when** a beat needs a different move.
 - One look per item; neighbouring items don't share one, unless the brief wants one look throughout.
 - **Default** no film grain. Project style `grain.amount` (0–1, try 0.25) moves grain over the whole frame, captions included; `sizePermille` sets its size. **Override when** the look is filmic, printed or lo-fi.
+- **Default** give a shot that is mostly type on a flat ground slow colour clouds: two or three large `ellipse` shapes, each with a `radialGradient` texture from a palette colour to `#00000000` and position and scale keys over the whole shot. Give them `motionBlur: false` (faster, looks the same) and `grain.amount` 0.1 if faint rings show. **Override when** footage or a busy picture already sits behind.
+- Let one key word carry the same colours: a `linearGradient` texture with `flowPermille` keyed 0 to 1000, `linear`, for one seamless loop (negative runs back). Flow solid colours; a cloud that fades to clear turns solid at its edge.
 - Keep the look in a style layer and the story (layout, timing) in the scene, so a shot can be redrawn in another style by swapping the look.
 - Clip glow, bleed and texture to the shape they belong to.
 - Keep the brief's fonts; a style may distress the glyphs but not swap the face.

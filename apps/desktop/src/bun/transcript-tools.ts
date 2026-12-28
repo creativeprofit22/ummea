@@ -128,7 +128,7 @@ export function createReadTranscriptTool(
 
   return defineTool({
     name: "read_transcript",
-    description: `Word timings (source seconds) for an asset, at most ${MAX_TRANSCRIPT_WORDS} words per call. Paid once per asset ($${(ASSEMBLYAI_MICRO_USD_PER_HOUR / 1_000_000).toFixed(2)} an hour of audio), then cached. candidates: filler/retake/pause cuts; itemId gives frames.`,
+    description: `Word timings (source seconds) for an asset, ${MAX_TRANSCRIPT_WORDS} words a call. Paid once per asset ($${(ASSEMBLYAI_MICRO_USD_PER_HOUR / 1_000_000).toFixed(2)} an hour of audio), then cached. candidates: filler/retake/pause cuts; itemId gives frames.`,
     parameters: z.object({
       assetId: uuid,
       fromS: z.number().nonnegative().default(0),

@@ -21,6 +21,7 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   rotationYMilliDegrees: 0,
   rotationZMilliDegrees: 0,
   pathPermille: 0,
+  flowPermille: 0,
 };
 
 // An item's key or the camera's.

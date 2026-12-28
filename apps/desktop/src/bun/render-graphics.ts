@@ -18,7 +18,7 @@ import {
   type Rect,
   sampleGroups,
 } from "./render-graphics-blur";
-import { costlyToCover, itemKey, moving, opaque, withCountAt } from "./render-graphics-items";
+import { costlyToCover, itemKey, moving, opaque, withHeldAt } from "./render-graphics-items";
 import { fadePainter, lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
 import { panelPainter } from "./render-graphics-panel";
@@ -367,7 +367,7 @@ export function graphicsFrames({
       drawing = frame;
       const visible = drawn
         .filter(({ range }) => range.in.value <= frame && frame < range.out.value)
-        .flatMap(({ copies }) => copies.map((i) => withCountAt(i, frame)));
+        .flatMap(({ copies }) => copies.map((i) => withHeldAt(i, frame)));
       const shown = inDepthOrder(visible, frame, width, height);
       onScreen = shown;
       yield shown.length === 0 ? empty : pixelsAt(shown, frame);

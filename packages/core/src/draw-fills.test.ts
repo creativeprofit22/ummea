@@ -9,7 +9,7 @@ import {
 } from "./index";
 import { type ShapeLayer } from "./draw-shape";
 import { particlesAt } from "./particles";
-import { linearGradient } from "./texture";
+import { gradientFill, isGradient } from "./texture";
 import { timelineItemSchema } from "./timeline";
 import type { GraphicsItem, GraphicsLayer } from "./timeline";
 import { t, item } from "./draw-fixtures";
@@ -130,10 +130,13 @@ describe("texture fills", () => {
     scalePermille: 4,
     colors: ["#00ff00", "#0000ff"],
   };
-  function paintWith(items: GraphicsItem[], paint?: TexturePaint) {
+  function pixelsWith(items: GraphicsItem[], paint?: TexturePaint) {
     const canvas = createCanvas(200, 100);
     drawGraphicsFrame(canvas.getContext("2d"), items, 200, 100, { frame: 0, paint });
-    const data = canvas.data();
+    return new Uint8Array(canvas.data());
+  }
+  function paintWith(items: GraphicsItem[], paint?: TexturePaint) {
+    const data = pixelsWith(items, paint);
     return (x: number, y: number) => [...data.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
   }
   const rect = { ...item.layers[0]!, texture: noise } as GraphicsItem["layers"][number];
@@ -222,10 +225,10 @@ describe("texture fills", () => {
     expect(px(70, 20)).toEqual([0, 255, 0, 255]);
   });
 
-  describe("linear gradients", () => {
-    const paint: TexturePaint = (ctx, texture, bounds) => {
-      if (texture.kind !== "linearGradient") throw new Error("gradients only");
-      return linearGradient(ctx, texture, bounds, DEFAULT_STYLE_PRESET.colour.palette);
+  describe("gradients", () => {
+    const paint: TexturePaint = (ctx, texture, bounds, flow) => {
+      if (!isGradient(texture)) throw new Error("gradients only");
+      return gradientFill(ctx, texture, bounds, DEFAULT_STYLE_PRESET.colour.palette, flow);
     };
     const redToBlue = { kind: "linearGradient" as const, colors: ["#ff0000", "#0000ff"] };
     // Premultiplied pixels, each channel within a few levels.
@@ -305,6 +308,91 @@ describe("texture fills", () => {
       const [first, last] = ends(drawn(side, { rotationYMilliDegrees: 60_000 }), 50);
       near(first, [252, 0, 3, 255]);
       near(last, [3, 0, 252, 255]);
+    });
+
+    // rect sits at 50 to 100 across, 50 to 75 down: a radius of 12.5 px from 75, 62.5.
+    test("a round fill runs from its centre to the nearest edge and stays clear past it", () => {
+      const px = drawn({
+        ...rect,
+        texture: { kind: "radialGradient", colors: ["#ff0000", "#00000000"] },
+      });
+      near(px(75, 62), [245, 0, 0, 245]);
+      near(px(75, 74), [10, 0, 0, 10]);
+      for (const x of [55, 95]) expect(px(x, 62)).toEqual([0, 0, 0, 0]);
+      const solid = drawn({ ...rect, texture: { ...redToBlue, kind: "radialGradient" } });
+      near(solid(75, 62), [245, 0, 10, 255]);
+      near(solid(52, 62), [0, 0, 255, 255]);
+    });
+
+    const HHHH = {
+      kind: "text",
+      box: { xPermille: 0, yPermille: 0, widthPermille: 1000, heightPermille: 1000 },
+      text: "HHHH",
+      color: "#ffffff",
+      fontSizePermille: 600,
+    };
+    const ellipse = {
+      ...shape,
+      geometry: { type: "ellipse", centre: [500, 500], rx: 400, ry: 400 },
+    };
+    for (const [name, layer] of [
+      ["text", HHHH],
+      ["a rect", rect],
+      ["a shape", ellipse],
+    ] as const)
+      for (const kind of ["linearGradient", "radialGradient"] as const)
+        test(`${name}'s ${kind} moves and loops without a jump`, () => {
+          const at = (flowPermille?: number) => {
+            const flowing = { ...layer, texture: { ...redToBlue, kind } } as GraphicsLayer;
+            const transform = { ...item.transform, flowPermille };
+            return pixelsWith([{ ...item, transform, layers: [flowing] }], paint);
+          };
+          const still = at(0);
+          const most = (a: Uint8Array, b: Uint8Array) =>
+            a.reduce((top, v, i) => Math.max(top, Math.abs(v - b[i]!)), 0);
+          expect(Buffer.compare(at(1_000), still)).toBe(0);
+          // Letters aside, whose edges it draws a little lighter or heavier, keying it from 0 changes nothing.
+          if (name !== "text") expect(most(at(), still)).toBeLessThanOrEqual(1);
+          expect(most(at(1), still)).toBeLessThanOrEqual(3);
+          expect(most(at(999), still)).toBeLessThanOrEqual(3);
+          // Half a loop swaps the two colours.
+          expect(most(at(500), still)).toBeGreaterThan(150);
+          expect(most(at(250), at(500))).toBeGreaterThan(80);
+        });
+
+    test("letters keep their weight as colours move through them", () => {
+      for (const [kind, ...colors] of [
+        ["linearGradient", "#ffffff", "#000000", "#ffd400"],
+        ["radialGradient", "#ffffff", "#000000", "#ffd400"],
+        ["radialGradient", "#0000ff", "#ffffff"],
+        ["radialGradient", "#101010", "#36c5ff", "#101010", "#ffffff"],
+      ]) {
+        const layer = { ...HHHH, texture: { kind, colors } } as GraphicsLayer;
+        const alphas = (flowPermille: number) =>
+          pixelsWith(
+            [{ ...item, transform: { ...item.transform, flowPermille }, layers: [layer] }],
+            paint,
+          ).filter((_, i) => i % 4 === 3);
+        const first = alphas(0);
+        for (let flow = 50; flow <= 1_000; flow += 50)
+          expect(Buffer.compare(alphas(flow), first), `${kind} at ${flow}`).toBe(0);
+      }
+    });
+
+    test("colours run along the angle, or outwards from the centre; negative runs back", () => {
+      // A quarter loop is half the span of two colours.
+      const across = (flowPermille: number) =>
+        drawn({ ...rect, texture: redToBlue }, { flowPermille });
+      near(across(250)(75, 60), [250, 0, 5, 255]);
+      near(across(250)(99, 60), [130, 0, 125, 255]);
+      near(across(-250)(75, 60), [5, 0, 250, 255]);
+      const round = drawn(
+        { ...rect, texture: { ...redToBlue, kind: "radialGradient" } },
+        { flowPermille: 250 },
+      );
+      near(round(75, 62), [138, 0, 117, 255]);
+      near(round(81, 62), [250, 0, 5, 255]);
+      near(round(52, 62), [128, 0, 128, 255]);
     });
   });
 });

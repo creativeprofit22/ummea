@@ -16,7 +16,7 @@ import {
   type Pt,
 } from "./shape-morph";
 import type { ReadonlyStylePreset } from "./style-preset";
-import { textureFallback } from "./texture";
+import { isGradient, textureFallback } from "./texture";
 import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
 import { morphForms, type FillTexture } from "./timeline-items";
 
@@ -380,10 +380,11 @@ function fillShape(
   palette: Palette,
   boundsFor: (texture: FillTexture) => Bounds,
   paint: TexturePaint | undefined,
+  flow: number | undefined,
 ) {
   const texture = layer.texture;
   if (!layer.fill && !texture) return;
-  if (texture && paint) ctx.fillStyle = paint(ctx, texture, boundsFor(texture));
+  if (texture && paint) ctx.fillStyle = paint(ctx, texture, boundsFor(texture), flow);
   else {
     const colour = texture ? textureFallback(texture, layer.fill, palette) : layer.fill!;
     ctx.fillStyle = captionColour(colour, palette);
@@ -414,7 +415,8 @@ function strokeShape(
 }
 
 // draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
-// morph (1000 per form) is how far the layer has gone through its morphTo; view turns it in 3D.
+// morph (1000 per form) is how far the layer has gone through its morphTo; view turns it in 3D; flow
+// moves a gradient's colours.
 export function drawShape(
   ctx: Canvas2D,
   layer: ShapeLayer,
@@ -425,6 +427,7 @@ export function drawShape(
   morph = 0,
   view?: ShapeView,
   paint?: TexturePaint,
+  flow?: number,
 ): void {
   const projected = view && projectShape(layer, width, height, morph, view);
   if (view && !projected) return;
@@ -436,11 +439,10 @@ export function drawShape(
     : traceFlatShape(ctx, layer, width, height, morph);
   // A shape turned in 3D can be almost flat before its turn, so a fill drawn once spans what shows.
   const boundsFor = (texture: FillTexture) =>
-    projected &&
-    (screen || texture.kind === "linearGradient" || (texture.kind === "image" && texture.fit))
+    projected && (screen || isGradient(texture) || (texture.kind === "image" && texture.fit))
       ? pointBounds(projected.points, (layer.strokeWidthPermille * height) / 2000)
       : layerBounds(layer, width, height, morph);
-  fillShape(ctx, layer, palette, boundsFor, paint);
+  fillShape(ctx, layer, palette, boundsFor, paint, flow);
   strokeShape(ctx, layer, height, draw, palette, length);
   ctx.restore();
 }

@@ -93,23 +93,26 @@ export type LottieDrawer = (
 // A fill style for texture over bounds (pixels, in the layer's own space), so it moves with its
 // layer: a tile is anchored at their top-left, a gradient or cover image spans them. Injected by the
 // host, like LottieDrawer.
+// flow is the item's flowPermille, which only gradients read.
 // opaque says every texel is, so a card's shadow can be cast by a flat rect instead.
 export type TexturePaint = ((
   ctx: Canvas2D,
   texture: FillTexture,
   bounds: { x: number; y: number; width: number; height: number },
+  flow?: number | undefined,
 ) => unknown) & { opaque?: (texture: FillTexture) => boolean };
 
 // Neighbouring flat layers of an item that turns in 3D, drawn as one picture and tilted as one.
 // matrix takes item pixels to ctx's. paint draws the layers flat onto a canvas already scaled by
-// scale from item pixels, filling textures with fill; what it draws depends only on layers, count and
-// relFrame, so it can be kept. Injected by the host, like LottieDrawer.
+// scale from item pixels, filling textures with fill; what it draws depends only on layers, count,
+// flow and relFrame, so it can be kept. Injected by the host, like LottieDrawer.
 export type Panel = {
   item: DrawnGraphics;
   layers: readonly GraphicsLayer[];
   matrix: PanelMatrix;
   relFrame: number;
   count: number;
+  flow: number | undefined;
   paint: (c: Canvas2D, scale: number, fill?: TexturePaint) => void;
 };
 export type PanelDrawer = (ctx: Canvas2D, panel: Panel) => void;

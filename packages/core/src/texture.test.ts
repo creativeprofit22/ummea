@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
 import {
+  clipStops,
   coverPlacement,
   coverTileSize,
+  flowStops,
+  gradientFill,
   gradientLine,
   gradientStops,
   imageTileSize,
@@ -221,5 +224,95 @@ describe("linear gradients", () => {
     expect(textureFallback(fade, "#123456", palette)).toBe("#123456");
     expect(opaqueGradient(fade, palette)).toBe(false);
     expect(opaqueGradient({ ...fade, colors: ["accent", "#ff0000"] }, palette)).toBe(true);
+    const round = { kind: "radialGradient" as const, colors: ["accent", "#ff000000"] };
+    expect(textureFallback(round, undefined, palette)).toBe("accent");
+    expect(opaqueGradient(round, palette)).toBe(false);
+    expect(opaqueGradient({ ...round, colors: ["accent", "ink"] }, palette)).toBe(true);
+  });
+});
+
+describe("round and moving gradients", () => {
+  const [RED, GREEN, BLUE] = ["#ff0000", "#00ff00", "#0000ff"] as const;
+  const box = { x: 10, y: 20, width: 200, height: 100 };
+  type Stop = { offset: number; colour: string };
+  // The line or circle asked for, and its stops.
+  const made = (texture: object, flow?: number) => {
+    let line: number[] = [];
+    const stops: Stop[] = [];
+    const start = (...at: number[]) => {
+      line = at;
+      return { addColorStop: (offset: number, colour: string) => stops.push({ offset, colour }) };
+    };
+    const ctx = { createLinearGradient: start, createRadialGradient: start } as never;
+    gradientFill(ctx, texture as Parameters<typeof gradientFill>[1], box, palette, flow);
+    return { line, stops };
+  };
+  // Where each colour sits along the still gradient.
+  const places = (list: Stop[]) => list.map((s) => [Number(s.offset.toFixed(6)), s.colour]);
+
+  test("a round one runs from the centre to the nearest edge", () => {
+    const { line, stops } = made({ kind: "radialGradient", colors: [RED, "#00000000"] });
+    expect(line).toEqual([110, 70, 0, 110, 70, 50]);
+    expect(stops).toEqual([
+      { offset: 0, colour: "#ff0000ff" },
+      { offset: 1, colour: "#ff000000" },
+    ]);
+  });
+
+  test("the loop blends the last colour back into the first", () => {
+    // Two colours fill half the loop, so half way through it they have swapped ends.
+    expect(places(flowStops([RED, BLUE], palette, 500)).slice(3, 9)).toEqual([
+      [-1, "#ff0000ff"],
+      [0, "#0000ffff"],
+      [1, "#ff0000ff"],
+      [1, "#ff0000ff"],
+      [2, "#0000ffff"],
+      [3, "#ff0000ff"],
+    ]);
+  });
+
+  test("a list that already ends on its first colour doesn't hold it twice", () => {
+    const stops = flowStops([RED, BLUE, RED], palette, 250);
+    expect(places(stops).slice(3, 9)).toEqual([
+      [-0.75, "#ff0000ff"],
+      [-0.25, "#0000ffff"],
+      [0.25, "#ff0000ff"],
+      [0.25, "#ff0000ff"],
+      [0.75, "#0000ffff"],
+      [1.25, "#ff0000ff"],
+    ]);
+  });
+
+  test("whole loops look the same, and backwards is the rest of the way forwards", () => {
+    for (const kind of ["linearGradient", "radialGradient"]) {
+      const texture = { kind, colors: [RED, GREEN, "#0000ff40"] };
+      for (const flow of [1_000, 3_000, -2_000])
+        expect(made(texture, flow)).toEqual(made(texture, 0));
+      expect(made(texture, -250)).toEqual(made(texture, 750));
+      expect(made(texture, 2_100)).toEqual(made(texture, 100));
+      expect(made(texture, 100)).not.toEqual(made(texture, 0));
+    }
+  });
+
+  test("moving stops run from 0 to 1 in order, and a circle's are cut at its centre and edge", () => {
+    for (const flow of [1, 333.3, 999]) {
+      for (const kind of ["linearGradient", "radialGradient"]) {
+        const { stops } = made({ kind, colors: [RED, "#00000000", BLUE] }, flow);
+        expect([stops[0]!.offset, stops.at(-1)!.offset]).toEqual([0, 1]);
+        stops.forEach((s, i) => expect(s.offset).toBeGreaterThanOrEqual(stops[i - 1]?.offset ?? 0));
+      }
+    }
+    expect(
+      clipStops(
+        [
+          { offset: -1, colour: "#000000ff" },
+          { offset: 3, colour: "#c8c8c800" },
+        ],
+        palette,
+      ),
+    ).toEqual([
+      { offset: 0, colour: "#323232bf" },
+      { offset: 1, colour: "#64646480" },
+    ]);
   });
 });

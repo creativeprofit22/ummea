@@ -100,7 +100,7 @@ describe("sliceItem", () => {
     transformAt(item as Parameters<typeof transformAt>[0], frame)[property]!;
 
   const easings = ["easeOut", undefined, "bouncy", "steps(4)", "steps(1)", "steps(1,true)"];
-  for (const property of ["countPermille", "positionXPermille"] as const) {
+  for (const property of ["countPermille", "positionXPermille", "flowPermille"] as const) {
     test.each(easings)(`a cut inside a ${property} segment eased %p moves nothing`, (easing) => {
       const first = { property, frame: 4, value: 0, ...(easing && { easing }) };
       const item = keyed([first, { property, frame: 28, value: 1_000 }]);

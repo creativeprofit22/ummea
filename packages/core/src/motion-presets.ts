@@ -331,13 +331,19 @@ function withoutMarkedEntrance(item: PictureItem): PictureItem {
   return { ...item, keyframes };
 }
 
+const NEVER_ENTRANCE: ReadonlySet<Keyframe["property"]> = new Set([
+  "countPermille",
+  "pathPermille",
+  "flowPermille",
+] as const);
+
 // Per property keyed away from rest at frame 0: the first frame it is back on rest.
 function entranceLandings(item: PictureItem): Map<Keyframe["property"], number> {
   const landings = new Map<Keyframe["property"], number>();
   const still = transformAt({ ...item, keyframes: [], drift: undefined }, 0);
   for (const property of TRANSFORM_PROPERTIES) {
-    // No preset writes a count or a path trip, so their keys are never an old entrance.
-    if (property === "countPermille" || property === "pathPermille") continue;
+    // No preset writes these, so their keys are never an old entrance.
+    if (NEVER_ENTRANCE.has(property)) continue;
     const base = still[property] ?? IDENTITY_TRANSFORM[property];
     const own = (item.keyframes ?? []).filter((k) => k.property === property);
     if (own[0]?.frame !== 0 || own[0].value === base) continue;

@@ -36,7 +36,7 @@ import { registerFonts } from "./render-fonts";
 import { gradeLut } from "./render-grade";
 import { grainFile } from "./render-grain";
 import { graphicsFrames, stackedFrames } from "./render-graphics";
-import { moving, withoutCount } from "./render-graphics-items";
+import { moving, withoutHeld } from "./render-graphics-items";
 import { type Calibration, measure } from "./render-measure";
 import { ms, type RenderOptions, STALL_MS } from "./render-shared";
 import { prepareStretch } from "./render-stretch";
@@ -163,7 +163,7 @@ export function exportBlursGraphics(sequence: Sequence, style: ReadonlyStylePres
   const { blur, blurByDefault } = graphicsBlurFor({ quality: "export" }, style, items);
   return (
     blur.samples > 1 &&
-    items.some((i) => (i.motionBlur ?? blurByDefault) && moving(withoutCount(withLeader(i))))
+    items.some((i) => (i.motionBlur ?? blurByDefault) && moving(withoutHeld(withLeader(i))))
   );
 }
 

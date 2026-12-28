@@ -49,6 +49,7 @@ export interface LayerScene {
   lottie: LottieDrawer | undefined;
   morph: number;
   count: number;
+  flow: number | undefined;
   view: ShapeView | undefined;
   paint: TexturePaint | undefined;
   group: ShadowGroup | undefined;
@@ -65,9 +66,9 @@ export function drawLayer(
 ): void {
   const { width, height, palette } = scene;
   if (layer.kind === "shape") {
-    const { morph, view, paint } = scene;
+    const { morph, view, paint, flow } = scene;
     const paintShape = (c: Canvas2D) =>
-      drawShape(c, layer, width, height, draw, palette, morph, view, paint);
+      drawShape(c, layer, width, height, draw, palette, morph, view, paint, flow);
     // No shadow if the item or its leader turns in 3D or is under the camera, or any of its shapes has
     // z points.
     if (!layer.shadow || view) paintShape(ctx);
@@ -140,7 +141,12 @@ function drawFilledLayer(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: Lay
 // Only fills take the texture: a text outline keeps its own strokeStyle.
 function layerFill(ctx: Canvas2D, layer: StyledLayer, box: Box, scene: LayerScene): unknown {
   if (layer.texture && scene.paint)
-    return scene.paint(ctx, layer.texture, { x: box.x, y: box.y, width: box.w, height: box.h });
+    return scene.paint(
+      ctx,
+      layer.texture,
+      { x: box.x, y: box.y, width: box.w, height: box.h },
+      scene.flow,
+    );
   return captionColour(layer.color, scene.palette);
 }
 

@@ -141,7 +141,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
   const editTimeline = journaledTool(target, {
     name: "edit_timeline",
     description:
-      "Apply timeline commands in order as one undo step. Frames are integers at the sequence rate. Ids are new UUIDs you choose.",
+      "Apply timeline commands in order as one undo step. Frames use the sequence rate. Ids are new UUIDs you choose.",
     parameters: z.object({
       commands: z.array(commandSchema).min(1).max(100).optional(),
       // Its fields are in the craft doc and its errors, as the tool list's size is a budget.
@@ -290,8 +290,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
 
   const undo = defineTool({
     name: "undo",
-    description:
-      "Undo your own last steps in this run, newest first. Stops at a step that isn't yours, so the user's edits stay.",
+    description: "Undo your own last steps in this run, newest first; stops at anyone else's step.",
     parameters: z.object({ steps: z.int().min(1).max(20).default(1) }),
     effect: "write",
     tier: "auto",

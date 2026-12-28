@@ -2,6 +2,7 @@ import { IDENTITY_TRANSFORM, type Key } from "./keyframes";
 import { EASING_HELP, easingSpec } from "./motion";
 import { marksColour, marksText } from "./repeat";
 import { cameraFields } from "./scene-camera";
+import { hasGradient } from "./texture";
 import type { Sequence, Track } from "./timeline";
 import {
   type Asset,
@@ -142,13 +143,18 @@ function checkVisualKeyframes(
   checkKeyframes(item.keyframes, transformSchema.shape, itemLength(item) + played, path, ctx.issue);
 }
 
-// Without a path the value would do nothing, silently.
-function checkPath(item: GraphicsItem, itemPath: Path, issue: Report): void {
-  if (item.path) return;
-  const key = item.keyframes?.findIndex((k) => k.property === "pathPermille") ?? -1;
-  if (key >= 0) issue("pathPermille needs path", [...itemPath, "keyframes", key, "property"]);
-  if (item.transform.pathPermille)
-    issue("pathPermille needs path", [...itemPath, "transform", "pathPermille"]);
+// Without what it drives the value would do nothing, silently.
+function checkUnused(
+  item: GraphicsItem,
+  property: "pathPermille" | "flowPermille",
+  needs: string,
+  itemPath: Path,
+  issue: Report,
+): void {
+  const message = `${property} needs ${needs}`;
+  const key = item.keyframes?.findIndex((k) => k.property === property) ?? -1;
+  if (key >= 0) issue(message, [...itemPath, "keyframes", key, "property"]);
+  if (item.transform[property]) issue(message, [...itemPath, "transform", property]);
 }
 
 type Repeat = NonNullable<GraphicsItem["repeat"]>;
@@ -250,7 +256,9 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
       break;
     case "graphics":
       checkVisualKeyframes(item, itemPath, ctx);
-      checkPath(item, itemPath, ctx.issue);
+      if (!item.path) checkUnused(item, "pathPermille", "path", itemPath, ctx.issue);
+      if (!item.layers.some(hasGradient))
+        checkUnused(item, "flowPermille", "a layer with a gradient texture", itemPath, ctx.issue);
       checkRepeat(item, itemPath, ctx.issue);
       item.layers.forEach((layer, l) => {
         if (layer.kind === "lottie")

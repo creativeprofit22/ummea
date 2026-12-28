@@ -4,6 +4,7 @@ import {
   captionStateKey,
   countText,
   everBlurs,
+  hasGradient,
   isPanel,
   leaderKey,
   leaderMoves,
@@ -41,33 +42,38 @@ const countLayers = (i: OverlayItem) =>
     ? i.layers.filter((l): l is TextLayer => l.kind === "text" && l.count !== undefined)
     : [];
 
-// Its count as it stands at frame, unkeyed: motion blur would average several numbers into a smear.
-export const withCountAt = (i: OverlayItem, frame: number): OverlayItem => {
-  if (i.kind !== "graphics" || !i.keyframes?.some((k) => k.property === "countPermille")) return i;
-  const { countPermille } = transformAt(i, frame);
+// Read once per output frame: motion blur would average several numbers into a smear, and a slow colour
+// change shows no blur but would be drawn once per sample.
+const HELD = ["countPermille", "flowPermille"] as const;
+const isHeld = (k: { property: string }) => (HELD as readonly string[]).includes(k.property);
+
+// Its count and gradient flow as they stand at frame, unkeyed.
+export const withHeldAt = (i: OverlayItem, frame: number): OverlayItem => {
+  if (i.kind !== "graphics" || !i.keyframes?.some(isHeld)) return i;
+  const { countPermille, flowPermille } = transformAt(i, frame);
   return {
     ...i,
-    transform: { ...i.transform, countPermille },
-    keyframes: i.keyframes.filter((k) => k.property !== "countPermille"),
+    transform: { ...i.transform, countPermille, flowPermille },
+    keyframes: i.keyframes.filter((k) => !isHeld(k)),
   };
 };
 
-// Its motion apart from counting, which never blurs.
-export const withoutCount = (i: OverlayItem): OverlayItem => {
+// Its motion apart from what is held, which never blurs.
+export const withoutHeld = (i: OverlayItem): OverlayItem => {
   if (i.kind !== "graphics") return i;
-  const { countPermille: _count, ...transform } = i.transform;
-  return {
-    ...i,
-    transform,
-    keyframes: i.keyframes?.filter((k) => k.property !== "countPermille"),
-  };
+  const { countPermille: _count, flowPermille: _flow, ...transform } = i.transform;
+  return { ...i, transform, keyframes: i.keyframes?.filter((k) => !isHeld(k)) };
 };
+
+const flowOf = (i: OverlayItem) =>
+  i.kind === "graphics" && i.layers.some(hasGradient) ? i.transform.flowPermille : undefined;
 
 export const moving = (i: OverlayItem) =>
   !!i.keyframes?.length ||
   !!i.drift ||
   leaderMoves(i) ||
   (countLayers(i).length > 0 && i.kind === "graphics" && i.transform.countPermille !== undefined) ||
+  flowOf(i) !== undefined ||
   timedCaption(i) ||
   lottieLayers(i).length > 0 ||
   hasParticles(i);
@@ -75,7 +81,7 @@ export const moving = (i: OverlayItem) =>
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 export type LottieAt = (layer: LottieLayer, relFrame: number) => number;
 
-// Equal keys draw equal pixels: keyed transforms, its leaders' poses, counted numbers, caption word state (highlight, eases), Lottie
+// Equal keys draw equal pixels: keyed transforms, its leaders' poses, counted numbers, gradient flow, caption word state (highlight, eases), Lottie
 // frames and particle time (particles change every frame). The camera's focus is read at focusFrame.
 export const itemKey = (
   i: OverlayItem,
@@ -94,6 +100,8 @@ export const itemKey = (
   if (i.kind === "graphics")
     for (const l of countLayers(i))
       key += `%${countText(l.count!, i.transform.countPermille ?? 1000)}`;
+  const flow = flowOf(i);
+  if (flow !== undefined) key += `&${flow}`;
   for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
   if (hasParticles(i)) key += `*${frame - i.range.in.value}`;
   return key;

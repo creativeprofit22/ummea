@@ -1,16 +1,17 @@
 // Fill texture tiles as plain RGBA bytes, so the host turns them into canvas patterns. Every tile
-// repeats seamlessly and comes from the texture settings and frame height alone. Linear gradients
-// and cover images are the exceptions: they span their layer once.
+// repeats seamlessly and comes from the texture settings and frame height alone. Gradients and
+// cover images are the exceptions: they span their layer once.
 import { captionColour } from "./caption-style";
 import type { Canvas2D } from "./draw-types";
 import { hash32 } from "./particles";
 import type { ReadonlyStylePreset } from "./style-preset";
+import type { GraphicsLayer } from "./timeline";
 import type { FillTexture } from "./timeline-items";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
-type LinearGradient = Extract<FillTexture, { kind: "linearGradient" }>;
+export type Gradient = Extract<FillTexture, { kind: "linearGradient" | "radialGradient" }>;
 type Bounds = { x: number; y: number; width: number; height: number };
-export type GeneratedTexture = Exclude<FillTexture, { kind: "image" | "linearGradient" }>;
+export type GeneratedTexture = Exclude<FillTexture, Gradient | { kind: "image" }>;
 // The pattern is drawn scaled by scaleX/scaleY, which brings a capped tile back to the asked size.
 export type TextureTile = {
   width: number;
@@ -20,6 +21,11 @@ export type TextureTile = {
   scaleY: number;
 };
 type Rgba = [number, number, number, number];
+
+export const isGradient = (texture: FillTexture): texture is Gradient =>
+  texture.kind === "linearGradient" || texture.kind === "radialGradient";
+export const hasGradient = (layer: GraphicsLayer): boolean =>
+  "texture" in layer && layer.texture !== undefined && isGradient(layer.texture);
 
 const TEXTURE_TILE_MAX = 1024;
 // Image tiles may be larger: a full-frame 16:9 picture at 4K fits.
@@ -240,16 +246,14 @@ export function gradientLine(bounds: Bounds, angleDeg = 0) {
 const hex8 = (c: ArrayLike<number>) =>
   `#${Array.from(c, (v) => v.toString(16).padStart(2, "0")).join("")}`;
 const MIXED_STEPS = 16;
+type Stop = { offset: number; colour: string };
 
 // Canvas blends colour and alpha separately, which turns a fade to #00000000 grey. So a clear end
 // takes its neighbour's colour, and a segment changing both gets alpha-weighted stops in between.
-export function gradientStops(
-  colors: readonly string[],
-  palette: Palette,
-): { offset: number; colour: string }[] {
+export function gradientStops(colors: readonly string[], palette: Palette): Stop[] {
   const rgba = colors.map((c) => parseColour(c, palette));
   const segments = rgba.length - 1;
-  const stops: { offset: number; colour: string }[] = [];
+  const stops: Stop[] = [];
   const add = (offset: number, c: ArrayLike<number>) => {
     const colour = hex8(c);
     const last = stops.at(-1);
@@ -272,20 +276,93 @@ export function gradientStops(
   return stops;
 }
 
-export function linearGradient(
+// Loops of the colours, flow (0 up to 1000) of the way through one. Offsets are along the still
+// gradient, from 0 to 1. At flow 0 the listed colours sit where they do when still, and the blend back
+// to the first lies past its end. A loop to spare each side covers text running past its box.
+export function flowStops(colors: readonly string[], palette: Palette, flow: number): Stop[] {
+  const closed =
+    hex8(parseColour(colors[0]!, palette)) === hex8(parseColour(colors.at(-1)!, palette));
+  const loop = closed ? colors : [...colors, colors[0]!];
+  const length = (loop.length - 1) / (colors.length - 1);
+  const stops = gradientStops(loop, palette);
+  return [-2, -1, 0, 1].flatMap((turn) =>
+    stops.map(({ offset, colour }) => ({
+      offset: (turn + offset + flow / 1000) * length,
+      colour,
+    })),
+  );
+}
+
+// The part from 0 to 1, with the colours the cuts land on: a radius can't be negative.
+export function clipStops(stops: readonly Stop[], palette: Palette): Stop[] {
+  const mix = (a: Stop, b: Stop, at: number): Stop => {
+    const [from, to] = [parseColour(a.colour, palette), parseColour(b.colour, palette)];
+    const share = (at - a.offset) / (b.offset - a.offset);
+    return { offset: at, colour: hex8(from.map((v, i) => Math.round(v + (to[i]! - v) * share))) };
+  };
+  return stops.flatMap((stop, i) => {
+    const next = stops[i + 1];
+    const cuts = next ? [0, 1].filter((at) => stop.offset < at && at < next.offset) : [];
+    const kept = stop.offset >= 0 && stop.offset <= 1 ? [stop] : [];
+    return [...kept, ...cuts.map((at) => mix(stop, next!, at))];
+  });
+}
+
+// Skia sharpens glyph edges by the plain average of a gradient's colours, so letters would change
+// weight as stops come and go. Each colour's opposite, from far on where nothing is drawn, keeps that
+// average grey. They are spread out because Skia drops all but two stops at one offset, and every
+// fourth brings a white, as Skia rounds brightness to steps and plain mid grey sits on an edge.
+function steadyStops(stops: readonly Stop[], far: number, palette: Palette): Stop[] {
+  const last = stops.at(-1)!;
+  const balance = [...stops, last, last].flatMap(({ colour }, i) => {
+    const [r, g, b, a] = parseColour(colour, palette);
+    const opposite = hex8([255 - r, 255 - g, 255 - b, a]);
+    return i % 4 === 0 ? [opposite, "#ffffffff"] : [opposite];
+  });
+  const hidden = balance.map((colour, i) => ({
+    offset: far * (1 + (i + 1) / (balance.length + 1)),
+    colour,
+  }));
+  return [...stops, { ...last, offset: far }, ...hidden, { ...last, offset: 2 * far }];
+}
+
+// flow is flowPermille; without it the gradient is still.
+export function gradientFill(
   ctx: Canvas2D,
-  texture: LinearGradient,
+  texture: Gradient,
   bounds: Bounds,
   palette: Palette,
+  flow?: number,
 ): unknown {
-  const { x0, y0, x1, y1 } = gradientLine(bounds, texture.angleDeg);
-  const gradient = ctx.createLinearGradient(x0, y0, x1, y1);
-  for (const { offset, colour } of gradientStops(texture.colors, palette))
-    gradient.addColorStop(offset, colour);
+  const round = texture.kind === "radialGradient";
+  const radius = Math.min(bounds.width, bounds.height) / 2;
+  let stops: Stop[];
+  if (flow === undefined) stops = gradientStops(texture.colors, palette);
+  else {
+    const loops = flowStops(texture.colors, palette, ((flow % 1000) + 1000) % 1000);
+    const far = round ? (10 * (bounds.width + bounds.height)) / radius : 20;
+    stops = steadyStops(round ? clipStops(loops, palette) : loops, far, palette);
+  }
+  // The line or circle grows to hold every stop, so the listed colours are never rounded again.
+  const [from, to] = [stops[0]!.offset, stops.at(-1)!.offset];
+  let gradient: ReturnType<Canvas2D["createLinearGradient"]>;
+  if (round) {
+    const [cx, cy] = [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2];
+    gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * to);
+  } else {
+    const { x0, y0, x1, y1 } = gradientLine(bounds, texture.angleDeg);
+    const [dx, dy] = [x1 - x0, y1 - y0];
+    gradient =
+      flow === undefined
+        ? ctx.createLinearGradient(x0, y0, x1, y1)
+        : ctx.createLinearGradient(x0 + dx * from, y0 + dy * from, x0 + dx * to, y0 + dy * to);
+  }
+  for (const { offset, colour } of stops)
+    gradient.addColorStop((offset - from) / (to - from), colour);
   return gradient;
 }
 
-export const opaqueGradient = (texture: LinearGradient, palette: Palette) =>
+export const opaqueGradient = (texture: Gradient, palette: Palette) =>
   texture.colors.every((c) => parseColour(c, palette)[3] === 255);
 
 // The flat colour a textured fill falls back to when no painter is injected. A gradient's first
@@ -297,7 +374,7 @@ export function textureFallback(
 ): string {
   if (colour) return colour;
   if (texture.kind === "image") return "#808080";
-  if (texture.kind !== "linearGradient") return texture.colors[0]!;
+  if (!isGradient(texture)) return texture.colors[0]!;
   const alpha = (c: string) => parseColour(c, palette)[3];
   return texture.colors.reduce((best, c) => (alpha(c) > alpha(best) ? c : best));
 }

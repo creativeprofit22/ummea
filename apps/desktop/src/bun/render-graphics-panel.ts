@@ -11,6 +11,7 @@ import {
   boxCorners,
   countText,
   everBlurs,
+  hasGradient,
   isPanel,
   layerBounds,
   outlineOnScreen,
@@ -243,11 +244,12 @@ export function panelPainter(
   };
   // Past the frame, for the camera's blur to carry in.
   const marginFor = (item: PanelItem) => (everBlurs(item) ? focusMargin(height) : 0);
-  const keyOf = ({ item, layers, count, relFrame }: Panel) => {
+  const keyOf = ({ item, layers, count, flow, relFrame }: Panel) => {
     let key = `${scaleFor(item)}+${marginFor(item)}`;
     for (const layer of layers) {
       key += textOf(layer);
       if (layer.kind === "text" && layer.count) key += `%${countText(layer.count, count)}`;
+      if (hasGradient(layer)) key += `&${flow}`;
       if (layer.kind === "lottie") key += `~${lottieAt(layer, relFrame)}`;
     }
     return key;

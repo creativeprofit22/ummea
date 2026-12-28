@@ -887,6 +887,9 @@ describe("graphics text layers", () => {
     expect(ok({ ...fade, colors: ["ink", "bg", "ink", "bg", "ink"] })).toBe(false);
     expect(ok({ ...fade, angleDeg: 400 })).toBe(false);
     expect(ok({ ...fade, scalePermille: 20 })).toBe(false);
+    const cloud = { ...fade, kind: "radialGradient" };
+    expect(ok(cloud)).toBe(true);
+    expect(ok({ ...cloud, angleDeg: 90 })).toBe(false);
   });
 });
 
@@ -1391,6 +1394,51 @@ describe("path travel", () => {
     ]);
     expect(messages(on(undefined, 0, { pathPermille: 200 }))).toEqual(["pathPermille needs path"]);
     expect(projectSchema.safeParse(on(undefined, 0, { pathPermille: 0 })).success).toBe(true);
+  });
+});
+
+describe("gradient flow", () => {
+  const on = (texture: Loose, transform: Loose = {}, value?: number) =>
+    mutate((p) => {
+      const track = p.sequences[0].tracks.findIndex((t: Loose) => t.kind === "graphics");
+      const item = p.sequences[0].tracks[track].items[0];
+      item.layers = [
+        {
+          kind: "rect",
+          box: { xPermille: 0, yPermille: 0, widthPermille: 100, heightPermille: 100 },
+          color: "#ffffff",
+          ...(texture && { texture }),
+        },
+      ];
+      if (value !== undefined) item.keyframes = [{ property: "flowPermille", frame: 0, value }];
+      item.transform = { ...item.transform, ...transform };
+    });
+  const messages = (input: unknown) => issues(input).map((i) => i.message);
+  const colors = ["accent", "#00000000"];
+
+  test("either gradient can flow, both ways", () => {
+    for (const kind of ["linearGradient", "radialGradient"])
+      for (const value of [500, -3_000]) {
+        const project = on({ kind, colors }, { flowPermille: value }, value);
+        expect(projectSchema.parse(project)).toEqual(project as Loose);
+      }
+  });
+
+  test("flow without a gradient is an error, except at rest", () => {
+    const needs = "flowPermille needs a layer with a gradient texture";
+    expect(messages(on(undefined, {}, 0))).toEqual([needs]);
+    expect(messages(on(undefined, { flowPermille: 200 }))).toEqual([needs]);
+    expect(messages(on({ kind: "stripes", scalePermille: 20, colors }, {}, 5))).toEqual([needs]);
+    expect(projectSchema.safeParse(on(undefined, { flowPermille: 0 })).success).toBe(true);
+  });
+
+  test("an angle on a round gradient names the field to leave out", () => {
+    expect(issues(on({ kind: "radialGradient", colors, angleDeg: 90 }))).toMatchObject([
+      {
+        message: "A radialGradient has no angle; leave out angleDeg",
+        path: expect.arrayContaining(["texture", "angleDeg"]),
+      },
+    ]);
   });
 });
 

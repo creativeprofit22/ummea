@@ -77,7 +77,7 @@ export function createDraftTools(
   const measure = defineTool({
     name: "measure",
     description:
-      "Measure the draft (rendered first if needed) or an asset: loudness, silences and scene cuts, with advice notes against the style preset.",
+      "Measure the draft (rendered first if needed) or an asset: loudness, silences and scene cuts, with advice against the style preset.",
     parameters: z.object({ source: sourceSchema }),
     effect: "read",
     tier: "auto",
@@ -143,7 +143,7 @@ export function createDraftTools(
   const renderDraft = defineTool({
     name: "render_draft",
     description:
-      "Render a draft MP4 of the active (or given) sequence at the current revision, loudness-normalised. Reused until the next edit. range (out exclusive) renders just those frames, fast. Returns a contact sheet once per draft, outside the image limit.",
+      "Render a draft MP4 of the active (or given) sequence, loudness-normalised. Reused until the next edit. range (out exclusive) renders only those frames. Returns a contact sheet once per draft, outside the image limit.",
     parameters: z.object({
       sequenceId: uuid.optional(),
       range: z.object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() }).optional(),

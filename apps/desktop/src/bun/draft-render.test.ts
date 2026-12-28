@@ -304,6 +304,15 @@ test("exportBlursGraphics is true only for moving graphics an export would blur"
   };
   const counting = item("a", { ...counter, ...key("countPermille") });
   expect(blurs([track([counting])])).toBe(false);
+  // Neither does a gradient's flow, unless its item moves too.
+  const sky = {
+    layers: [{ kind: "rect", texture: { kind: "radialGradient", colors: ["ink", "bg"] } }],
+    transform: {},
+  };
+  const flowing = key("flowPermille");
+  expect(blurs([track([item("a", { ...sky, ...flowing })])])).toBe(false);
+  const both = { keyframes: [...flowing.keyframes, ...slide.keyframes] };
+  expect(blurs([track([item("a", { ...sky, ...both })])])).toBe(true);
   // A still follower takes its leader's place, not its count or fade.
   const follower = item("b", { follow: { itemId: "a" } });
   expect(blurs([track([counting, follower])])).toBe(false);

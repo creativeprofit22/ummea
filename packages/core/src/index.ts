@@ -7,7 +7,10 @@ export {
   coverPlacement,
   coverTileSize,
   imageTileSize,
-  linearGradient,
+  gradientFill,
+  hasGradient,
+  isGradient,
+  type Gradient,
   opaqueGradient,
   textureTile,
 } from "./texture";
