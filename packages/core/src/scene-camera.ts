@@ -18,6 +18,10 @@ export const cameraFields = {
   rotationXMilliDegrees: turn,
   rotationYMilliDegrees: turn,
   rotationZMilliDegrees: turn,
+  // What is sharp, on depthPermille's scale: zPermille moves the eye, not the focus.
+  focusPermille: place,
+  // How soft the rest gets, in permille of frame height; 0 or none blurs nothing.
+  blurPermille: int.min(0).max(1_000_000).optional(),
 };
 type CameraProperty = keyof typeof cameraFields;
 const CAMERA_PROPERTIES = Object.keys(cameraFields) as [CameraProperty, ...CameraProperty[]];
@@ -31,22 +35,46 @@ export type Camera = z.infer<typeof cameraSchema>;
 export type CameraKey = z.infer<typeof cameraKeySchema>;
 export type CameraPose = Record<CameraProperty, number>;
 
-// Without a frame, the pose under its keys.
-export function cameraAt(camera: Camera, frame?: number): CameraPose {
+const FOCUS: ReadonlySet<CameraProperty> = new Set<CameraProperty>([
+  "focusPermille",
+  "blurPermille",
+]);
+
+// Without a frame, the pose under its keys. Focus can be read at a time of its own (focusFrame), and
+// while nothing blurs it reads 0, as it then changes nothing.
+export function cameraAt(camera: Camera, frame?: number, focusFrame = frame): CameraPose {
   const pose = {} as CameraPose;
   for (const property of CAMERA_PROPERTIES) {
+    const at = FOCUS.has(property) ? focusFrame : frame;
     const keyed =
-      frame === undefined ? undefined : sampleKeyframes(camera.keyframes ?? [], property, frame);
+      at === undefined ? undefined : sampleKeyframes(camera.keyframes ?? [], property, at);
     pose[property] = keyed ?? camera[property] ?? 0;
   }
+  // An easing can overshoot below 0.
+  if (pose.blurPermille <= 0) pose.blurPermille = pose.focusPermille = 0;
   return pose;
 }
 
-export const cameraMoves = ({ keyframes = [] }: Camera): boolean =>
-  CAMERA_PROPERTIES.some((property) => {
-    const [first, ...rest] = keyframes.filter((k) => k.property === property);
+// Whether it blurs at any point in its life.
+export function cameraBlurs({ blurPermille = 0, keyframes = [] }: Camera): boolean {
+  const keys = keyframes.filter((k) => k.property === "blurPermille");
+  return keys.length > 0 ? keys.some((k) => k.value > 0) : blurPermille > 0;
+}
+
+// The same moves with everything sharp.
+export function withoutFocus(camera: Camera): Camera {
+  const { focusPermille: _focus, blurPermille: _blur, keyframes, ...rest } = camera;
+  return { ...rest, keyframes: keyframes?.filter((k) => !FOCUS.has(k.property)) };
+}
+
+export function cameraMoves(camera: Camera): boolean {
+  const blurs = cameraBlurs(camera);
+  return CAMERA_PROPERTIES.some((property) => {
+    if (FOCUS.has(property) && !blurs) return false;
+    const [first, ...rest] = camera.keyframes?.filter((k) => k.property === property) ?? [];
     return rest.some((k) => k.value !== first!.value);
   });
+}
 
 // Row-major 4x4 from a plane at that depth, in frame pixels, to where the camera has it: the point
 // looked at in the middle of the frame, before the eye.

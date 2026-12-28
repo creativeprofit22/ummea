@@ -20,6 +20,7 @@ import {
 } from "./render-graphics-blur";
 import { costlyToCover, itemKey, moving, opaque, withCountAt } from "./render-graphics-items";
 import { lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
+import { focusPainter } from "./render-graphics-focus";
 import { panelPainter } from "./render-graphics-panel";
 
 export { blurAverage, type BlurSample } from "./render-graphics-blur";
@@ -111,6 +112,7 @@ export function graphicsFrames({
     const paintTexture = await texturePainter(textures, height, palette);
     const shownNow = () => onScreen;
     const panels = panelPainter(width, height, lottieAt, paintTexture, shownNow, timesAhead);
+    const focusBlur = focusPainter(width, height);
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();
     const timed = <T>(field: "drawMs" | "readMs" | "blendMs", run: () => T): T => {
@@ -127,12 +129,14 @@ export function graphicsFrames({
       c: SKRSContext2D,
       shown: readonly OverlayItem[],
       at: number,
+      frame: number,
       paint: TexturePaint = paintTexture,
       panel: PanelDrawer = panels.draw,
     ) => {
       drawGraphicsItems(c, shown, width, height, {
         font: DEFAULT_FONT,
         frame: at,
+        focusFrame: frame,
         type,
         layout,
         captionLook,
@@ -141,6 +145,7 @@ export function graphicsFrames({
         paint,
         group: shadowGroup,
         panel,
+        focus: focusBlur((i) => itemKey(i, at, frame, captionLook, lottieAt)),
       });
       stats.itemDraws += shown.length;
     };
@@ -154,12 +159,12 @@ export function graphicsFrames({
       paint?: TexturePaint,
       panel?: PanelDrawer,
     ) => {
-      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, paint, panel);
+      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, frame, paint, panel);
       for (let a = 0; a < shown.length;) {
         const time = timeOf(shown[a]!, at, frame);
         let b = a + 1;
         while (b < shown.length && timeOf(shown[b]!, at, frame) === time) b++;
-        drawAt(c, shown.slice(a, b), time, paint, panel);
+        drawAt(c, shown.slice(a, b), time, frame, paint, panel);
         a = b;
       }
     };
@@ -267,7 +272,7 @@ export function graphicsFrames({
     // Last key per item id, so an item counts as still only once it held for a frame.
     const lastKey = new Map<string, string>();
     const keysAt = (shown: readonly OverlayItem[], at: number, frame: number) =>
-      shown.map((i) => itemKey(i, timeOf(i, at, frame), captionLook, lottieAt));
+      shown.map((i) => itemKey(i, timeOf(i, at, frame), frame, captionLook, lottieAt));
 
     // Keys at the output frame, or per blur sample when keyed values change inside the shutter.
     const frameKeys = (shown: readonly OverlayItem[], frame: number): FrameKeys => {

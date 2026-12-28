@@ -3,6 +3,7 @@ import {
   captionLookFor,
   captionStateKey,
   countText,
+  everBlurs,
   isPanel,
   leaderKey,
   leaderMoves,
@@ -25,10 +26,11 @@ const hasParticles = (i: OverlayItem) =>
   i.kind === "graphics" && i.layers.some((l) => l.kind === "particles");
 
 // Drawing these a second time, for coverage, costs more than averaging the whole frame. A panel's
-// shadows are inside its picture, which coverage only outlines.
+// shadows are inside its picture, which coverage only outlines; focus blur reaches past any outline.
 export const costlyToCover = (i: OverlayItem) =>
   i.kind === "graphics" &&
-  i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow && !isPanel(i)));
+  (everBlurs(i) ||
+    i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow && !isPanel(i))));
 
 type TextLayer = Extract<
   Extract<OverlayItem, { kind: "graphics" }>["layers"][number],
@@ -74,10 +76,11 @@ export const moving = (i: OverlayItem) =>
 export type LottieAt = (layer: LottieLayer, relFrame: number) => number;
 
 // Equal keys draw equal pixels: keyed transforms, its leaders' poses, counted numbers, caption word state (highlight, eases), Lottie
-// frames and particle time (particles change every frame).
+// frames and particle time (particles change every frame). The camera's focus is read at focusFrame.
 export const itemKey = (
   i: OverlayItem,
   frame: number,
+  focusFrame: number,
   look: Readonly<CaptionLook>,
   lottieAt: LottieAt,
 ) => {
@@ -85,7 +88,7 @@ export const itemKey = (
     i.keyframes?.length || i.drift
       ? `${i.id}@${Object.values(transformAt(i, frame)).join(":")}`
       : i.id;
-  key += leaderKey(i, frame);
+  key += leaderKey(i, frame, focusFrame);
   if (timedCaption(i))
     key += `#${captionStateKey(i.words, frame - i.range.in.value, captionLookFor(i, look))}`;
   if (i.kind === "graphics")

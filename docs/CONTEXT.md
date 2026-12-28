@@ -12,7 +12,7 @@ One name per idea, in code, docs, tool text and the agent's prompt. Types live i
 | Item source    | What an item plays: an asset or another sequence (`itemSourceSchema`).                                                                 |                   |
 | Graphics layer | A text, rect or stroked shape (line, polygon, regular polygon, ellipse, arc) inside a graphics item (`GraphicsLayer`).                 | layer for a track |
 | Keyframe       | A property value at a frame offset from the item start, eased into the next key (`Keyframe`).                                          |                   |
-| Camera         | The sequence's one keyed view (`camera`), shared by graphics items with a `depthPermille`; the rest stay fixed to the frame.           | drift, a zoom     |
+| Camera         | The sequence's one keyed view and focus (`camera`), shared by graphics items with a `depthPermille`; the rest stay fixed to the frame. | drift, a zoom     |
 | Command        | One undoable timeline change (`Command`, `packages/core/src/command-schema.ts`).                                                       |                   |
 | Journal        | The undo history: every command applied, by the user or the agent (`apps/desktop/src/bun/journal.ts`).                                 | log               |
 | Easing         | How a value moves between keys: a name (`EasingName`, `packages/core/src/motion.ts`) or a cubicBezier/spring/steps descriptor.         | preset            |

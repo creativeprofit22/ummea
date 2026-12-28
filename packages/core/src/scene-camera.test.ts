@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  everBlurs,
+  focusOf,
   leaderAttacher,
   leaderKey,
   leaderMoves,
@@ -12,7 +14,7 @@ import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import { projectPanel } from "./panel";
 import type { Pt3 } from "./project-3d";
 import { copiesOf } from "./repeat";
-import { cameraMoves, type Camera } from "./scene-camera";
+import { cameraAt, cameraBlurs, cameraMoves, withoutFocus, type Camera } from "./scene-camera";
 import type { GraphicsItem, GraphicsLayer, Transform } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -205,6 +207,152 @@ describe("with follow, path and repeat", () => {
   });
 });
 
+describe("focus", () => {
+  // 10 permille of the height is 10.8 px at most; the eye is 2160 px before the plane looked at.
+  const soft = (extra: Camera = {}): Camera => ({ blurPermille: 10, ...extra });
+  const line = (camera: Camera, items: GraphicsItem[], frame = 0, focusFrame = frame) => {
+    const it = leaderAttacher(items, camera)(items.at(-1)!);
+    return focusOf(it, transformAt(it, frame), frame, focusFrame, W, H);
+  };
+  const blurAt = (camera: Camera, items: GraphicsItem[], [x, y] = [960, 540]) => {
+    const [a, b, c] = line(camera, items)!;
+    return Math.abs(a * x! + b * y! + c);
+  };
+  const cube: GraphicsLayer = {
+    kind: "shape",
+    geometry: {
+      type: "polygon",
+      points: [
+        [400, 400, 0],
+        [600, 400, 0],
+        [600, 600, 500],
+      ],
+    },
+    stroke: "#ffffff",
+    strokeWidthPermille: 2,
+    fill: "#ffffff",
+  };
+
+  test("zero at the focus, growing either side of it", () => {
+    const at = (depthPermille: number) =>
+      blurAt(soft({ focusPermille: 500 }), [item(1, { depthPermille })]);
+    // 2700 px away is sharp; 3240 and 2160 px are 540 px either side.
+    near([at(500), at(1_000), at(0)], [0, (10.8 * 540) / 3_240, (10.8 * 540) / 2_160]);
+    expect(at(2_000)).toBeGreaterThan(at(1_000));
+    expect(at(-400)).toBeGreaterThan(at(0));
+  });
+
+  test("a tilted panel is softer towards its far edge, exactly as far as each point is", () => {
+    const tilted = item(1, { depthPermille: 0 }, { rotationYMilliDegrees: 40_000 });
+    for (const x of [480, 700, 960, 1_440]) {
+      const [at] = seen({}, [tilted], [[x, 540, 0]]);
+      const further = (x - 960) * Math.sin((40 * Math.PI) / 180);
+      near([blurAt(soft(), [tilted], at)], [Math.abs((10.8 * further) / (2_160 + further))]);
+    }
+  });
+
+  test("moving in keeps the same thing sharp", () => {
+    const card = item(1, { depthPermille: 300 });
+    for (const zPermille of [0, 700, -900])
+      near([blurAt(soft({ focusPermille: 300, zPermille }), [card])], [0]);
+  });
+
+  test("one even blur for an upright follower, a shape with depth and particles", () => {
+    const lead = item(1, { depthPermille: 600 }, { rotationYMilliDegrees: 50_000 });
+    const rider = item(
+      2,
+      { follow: { itemId: id(1), upright: true } },
+      { positionXPermille: 150, scaleXPermille: 500 },
+    );
+    const badge = item(3, { follow: { itemId: id(2) } }, { positionXPermille: 90 });
+    const sits = seen(soft(), [lead], [[1_248, 540, 0]])[0]!;
+    const under = blurAt(soft(), [lead], sits);
+    expect(under).toBeGreaterThan(1);
+    for (const items of [
+      [lead, rider],
+      [lead, rider, badge],
+    ]) {
+      const [a, b, c] = line(soft(), items)!;
+      near([a, b, Math.abs(c)], [0, 0, under]);
+    }
+    const dust: GraphicsLayer = {
+      kind: "particles",
+      seed: 1,
+      source: { type: "area", box: card.box },
+      ratePerSecond: 10,
+      lifetimeMs: 1_000,
+      speedPermille: 100,
+      directionDeg: 0,
+      spreadDeg: 90,
+      sizePermille: [40, 40],
+      opacityPermille: [1_000, 1_000],
+      colors: ["#ffffff"],
+      shape: "dot",
+    };
+    const turn = { rotationYMilliDegrees: 50_000 };
+    for (const layers of [[cube], [card, cube], [dust]]) {
+      const [a, b, c] = line(soft(), [item(1, { depthPermille: 600, layers }, turn)])!;
+      expect([a, b]).toEqual([0, 0]);
+      expect(Math.abs(c)).toBeGreaterThan(1);
+    }
+  });
+
+  test("nothing without a depth, a camera, a strength, or for one blurred evenly behind the eye", () => {
+    const deep = item(1, { depthPermille: 900 });
+    expect(line(soft(), [item(1)])).toBeUndefined();
+    expect(line({ focusPermille: 300 }, [deep])).toBeUndefined();
+    expect(line(soft({ zPermille: 3_500 }), [{ ...deep, layers: [cube] }])).toBeUndefined();
+    const edgeOn = item(1, { depthPermille: 0 }, { rotationYMilliDegrees: 90_000 });
+    expect(line(soft(), [edgeOn])!.every(Number.isFinite)).toBe(true);
+    const [it] = [leaderAttacher([deep])(deep)];
+    expect(focusOf(it!, it!.transform, 0, 0, W, H)).toBeUndefined();
+  });
+
+  const keyed = (property: "focusPermille" | "blurPermille", from: number, to: number) => [
+    { property, frame: 0, value: from, easing: "linear" },
+    { property, frame: 10, value: to },
+  ];
+
+  test("whether it blurs is decided over its whole life, and an overshoot never goes below 0", () => {
+    const rising = { keyframes: keyed("blurPermille", 0, 20) };
+    expect([{}, { focusPermille: 5 }, rising, soft()].map(cameraBlurs)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect(cameraBlurs(soft({ keyframes: keyed("blurPermille", 0, 0) }))).toBe(false);
+    const deep = item(1, { depthPermille: 900 });
+    const upright = item(2, { follow: { itemId: id(1), upright: true } });
+    const attach = leaderAttacher([deep, upright, item(3)], rising);
+    expect([deep, upright, item(3)].map((i) => everBlurs(attach(i)))).toEqual([true, true, false]);
+    const bouncing: Camera = {
+      focusPermille: 400,
+      keyframes: [
+        { property: "blurPermille", frame: 0, value: 20, easing: "spring(0.3,500)" },
+        { property: "blurPermille", frame: 30, value: 0 },
+      ],
+    };
+    const poses = Array.from({ length: 31 }, (_, frame) => cameraAt(bouncing, frame));
+    expect(Math.min(...poses.map((p) => p.blurPermille))).toBe(0);
+    expect(poses.slice(1, 25).some((p) => p.blurPermille === 0)).toBe(true);
+    expect(poses[30]).toMatchObject({ blurPermille: 0, focusPermille: 0 });
+  });
+
+  test("a focus change moves it only while something blurs, and is held at the focus frame", () => {
+    const pull = keyed("focusPermille", 0, 900);
+    const deep = item(1, { depthPermille: 900 });
+    expect(cameraMoves({ keyframes: pull })).toBe(false);
+    expect(cameraMoves(soft({ keyframes: pull }))).toBe(true);
+    expect(cameraMoves(withoutFocus(soft({ keyframes: pull })))).toBe(false);
+    const camera = soft({ keyframes: pull });
+    const it = leaderAttacher([deep], camera)(deep);
+    expect(leaderKey(it, 4)).not.toBe(leaderKey(it, 5));
+    expect(leaderKey(it, 4.75, 5)).toBe(leaderKey(it, 5));
+    expect(line(camera, [deep], 4.75, 5)).toEqual(line(camera, [deep], 5));
+  });
+});
+
 describe("saving it", () => {
   const parse = (camera?: unknown, extra: object = {}) =>
     projectSchema.safeParse({
@@ -235,7 +383,16 @@ describe("saving it", () => {
   });
 
   test("every field is optional, and keys may run past the items", () => {
-    for (const camera of [undefined, {}, { zPermille: 200 }, { keyframes: [key(0), key(9_999)] }])
+    const focus = { focusPermille: -300, blurPermille: 12 };
+    const pull = { keyframes: [key(0, { property: "blurPermille", value: 9 })] };
+    for (const camera of [
+      undefined,
+      {},
+      { zPermille: 200 },
+      { keyframes: [key(0), key(9_999)] },
+      focus,
+      pull,
+    ])
       expect(refused(camera)).toBeUndefined();
     for (const depthPermille of [0, -300, 4_000])
       expect(refused({}, { depthPermille })).toBeUndefined();
@@ -249,6 +406,10 @@ describe("saving it", () => {
     expect(refused({ keyframes: [key(5), key(5)] })![0]).toContain("strictly increase");
     expect(refused({ keyframes: [key(0, { value: 2_000_000 })] })).toEqual([
       "Keyframe value is out of range for xPermille",
+    ]);
+    expect(refused({ blurPermille: -1 })![0]).toContain("Too small");
+    expect(refused({ keyframes: [key(0, { property: "blurPermille", value: -1 })] })).toEqual([
+      "Keyframe value is out of range for blurPermille",
     ]);
     expect(refused({ keyframes: [key(0, { easing: "wobble" })] })![0]).toContain("Unknown easing");
     expect(refused({}, { depthPermille: 0.5 })![0]).toContain("Invalid depthPermille");

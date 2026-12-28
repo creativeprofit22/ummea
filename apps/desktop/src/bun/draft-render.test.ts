@@ -284,6 +284,9 @@ test("exportBlursGraphics is true only for moving graphics an export would blur"
   expect(filmed({ depthPermille: 0 }, key("xPermille"))).toBe(true);
   expect(filmed({ depthPermille: 0 }, { xPermille: 200 })).toBe(false);
   expect(filmed({}, key("xPermille"))).toBe(false);
+  // Only the focus moves, which is held through each frame.
+  expect(filmed({ depthPermille: 0 }, { blurPermille: 20, ...key("focusPermille") })).toBe(false);
+  expect(filmed({ depthPermille: 0 }, { blurPermille: 20, ...key("xPermille") })).toBe(true);
   expect(blurs([track([item("a")])])).toBe(false);
   expect(blurs([track([item("a", { ...slide, motionBlur: false })])])).toBe(false);
   // The preset is off, but one item opts in; the others stay sharp.

@@ -178,6 +178,11 @@ describe("edit tools", () => {
     expect(await said(place(30))).toEqual([flat]);
     expect(await said(film, place(31))).toEqual([]);
     expect(journal.load(PROJECT).project.sequences[0]!.camera as object).toEqual(camera);
+    const sharp = `Note: sequence ${SEQ} has a camera with a focusPermille but no blurPermille, so nothing goes soft. Set blurPermille in its camera.`;
+    const focus = [{ property: "focusPermille", frame: 0, value: 500 }];
+    expect(await said({ ...film, value: { keyframes: focus } })).toEqual([sharp]);
+    expect(await said({ ...film, value: { keyframes: focus, blurPermille: 15 } })).toEqual([]);
+    expect(await said({ ...film, value: { focusPermille: 0 } })).toEqual([sharp]);
     journal.close();
   });
 

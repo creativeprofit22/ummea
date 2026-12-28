@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "off", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --focus off"] },
+    { "name": "on", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --focus on"] }
+  ],
+  "items": ["focus-two-depths-2s-1920x1080"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

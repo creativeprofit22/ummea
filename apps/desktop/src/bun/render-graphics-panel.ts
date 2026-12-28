@@ -10,6 +10,7 @@ import {
 import {
   boxCorners,
   countText,
+  everBlurs,
   isPanel,
   layerBounds,
   outlineOnScreen,
@@ -24,7 +25,9 @@ import {
   transformAt,
 } from "@ummea/core";
 import { drawnBox, type Rect } from "./render-graphics-blur";
+import { focusMargin } from "./render-graphics-focus";
 import type { LottieAt } from "./render-graphics-items";
+import { cleared } from "./render-graphics-paint";
 
 type PanelItem = Panel["item"];
 type Layer = Panel["layers"][number];
@@ -48,6 +51,7 @@ type Picture = {
   height: number;
   scale: number;
   area: Area;
+  margin: number;
   bytes: number;
   poses: Map<string, number>;
   animation: LottieAnimation | undefined;
@@ -143,9 +147,12 @@ export function poseFor(m: Mat3, width: number, height: number, distance: number
 const NO_TURN = { rx: { k: 0 }, ry: { k: 0 }, or: { k: [0, 0, 0] }, o: { k: 100 } };
 const LAYER = { ddd: 1, sr: 1, ip: 0, op: 1e6, st: 0, bm: 0 };
 
-// The picture as a one-layer 3D Lottie with one held key per pose: frame n draws pose n.
-function load(picture: Picture, poses: readonly Pose[], width: number, height: number) {
-  const distance = 2 * height;
+// The picture as a one-layer 3D Lottie with one held key per pose: frame n draws pose n. Skottie draws
+// nothing outside its page, so that includes the margin.
+function load(picture: Picture, poses: readonly Pose[], frameWidth: number, frameHeight: number) {
+  const distance = 2 * frameHeight;
+  const width = frameWidth + 2 * picture.margin;
+  const height = frameHeight + 2 * picture.margin;
   const key = (of: (pose: Pose) => number[]) =>
     poses.length === 1
       ? { a: 0, k: of(poses[0]!) }
@@ -220,16 +227,6 @@ export function panelPainter(
   const flat = createCanvas(1, 1);
   const large = createCanvas(1, 1);
 
-  const cleared = (canvas: Canvas, w: number, h: number): SKRSContext2D => {
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    return ctx;
-  };
   const scaleFor = (item: PanelItem) => {
     let scale = wanted.get(item.id);
     if (scale === undefined) {
@@ -244,8 +241,10 @@ export function panelPainter(
     if (text === undefined) texts.set(layer, (text = JSON.stringify(layer)));
     return text;
   };
+  // Past the frame, for the camera's blur to carry in.
+  const marginFor = (item: PanelItem) => (everBlurs(item) ? focusMargin(height) : 0);
   const keyOf = ({ item, layers, count, relFrame }: Panel) => {
-    let key = String(scaleFor(item));
+    let key = `${scaleFor(item)}+${marginFor(item)}`;
     for (const layer of layers) {
       key += textOf(layer);
       if (layer.kind === "text" && layer.count) key += `%${countText(layer.count, count)}`;
@@ -298,6 +297,7 @@ export function panelPainter(
       height: h,
       scale,
       area,
+      margin: marginFor(panel.item),
       bytes: w * h * 4 + png.length * 2,
       poses: new Map(),
       animation: undefined,
@@ -320,16 +320,24 @@ export function panelPainter(
     return picture;
   };
 
-  // Item pixels to screen, made to start from the picture's own pixels.
-  const planeFrom = ({ scale, area }: Picture, matrix: PanelMatrix): Mat3 => {
+  // Item pixels to the page, made to start from the picture's own pixels.
+  const planeFrom = ({ scale, area, margin }: Picture, matrix: PanelMatrix): Mat3 => {
     const m = planeOf(matrix);
     const [x, y] = [area.x - BORDER / scale, area.y - BORDER / scale];
     const row = (i: number) =>
       [m[i]! / scale, m[i + 1]! / scale, m[i]! * x + m[i + 1]! * y + m[i + 2]!] as const;
-    return [...row(0), ...row(3), ...row(6)];
+    const depth = row(6);
+    const onPage = (i: number) =>
+      row(i).map((n, k) => n + margin * depth[k]!) as [number, number, number];
+    return [...onPage(0), ...onPage(3), ...depth];
   };
   const poseIn = (picture: Picture, matrix: PanelMatrix) =>
-    poseFor(planeFrom(picture, matrix), width, height, 2 * height);
+    poseFor(
+      planeFrom(picture, matrix),
+      width + 2 * picture.margin,
+      height + 2 * picture.margin,
+      2 * height,
+    );
   const poseKey = (matrix: PanelMatrix) => planeOf(matrix).join(",");
 
   const textsOf = (layers: readonly Layer[]) => layers.map(textOf).join();
@@ -358,15 +366,15 @@ export function panelPainter(
   };
 
   // The whole pixels the tilted picture can touch.
-  const boxOf = ({ area, scale }: Picture, matrix: PanelMatrix): Rect | null => {
+  const boxOf = ({ area, scale, margin }: Picture, matrix: PanelMatrix): Rect | null => {
     const grow = BORDER / scale;
     const shown = outlineOnScreen(cornersOf(around(cornersOf(area), grow)), matrix);
     if (!shown.length) return null;
     const seen = around(shown, 1);
-    const x = Math.max(0, Math.floor(seen.x));
-    const y = Math.max(0, Math.floor(seen.y));
-    const w = Math.min(width, Math.ceil(seen.x + seen.width)) - x;
-    const h = Math.min(height, Math.ceil(seen.y + seen.height)) - y;
+    const x = Math.max(-margin, Math.floor(seen.x));
+    const y = Math.max(-margin, Math.floor(seen.y));
+    const w = Math.min(width + margin, Math.ceil(seen.x + seen.width)) - x;
+    const h = Math.min(height + margin, Math.ceil(seen.y + seen.height)) - y;
     return w > 0 && h > 0 ? { x, y, w, h } : null;
   };
 
@@ -400,10 +408,10 @@ export function panelPainter(
     const lctx = cleared(large, box.w * k, box.h * k);
     picture.animation.seekFrame(frame);
     picture.animation.render(lctx, {
-      x: -box.x * k,
-      y: -box.y * k,
-      width: width * k,
-      height: height * k,
+      x: -(box.x + picture.margin) * k,
+      y: -(box.y + picture.margin) * k,
+      width: (width + 2 * picture.margin) * k,
+      height: (height + 2 * picture.margin) * k,
     });
     const canvas = slotFor(id, box);
     const sctx = cleared(canvas, box.w, box.h);

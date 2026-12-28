@@ -56,6 +56,7 @@ export {
   sourceFilter,
 } from "./media";
 export type {
+  FocusBlur,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -104,7 +105,16 @@ export {
   stylePresetSchema,
 } from "./style-preset";
 export { grainPlate, grainPlateSize } from "./grain";
-export { leaderAttacher, leaderKey, leaderMoves, panelMagnification, panelMatrix } from "./follow";
+export {
+  everBlurs,
+  type FocusLine,
+  leaderAttacher,
+  leaderKey,
+  leaderMoves,
+  panelMagnification,
+  panelMatrix,
+} from "./follow";
+export { cameraBlurs, withoutFocus } from "./scene-camera";
 export { boxCorners, outlineOnScreen, planeOf, type PanelMatrix } from "./panel";
 export { copiesOf } from "./repeat";
 export { inDepthOrder } from "./depth-order";

@@ -13,6 +13,7 @@ import {
   planSize,
   projectStyle,
   RenderPlanError,
+  withoutFocus,
   type Encoder,
   type MediaInfo,
   type OverlayItem,
@@ -152,7 +153,8 @@ export function graphicsBlurFor(
 export function exportBlursGraphics(sequence: Sequence, style: ReadonlyStylePreset): boolean {
   const withLeader = leaderAttacher(
     sequence.tracks.flatMap((t) => t.items),
-    sequence.camera,
+    // Focus is held through the shutter, so changing it never blurs.
+    sequence.camera && withoutFocus(sequence.camera),
   );
   const items = sequence.tracks
     .filter((t) => t.kind !== "audio" && !t.hidden)

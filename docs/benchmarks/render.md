@@ -2417,3 +2417,36 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## SCENE-3: focus blur (2026-12-27)
+
+`bench run .gg/bench/render-focus.json`: the tilted cards of `render-scene.json` at two depths under one
+camera, two seconds at 1920x1080 with motion blur. `on` moves the focus from the near card to the far one;
+`off` has the same camera without blur. The cards move all the time, so each is blurred again for every
+motion-blur sample: the dearest case. A still scene is drawn once, and a focus change alone once per frame.
+Output as printed:
+
+```
+**on is 131–150% higher on renderMs than off (sure).**
+
+🟢 = on better · ⚪ = about even · 🔴 = on worse · ❔ = not sure. "67% less" means on needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | on | vs off |
+|---|---|---|
+| All items (tested) | 106 s | 🔴 **131–150% higher** |
+| focus-two-depths-2s-1920x1080 | 106 s | 🔴 **138% higher** (off 44 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | off | on |
+|---|---|---|
+| Wall time | 45 s | 106 s |
+| CPU time | 47 s | 108 s |
+| Peak memory | 1,048 MB | 1,476 MB |
+
+Stopped after 10 of 10 runs.
+```

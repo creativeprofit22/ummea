@@ -5,6 +5,7 @@ import { drawLayer, type LayerScene } from "./draw-layer";
 import { clipToMask, layerBounds, strokeDraw } from "./draw-shape";
 import type {
   Canvas2D,
+  FocusBlur,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -14,6 +15,7 @@ import type {
   TexturePaint,
 } from "./draw-types";
 import {
+  focusOf,
   liesOnPlane,
   panelMatrix,
   placements,
@@ -42,6 +44,7 @@ export { captionBox, captionLookFor } from "./draw-caption";
 export { layerBounds, shapeLength, trimDash } from "./draw-shape";
 export type {
   Canvas2D,
+  FocusBlur,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -123,11 +126,12 @@ export function drawGraphicsFrame(
   drawGraphicsItems(ctx, items, width, height, options);
 }
 
-// Anything left out takes the default style; lottie, paint, group and panel are the desktop's drawing
-// helpers.
+// Anything left out takes the default style; lottie, paint, group, panel and
+// focus are the desktop's drawing helpers. focusFrame is when the camera's focus is read, frame without it.
 export interface DrawOptions {
   font?: string;
   frame?: number;
+  focusFrame?: number;
   type?: ReadonlyStylePreset["type"];
   layout?: ReadonlyStylePreset["layout"];
   captionLook?: Readonly<CaptionLook>;
@@ -136,6 +140,7 @@ export interface DrawOptions {
   paint?: TexturePaint;
   group?: ShadowGroup;
   panel?: PanelDrawer;
+  focus?: FocusBlur;
 }
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
@@ -147,6 +152,7 @@ export function drawGraphicsItems(
   {
     font = "Inter",
     frame,
+    focusFrame = frame,
     type = DEFAULT_STYLE_PRESET.type,
     layout = DEFAULT_STYLE_PRESET.layout,
     captionLook = DEFAULT_STYLE_PRESET.captionLook,
@@ -155,6 +161,7 @@ export function drawGraphicsItems(
     paint,
     group,
     panel,
+    focus,
   }: DrawOptions = {},
 ): void {
   const host: ItemHost = {
@@ -162,6 +169,7 @@ export function drawGraphicsItems(
     height,
     font,
     frame,
+    focusFrame,
     type,
     layout,
     captionLook,
@@ -170,6 +178,7 @@ export function drawGraphicsItems(
     paint,
     group,
     panel,
+    focus,
     shadowScale: 1,
   };
   for (const item of items.flatMap(copiesOf)) {
@@ -183,8 +192,10 @@ export function drawGraphicsItems(
 // What every item in a frame is drawn with.
 interface ItemHost extends Omit<LayerScene, "relFrame" | "seconds" | "morph" | "count" | "view"> {
   frame: number | undefined;
+  focusFrame: number | undefined;
   captionLook: Readonly<CaptionLook>;
   panel: PanelDrawer | undefined;
+  focus: FocusBlur | undefined;
 }
 
 function drawCaptionItem(ctx: Canvas2D, item: CaptionItem, host: ItemHost): void {
@@ -195,17 +206,20 @@ function drawCaptionItem(ctx: Canvas2D, item: CaptionItem, host: ItemHost): void
 }
 
 function drawGraphicsItem(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): void {
-  const { width, height, frame } = host;
+  const { width, height, frame, focusFrame, focus } = host;
   const t = frame === undefined ? item.transform : transformAt(item, frame);
   // A still mask clips before the item moves, any other moves with it.
-  const heldShows = !item.maskStill || clipToMask(ctx, item, t, width, height);
-  if (isPanel(item)) {
-    if (heldShows) drawPanel(ctx, item, t, host);
-    return;
-  }
+  if (item.maskStill && !clipToMask(ctx, item, t, width, height)) return;
+  const line = focus && focusOf(item, t, frame, focusFrame, width, height);
+  if (line) focus(ctx, item, line, (c) => drawInFocus(c, item, t, host));
+  else drawInFocus(ctx, item, t, host);
+}
+
+function drawInFocus(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
+  if (isPanel(item)) return drawPanel(ctx, item, t, host);
   placeItem(ctx, item, t, host);
-  const shows = item.maskStill ? heldShows : clipToMask(ctx, item, t, width, height);
-  if (shows) drawLayers(ctx, item, t, host);
+  if (item.maskStill || clipToMask(ctx, item, t, host.width, host.height))
+    drawLayers(ctx, item, t, host);
 }
 
 // An item whose layers tilt together. Runs of flat layers go to the host as one picture each; shapes

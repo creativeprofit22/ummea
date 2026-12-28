@@ -11,17 +11,19 @@ import {
   panelPoints,
   panelView,
   pivotMorphs,
+  planeOf,
   projectPanel,
   throughPanel,
   type PanelMatrix,
   type Step,
   type Turnable,
 } from "./panel";
+import type { Pt3 } from "./project-3d";
 import { pathPose } from "./path-travel";
 import { firstCopy, withCopy, type Copy } from "./repeat";
-import { cameraAt, cameraMoves, cameraSpace, type Camera } from "./scene-camera";
+import { cameraAt, cameraBlurs, cameraMoves, cameraSpace, type Camera } from "./scene-camera";
 import type { GraphicsItem, TimelineItem, Transform, TransformProperty } from "./timeline";
-import type { Follow, PathTravel } from "./timeline-items";
+import { hasDepth, type Follow, type PathTravel } from "./timeline-items";
 
 // What a pose needs of an item. Its leader, with its own leader and so on, is attached for drawing.
 export type Leader = Turnable & {
@@ -120,9 +122,7 @@ function stepsTo(
   const own = { placement, view: panelView(item, t, width, height) };
   const leader = leaderOf(item);
   if (!leader) return [own];
-  const pose =
-    frame === undefined ? (leader.transform ?? IDENTITY_TRANSFORM) : heldPose(leader, frame);
-  const chain = stepsTo(leader, pose, frame, width, height);
+  const chain = stepsTo(leader, poseAt(leader, frame), frame, width, height);
   if (!item.follow?.upright) return [...chain, own];
   const scene = sceneOf(leader, frame, width, height);
   return [{ ...own, placement: uprightIn(chain, placement, width, height, scene) }];
@@ -205,6 +205,90 @@ export function sceneDistance(
   return throughPanel(matrix, ownMiddle(top, t, width, height))[2] / matrix.nearest;
 }
 
+// Whether the camera ever blurs it: itself, or the point an upright follower takes.
+export function everBlurs(item: Leader): boolean {
+  const { camera } = topOf(item);
+  return camera !== undefined && cameraBlurs(camera);
+}
+
+// Gaussian blur radius in pixels at a screen point: |a * x + b * y + c|. A flat panel's distance runs
+// straight across the screen as 1 / distance, and so does its blur.
+export type FocusLine = readonly [a: number, b: number, c: number];
+
+// How soft the item is at a frame, with the focus as it stands at focusFrame; undefined when the camera
+// blurs nothing then, or what blurs evenly is behind the eye.
+export function focusOf(
+  item: Leader,
+  t: Transform,
+  frame: number | undefined,
+  focusFrame: number | undefined,
+  width: number,
+  height: number,
+): FocusLine | undefined {
+  const { camera } = topOf(item);
+  if (!camera) return undefined;
+  const { zPermille, focusPermille, blurPermille } = cameraAt(camera, frame, focusFrame);
+  if (blurPermille === 0) return undefined;
+  const blur = (blurPermille * height) / 1000;
+  // In w, where the point looked at is 1 away until zPermille moves the eye.
+  const sharpAt = (nearest: number) =>
+    Math.max(nearest, 1 + ((focusPermille - zPermille) * height * nearest) / 1000);
+  if (underCamera(item) && !blursEvenly(item)) {
+    const matrix = panelMatrix(item, t, frame, width, height);
+    const plane = acrossScreen(matrix);
+    const strength = blur * sharpAt(matrix.nearest);
+    if (plane) return [-strength * plane[0], -strength * plane[1], blur - strength * plane[2]];
+  }
+  const { w, nearest } = distanceTo(
+    item,
+    t,
+    ownMiddle(item, t, width, height),
+    frame,
+    width,
+    height,
+  );
+  return w < nearest ? undefined : [0, 0, blur * (1 - sharpAt(nearest) / w)];
+}
+
+// Shapes with real depth have no one plane, and particles face the eye.
+const blursEvenly = ({ layers = [] }: Leader) =>
+  layers.some((l) => l.kind === "shape" && hasDepth(l.geometry)) ||
+  layers.every((l) => l.kind === "particles");
+
+const poseAt = (leader: Leader, frame: number | undefined): Transform =>
+  frame === undefined ? (leader.transform ?? IDENTITY_TRANSFORM) : heldPose(leader, frame);
+
+// How far a point in the item's own pixels is, in w. All of an upright follower, and of what lies on
+// it, is as far as the leader's point it sits on.
+function distanceTo(
+  item: Leader,
+  t: Transform,
+  point: Pt3,
+  frame: number | undefined,
+  width: number,
+  height: number,
+): { w: number; nearest: number } {
+  if (underCamera(item)) {
+    const scene = sceneOf(item, frame, width, height);
+    const matrix = matrixOf(stepsTo(item, t, frame, width, height), width, height, scene);
+    return { w: throughPanel(matrix, point)[2], nearest: matrix.nearest };
+  }
+  const leader = leaderOf(item)!;
+  const { x, y } = placementOf(item, t, width, height);
+  const at: Pt3 = item.follow!.upright ? [x, y, 0] : point;
+  return distanceTo(leader, poseAt(leader, frame), at, frame, width, height);
+}
+
+// 1 / w over the screen for the plane flat layers lie on, as [a, b, c] of a * x + b * y + c; undefined
+// for a plane seen edge-on.
+function acrossScreen(matrix: PanelMatrix): FocusLine | undefined {
+  const [a, b, c, d, e, f, g, h, i] = planeOf(matrix);
+  const [p, q, r] = [d * h - e * g, b * g - a * h, a * e - b * d];
+  const det = c * p + f * q + i * r;
+  if (Math.abs(det) <= 1e-9 * Math.hypot(a, d) * Math.hypot(b, e)) return undefined;
+  return [p / det, q / det, r / det];
+}
+
 // The most its flat layers are ever enlarged on screen, over every frame it shows whatever part is
 // rendered, so a draft of a few frames draws them as a full render does.
 export function panelMagnification(item: Leader, width: number, height: number): number {
@@ -250,18 +334,18 @@ export function leaderMoves(item: Leader): boolean {
   );
 }
 
-// Equal keys mean the whole chain above the item, up to the camera, holds the same pose.
-export function leaderKey(item: Leader, frame: number): string {
+// Equal keys mean the whole chain above the item, up to the camera and its focus, holds the same pose.
+export function leaderKey(item: Leader, frame: number, focusFrame = frame): string {
   const leader = leaderOf(item);
   if (!leader)
     return item.camera && cameraMoves(item.camera)
-      ? `=${Object.values(cameraAt(item.camera, frame)).join(":")}`
+      ? `=${Object.values(cameraAt(item.camera, frame, focusFrame)).join(":")}`
       : "";
   const t = heldPose(leader, frame);
   const turn = everTurns(leader)
     ? `/${t.rotationXMilliDegrees ?? 0}:${t.rotationYMilliDegrees ?? 0}:${t.rotationZMilliDegrees ?? 0}:${morphLeads(leader) ? (t.morphPermille ?? 0) : 0}`
     : "";
-  return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}:${t.pathPermille ?? 0}${turn}${leaderKey(leader, frame)}`;
+  return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}:${t.pathPermille ?? 0}${turn}${leaderKey(leader, frame, focusFrame)}`;
 }
 
 // Attaches the sequence's camera to items with a depth, and each follower's chain of leaders, found among all the sequence's items: hidden leaders

@@ -35,6 +35,18 @@ type Tile = {
   opaque?: boolean;
 };
 
+// The canvas at that size, clear and unturned.
+export function cleared(canvas: Canvas, w: number, h: number): SKRSContext2D {
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return ctx;
+}
+
 // Scratch side cap, so a huge item scale can't allocate an unbounded canvas.
 const LOTTIE_MAX_SIDE = 4096;
 

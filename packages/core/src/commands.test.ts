@@ -1387,6 +1387,10 @@ describe("a scene camera", () => {
       { property: "yPermille", frame: 20, value: 50 },
       { property: "rotationYMilliDegrees", frame: 90, value: 0, easing: "spring(0.3,500)" },
       { property: "rotationYMilliDegrees", frame: 110, value: 20_000 },
+      { property: "focusPermille", frame: 30, value: 0, easing: "easeInOut" },
+      { property: "focusPermille", frame: 80, value: 900 },
+      { property: "blurPermille", frame: 5, value: 12, easing: "linear" },
+      { property: "blurPermille", frame: 90, value: 30 },
     ],
   };
   const cut = (trackIds: string[], startFrame = 40, endFrame = 60): Command => ({

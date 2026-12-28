@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
 import {
   drawGraphicsFrame,
+  type FocusBlur,
   type OverlayItem,
   type Panel,
   type PanelDrawer,
@@ -301,6 +302,51 @@ describe("under the camera", () => {
     const deep: GraphicsItem = { ...shadowed, depthPermille: 0 };
     expect(shapeShadows(leaderAttacher([deep])(deep))).toBe(1);
     expect(shapeShadows(under(shadowed, 0))).toBe(0);
+  });
+
+  test("only items a camera blurs go through the focus helper, inside their still mask", () => {
+    const calls: { id: string; line: readonly number[] }[] = [];
+    const focus: FocusBlur = (ctx, { id }, line, paint) => {
+      calls.push({ id, line });
+      paint(ctx);
+    };
+    const left: [number, number][] = [
+      [0, 0],
+      [500, 0],
+      [500, 1_000],
+      [0, 1_000],
+    ];
+    const held = { mask: { type: "polygon" as const, points: left }, maskStill: true };
+    const layers = [outline(300, 700)];
+    const film = (camera: Camera, focusFrame?: number) => {
+      calls.length = 0;
+      const canvas = createCanvas(S, S);
+      const items: GraphicsItem[] = [
+        { ...item, layers },
+        { ...item, id: "deep", layers, depthPermille: 2_000, ...held },
+      ];
+      const shown = items.map((i) => leaderAttacher(items, camera)(i) as OverlayItem);
+      const options = { frame: 5, focus, ...(focusFrame === undefined ? {} : { focusFrame }) };
+      drawGraphicsFrame(canvas.getContext("2d"), shown, S, S, options);
+      return canvas.data();
+    };
+    const plain = film({});
+    expect(calls).toEqual([]);
+    expect(same(film({ blurPermille: 10 }), plain)).toBe(true);
+    expect(calls.map((c) => c.id)).toEqual(["deep"]);
+    // 2 px at most, and half of it at twice the distance.
+    expect(calls[0]!.line.map((n) => Math.abs(n))).toEqual([0, 0, 1]);
+    const pull: Camera = {
+      blurPermille: 10,
+      keyframes: [
+        { property: "focusPermille", frame: 0, value: 0, easing: "linear" },
+        { property: "focusPermille", frame: 10, value: 2_000 },
+      ],
+    };
+    film(pull);
+    expect(Math.abs(calls[0]!.line[2]!)).toBeCloseTo(0.5, 9);
+    film(pull, 10);
+    expect(Math.abs(calls[0]!.line[2]!)).toBeCloseTo(0, 9);
   });
 
   test("a stroke thins with distance", () => {

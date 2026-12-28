@@ -95,8 +95,7 @@ its picture each frame. Nothing tried was both faster there and as sharp.
 - It orbits the point it looks at. Every panel gets the same rigid view: `m = Rcam·Ritem`,
   `t = Rcam·(position - look)`. Under the camera the eye stays 2 frame heights back, today's default.
 - **Built in SCENE-2** (`scene-camera.ts`): `zPermille` shortens the distance to the point looked at after the
-  turn, so the scene always turns round a point on the depth 0 plane. `focusPermille` and `blurPermille` are
-  not accepted yet; SCENE-3 adds them.
+  turn, so the scene always turns round a point on the depth 0 plane.
 - Rejected: a camera item others follow. It needs a new item kind and a link on every panel.
 - Tried on a copy of the code: `setProperty` on the sequence sets it, undo restores it exactly, a
   misspelt field is refused by name, a project without it opens, and the 204 journal, timeline and
@@ -129,7 +128,13 @@ Clip 21 at 17.3–22 s has one panel with its near card sharp and its far edge s
 cannot do that. Blur radius is `blur · |1 - focusDepth / depth|`, which runs straight across the screen
 for a flat panel, so straight gradients can mix the copies.
 
-- Copies at sigma 0, 1, 3, 8 and 24 px at 1080p, scaled by frame height. From 3 px up, draw at half size;
+- **Built in SCENE-3** (`focusOf` in `follow.ts`, `render-graphics-focus.ts`). `focusPermille` is on
+  `depthPermille`'s scale and does not move with `zPermille`. Cubes, particles and upright followers get one even
+  blur. The focus is held through the shutter. Items are drawn past the frame, so soft ones stay solid at its edge.
+- **Changed while building:** the canvas blur comes in steps and does nothing under 0.8 px, so the copies below
+  came out up to 14% softer at 540p than at 1080p. The copies now double in width (1.1, 2.1, 4.3, 8.7, 17 and
+  25 px at 1080p), using settings whose real spread was measured. At 540p and 1080p edges now match within 3%.
+- Tried in the research: copies at sigma 0, 1, 3, 8 and 24 px at 1080p, scaled by frame height. From 3 px up, draw at half size;
   from 6 px, quarter size. Limit the work to the panel's box plus the blur's reach.
 - Error against true per-pixel blur (540p): varying 2.143, one blur per panel 5.752, none 10.799.
   By eye, one blur per panel made the near text unreadable. No dark edges. Zero blur returned the

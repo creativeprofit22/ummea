@@ -1,5 +1,5 @@
 // The types every drawing module shares: the canvas, what is drawn on it and what the host injects.
-import type { Leader } from "./follow";
+import type { FocusLine, Leader } from "./follow";
 import type { PanelMatrix } from "./panel";
 import type { Copy } from "./repeat";
 import type { Camera } from "./scene-camera";
@@ -113,6 +113,15 @@ export type Panel = {
   paint: (c: Canvas2D, scale: number, fill?: TexturePaint) => void;
 };
 export type PanelDrawer = (ctx: Canvas2D, panel: Panel) => void;
+
+// Draws what paint draws as one picture, blurred along line. paint may draw past the frame's edges, for
+// what the blur carries in from there. Injected by the host, like LottieDrawer.
+export type FocusBlur = (
+  ctx: Canvas2D,
+  item: DrawnGraphics,
+  line: FocusLine,
+  paint: (c: Canvas2D) => void,
+) => void;
 
 // Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
 // (canvas shadows are per draw call). bounds (user space) holds the picture and reach (pixels) its

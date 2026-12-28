@@ -17,6 +17,7 @@
     "apps/desktop/src/bun/media-cache.test.ts": 2930,
     "apps/desktop/src/bun/render-loudness.test.ts": 2869,
     "apps/desktop/src/bun/render-graphics-large.test.ts": 2724,
+    "apps/desktop/src/bun/render-graphics-focus.test.ts": 2400,
     "apps/desktop/src/bun/follow-object.test.ts": 2722,
     "apps/desktop/src/bun/rpc.test.ts": 2661,
     "apps/desktop/src/bun/reference-diff.test.ts": 2530,

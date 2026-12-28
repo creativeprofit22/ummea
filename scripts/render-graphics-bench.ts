@@ -8,7 +8,9 @@
 // --textures renders the RENDER-8 texture and particle project instead (see below);
 // .gg/bench/render-textures.json runs it on a copy of the code before the change and on this one.
 // --panels tilted|flat renders two seconds of cards turned in 3D, or the same cards flat (SCENE-1);
-// .gg/bench/render-scene.json races them. Fixtures are built once, outside the timing.
+// .gg/bench/render-scene.json races them. With --focus on|off the tilted cards stand at two depths under
+// a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those. Fixtures
+// are built once, outside the timing.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -746,10 +748,23 @@ const shapesProject: Project = {
 
 // --panels tilted (SCENE-1): two seconds at 1920x1080 of two shadowed cards, each with text, a gradient
 // picture and a drawn line, sliding and turning in 3D, one with a badge following it. --panels flat
-// slides the same cards without the turn.
-const panels = arg("--panels");
+// slides the same cards without the turn. --focus on|off (SCENE-3): the tilted cards at two depths under
+// a camera; on, its focus goes from the near one to the far one.
+const focus = arg("--focus");
+const panels = focus ? "tilted" : arg("--panels");
+const CAMERA = {
+  zPermille: 100,
+  ...(focus === "on" && {
+    blurPermille: 30,
+    keyframes: [
+      { property: "focusPermille" as const, frame: 0, value: -200, easing: "easeInOut" },
+      { property: "focusPermille" as const, frame: 59, value: 800 },
+    ],
+  }),
+};
 function panelItems(): GraphicsItem[] {
-  const card = (n: number, x: number, turn: number): GraphicsItem => ({
+  const card = (n: number, x: number, turn: number, depthPermille: number): GraphicsItem => ({
+    ...(focus && { depthPermille }),
     id: id(n),
     kind: "graphics",
     range: range(0, 60),
@@ -827,7 +842,7 @@ function panelItems(): GraphicsItem[] {
       },
     ],
   };
-  return [card(8001, 80, 45_000), card(8002, 540, -45_000), badge];
+  return [card(8001, 80, 45_000, -200), card(8002, 540, -45_000, 800), badge];
 }
 const panelsProject: Project = {
   id: id(96),
@@ -841,6 +856,7 @@ const panelsProject: Project = {
       width: 1920,
       height: 1080,
       audioSampleRate: 48_000,
+      ...(focus && { camera: CAMERA }),
       tracks: [{ id: id(25), kind: "graphics", items: panelItems() }],
     },
   ],
@@ -878,7 +894,7 @@ const result = await render(scenes, scenes.activeSequenceId!, {
   quality: "export",
   outPath: join(
     dir,
-    `out${panels ? `-panels-${panels}` : shapes ? `-shapes-${shapes}` : textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
+    `out${focus ? `-focus-${focus}` : panels ? `-panels-${panels}` : shapes ? `-shapes-${shapes}` : textures ? `-textures-${texH}` : ""}${reference ? "-reference" : ""}.mp4`,
   ),
   toolsDir,
   log,

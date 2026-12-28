@@ -110,6 +110,33 @@ describe("journal", () => {
     expect(camera()).toEqual(glide(-300));
   });
 
+  test("a focus change is one step, undone exactly", () => {
+    const j = fresh();
+    const film = (baseRevision: number, value: object) =>
+      j.apply(PROJECT, {
+        baseRevision,
+        commands: [{ type: "setProperty", target: "sequence", id: SEQ, key: "camera", value }],
+        actor: "agent",
+        label: "Focus",
+      });
+    const camera = () => j.load(PROJECT).project.sequences[0]!.camera as unknown;
+    const pull = {
+      zPermille: 100,
+      blurPermille: 15,
+      keyframes: [
+        { property: "focusPermille", frame: 0, value: -300, easing: "easeInOut" },
+        { property: "focusPermille", frame: 40, value: 800 },
+      ],
+    };
+    film(0, { zPermille: 100 });
+    film(1, pull);
+    expect(camera()).toEqual(pull);
+    j.undo(PROJECT, 2);
+    expect(camera()).toEqual({ zPermille: 100 });
+    j.redo(PROJECT, 3);
+    expect(camera()).toEqual(pull);
+  });
+
   test("undo and redo round-trip", () => {
     const j = fresh();
     j.apply(PROJECT, { baseRevision: 0, commands: rename("A"), actor: "user", label: "A" });

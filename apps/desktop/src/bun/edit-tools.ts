@@ -4,6 +4,7 @@ import {
   DEFAULT_BUILD,
   EASING_HELP,
   PUNCH_IN,
+  cameraBlurs,
   commandSchema,
   foldingMorphSteps,
   motionChoiceSchema,
@@ -105,6 +106,11 @@ function sceneGap({ camera, tracks }: Sequence): string | undefined {
   const deep = tracks.some((t) =>
     t.items.some((i) => i.kind === "graphics" && i.depthPermille !== undefined && !i.follow),
   );
+  const focused =
+    camera?.focusPermille !== undefined ||
+    !!camera?.keyframes?.some((k) => k.property === "focusPermille");
+  if (deep && focused && !cameraBlurs(camera!))
+    return "has a camera with a focusPermille but no blurPermille, so nothing goes soft. Set blurPermille in its camera";
   if (deep === (camera !== undefined)) return undefined;
   return deep
     ? "has items with depthPermille but no camera, so they draw flat. Set its camera"
