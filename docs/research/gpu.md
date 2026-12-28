@@ -23,8 +23,26 @@ frame.** Use the `webgpu` package (Dawn), 0.6.2. With no usable card, today's co
 | `skia-canvas` 4.0.2 | MIT                                                                                                                                | 250,549 bytes + 23,263,005 for Windows                                                                      |
 
 Copy only the Windows files into the app. Without `dxcompiler.dll` no shader compiles
-(`DynamicLib.Open: dxcompiler.dll Windows Error: 87`). A small test shader ran without
-`d3dcompiler_47.dll` (4,916,728 bytes); GPU-1 must check the real passes before leaving it out.
+(`DynamicLib.Open: dxcompiler.dll Windows Error: 87`). `d3dcompiler_47.dll` (4,916,728 bytes) is left out:
+the tilt, blur, average and whole-frame passes gave byte-identical pictures without it in the package folder.
+
+## Built: `apps/desktop/src/bun/gpu.ts` (GPU-1)
+
+`openCard` opens and proves the card once per launch, `card.run` does one picture job, and `onCard` restarts a
+failed render on the CPU. No render uses it yet. Set `UMMEA_GPU_CHECK=1` to make the built app open the card
+and log the result. Measured 28 December 2026:
+
+```
+script     graphics card nvidia-geforce-gtx-1080, driver 32.0.15.6117, ready in 246 ms
+script     graphics card nvidia-geforce-gtx-1080, driver 32.0.15.6117, ready in 226 ms
+built app  graphics card nvidia-geforce-gtx-1080, driver 32.0.15.6117, ready in 266 ms
+```
+
+- **Built app:** the package finds its files in `bun/dist/win32-x64/` with no path code of ours. With
+  `dxcompiler.dll` or `dawn.node` missing, the app logs one line with the reason and keeps running.
+- **Memory:** 300 jobs at 1920x1080, one run: the card stayed at 1606 MiB from the first job to the last (all
+  programs together), then 1590 after `release()`, as before the first job. In the other run it rose from 1567 to
+  1612 MiB after job 150 and read 1606 after `release()`; the next run started at 1562 MiB, before opening the card.
 
 ## Does it load in Bun?
 
@@ -205,6 +223,5 @@ Also used (all read, ideas only):
 
 - A real driver crash or reset; only a destroyed device was tried.
 - Any other card, Windows 11, macOS, Linux, or GitHub's CI machines.
-- The packaged app: `webgpu` was loaded from a trial folder only.
 - Glow itself. The wide blur stands in for its cost.
 - 4K frames, or `skia-canvas` averaging in more than 8 bits.

@@ -8,6 +8,7 @@ import { createClaudeCode, type ClaudeCode } from "./claude-code";
 import { errorText } from "@ummea/agent";
 import { DEFAULT_BUILD } from "@ummea/core";
 import { chooseEncoder, loadSettings, probeMedia, toolsFor } from "./ffmpeg";
+import { openCard } from "./gpu";
 import { openJournal } from "./journal";
 import { createKie } from "./kie";
 import { createCrashReporter, createLog } from "./main-log";
@@ -109,6 +110,8 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
     onReady: (ready) => {
       log(`window ready in ${sinceStart()} ms (view ${Math.round(ready.ms)} ms)`);
       log(ready.videoOk ? "video ok" : `video failed: ${ready.error ?? "unknown"}`);
+      // UMMEA_GPU_CHECK: proves the built app can use the graphics card; a failure logs itself.
+      if (process.env.UMMEA_GPU_CHECK === "1") openCard({ log }).catch(() => {});
       finishStartupBench(ready);
     },
     onViewError: (error) => finishStartupBench({ ms: 0, videoOk: false, error }),

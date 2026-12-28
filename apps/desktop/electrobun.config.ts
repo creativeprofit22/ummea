@@ -1,4 +1,4 @@
-import { relative } from "node:path";
+import { dirname, relative } from "node:path";
 import type { ElectrobunConfig } from "electrobun";
 import { claudeCodePackageDir, SHIPPED_DIR } from "./src/bun/claude-code";
 
@@ -20,6 +20,28 @@ const fontCopies = Object.fromEntries(
   ]),
 );
 
+// The graphics card package looks for its native files in this folder beside the bundled script.
+// d3dcompiler_47.dll is left out: the shaders run without it.
+const webgpuDir = relative(
+  import.meta.dir,
+  dirname(Bun.resolveSync("webgpu", import.meta.dir)),
+).replaceAll("\\", "/");
+const webgpuNative = `dist/${process.platform}-${process.arch}`;
+const webgpuCopies =
+  process.platform === "win32"
+    ? {
+        [`${webgpuDir}/LICENSE.md`]: `bun/${webgpuNative}/webgpu-LICENSE.md`,
+        ...Object.fromEntries(
+          [
+            "dawn.node",
+            "dxcompiler.dll",
+            "dxcompiler-LICENSE.TXT",
+            "dxcompiler-ThirdPartyNotices.txt",
+          ].map((f) => [`${webgpuDir}/${webgpuNative}/${f}`, `bun/${webgpuNative}/${f}`]),
+        ),
+      }
+    : {};
+
 export default {
   app: {
     name: "ummea",
@@ -36,6 +58,7 @@ export default {
       "src/views/main/index.html": "views/main/index.html",
       "assets/sample.mp4": "views/main/sample.mp4",
       ...fontCopies,
+      ...webgpuCopies,
       [`${claudeDir}/package.json`]: `bun/${SHIPPED_DIR}/package.json`,
       [`${claudeDir}/${claudeBinary}`]: `bun/${SHIPPED_DIR}/${claudeBinary}`,
     },
