@@ -14,7 +14,7 @@ import { type Card, openCard, resetCard } from "./gpu";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
 import { cardTilts } from "./render-graphics-card";
-import { BLURS, fixture, id, IDENTITY, SIZES, t } from "./render-graphics-fuzz";
+import { BLURS, fixture, framesOf, id, IDENTITY, SIZES, t } from "./render-graphics-fuzz";
 
 type Item = Extract<OverlayItem, { kind: "graphics" }>;
 type Layer = Item["layers"][number];
@@ -498,6 +498,22 @@ describe.if(process.platform === "win32")("on the software card", () => {
     } finally {
       made.mockRestore();
       sent.mockRestore();
+    }
+  });
+
+  test("each stage's time is counted once, also while finding where a mover draws", async () => {
+    const slide = { keyframes: keys("positionXPermille", -300, 300) };
+    const mover = item(1, [card("#ffd400", { box: box(300, 100, 100, 800) })], {}, slide);
+    // Every reading of the clock is 1 ms after the last.
+    let now = 0;
+    const clock = spyOn(performance, "now").mockImplementation(() => ++now);
+    try {
+      const { stats } = await framesOf([mover], 1, W, H, BLURS[1]![1], false, false, true, on);
+      // Only finding where the mover draws blends here, so blendMs shows that it ran.
+      expect(stats).toMatchObject({ drawMs: 5, readMs: 2, blendMs: 1 });
+      expect(now).toBe(10);
+    } finally {
+      clock.mockRestore();
     }
   });
 

@@ -613,6 +613,9 @@ export function cardPainter(
     samples: readonly CardSample[],
   ): Promise<Uint8Array> =>
     card.work(async () => {
+      // cover() times its own stages, so what they grow by is left out of this one.
+      const counted = () => stats.drawMs + stats.readMs + stats.blendMs;
+      const before = counted();
       const started = performance.now();
       const runs = runsOf(shown, samples);
       const areas = new Map<string, Rect | null | undefined>();
@@ -646,7 +649,7 @@ export function cardPainter(
       }
       const slots = new Set(runs.map((r) => r.slot));
       for (const slot of blocks.keys()) if (!slots.has(slot)) forgetBlock(slot);
-      stats.drawMs += performance.now() - started;
+      stats.drawMs += performance.now() - started - (counted() - before);
 
       const pixels = new Uint8Array(width * height * 4);
       if (!area) return pixels;
