@@ -20,7 +20,13 @@ import {
   type Summed,
 } from "./render-graphics-card";
 import { softener, WORK_FORMAT } from "./render-graphics-card-focus";
-import { blackFrame, type KeyOf, keyOfMoments, momentsOf } from "./render-graphics-light";
+import {
+  blackFrame,
+  type KeyOf,
+  keyOfMoments,
+  momentsOf,
+  type SourceTimes,
+} from "./render-graphics-light";
 
 const SHADER = `
 struct Light {
@@ -166,6 +172,7 @@ export function cardLight(
   onFrame: CardStacker,
   read: CardReader,
   keyOf: KeyOf,
+  sourceTimes: SourceTimes,
 ) {
   const { device } = card;
   const { hold, begin, send, set } = draw;
@@ -253,7 +260,7 @@ export function cardLight(
   };
   const keptLightOf = (step: GlowStep, frame: number, times: readonly number[]) => {
     const slot = step.source[0]!.id;
-    const moments = momentsOf(step.source, frame, times, keyOf);
+    const moments = momentsOf(step.source, frame, sourceTimes(step, times), keyOf);
     const key = `${step.light.strength}|${keyOfMoments(moments)}`;
     const known = kept.get(slot);
     if (known?.key === key) return known.lit;

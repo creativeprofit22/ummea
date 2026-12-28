@@ -19,6 +19,7 @@ export { drawShape, layerBounds } from "./draw-shape";
 export {
   fromLinear,
   glowGrain,
+  glowMoments,
   glowNoise,
   glowRoom,
   type GlowRoom,
@@ -26,6 +27,7 @@ export {
   glowSizes,
   type GlowStep,
   glowSteps,
+  glowTimes,
   hasGlow,
   hotAt,
   NOISE_SIDE,

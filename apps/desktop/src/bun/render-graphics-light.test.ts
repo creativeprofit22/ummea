@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   DEFAULT_STYLE_PRESET,
+  glowSizes,
   leaderAttacher,
   type MotionBlur,
   NO_MOTION_BLUR,
@@ -43,6 +44,7 @@ type Options = {
   width?: number;
   height?: number;
   card?: Card | null;
+  everyMoment?: boolean;
 };
 async function framesOf(
   items: readonly OverlayItem[],
@@ -53,6 +55,7 @@ async function framesOf(
     width = W,
     height = H,
     card = null,
+    everyMoment = false,
   }: Options = {},
 ) {
   const source = graphicsFrames({
@@ -66,6 +69,7 @@ async function framesOf(
     fps: 30,
     light: true,
     card,
+    everyMoment,
   });
   const out: { drawn: Uint8Array; light: Uint8Array }[] = [];
   const size = width * height * 4;
@@ -292,6 +296,89 @@ test("a draft and its export glow alike, in strength and in reach", async () => 
     }
 });
 
+describe("light drawn at fewer blur moments than the picture", () => {
+  const [width, height] = [640, 360];
+  const reach = (near.reachPermille * height) / 1_000;
+  // The furthest a layer may go in the whole shutter for its light to be drawn 4 times, not 8.
+  const furthest = (4 * glowSizes(reach).radius) / 2;
+  const thin = rect(500, 500, 4, 500, { glow: near, color: "#ffffff" });
+  // Slides that many pixels while the shutter is open.
+  const sliding = (px: number, layer = thin, from = 0) => {
+    const perFrame = (px / blur.shutter / width) * 1_000;
+    return item(
+      1,
+      [layer],
+      {},
+      { keyframes: keys("positionXPermille", from, from + 8 * perFrame) },
+    );
+  };
+  const both = async (one: OverlayItem, options: Options = {}) => {
+    const shared = { start: 2, blur, width, height, ...options };
+    return [
+      (await light([one], shared))[0]!,
+      (await light([one], { ...shared, everyMoment: true }))[0]!,
+    ] as const;
+  };
+  const furthestApart = (a: Uint8Array, b: Uint8Array) => {
+    let most = 0;
+    for (let y = 1; y < height - 1; y += 7)
+      for (let x = 1; x < width - 1; x++) {
+        const [one, other] = [at(a, x, y, width), at(b, x, y, width)];
+        most = Math.max(most, ...one.map((v, k) => Math.abs(v - other[k]!)));
+      }
+    return most;
+  };
+  // Above and below the bar's rows the light only rises, then falls: separate copies would each be a rise.
+  const bumps = (px: Uint8Array) => {
+    const row = Array.from({ length: width }, (_, x) => {
+      let all = 0;
+      for (let y = 120; y < 240; y++) all += px[(y * width + x) * 4]!;
+      return all / 120;
+    });
+    let [rises, low] = [0, 0];
+    for (let x = 1, rising = false, high = 0; x < width; x++) {
+      const v = row[x]!;
+      if (rising) {
+        high = Math.max(high, v);
+        if (v < high - 1) [rising, low] = [false, v];
+      } else {
+        low = Math.min(low, v);
+        if (v > low + 1) [rising, high, rises] = [true, v, rises + 1];
+      }
+    }
+    return rises;
+  };
+
+  for (const share of [0.1, 0.99])
+    test(`a thin bar at ${share} of the most speed for that: no separate copies`, async () => {
+      const [mine, all] = await both(sliding(share * furthest));
+      expect(Buffer.compare(mine, all)).not.toBe(0);
+      expect(furthestApart(mine, all)).toBeLessThanOrEqual(2);
+      expect(bumps(mine)).toBe(bumps(all));
+    });
+
+  test("any faster and every moment is drawn", async () => {
+    const [mine, all] = await both(sliding(1.01 * furthest));
+    expect(Buffer.compare(mine, all)).toBe(0);
+    expect(bumps(mine)).toBe(bumps((await both(sliding(0)))[1]));
+  });
+
+  const cases: [string, OverlayItem][] = [
+    [
+      "a turning card",
+      item(1, [small], {}, { keyframes: keys("rotationYMilliDegrees", -20_000, 20_000) }),
+    ],
+    ["a layer crossing the frame's edge", sliding(6, thin, -505)],
+  ];
+  for (const [name, one] of cases)
+    test(name, async () => {
+      const [mine, all] = await both(one);
+      expect(total(all)).toBeGreaterThan(10_000);
+      expect(Buffer.compare(mine, all)).not.toBe(0);
+      expect(furthestApart(mine, all)).toBeLessThanOrEqual(2);
+    });
+});
+
 test("the same frame twice gives the same bytes, and a frame without light is black", async () => {
   const items = [
     item(1, [rect(500, 500, 100, 200, { glow })], {}, { range: { in: t(0), out: t(2) } }),
@@ -340,6 +427,20 @@ describe.if(process.platform === "win32")("on the software card", () => {
     ],
   ];
   // The two draw a tilted edge a little differently, so there a few pixels may be further apart.
+  more.push([
+    "one of many layers, tilted",
+    item(
+      1,
+      [
+        rect(400, 500, 200, 500, { color: "#223344" }),
+        { ...small, rotationMilliDegrees: 20_000 } as Layer,
+        rect(560, 400, 80, 200, { color: "#ff8800" }),
+      ],
+      TURN,
+      { keyframes: keys("positionXPermille", -40, 40) },
+    ),
+    blur,
+  ]);
   for (const [name, one, shutter] of [...CASES, ...more])
     test(`as on the canvas: ${name}`, async () => {
       const options = { start: 4, blur: shutter };

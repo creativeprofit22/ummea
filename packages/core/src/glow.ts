@@ -2,6 +2,9 @@
 // layers give off light and what covers it, the blur sizes it is built from, and how it ends up as 8 bits.
 import type { GraphicsItem, GraphicsLayer } from "./timeline";
 import type { OverlayItem } from "./draw-types";
+import { panelMatrix } from "./follow";
+import { transformAt } from "./keyframes";
+import { panelPoints, projectPanel } from "./panel";
 
 type Drawn = Extract<OverlayItem, { kind: "graphics" }>;
 type GlowLayer = GraphicsLayer & { glow: NonNullable<GraphicsLayer["glow"]> };
@@ -94,7 +97,8 @@ const GAIN = 2.2;
 // The blur sizes for a reach in working pixels. Size n is made on a picture 2 ** n times smaller by the same
 // few weights (a pixel's, then those to one side), so each is twice as wide as the one before; the
 // widest has faded to nothing at the reach. Shares go from the narrowest to the widest.
-export type GlowSizes = { weights: number[]; shares: number[] };
+// radius is how far the narrowest one reaches.
+export type GlowSizes = { weights: number[]; shares: number[]; radius: number };
 export function glowSizes(reach: number): GlowSizes {
   const count = 1 + Math.max(0, Math.floor(Math.log2(reach / 4)));
   // Shrinking and enlarging spread it by about a pixel more.
@@ -108,7 +112,11 @@ export function glowSizes(reach: number): GlowSizes {
   const total = side.reduce((sum, w, n) => sum + (n ? 2 * w : w), 0);
   const shares = Array.from({ length: count }, (_, n) => FADE ** n);
   const whole = shares.reduce((sum, w) => sum + w, 0);
-  return { weights: side.map((w) => w / total), shares: shares.map((w) => (GAIN * w) / whole) };
+  return {
+    weights: side.map((w) => w / total),
+    shares: shares.map((w) => (GAIN * w) / whole),
+    radius,
+  };
 }
 
 // The picture light is made on: the frame at its working size with a margin on every side, as light from
@@ -125,6 +133,79 @@ export function glowRoom(items: readonly OverlayItem[], width: number, height: n
   const up = (n: number) => grid * Math.ceil(n / grid);
   const margin = up(reach + 1);
   return { ...size, margin, w: up(size.width + 2 * margin), h: up(size.height + 2 * margin) };
+}
+
+// Fewer show in the light where the canvas rounds the layer's edges to, which differs from frame to frame.
+const FEWEST = 4;
+
+// The times a glowing layer may be drawn at for its light: all of the shutter's, or the middles of ever fewer
+// equal parts of it.
+export function glowTimes(times: readonly number[]): (readonly number[])[] {
+  const last = times.length / 2;
+  if (last < FEWEST || !Number.isInteger(last)) return [times];
+  const half = Array.from({ length: last }, (_, n) => (times[2 * n]! + times[2 * n + 1]!) / 2);
+  return [times, ...glowTimes(half)];
+}
+
+// What changes the drawing itself, so its points don't tell how much.
+const REDRAWS = [
+  "drawPermille",
+  "drawStartPermille",
+  "maskScalePermille",
+  "morphPermille",
+] as const;
+const FADES = 100;
+
+// The furthest any point of the layer goes on screen from one time to the next, in pixels of the room;
+// undefined when that can't be told.
+function furthestStep(
+  item: Drawn,
+  times: readonly number[],
+  { width, height }: GlowRoom,
+): number | undefined {
+  const layers = item.layers.slice(...(item.part ?? []));
+  if (layers.some((l) => l.kind === "particles" || l.kind === "lottie")) return undefined;
+  const poses = times.map((at) => transformAt(item, at));
+  const [first] = poses;
+  if (poses.some((t) => REDRAWS.some((k) => t[k] !== first![k]))) return undefined;
+  const fades = poses.map((t) => t.opacityPermille);
+  if (Math.max(...fades) - Math.min(...fades) > FADES) return undefined;
+  const points = panelPoints(layers, width, height, first!.morphPermille ?? 0);
+  let most = 0;
+  let before: ReturnType<typeof projectPanel>;
+  for (const [n, t] of poses.entries()) {
+    const seen = projectPanel(points, panelMatrix(item, t, times[n], width, height));
+    if (!seen) return undefined;
+    seen.forEach(([x, y], i) => {
+      if (before) most = Math.max(most, Math.hypot(x - before[i]![0], y - before[i]![1]));
+    });
+    before = seen;
+  }
+  return most;
+}
+
+// The furthest apart copies of a layer may be, as a share of the narrowest blur's radius. Up to two thirds
+// they add up to an even streak; at a half the light is also within 2 levels of 255 of all copies'.
+const GAP = 0.5;
+// A light of fewer sizes than this is too tight to hide the difference.
+const WIDE = 4;
+
+// The times to draw a step's source at: as few as leave no separate copies in its light.
+export function glowMoments(
+  { source, light }: GlowStep,
+  times: readonly number[],
+  room: GlowRoom,
+): readonly number[] {
+  const choices = glowTimes(times);
+  const { radius, shares } = glowSizes((light.reachPermille * room.height) / 1000);
+  if (choices.length === 1 || shares.length < WIDE) return times;
+  let most = 0;
+  for (const item of source) {
+    const step = furthestStep(item, times, room);
+    if (step === undefined) return times;
+    most = Math.max(most, step);
+  }
+  return choices.filter((_, n) => most * 2 ** n <= radius * GAP).at(-1) ?? times;
 }
 
 // White light that takes a spot `hot` of the way to white where it is brightest, from its narrowest blur:

@@ -4,11 +4,13 @@ import { item, pixel, renderAt } from "./draw-fixtures";
 import {
   drawGraphicsFrame,
   glowGrain,
+  glowMoments,
   glowNoise,
   GRAIN,
   glowRoom,
   glowSizes,
   glowSteps,
+  glowTimes,
   type OverlayItem,
   softLimit,
 } from "./index";
@@ -107,6 +109,81 @@ test("part of an item is drawn as it is in the whole: same pivot, same place in 
   drawGraphicsFrame(parts.getContext("2d"), items, 64, 36, { frame: 0 });
   expect(Buffer.compare(parts.data(), all)).toBe(0);
   expect(pixel(renderAt([items[1]!], 0), 10, 7)).toEqual([0, 0, 0, 0]);
+});
+
+describe("how many blur moments the light is made from", () => {
+  const times = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => 3 + n / 16);
+  const lamp = rect("#ffffff", 400, { glow });
+  // Goes `by` thousandths of the width a frame.
+  const sliding = (by: number, layers = [lamp], extra: object = {}) =>
+    shown(layers, {
+      keyframes: [
+        { property: "positionXPermille", frame: 0, value: 0, easing: "linear" },
+        { property: "positionXPermille", frame: 10, value: 10 * by },
+      ],
+      ...extra,
+    });
+  const count = (one: GraphicsItem, at: readonly number[] = times) => {
+    const room = glowRoom([one], 1_920, 1_080);
+    const [step] = glowSteps([one]);
+    const chosen = glowMoments(step!, at, room);
+    expect(glowMoments(step!, at, room)).toEqual(chosen);
+    expect(glowTimes(at)).toContainEqual(chosen);
+    return chosen.length;
+  };
+
+  test("the times to choose from are the middles of equal parts of the shutter", () => {
+    expect(glowTimes([0, 1, 2, 3, 4, 5, 6, 7])).toEqual([
+      [0, 1, 2, 3, 4, 5, 6, 7],
+      [0.5, 2.5, 4.5, 6.5],
+    ]);
+    expect(glowTimes([...times, ...times.map((at) => at + 0.5)]).map((c) => c.length)).toEqual([
+      16, 8, 4,
+    ]);
+    for (const n of [1, 2, 4, 5]) expect(glowTimes(times.slice(0, n))).toHaveLength(1);
+  });
+
+  test("it grows with how far the layer goes, up to all of them", () => {
+    const counts = [0, 1, 5, 20, 40, 100, 400].map((by) => count(sliding(by)));
+    expect(counts).toEqual([...counts].sort((a, b) => a - b));
+    expect(counts[0]).toBe(4);
+    expect(counts.at(-1)).toBe(8);
+    expect(count(sliding(400), times.slice(0, 5))).toBe(5);
+  });
+
+  test("all of them for a tight light, which hides little", () => {
+    const tight = (reachPermille: number) =>
+      sliding(1, [rect("#ffffff", 400, { glow: { ...glow, reachPermille } })]);
+    expect([20, 50, 60].map((reach) => count(tight(reach)))).toEqual([8, 8, 4]);
+  });
+
+  test("a turn, and a leader's move, count as going far", () => {
+    const turning = (to: number) => [
+      { property: "rotationYMilliDegrees", frame: 0, value: 0, easing: "linear" },
+      { property: "rotationYMilliDegrees", frame: 10, value: to },
+    ];
+    expect(count(shown([lamp], { keyframes: turning(20_000) }))).toBe(4);
+    expect(count(shown([lamp], { keyframes: turning(900_000) }))).toBe(8);
+    const led = (by: number) => shown([lamp], { follow: { itemId: "up" }, leader: sliding(by) });
+    expect(count(led(1))).toBe(4);
+    expect(count(led(400))).toBe(8);
+  });
+
+  test("all of them where the drawing itself changes, however slowly", () => {
+    const keyed = (property: string, value: number) =>
+      shown([lamp], {
+        keyframes: [
+          { property, frame: 0, value: 0, easing: "linear" },
+          { property, frame: 10, value },
+        ],
+      });
+    for (const property of ["drawPermille", "maskScalePermille", "morphPermille"])
+      expect(count(keyed(property, 10))).toBe(8);
+    expect(count(keyed("opacityPermille", 1_000))).toBe(4);
+    expect(count(keyed("opacityPermille", 9_000))).toBe(8);
+    const lottie = { kind: "lottie", assetId: "a", box: lamp.kind === "rect" && lamp.box, glow };
+    expect(count(sliding(0, [lottie as GraphicsLayer]))).toBe(8);
+  });
 });
 
 describe("the light's sizes", () => {

@@ -41,6 +41,8 @@ type Level = { w: number; h: number; px: Float32Array };
 type Lit = { box: Rect; light: Level; hot: Float32Array | null };
 // Equal keys draw the same.
 export type KeyOf = (item: OverlayItem, at: number, frame: number) => string;
+// The times to draw a step's source at.
+export type SourceTimes = (step: GlowStep, times: readonly number[]) => readonly number[];
 type DrawItems = (
   c: SKRSContext2D,
   items: readonly OverlayItem[],
@@ -146,6 +148,7 @@ export function lightPainter(
   drawInRoom: DrawItems,
   drawItems: DrawItems,
   keyOf: KeyOf,
+  sourceTimes: SourceTimes,
 ) {
   const shrink = height / room.height;
   const scratch = createCanvas(1, 1);
@@ -281,7 +284,7 @@ export function lightPainter(
 
   const keptLightOf = (step: GlowStep, frame: number, times: readonly number[]) => {
     const slot = step.source[0]!.id;
-    const moments = momentsOf(step.source, frame, times, keyOf);
+    const moments = momentsOf(step.source, frame, sourceTimes(step, times), keyOf);
     const key = `${step.light.strength}|${keyOfMoments(moments)}`;
     const known = kept.get(slot);
     if (known?.key === key) return known.lit;

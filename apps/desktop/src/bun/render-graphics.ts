@@ -5,8 +5,10 @@ import {
   copiesOf,
   drawGraphicsItems,
   type DrawOptions,
+  glowMoments,
   glowRoom,
   glowSteps,
+  glowTimes,
   inDepthOrder,
   type MotionBlur,
   type OverlayItem,
@@ -28,7 +30,7 @@ import { cardLight } from "./render-graphics-card-light";
 import { costlyToCover, itemKey, moving, opaque, withHeldAt } from "./render-graphics-items";
 import { fadePainter, lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
-import { blackFrame, type KeyOf, lightPainter } from "./render-graphics-light";
+import { blackFrame, type KeyOf, lightPainter, type SourceTimes } from "./render-graphics-light";
 import { panelPainter, panelPictures } from "./render-graphics-panel";
 
 export { blurAverage, type BlurSample } from "./render-graphics-blur";
@@ -75,6 +77,7 @@ export function graphicsFrames({
   fps,
   reference = false,
   alwaysSnapshot = false,
+  everyMoment = false,
   blurByDefault = true,
   card = null,
   light = false,
@@ -96,6 +99,8 @@ export function graphicsFrames({
   reference?: boolean;
   // Tests only: reuse the still-items snapshot even when redrawing measured cheaper.
   alwaysSnapshot?: boolean;
+  // Tests only: draw a glowing layer for its light at every blur sample, however little it moves.
+  everyMoment?: boolean;
   // Whether captions, and graphics items without their own motionBlur, are blurred.
   blurByDefault?: boolean;
   // Null draws everything on the CPU.
@@ -125,6 +130,11 @@ export function graphicsFrames({
         if (offsets.length === 0 || sharp(item)) yield frame;
         else for (const o of offsets) yield frame + o;
       }
+    }
+    function* lightTimesAhead(item: OverlayItem) {
+      if (offsets.length === 0 || sharp(item)) return yield* timesAhead(item);
+      for (let frame = drawing; frame < Math.min(endFrame, item.range.out.value); frame++)
+        yield* glowTimes(offsets.map((o) => frame + o)).flat();
     }
     const paintTexture = await texturePainter(textures, height, palette);
     const shownNow = () => onScreen;
@@ -415,7 +425,7 @@ export function graphicsFrames({
       const { width: w, height: h, margin } = room;
       const paint = await texturePainter(textures, h, palette);
       const theirs = panelPictures(w, h, lottieAt, paint, margin);
-      const panel = panelPainter(w, h, theirs, () => sources, timesAhead).draw;
+      const panel = panelPainter(w, h, theirs, () => sources, lightTimesAhead).draw;
       const painters = { paint, panel, focus: focusPainter(w, h, margin) };
       const drawInRoom = (
         c: SKRSContext2D,
@@ -426,13 +436,27 @@ export function graphicsFrames({
       ) => drawItems(c, shown, at, frame, own, room, painters);
       const keyOf: KeyOf = (i, at, frame) =>
         itemKey(i, timeOf(i, at, frame), frame, captionLook, lottieAt);
+      const sourceTimes: SourceTimes = (step, times) =>
+        everyMoment ? times : glowMoments(step, times, room);
       if (!stacker)
-        return { paint: lightPainter(width, height, room, drawInRoom, drawItems, keyOf) };
+        return {
+          paint: lightPainter(width, height, room, drawInRoom, drawItems, keyOf, sourceTimes),
+        };
       const all = () => undefined;
       const inRoom = cardStacker(card!, onCard!, room, room, theirs, drawInRoom, all);
       const size = { width, height };
       return {
-        paint: cardLight(card!, onCard!, size, room, inRoom, stacker, readCard!, keyOf),
+        paint: cardLight(
+          card!,
+          onCard!,
+          size,
+          room,
+          inRoom,
+          stacker,
+          readCard!,
+          keyOf,
+          sourceTimes,
+        ),
         tidy: inRoom.tidy,
       };
     };
