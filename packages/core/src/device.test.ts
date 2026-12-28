@@ -1,0 +1,307 @@
+// The phone and app window: their measured shape, which side shows when turned, and what fits the screen.
+import { describe, expect, test } from "bun:test";
+import { deviceLayers, deviceSchema } from "./device";
+import { pastScreen } from "./device-screen";
+import { PHONE_SHAPE } from "./device-shape";
+import { item, renderAt } from "./draw-fixtures";
+import { panelMatrix } from "./follow";
+import { graphicsLayerSchema } from "./graphics-layer";
+import { projectPanel } from "./panel";
+import { DEFAULT_STYLE_PRESET } from "./style-preset";
+import type { GraphicsLayer } from "./timeline";
+import { typeSize } from "./type-scale";
+
+type Look = Parameters<typeof deviceLayers>[0];
+type RectLayer = Extract<GraphicsLayer, { kind: "rect" }>;
+type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
+const WIDE = { width: 1_920, height: 1_080 };
+const ASSET = "00000000-0000-4000-8000-000000000007";
+const { type } = DEFAULT_STYLE_PRESET;
+const build = (look: Look, frame = WIDE) => deviceLayers(look, frame, type);
+const isRect = (l: GraphicsLayer): l is RectLayer => l.kind === "rect";
+const isShape = (l: GraphicsLayer): l is ShapeLayer => l.kind === "shape";
+
+// A box in pixels of the frame.
+const pixels = ({ box: b, radiusPermille = 0 }: RectLayer, { width, height } = WIDE) => ({
+  x: (b.xPermille * width) / 1_000,
+  y: (b.yPermille * height) / 1_000,
+  w: (b.widthPermille * width) / 1_000,
+  h: (b.heightPermille * height) / 1_000,
+  radius: (radiusPermille * height) / 1_000,
+});
+const picture = (layers: GraphicsLayer[]) =>
+  layers.filter(isRect).find((l) => l.texture?.kind === "image")!;
+// The first rect only casts the shadow; the next is the whole front.
+const front = (layers: GraphicsLayer[]) => layers.filter(isRect)[1]!;
+
+describe("the phone", () => {
+  test("its body, corners, screen and camera have the measured proportions", () => {
+    for (const frame of [WIDE, { width: 1_080, height: 1_920 }]) {
+      const layers = build({ kind: "phone", assetId: ASSET, heightPermille: 700 }, frame);
+      const body = pixels(front(layers), frame);
+      const screen = pixels(picture(layers), frame);
+      const share = (n: number) => n / body.h;
+      expect(body.h).toBeCloseTo(0.7 * frame.height, 1);
+      expect(body.h / body.w).toBeCloseTo(PHONE_SHAPE.aspect, 3);
+      expect(share(body.radius)).toBeCloseTo(PHONE_SHAPE.cornerRadius, 4);
+      expect(share(screen.x - body.x)).toBeCloseTo(PHONE_SHAPE.screen.x, 4);
+      expect(share(screen.y - body.y)).toBeCloseTo(PHONE_SHAPE.screen.y, 4);
+      expect(share(screen.w)).toBeCloseTo(PHONE_SHAPE.screen.width, 4);
+      expect(share(screen.h)).toBeCloseTo(PHONE_SHAPE.screen.height, 4);
+      const hole = pixels(layers.slice(layers.indexOf(picture(layers)) + 1).find(isRect)!, frame);
+      expect(share(hole.w)).toBeCloseTo(PHONE_SHAPE.camera.diameter, 4);
+      expect(share(hole.y - body.y)).toBeCloseTo(PHONE_SHAPE.camera.top, 4);
+      expect(hole.x + hole.w / 2).toBeCloseTo(frame.width / 2, 1);
+    }
+  });
+
+  test("the numbers are the ones measured", () => {
+    expect(PHONE_SHAPE).toMatchObject({
+      aspect: 2.17,
+      cornerRadius: 0.0674,
+      screen: { x: 0.0167, y: 0.0173, width: 0.428, height: 0.9579 },
+    });
+  });
+
+  // Where the front and the deepest part of the body end on screen, left and right.
+  const edges = (rotationYMilliDegrees: number) => {
+    const layers = build({ kind: "phone", assetId: ASSET });
+    const it = { ...item, layers, transform: { ...item.transform, rotationYMilliDegrees } };
+    const matrix = panelMatrix(it, it.transform, 0, 1_920, 1_080);
+    const across = (points: [number, number, number][]) => {
+      const xs = projectPanel(points, matrix)!.map((p) => p[0]);
+      return [Math.min(...xs), Math.max(...xs)] as const;
+    };
+    const side = ({ x, y, w, h }: ReturnType<typeof pixels>) =>
+      across(
+        [x, x + w].flatMap((a) => [y, y + h].map((b) => [a, b, 0] as [number, number, number])),
+      );
+    const walls = layers
+      .filter(isShape)
+      .flatMap((l) => ("points" in l.geometry ? l.geometry.points : []));
+    const depth = Math.max(...walls.map((p) => p[2] ?? 0));
+    const at = (z: number) =>
+      across(
+        walls
+          .filter((p) => p[2] === z)
+          .map((p) => [p[0] * 1.92, p[1] * 1.08, z * 1.08] as [number, number, number]),
+      );
+    return {
+      body: side(pixels(front(layers))),
+      screen: side(pixels(picture(layers))),
+      near: at(0),
+      back: at(depth),
+    };
+  };
+
+  test("turned either way, the side facing the eye shows and the other stays hidden", () => {
+    for (const degrees of [15, 40, 70]) {
+      const right = edges(degrees * 1_000);
+      expect(right.back[0]).toBeLessThan(right.body[0] - 5);
+      expect(right.back[1]).toBeLessThan(right.body[1]);
+      const left = edges(-degrees * 1_000);
+      expect(left.back[1]).toBeGreaterThan(left.body[1] + 5);
+      expect(left.back[0]).toBeGreaterThan(left.body[0]);
+    }
+  });
+
+  test("the wall meets the front, and the screen stays inside it, at any turn", () => {
+    for (const degrees of [-70, -25, 0, 25, 70]) {
+      const { body, near, screen } = edges(degrees * 1_000);
+      for (const i of [0, 1]) expect(Math.abs(body[i]! - near[i]!)).toBeLessThan(0.5);
+      expect(screen[0]).toBeGreaterThan(body[0]);
+      expect(screen[1]).toBeLessThan(body[1]);
+    }
+  });
+
+  test("seen front on, no side shows past the front, only its buttons", () => {
+    const [W, H] = [480, 270];
+    const layers = build({ kind: "phone" }, { width: W, height: H }).slice(1);
+    const data = renderAt([{ ...item, layers }], undefined, W, H);
+    const box = pixels(layers.find(isRect)!, {
+      width: W,
+      height: H,
+    });
+    const nubs = PHONE_SHAPE.buttons.map(({ side, top, length }) => ({
+      side,
+      from: box.y + top * box.h,
+      to: box.y + (top + length) * box.h,
+    }));
+    const seen = { left: 0, right: 0 };
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const side = x + 1 < box.x ? "left" : x > box.x + box.w ? "right" : undefined;
+        const past = side || y + 1 < box.y || y > box.y + box.h;
+        // A few in 255 is only the smoothing of an edge.
+        if (!past || data[(y * W + x) * 4 + 3]! < 8) continue;
+        expect(nubs.some((n) => n.side === side && y > n.from - 2 && y < n.to + 2)).toBe(true);
+        seen[side!]++;
+      }
+    expect(seen.left).toBeGreaterThan(0);
+  });
+
+  test("its colour is the metal's, and every layer is one the user could have made", () => {
+    const [plain, gold] = [build({ kind: "phone" }), build({ kind: "phone", color: "#d9c7a8" })];
+    expect(gold).toHaveLength(plain.length);
+    expect(gold).not.toEqual(plain);
+    for (const layer of [...plain, ...build({ kind: "window", assetId: ASSET, color: "#101216" })])
+      expect(graphicsLayerSchema.safeParse(layer).error).toBeUndefined();
+  });
+});
+
+describe("the app window", () => {
+  const size = (look: Look, frame = WIDE) => pixels(front(build(look, frame)), frame);
+
+  test("16:10 and light unless told otherwise, and inside the frame either way up", () => {
+    const { w, h } = size({ kind: "window" });
+    expect(w / h).toBeCloseTo(1.6, 3);
+    const portrait = size({ kind: "window", aspect: 0.75, heightPermille: 500 });
+    expect(portrait.h).toBeCloseTo(540, 1);
+    expect(portrait.w).toBeCloseTo(405, 1);
+    const tall = { width: 1_080, height: 1_920 };
+    for (const kind of ["window", "phone"] as const)
+      expect(size({ kind }, tall).w).toBeLessThan(1_080);
+    const panel = (color?: string) =>
+      build({ kind: "window", ...(color && { color }) }).filter(isRect)[2]!.color;
+    expect([panel(), panel("#101216")]).toEqual(["#f4f5f7", "#101216"]);
+  });
+
+  test("the smallest and narrowest are still layers the user could have made", () => {
+    const box = { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 };
+    const layers: GraphicsLayer[] = [{ kind: "rect", box, color: "#123456" }];
+    for (const aspect of [0.2, 1.6])
+      for (const heightPermille of [50, 200])
+        for (const layer of build({ kind: "window", aspect, heightPermille, layers }))
+          expect(graphicsLayerSchema.safeParse(layer).error).toBeUndefined();
+  });
+
+  test("one too wide to draw says what would fit", () => {
+    expect(() => build({ kind: "window", aspect: 5, heightPermille: 1_000 })).toThrow(
+      "use 675 or less",
+    );
+  });
+});
+
+describe("layers drawn on the screen", () => {
+  const box = (x: number, y: number, w: number, h: number) => ({
+    xPermille: x,
+    yPermille: y,
+    widthPermille: w,
+    heightPermille: h,
+  });
+  const fill = (b: ReturnType<typeof box>, extra: object = {}): RectLayer => ({
+    kind: "rect",
+    box: b,
+    color: "#123456",
+    ...extra,
+  });
+  const blank = build({ kind: "phone", heightPermille: 800 });
+  // The screen's own share of the frame's height: 0.9579 of 800.
+  const scale = 0.76632;
+  const own = (...layers: GraphicsLayer[]) =>
+    build({ kind: "phone", heightPermille: 800, layers }).slice(blank.length - 3, -3);
+  const screen = pixels(picture(build({ kind: "phone", heightPermille: 800, assetId: ASSET })));
+
+  test("places, text and strokes are sized to the screen, under the camera hole", () => {
+    const line: ShapeLayer = {
+      kind: "shape",
+      geometry: {
+        type: "line",
+        points: [
+          [0, 500],
+          [1_000, 500, 40],
+        ],
+      },
+      stroke: "#ffffff",
+      strokeWidthPermille: 10,
+    };
+    const text: GraphicsLayer = {
+      kind: "text",
+      box: box(100, 250, 500, 100),
+      text: "Hi",
+      color: "ink",
+      fontSizePermille: 100,
+    };
+    const { fontSizePermille: _, ...sized } = text;
+    const [words, stepped, stroke] = own(text, { ...sized, step: 1, role: "display" }, line) as [
+      typeof text,
+      typeof text,
+      ShapeLayer,
+    ];
+    expect(words.fontSizePermille).toBe(77);
+    expect((words.box.xPermille * 1_920) / 1_000).toBeCloseTo(screen.x + 0.1 * screen.w, 1);
+    expect((words.box.yPermille * 1_080) / 1_000).toBeCloseTo(screen.y + 0.25 * screen.h, 1);
+    expect(stepped).toMatchObject({ role: "display" });
+    expect(stepped.step).toBeUndefined();
+    expect(stepped.fontSizePermille).toBe(
+      Math.round((typeSize(1, type, 1_920, 1_080) / 1.08) * scale),
+    );
+    expect(stroke.strokeWidthPermille).toBeCloseTo(10 * scale, 3);
+    const [from, to] = (stroke.geometry as { points: number[][] }).points;
+    expect(from![0]! * 1.92).toBeCloseTo(screen.x, 1);
+    expect(to![0]! * 1.92).toBeCloseTo(screen.x + screen.w, 1);
+    expect(to![2]).toBe(31);
+  });
+
+  test("a full rect takes the screen's corners, and one over a corner is cut to it", () => {
+    const [full, header, inside, sheet, off] = [
+      ...own(fill(box(0, 0, 1_000, 1_000))),
+      ...own(fill(box(0, 0, 1_000, 100))),
+      ...own(fill(box(100, 100, 200, 100), { radiusPermille: 20 })),
+      ...own(fill(box(-50, 900, 1_100, 200), { radiusPermille: 40 })),
+      ...own(fill(box(1_100, 0, 100, 100))),
+    ];
+    expect(pixels(full as RectLayer)).toEqual(screen);
+    expect(pixels(inside as RectLayer).radius).toBeCloseTo((20 * scale * 1_080) / 1_000, 1);
+    expect(off).toBeUndefined();
+    for (const cut of [header, sheet] as ShapeLayer[]) {
+      const points = (cut.geometry as { points: [number, number][] }).points;
+      const { x, y, w, h, radius: r } = screen;
+      for (const [px, py] of points.map(([a, b]) => [a * 1.92, b * 1.08] as const)) {
+        const [dx, dy] = [
+          Math.max(x + r - px, px - (x + w - r), 0),
+          Math.max(y + r - py, py - (y + h - r), 0),
+        ];
+        expect(Math.hypot(dx, dy)).toBeLessThan(r + 0.05);
+      }
+      const ys = points.map((p) => p[1] * 1.08);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(0.1 * h, 0);
+      expect(graphicsLayerSchema.safeParse(cut).error).toBeUndefined();
+    }
+  });
+
+  test("names the layers that run past it, by place in the list", () => {
+    const words = (b: ReturnType<typeof box>): GraphicsLayer => ({
+      kind: "text",
+      box: b,
+      text: "Hi",
+      color: "ink",
+      fontSizePermille: 30,
+    });
+    const photo = { texture: { kind: "image", assetId: ASSET, fit: "cover" } };
+    expect(
+      pastScreen([
+        fill(box(-20, 0, 1_040, 90)),
+        words(box(100, 100, 950, 50)),
+        words(box(100, 100, 800, 50)),
+        fill(box(0, 0, 1_000, 300), photo),
+        fill(box(0, 0, 1_000, 1_000), photo),
+        fill(box(0, 100, 1_000, 300), photo),
+      ]),
+    ).toEqual([1, 3]);
+  });
+});
+
+test("the fields say which one is wrong and what to use", () => {
+  const problem = (extra: object) => {
+    const { error } = deviceSchema.safeParse({ kind: "phone", itemId: ASSET, ...extra });
+    const issue = error?.issues[0];
+    return issue && `${issue.path.join(".")}: ${issue.message}`;
+  };
+  expect(problem({})).toBeUndefined();
+  expect(problem({ kind: "tablet" })).toBe("kind: Use phone or window");
+  expect(problem({ color: "red" })).toBe("color: Use #rrggbb");
+  expect(problem({ aspect: 2 })).toBe("aspect: A phone has its own; drop it, or use kind window");
+  expect(problem({ assetId: ASSET, layers: [] })).toBe("layers: Give assetId or layers, not both");
+  expect(problem({ screen: ASSET })).toContain('Unrecognized key: "screen"');
+});

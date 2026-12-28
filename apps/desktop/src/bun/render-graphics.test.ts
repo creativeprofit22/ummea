@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { type Canvas, createCanvas, DOMMatrix, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   DEFAULT_STYLE_PRESET,
+  deviceLayers,
   drawGraphicsFrame,
   leaderAttacher,
   NO_MOTION_BLUR,
@@ -1167,6 +1168,58 @@ describe("flat layers turned in 3D", () => {
       // Edge pixels are smoothed in two ways, so a slanted edge may differ by a fifth of a pixel.
       expect(worst).toBeLessThan(52);
       expect(at(px, 160, 90)).toEqual([255, 0, 0, 255]);
+    }
+  });
+
+  // SCENE-4: the front is a tilted picture and the side is projected shapes.
+  test("a phone's picture and drawn layers tilt with it, and fast frames equal reference frames", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ummea-device-"));
+    try {
+      const picture = join(dir, "picture.png");
+      const canvas = createCanvas(20, 40);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#00ff00";
+      ctx.fillRect(0, 0, 20, 40);
+      writeFileSync(picture, canvas.toBuffer("image/png"));
+      const frame = { width: W, height: H };
+      const phone = (screen: Pick<Parameters<typeof deviceLayers>[0], "assetId" | "layers">) =>
+        deviceLayers({ kind: "phone", ...screen }, frame, DEFAULT_STYLE_PRESET.type);
+      const drawn: GraphicsLayer = {
+        kind: "rect",
+        box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+        color: "#00ff00",
+      };
+      const greens = (px: Uint8Array) => {
+        const row = Array.from({ length: W }, (_, x) => x).filter((x) => {
+          const [r, g, b] = at(px, x, H / 2);
+          return g! > 200 && r! < 60 && b! < 60;
+        });
+        return [row[0]!, row.at(-1)!] as const;
+      };
+      const textures = { picture };
+      for (const tilt of [{ rotationYMilliDegrees: 50_000 }, { rotationYMilliDegrees: -50_000 }]) {
+        const shown = await still([panel(phone({ assetId: "picture" }), {}, tilt)], { textures });
+        const own = await still([panel(phone({ layers: [drawn] }), {}, tilt)]);
+        expect(greens(own)).toEqual(greens(shown));
+        const [left, right] = greens(shown);
+        const [from, to] = span(shown, H / 2);
+        const [near, far] = [left - from, to - right];
+        // The side facing the eye shows its thickness beside the screen.
+        const [thick, thin] = tilt.rotationYMilliDegrees > 0 ? [near, far] : [far, near];
+        expect(thick).toBeGreaterThan(thin + 3);
+      }
+      const keyframes = [
+        { property: "rotationYMilliDegrees" as const, frame: 0, value: -40_000 },
+        { property: "rotationYMilliDegrees" as const, frame: 6, value: 40_000 },
+      ];
+      const turning = panel(phone({ layers: [drawn] }), { keyframes });
+      const [fast, plain] = [false, true].map((r) =>
+        framesOf([turning], 3, W, H, NO_MOTION_BLUR, r),
+      );
+      const [a, b] = [(await fast!).frames, (await plain!).frames];
+      a.forEach((px, i) => expect(Buffer.compare(px, b[i]!)).toBe(0));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

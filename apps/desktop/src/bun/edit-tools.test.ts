@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
 import {
   lookPreset,
   projectStyle,
@@ -604,6 +606,119 @@ describe("edit tools", () => {
     expect(r.content).toStartWith("Nothing to zoom");
     expect(journal.load(PROJECT).revision).toBe(revision);
     journal.close();
+  });
+
+  describe("device", () => {
+    const PHONE = id(40);
+    const place = { itemId: PHONE, trackId: id(20), startFrame: 5, endFrame: 45 };
+    type Drawn = { layers: { kind: string; box?: Record<string, number>; texture?: object }[] };
+    const pictureIn = (made: Record<string, unknown>) =>
+      (made as unknown as Drawn).layers.find((l) =>
+        JSON.stringify(l.texture ?? "").includes("image"),
+      );
+
+    test("one call adds the track and the phone, and one undo removes both", async () => {
+      const { call, item, journal } = setup();
+      const r = await call("editTimeline", {
+        commands: items.slice(0, 1),
+        device: { kind: "phone", ...place, rotationYMilliDegrees: 25_000, xPermille: 120 },
+      });
+      expect(r).toEqual({ content: "Done. Revision 1." });
+      expect(item(PHONE)).toMatchObject({
+        kind: "graphics",
+        range: { in: t(5), out: t(45) },
+        transform: { positionXPermille: 120, rotationYMilliDegrees: 25_000 },
+      });
+      expect(JSON.stringify(journal.load(PROJECT).project)).not.toContain("device");
+      expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+      expect(journal.load(PROJECT).project.sequences[0]!.tracks).toEqual([]);
+      journal.close();
+    });
+
+    test("an existing item gets a new screen and keeps its place, keys and timing", async () => {
+      const { call, item, journal } = setup();
+      await call("editTimeline", { commands: items, device: { kind: "phone", ...place } });
+      const keyframes = [
+        { property: "rotationYMilliDegrees", frame: 0, value: -20_000 },
+        { property: "rotationYMilliDegrees", frame: 30, value: 20_000 },
+      ];
+      await call("editTimeline", {
+        commands: [
+          { type: "setProperty", target: "item", id: PHONE, key: "keyframes", value: keyframes },
+        ],
+      });
+      const { layers: before, ...kept } = item(PHONE);
+      const text = {
+        kind: "text",
+        box: { ...box, widthPermille: 1_200 },
+        text: "Hi",
+        color: "ink",
+        fontSizePermille: 40,
+      };
+      const r = await call("editTimeline", {
+        device: { kind: "phone", itemId: PHONE, layers: [text], xPermille: 50 },
+      });
+      const { layers, ...after } = item(PHONE);
+      expect(after).toEqual(kept);
+      expect(layers).toHaveLength((before as unknown[]).length + 1);
+      expect(r.content.split("\n").slice(1)).toEqual([
+        "Note: device.layers 0 (from 0) run past the screen's edge or corner and show there. Keep them inside 0-1000, clear of the corners.",
+        `Note: item ${PHONE} kept its own place and timing; xPermille did nothing. Move it with commands.`,
+      ]);
+      journal.close();
+    });
+
+    test("a window takes the picture's own shape", async () => {
+      const { call, item, journal } = setup();
+      const dir = mkdtempSync(join(tmpdir(), "ummea-device-"));
+      const path = join(dir, "wide.png");
+      writeFileSync(path, createCanvas(300, 100).toBuffer("image/png"));
+      const asset = { id: id(2), name: "Wide", path, media: "image" };
+      const r = await call("editTimeline", {
+        commands: [...items.slice(0, 1), { type: "addAsset", asset }],
+        device: { kind: "window", ...place, assetId: id(2), heightPermille: 300 },
+      });
+      expect(r.content).toBe("Done. Revision 1.");
+      const { box: screen } = pictureIn(item(PHONE))!;
+      const shape = (screen!.widthPermille! * 160) / (screen!.heightPermille! * 90);
+      expect(shape).toBeCloseTo(3, 1);
+      rmSync(dir, { recursive: true, force: true });
+      journal.close();
+    });
+
+    test("errors name the field and the fix, and change nothing", async () => {
+      const { call, journal } = setup();
+      await call("editTimeline", { commands: items });
+      const { revision } = journal.load(PROJECT);
+      const refused = async (device?: object) => {
+        const r = await call(
+          "editTimeline",
+          device ? { device: { kind: "phone", ...device } } : {},
+        );
+        expect(r.isError).toBe(true);
+        return r.content;
+      };
+      expect(await refused()).toBe("Nothing to do: give commands or device.");
+      expect(await refused({ itemId: PHONE })).toBe(
+        `device needs trackId, startFrame, endFrame to place new item ${PHONE}.`,
+      );
+      expect(await refused({ ...place, kind: "tablet" })).toBe("device.kind: Use phone or window.");
+      expect(await refused({ ...place, endFrame: 5 })).toBe(
+        "device.endFrame: must be over startFrame 5.",
+      );
+      expect(await refused({ ...place, trackId: id(21) })).toBe(
+        `device.trackId: ${id(21)} is not a graphics track; use one that is.`,
+      );
+      expect(await refused({ ...place, trackId: id(77) })).toBe(
+        `device.trackId: No track ${id(77)}. Check the ids in read_project.`,
+      );
+      expect(await refused({ ...place, itemId: id(32) })).toBe(
+        `device.itemId: ${id(32)} is not a graphics item; use a new UUID.`,
+      );
+      expect(await refused({ ...place, assetId: id(78) })).toContain(`No asset ${id(78)}`);
+      expect(journal.load(PROJECT).revision).toBe(revision);
+      journal.close();
+    });
   });
 
   test("undo stops at another run's step", async () => {

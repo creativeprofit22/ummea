@@ -35,6 +35,15 @@ Defaults, not rules. The user's choice wins.
 - **Default** tilt a panel (`rotationXMilliDegrees`, `rotationYMilliDegrees`) to show a screen, card or picture as an object, 15–35° and turning slowly. The item's text, rects, pictures and shapes tilt as one; particles stay flat.
 - **Override when** the words are for reading: keep them flat, or settle the turn at 0 first. Past 90° shows the mirrored back. Text that types or counts, or a playing Lottie, renders slowly on a tilted panel.
 
+## Phones and app windows
+
+- **Default** use a device when the story is an app in someone's hand or on a desk, or when it turns far enough to show its side. Use a bare tilted panel when only the content matters, or for many cards at once.
+- One `edit_timeline` call places it: `"device": {"kind":"phone","itemId":"<new UUID>","trackId":"<graphics track>","startFrame":0,"endFrame":90,"assetId":"<image>","rotationYMilliDegrees":25000}`. `kind` is `phone` or `window`. `commands` in the same call run first, so they can add the track.
+- The screen shows an image (`assetId`, filled and cropped) or your own `layers`, not both; neither leaves it blank. `layers` count in thousandths of the screen, text sizes too, and pass under the phone's camera hole: keep the top 5% clear in the middle.
+- Optional: `color` (`#rrggbb`, the phone's metal or the window's panel, light by default), `heightPermille`, `aspect` (windows; the picture's own, else 1.6), `xPermille`, `yPermille` (from the frame's middle), `rotationXMilliDegrees`, `rotationYMilliDegrees`, `depthPermille`.
+- It becomes an ordinary graphics item: key, fade, follow or put it under the camera like any other. To change its screen, send `device` again with the same `itemId`; repeat its `kind`, `color`, `heightPermille` and `aspect`, as those left out return to their defaults. Its place, keys and timing stay.
+- **Override when** it would turn past about 75°: beyond that the thickness stops looking right, and past 90° shows a mirrored front.
+
 ## Along a path
 
 - To run a dot round a track or a marker along a route, set the graphics item's `path: { along }` (any shape geometry) and key `pathPermille` 0 to 1000 with one easing, instead of many X and Y keys. Speed is even along the whole length.
@@ -52,7 +61,7 @@ Defaults, not rules. The user's choice wins.
 ## Smooth shapes
 
 - **Default** build round shapes from ellipses, arcs and straight lines, which are exact at any size. Arcs join smoothly where they touch on the line between their centres. Overlap them in one colour to build one outline.
-- `smooth: true` on a shape layer curves its line or polygon, and every `morphTo` form, through the listed points. Use it for free curves (a blob, a hand-drawn line), 8 to 16 points. Points are whole thousandths of the frame, so a curve through them wobbles once enlarged about five times; draw it at its final size.
+- `smooth: true` on a shape layer curves its line or polygon, and every `morphTo` form, through the listed points. Use it for free curves (a blob, a hand-drawn line), 8 to 16 points. Points may be fractions of a thousandth (412.5): round ones wobble once a curve is enlarged about five times.
 - For a sharp corner, list that point twice in a row (a heart's tip and cleft). Two corners in a row have a straight edge between them. Repeating a polygon's first point at the end only closes it; to make it a corner, list it twice at the start.
 - Spread points fairly evenly, with more where it bends: a short gap beside a long one can bulge.
 - An item riding a smooth `path` rounds off a doubled point; only drawn shapes keep the corner.

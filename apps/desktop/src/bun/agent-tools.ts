@@ -28,7 +28,7 @@ interface JournaledToolSpec<P extends z.ZodObject> {
   readonly parameters: P;
   /** File paths in the arguments; the policy keeps them inside the allowed folders. */
   readonly paths?: (args: z.output<P>) => readonly string[];
-  toCommands(args: z.output<P>, project: Project): Command[];
+  toCommands(args: z.output<P>, project: Project): Command[] | Promise<Command[]>;
   /** Advice about a saved edit, added to the result; never a reason to refuse it. */
   notes?(args: z.output<P>, before: Project, after: Project): string | undefined;
 }
@@ -50,10 +50,13 @@ export function journaledTool<P extends z.ZodObject>(
       guarded(async () => {
         const { baseRevision, ...args } = input as z.output<P> & { baseRevision?: number };
         const base = target.journal.load(target.projectId);
+        const made = spec.toCommands(args as z.output<P>, base.project);
+        // Awaited only when it has to be, so no other edit lands between the load and the apply.
+        const commands = made instanceof Promise ? await made : made;
         const done = target.journal.apply(target.projectId, {
           // Without baseRevision the edit lands on the latest state (last write wins).
           baseRevision: baseRevision ?? base.revision,
-          commands: spec.toCommands(args as z.output<P>, base.project),
+          commands,
           actor: "agent",
           runId: target.runId,
           label: spec.name,

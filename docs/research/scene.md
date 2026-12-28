@@ -207,14 +207,20 @@ Two readers outside the renderer judge an item by its own fields, so SCENE-2 mus
 
 ## Later phases
 
-| Phase   | Stands | Note                                                                                                                                                           |
-| ------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SCENE-1 | Yes    | Mixed old items change look; shadows now tilt; particles stay flat                                                                                             |
-| SCENE-2 | Yes    | Depth is fixed per item and ordered within a band; use the ripple rule above                                                                                   |
-| SCENE-3 | Yes    | Blur varies across a panel, so its far-edge test applies                                                                                                       |
-| SCENE-4 | Yes    | Route: a `device` beside `commands` in `edit_timeline`, which `toCommands` turns into ordinary items before saving. Size measured; the expansion was not tried |
+| Phase   | Stands | Note                                                                                                                                         |
+| ------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| SCENE-1 | Yes    | Mixed old items change look; shadows now tilt; particles stay flat                                                                           |
+| SCENE-2 | Yes    | Depth is fixed per item and ordered within a band; use the ripple rule above                                                                 |
+| SCENE-3 | Yes    | Blur varies across a panel, so its far-edge test applies                                                                                     |
+| SCENE-4 | Yes    | Route: a `device` beside `commands` in `edit_timeline`, which `toCommands` turns into ordinary items before saving. Built as such; see below |
 
 No phase needs an edit.
+
+**SCENE-4 as built:** `device` (`device-edit.ts`) is turned into one ordinary graphics item by `deviceLayers`
+(`device.ts`), or into new layers for an item that exists. The side is shape layers going back from depth 0; flat
+layers at depth 0 make the front and hide the far wall. The tool list measured 48,456 of 48,500 with it, so the
+limit stayed. Two engine changes came with it: boxes and points take fractions, and in an item with flat layers
+depth 0 keeps its size (unturned) and focus blur runs along the flat plane.
 
 ## Sources
 

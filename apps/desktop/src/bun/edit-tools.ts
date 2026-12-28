@@ -21,6 +21,7 @@ import {
 } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded, journaledTool } from "./agent-tools";
+import { deviceCommands, deviceNote } from "./device-edit";
 import { probeMedia, toolsFor } from "./ffmpeg";
 import { importMedia } from "./projects";
 import { patchStyle } from "./reference";
@@ -134,12 +135,31 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
     name: "edit_timeline",
     description:
       "Apply timeline commands in order as one undo step. Frames are integers at the sequence rate. Ids are new UUIDs you choose.",
-    parameters: z.object({ commands: z.array(commandSchema).min(1).max(100) }),
+    parameters: z.object({
+      commands: z.array(commandSchema).min(1).max(100).optional(),
+      // Its fields are in the craft doc and its errors, as the tool list's size is a budget.
+      device: z
+        .unknown()
+        .describe("solid phone or app window; fields in read_craft_doc motion-and-graphics")
+        .optional(),
+    }),
     // addAsset carries a file path, so it gets the same folder check as import_media.
-    paths: ({ commands }) => commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
-    toCommands: ({ commands }, project) => withFullStyle(commands, project),
-    notes: ({ commands }, before, after) =>
-      [foldNote(commands, before, after), sceneNote(before, after)].filter(Boolean).join("\n"),
+    paths: ({ commands = [] }) =>
+      commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
+    toCommands: ({ commands, device }, project) => {
+      if (!commands && device === undefined)
+        throw new Error("Nothing to do: give commands or device.");
+      const full = withFullStyle(commands ?? [], project);
+      return device === undefined ? full : deviceCommands(full, device, project, styleOf);
+    },
+    notes: ({ commands = [], device }, before, after) =>
+      [
+        foldNote(commands, before, after),
+        sceneNote(before, after),
+        device !== undefined && deviceNote(device, before),
+      ]
+        .filter(Boolean)
+        .join("\n"),
   });
 
   const punchIn = journaledTool(target, {
