@@ -1,5 +1,5 @@
 // Renders a sequence to MP4 in one FFmpeg pass: sources composited in the filter graph, graphics
-// drawn by CPU Skia at output size and piped in through stdin, audio loudness-normalised in two passes.
+// drawn at output size (tilted ones on the graphics card) and piped in through stdin, audio loudness-normalised in two passes.
 import { rmSync } from "node:fs";
 import os from "node:os";
 import {
@@ -32,10 +32,12 @@ import {
   toolsFor,
   type Log,
 } from "./ffmpeg";
+import { type Card, CPU, labelOf, onCard } from "./gpu";
 import { registerFonts } from "./render-fonts";
 import { gradeLut } from "./render-grade";
 import { grainFile } from "./render-grain";
 import { graphicsFrames, stackedFrames } from "./render-graphics";
+import { usesCard } from "./render-graphics-card";
 import { moving, withoutHeld } from "./render-graphics-items";
 import { type Calibration, measure } from "./render-measure";
 import { ms, type RenderOptions, STALL_MS } from "./render-shared";
@@ -50,6 +52,8 @@ type RenderResult = {
   height: number;
   encoder: Encoder;
   graphicsDraws: number;
+  // CPU, or labelOf the card that tilted graphics were drawn on.
+  drawnBy: string;
   // Advice only (ducking that missed its depth); never a failure.
   notes: string[];
 };
@@ -173,6 +177,7 @@ async function encodeOnce(
   tools: Tools,
   options: RenderOptions,
   style: ReadonlyStylePreset,
+  card: Card | null,
 ) {
   const threads = Math.max(1, Math.floor(os.availableParallelism() / 2));
   const g = plan.graphics;
@@ -194,6 +199,7 @@ async function encodeOnce(
               textures: g.textures,
               fps: g.fps,
               reference: options.graphicsReference ?? false,
+              card,
             }),
           ),
         )
@@ -272,28 +278,41 @@ export async function render(
     const { stretched, notes } = await prepareStretch(draft.stretchJobs, tools, options);
     const plan = stretched.size ? planWith(encoder, stretched) : draft;
     const calibration = await measure(plan, tools, options, style);
-    let result;
-    try {
-      result = await encodeOnce(plan, calibration, tools, options, style);
-    } catch (error) {
-      if (!(error instanceof FfmpegError) || error.failure !== "exit" || encoder === "libx264")
-        throw error;
-      rmSync(options.outPath, { force: true });
-      const fallback = await demoteEncoder(`${encoder} render failed: ${error.message}`);
-      encoder = fallback.encoder;
-      const fallbackPlan = planWith(encoder, stretched);
-      result = await encodeOnce(fallbackPlan, calibration, fallback.tools, options, style);
-    }
+    let current = plan;
+    const encode = async (card: Card | null) => {
+      const drawnBy = card ? labelOf(card) : CPU;
+      try {
+        return {
+          ...(await encodeOnce(current, calibration, tools, options, style, card)),
+          drawnBy,
+        };
+      } catch (error) {
+        if (!(error instanceof FfmpegError) || error.failure !== "exit" || encoder === "libx264")
+          throw error;
+        rmSync(options.outPath, { force: true });
+        ({ encoder, tools } = await demoteEncoder(`${encoder} render failed: ${error.message}`));
+        current = planWith(encoder, stretched);
+        return {
+          ...(await encodeOnce(current, calibration, tools, options, style, card)),
+          drawnBy,
+        };
+      }
+    };
+    const result =
+      sequence && usesCard(sequence) && !options.graphicsReference
+        ? await onCard({ log, card: encode, cpu: () => encode(null) })
+        : await encode(null);
     const out = {
       ms: ms(started),
       width: result.plan.width,
       height: result.plan.height,
       encoder,
       graphicsDraws: result.draws,
+      drawnBy: result.drawnBy,
       notes: [...notes, ...calibration.notes],
     };
     log(
-      `render ${quality} done in ${out.ms} ms, ${out.width}x${out.height}, encoder ${encoder}, ${out.graphicsDraws} graphics draws`,
+      `render ${quality} done in ${out.ms} ms, ${out.width}x${out.height}, encoder ${encoder}, ${out.graphicsDraws} graphics draws${out.drawnBy === CPU ? "" : ` on ${out.drawnBy}`}`,
     );
     return out;
   } catch (error) {

@@ -37,6 +37,7 @@ All optional environment variables; the app does not read a `.env` file.
 | `UMMEA_BEAT_CUDA_DIR`  | Beat-detection CUDA pack folder (default: `<tools>/beat-detect/cuda`)                 |
 | `UMMEA_BEAT_REAL`      | Tests: set to `1` to run the real beat-detection model test                           |
 | `UMMEA_READY_FILE`     | Startup bench: file the app writes its ready time to, then quits                      |
+| `UMMEA_GPU`            | Set to `off` to draw everything on the CPU, without the graphics card (tests do)      |
 | `UMMEA_GPU_CHECK`      | Build check: set to `1` to open the graphics card at launch and log the result        |
 | `UMMEA_FFMPEG_THREADS` | Most threads each FFmpeg run may use (default: no cap; tests use `2`)                 |
 | `UMMEA_BASE_DIR`       | Benches: older checkout to compare against (default: this one)                        |

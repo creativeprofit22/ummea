@@ -1,7 +1,7 @@
 # Drawing on the graphics card (GPU-R1)
 
 Decision research, 28 December 2026. `/steroids` code search, then `/research2` in decision mode. Trial
-scripts and raw output: git-ignored `.gg/runs/gpu-r1/`. No engine code changed. PC: Windows 10, i7-8700, GTX 1080, driver 561.17.
+scripts and raw output were in git-ignored `.gg/runs/gpu-r1/`, since deleted. No engine code changed. PC: Windows 10, i7-8700, GTX 1080, driver 561.17.
 
 ## Decision
 
@@ -29,7 +29,7 @@ the tilt, blur, average and whole-frame passes gave byte-identical pictures with
 ## Built: `apps/desktop/src/bun/gpu.ts` (GPU-1)
 
 `openCard` opens and proves the card once per launch, `card.run` does one picture job, and `onCard` restarts a
-failed render on the CPU. No render uses it yet. Set `UMMEA_GPU_CHECK=1` to make the built app open the card
+failed render on the CPU. Set `UMMEA_GPU_CHECK=1` to make the built app open the card
 and log the result. Measured 28 December 2026:
 
 ```
@@ -43,6 +43,31 @@ built app  graphics card nvidia-geforce-gtx-1080, driver 32.0.15.6117, ready in 
 - **Memory:** 300 jobs at 1920x1080, one run: the card stayed at 1606 MiB from the first job to the last (all
   programs together), then 1590 after `release()`, as before the first job. In the other run it rose from 1567 to
   1612 MiB after job 150 and read 1606 after `release()`; the next run started at 1562 MiB, before opening the card.
+
+## Built: `apps/desktop/src/bun/render-graphics-card.ts` (GPU-2)
+
+A frame with a tilted item is put together on the card, for drafts and exports; every other frame takes the
+old code, byte for byte. The canvas still draws all text, shapes and Lottie:
+
+- **Stacking:** items the card doesn't tilt go on one canvas, the sheet. When a tilted picture comes up, what
+  the sheet holds is uploaded first, so the order holds even between the layers of one item.
+- **Tilting:** 4 samples a pixel, each placed through the inverse matrix and not `dpdx`/`dpdy`.
+- **Fades:** a see-through item of several layers is stacked by itself, then faded once.
+- **Kept on the card:** pictures (256 MB, as before) and each item's sheets, while its key holds.
+- **Read back:** once per frame. Motion blur averages on the CPU until GPU-3.
+- **Old path:** `cardTilts` is the one list. Masked items, items the camera's focus ever blurs, and items with
+  nothing flat to tilt are drawn by the canvas, and the card only stacks them.
+- **Choice:** `render()` opens the card only for a sequence `usesCard` accepts, and returns `drawnBy`, which is
+  part of the draft's name. `UMMEA_GPU=off` rules the card out; tests set it.
+
+Against the CPU path at 1920x1080 on the GTX 1080 (captions, a dense table, an app window, six turning cards,
+thin lines, thin bars, a shrinking table and app window, a see-through phone; 24 frames): no pixel over 8/255, the
+largest difference 3/255, every repeat byte-identical. Enlarged pairs looked the same in text weight, thin lines
+and edges. Shrinking cards needed no smaller copies.
+
+What costs time is `canvas.data()`, which copies the whole canvas (2.3 ms at 1080p, more during a render), and
+searching it for what was drawn (1.7 ms). Both run only when a layer really drew on the sheet. Tilting and
+stacking take under 1 ms a sample. Results: GPU-2 in [render.md](../benchmarks/render.md).
 
 ## Does it load in Bun?
 

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -28,6 +29,7 @@ import {
 } from "@ummea/core";
 import * as ffmpeg from "./ffmpeg";
 import { FfmpegError, probeMedia, runFfmpeg } from "./ffmpeg";
+import { CPU, openCard, resetCard } from "./gpu";
 import { render } from "./render";
 import { checkFonts, forgetFonts, registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
@@ -1260,3 +1262,52 @@ test("a range draft over silent audio keeps a silent audio track", async () => {
   expect(lines).toContain("loudness: mix is silent; skipping loudnorm, silent track kept");
   rmSync(outPath);
 }, 30_000);
+
+// Windows' software card; elsewhere there is none to lose.
+test.if(process.platform === "win32")(
+  "a card lost mid-render gives the CPU's bytes for the whole video, and says so",
+  async () => {
+    const tilted = rect(40, 0, 8);
+    if (tilted.kind !== "graphics") throw new Error("not graphics");
+    tilted.transform = { ...tilted.transform, rotationXMilliDegrees: 10_000 };
+    tilted.keyframes = [
+      { property: "rotationYMilliDegrees", frame: 0, value: -40_000 },
+      { property: "rotationYMilliDegrees", frame: 7, value: 40_000 },
+    ];
+    const p = boxProject([boxTrack(8), { id: id(22), kind: "graphics", items: [tilted] }]);
+    const draw = async (name: string) => {
+      const outPath = join(dir, name);
+      const { drawnBy } = await render(p, SEQ, { quality: "draft", outPath, toolsDir, log });
+      return { drawnBy, bytes: readFileSync(outPath) };
+    };
+    try {
+      resetCard();
+      const plain = await draw("no-card.mp4");
+      expect(plain.drawnBy).toBe(CPU);
+
+      resetCard();
+      const card = await openCard({ log, adapter: "Microsoft" });
+      const whole = await draw("card.mp4");
+      expect(whole.drawnBy).toStartWith("microsoft-basic-render-driver, driver ");
+      expect(whole.bytes.equals(plain.bytes)).toBe(false);
+
+      const work = card.work;
+      let jobs = 0;
+      spyOn(card, "work").mockImplementation((job) => {
+        if (++jobs === 3) card.device.destroy();
+        return work(job);
+      });
+      lines.splice(0);
+      const lost = await draw("lost.mp4");
+      expect(jobs).toBe(3);
+      expect(lost.drawnBy).toBe(CPU);
+      expect(lost.bytes.equals(plain.bytes)).toBe(true);
+      expect(
+        lines.filter((l) => l.includes("graphics card off until the next launch")),
+      ).toHaveLength(1);
+    } finally {
+      resetCard();
+    }
+  },
+  60_000,
+);

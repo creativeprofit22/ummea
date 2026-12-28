@@ -1,15 +1,17 @@
-// Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin.
+// Graphics frames drawn by CPU Skia at output size and piped to FFmpeg through stdin. With a graphics
+// card, frames with tilted items are put together there (render-graphics-card.ts).
 import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   copiesOf,
   drawGraphicsItems,
+  type DrawOptions,
   inDepthOrder,
   type MotionBlur,
   type OverlayItem,
-  type PanelDrawer,
   type ReadonlyStylePreset,
   type TexturePaint,
 } from "@ummea/core";
+import type { Card } from "./gpu";
 import { DEFAULT_FONT } from "./render-fonts";
 import {
   blurAverage,
@@ -18,10 +20,11 @@ import {
   type Rect,
   sampleGroups,
 } from "./render-graphics-blur";
+import { cardPainter, cardTilts } from "./render-graphics-card";
 import { costlyToCover, itemKey, moving, opaque, withHeldAt } from "./render-graphics-items";
 import { fadePainter, lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
-import { panelPainter } from "./render-graphics-panel";
+import { panelPainter, panelPictures } from "./render-graphics-panel";
 
 export { blurAverage, type BlurSample } from "./render-graphics-blur";
 
@@ -42,6 +45,8 @@ export type FrameSource = {
 // A frame's item keys at the drawn time `at`; sampleKeys holds per-sample keys when the items
 // move inside the shutter.
 type FrameKeys = { itemKeys: string[]; at: number; sampleKeys: string[][] | null };
+
+type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade">;
 
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
 // items at the same keyframed values and caption word state reuse one buffer, so a still title is
@@ -66,6 +71,7 @@ export function graphicsFrames({
   reference = false,
   alwaysSnapshot = false,
   blurByDefault = true,
+  card = null,
 }: {
   items: readonly OverlayItem[];
   startFrame?: number;
@@ -86,6 +92,8 @@ export function graphicsFrames({
   alwaysSnapshot?: boolean;
   // Whether captions, and graphics items without their own motionBlur, are blurred.
   blurByDefault?: boolean;
+  // Null draws everything on the CPU.
+  card?: Card | null;
 }): FrameSource {
   const { type, layout, captionLook } = style;
   const palette = style.colour.palette;
@@ -112,7 +120,8 @@ export function graphicsFrames({
     }
     const paintTexture = await texturePainter(textures, height, palette);
     const shownNow = () => onScreen;
-    const panels = panelPainter(width, height, lottieAt, paintTexture, shownNow, timesAhead);
+    const pictures = panelPictures(width, height, lottieAt, paintTexture);
+    const panels = panelPainter(width, height, pictures, shownNow, timesAhead);
     const focusBlur = focusPainter(width, height);
     const empty = new Uint8Array(width * height * 4);
     const cache = new Map<string, Uint8Array>();
@@ -132,8 +141,7 @@ export function graphicsFrames({
       shown: readonly OverlayItem[],
       at: number,
       frame: number,
-      paint: TexturePaint = paintTexture,
-      panel: PanelDrawer = panels.draw,
+      own: OwnDrawers = {},
     ) => {
       drawGraphicsItems(c, shown, width, height, {
         font: DEFAULT_FONT,
@@ -144,11 +152,12 @@ export function graphicsFrames({
         captionLook,
         palette,
         lottie: drawLottie,
-        paint,
+        paint: paintTexture,
         group: shadowGroup,
-        panel,
+        panel: panels.draw,
         focus: focusBlur((i) => itemKey(i, at, frame, captionLook, lottieAt)),
         fade,
+        ...own,
       });
       stats.itemDraws += shown.length;
     };
@@ -159,15 +168,14 @@ export function graphicsFrames({
       shown: readonly OverlayItem[],
       at: number,
       frame: number,
-      paint?: TexturePaint,
-      panel?: PanelDrawer,
+      own?: OwnDrawers,
     ) => {
-      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, frame, paint, panel);
+      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, frame, own);
       for (let a = 0; a < shown.length;) {
         const time = timeOf(shown[a]!, at, frame);
         let b = a + 1;
         while (b < shown.length && timeOf(shown[b]!, at, frame) === time) b++;
-        drawAt(c, shown.slice(a, b), time, frame, paint, panel);
+        drawAt(c, shown.slice(a, b), time, frame, own);
         a = b;
       }
     };
@@ -249,7 +257,8 @@ export function graphicsFrames({
       timed("drawMs", () => {
         cctx.clearRect(0, 0, width, height);
         const solid = movers.map(opaque);
-        for (const at of ats) drawItems(cctx, solid, at, frame, flatPaint, panels.cover);
+        const outline = { paint: flatPaint, panel: panels.cover };
+        for (const at of ats) drawItems(cctx, solid, at, frame, outline);
         flush(cctx);
       });
       const data = timed("readMs", () => cover!.data());
@@ -346,15 +355,32 @@ export function graphicsFrames({
           )
         : drawPlain(shown, keys.at, frame);
 
+    const paintOnCard = card && cardPainter(card, width, height, pictures, drawItems, stats);
+    const drawOnCard = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
+      const { itemKeys, at, sampleKeys } = keys;
+      const samples = sampleKeys
+        ? sampleGroups(sampleKeys.map((k) => k.join(","))).map(({ s, weight }) => ({
+            at: frame + offsets[s]!,
+            keys: sampleKeys[s]!,
+            weight,
+          }))
+        : [{ at, keys: itemKeys, weight: 1 }];
+      draws += samples.length;
+      return paintOnCard!(shown, frame, samples);
+    };
+
     const cacheKeyOf = ({ itemKeys, sampleKeys }: FrameKeys) =>
       sampleKeys ? sampleKeys.map((k) => k.join(",")).join("|") : itemKeys.join(",");
 
-    const pixelsAt = (shown: readonly OverlayItem[], frame: number) => {
+    const pixelsAt = async (shown: readonly OverlayItem[], frame: number) => {
       const keys = frameKeys(shown, frame);
       const cacheKey = cacheKeyOf(keys);
       let pixels = cache.get(cacheKey);
       if (!pixels) {
-        pixels = (reference ? drawReference : drawFast)(shown, frame, keys);
+        pixels =
+          paintOnCard && shown.some(cardTilts)
+            ? await drawOnCard(shown, frame, keys)
+            : (reference ? drawReference : drawFast)(shown, frame, keys);
         remember(cacheKey, pixels);
       }
       shown.forEach((i, n) => lastKey.set(i.id, keys.itemKeys[n]!));
@@ -371,7 +397,7 @@ export function graphicsFrames({
         .flatMap(({ copies }) => copies.map((i) => withHeldAt(i, frame)));
       const shown = inDepthOrder(visible, frame, width, height);
       onScreen = shown;
-      yield shown.length === 0 ? empty : pixelsAt(shown, frame);
+      yield shown.length === 0 ? empty : await pixelsAt(shown, frame);
     }
   }
   return {

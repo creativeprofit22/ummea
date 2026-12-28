@@ -32,27 +32,24 @@ import { cleared } from "./render-graphics-paint";
 
 type PanelItem = Panel["item"];
 type Layer = Panel["layers"][number];
-type Mat3 = ReturnType<typeof planeOf>;
+export type Mat3 = ReturnType<typeof planeOf>;
 
 const SUPERSAMPLE = 2;
 // Clear border, so Skottie's own sampling softens the picture's edge.
 const BORDER = 4;
 const MAX_SIDE = 4096;
 const PROBE_SIDE = 1024;
-const PICTURE_BYTES = 256 * 1024 * 1024;
+export const PICTURE_BYTES = 256 * 1024 * 1024;
 // Poses are fixed when Skottie loads a picture, so this many are loaded with it: a load costs 50 ms or
 // more however few it holds.
 const POSES_AHEAD = 2_000;
 const TILTED_BYTES = 64 * 1024 * 1024;
 
 type Area = { x: number; y: number; width: number; height: number };
-type Picture = {
+// The size of a painted picture and what it shows of the item, in item pixels.
+export type Flat = { width: number; height: number; scale: number; area: Area; margin: number };
+type Picture = Flat & {
   png: string;
-  width: number;
-  height: number;
-  scale: number;
-  area: Area;
-  margin: number;
   bytes: number;
   poses: Map<string, number>;
   animation: LottieAnimation | undefined;
@@ -211,22 +208,18 @@ function load(picture: Picture, poses: readonly Pose[], frameWidth: number, fram
   );
 }
 
-// shown: the items on screen now. timesAhead: when an item is drawn from now on, soonest first. A pose
-// they miss is loaded when it is drawn and gives the same pixels, only slower.
-export function panelPainter(
+export type PanelPictures = ReturnType<typeof panelPictures>;
+
+// Paints flat layers as the picture to tilt, and says where it lands on screen.
+export function panelPictures(
   width: number,
   height: number,
   lottieAt: LottieAt,
   fill: TexturePaint,
-  shown: () => readonly OverlayItem[],
-  timesAhead: (item: PanelItem) => Iterable<number>,
-): { draw: PanelDrawer; cover: PanelDrawer } {
-  const pictures = new Map<string, Picture | null>();
+) {
   const wanted = new Map<string, number>();
   const texts = new WeakMap<Layer, string>();
-  const tilted = new Map<string, Tilted>();
   const flat = createCanvas(1, 1);
-  const large = createCanvas(1, 1);
 
   const scaleFor = (item: PanelItem) => {
     let scale = wanted.get(item.id);
@@ -280,7 +273,8 @@ export function panelPainter(
     return boxes.length ? union(boxes) : null;
   };
 
-  const paintPicture = (panel: Panel): Picture | null => {
+  // The canvas is used again for the next picture. Null when the layers draw nothing.
+  const paint = (panel: Panel): (Flat & { canvas: Canvas }) | null => {
     const area = areaOf(panel);
     if (!area) return null;
     const fit = (MAX_SIDE - 2 * BORDER) / Math.max(area.width, area.height);
@@ -292,15 +286,59 @@ export function panelPainter(
     ctx.setTransform(scale, 0, 0, scale, BORDER - area.x * scale, BORDER - area.y * scale);
     panel.paint(ctx, scale, fill);
     ctx.restore();
-    const png = flat.toBuffer("image/png", { compressionLevel: 1, filters: PngFilter.None });
+    return { canvas: flat, width: w, height: h, scale, area, margin: marginFor(panel.item) };
+  };
+
+  // Item pixels to the page, made to start from the picture's own pixels.
+  const planeFrom = ({ scale, area, margin }: Flat, matrix: PanelMatrix): Mat3 => {
+    const m = planeOf(matrix);
+    const [x, y] = [area.x - BORDER / scale, area.y - BORDER / scale];
+    const row = (i: number) =>
+      [m[i]! / scale, m[i + 1]! / scale, m[i]! * x + m[i + 1]! * y + m[i + 2]!] as const;
+    const depth = row(6);
+    const onPage = (i: number) =>
+      row(i).map((n, k) => n + margin * depth[k]!) as [number, number, number];
+    return [...onPage(0), ...onPage(3), ...depth];
+  };
+
+  // The whole pixels the tilted picture can touch.
+  const boxOf = ({ area, scale, margin }: Flat, matrix: PanelMatrix): Rect | null => {
+    const grow = BORDER / scale;
+    const shown = outlineOnScreen(cornersOf(around(cornersOf(area), grow)), matrix);
+    if (!shown.length) return null;
+    const seen = around(shown, 1);
+    const x = Math.max(-margin, Math.floor(seen.x));
+    const y = Math.max(-margin, Math.floor(seen.y));
+    const w = Math.min(width + margin, Math.ceil(seen.x + seen.width)) - x;
+    const h = Math.min(height + margin, Math.ceil(seen.y + seen.height)) - y;
+    return w > 0 && h > 0 ? { x, y, w, h } : null;
+  };
+
+  return { keyOf, textOf, paint, planeFrom, boxOf };
+}
+
+// shown: the items on screen now. timesAhead: when an item is drawn from now on, soonest first. A pose
+// they miss is loaded when it is drawn and gives the same pixels, only slower.
+export function panelPainter(
+  width: number,
+  height: number,
+  { keyOf, textOf, paint, planeFrom, boxOf }: PanelPictures,
+  shown: () => readonly OverlayItem[],
+  timesAhead: (item: PanelItem) => Iterable<number>,
+): { draw: PanelDrawer; cover: PanelDrawer } {
+  const pictures = new Map<string, Picture | null>();
+  const tilted = new Map<string, Tilted>();
+  const large = createCanvas(1, 1);
+
+  const paintPicture = (panel: Panel): Picture | null => {
+    const made = paint(panel);
+    if (!made) return null;
+    const { canvas, ...flat } = made;
+    const png = canvas.toBuffer("image/png", { compressionLevel: 1, filters: PngFilter.None });
     return {
+      ...flat,
       png: `data:image/png;base64,${png.toString("base64")}`,
-      width: w,
-      height: h,
-      scale,
-      area,
-      margin: marginFor(panel.item),
-      bytes: w * h * 4 + png.length * 2,
+      bytes: flat.width * flat.height * 4 + png.length * 2,
       poses: new Map(),
       animation: undefined,
     };
@@ -322,17 +360,6 @@ export function panelPainter(
     return picture;
   };
 
-  // Item pixels to the page, made to start from the picture's own pixels.
-  const planeFrom = ({ scale, area, margin }: Picture, matrix: PanelMatrix): Mat3 => {
-    const m = planeOf(matrix);
-    const [x, y] = [area.x - BORDER / scale, area.y - BORDER / scale];
-    const row = (i: number) =>
-      [m[i]! / scale, m[i + 1]! / scale, m[i]! * x + m[i + 1]! * y + m[i + 2]!] as const;
-    const depth = row(6);
-    const onPage = (i: number) =>
-      row(i).map((n, k) => n + margin * depth[k]!) as [number, number, number];
-    return [...onPage(0), ...onPage(3), ...depth];
-  };
   const poseIn = (picture: Picture, matrix: PanelMatrix) =>
     poseFor(
       planeFrom(picture, matrix),
@@ -365,19 +392,6 @@ export function panelPainter(
       }
     }
     picture.animation = poses.length ? load(picture, poses, width, height) : undefined;
-  };
-
-  // The whole pixels the tilted picture can touch.
-  const boxOf = ({ area, scale, margin }: Picture, matrix: PanelMatrix): Rect | null => {
-    const grow = BORDER / scale;
-    const shown = outlineOnScreen(cornersOf(around(cornersOf(area), grow)), matrix);
-    if (!shown.length) return null;
-    const seen = around(shown, 1);
-    const x = Math.max(-margin, Math.floor(seen.x));
-    const y = Math.max(-margin, Math.floor(seen.y));
-    const w = Math.min(width + margin, Math.ceil(seen.x + seen.width)) - x;
-    const h = Math.min(height + margin, Math.ceil(seen.y + seen.height)) - y;
-    return w > 0 && h > 0 ? { x, y, w, h } : null;
   };
 
   // One canvas per run of layers, so a panel holding still under something moving is tilted once.

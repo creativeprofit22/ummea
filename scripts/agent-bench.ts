@@ -10,6 +10,7 @@
 import {
   copyFileSync,
   existsSync,
+  readdirSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -143,9 +144,8 @@ try {
   process.exit(checkOnly ? 1 : 2);
 }
 
-const { DEFAULT_BUILD, projectStyle, sequenceEndFrame } = await load<{
+const { DEFAULT_BUILD, sequenceEndFrame } = await load<{
   DEFAULT_BUILD: string;
-  projectStyle(project: Project): unknown;
   sequenceEndFrame(sequence: Sequence): number;
 }>("packages/core/src/index.ts");
 const { createAgentTransport } = await load<{
@@ -174,9 +174,6 @@ const { probeMedia, runFfmpeg, toolsFor } = await load<{
   ): Promise<void>;
   toolsFor(build: string, toolsDir: string): Promise<{ ffmpeg: string; ffprobe: string }>;
 }>("apps/desktop/src/bun/ffmpeg.ts");
-const { draftName } = await load<{
-  draftName(revision: number, sequenceId: string, style: unknown): string;
-}>("apps/desktop/src/bun/draft-render.ts");
 
 const toolsDir = join(ROOT, ".gg/tools");
 const fixtureDir = join(ROOT, ".gg/tmp/agent-bench");
@@ -243,8 +240,10 @@ function check(snapshot: Snapshot, appDataDir: string, projectId: string, result
   const seconds =
     sequenceEndFrame(sequence) / (sequence.rate.numerator / sequence.rate.denominator);
   if (seconds < 8 || seconds > 14) failures.push(`sequence is ${seconds.toFixed(2)} s, not 8-14 s`);
-  const name = draftName(revision, sequence.id, projectStyle(project));
-  if (!existsSync(join(appDataDir, "drafts", projectId, `${name}.mp4`)))
+  // The hash says how it was drawn, which the bench can't know. Ranges, notes and part files don't count.
+  const whole = new RegExp(`^r${revision}-${sequence.id}-[0-9a-f]{8}\\.mp4$`);
+  const drafts = join(appDataDir, "drafts", projectId);
+  if (!existsSync(drafts) || !readdirSync(drafts).some((file) => whole.test(file)))
     failures.push(`no draft for the final revision ${revision}`);
   return failures;
 }

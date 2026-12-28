@@ -2450,3 +2450,77 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## GPU-2: tilting on the graphics card (2026-12-28)
+
+Before is a `git archive` copy of `bdba10d` with its own `node_modules` and FFmpeg; after is this tree. Same
+bench script and items in both, on the GTX 1080.
+
+Speed, the tilted scene of `render-scene.json` (`render-graphics-bench.ts --panels tilted`). The printed table
+was lost when the bench cleaned its run folder; this is the verdict in its history. The memory run below shows
+the times again.
+
+```
+after is 53–65% lower on renderMs than before (sure). Stopped after 10 of 10 runs. 1 run re-done because the machine was busy.
+```
+
+Peak memory of the same scene. Output as printed:
+
+```
+**after uses 26–32% more memory than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 1,323 MB | 🔴 **26–32% more memory** |
+| --panels tilted | 1,323 MB | 🔴 **29% more** (before 1,029 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 29 s | 12 s |
+| CPU time | 32 s | 15 s |
+| renderMs | 29 s | 12 s |
+
+Stopped after 10 of 10 runs.
+```
+
+The rise was not hoped for. Opening the card alone took a bare process from 49 to 152 MB; the rest is likely
+upload and read-back buffers, which hold every motion-blur sample of a frame at once until GPU-3 averages on
+the card (not measured).
+
+Peak memory with the two commands of `render-memory.json`, a timeline with nothing tilted, so no card is opened.
+Output as printed:
+
+```
+**after and before use the same memory: any difference is under 2% (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ Memory
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 1,891 MB | ⚪ about even |
+| --quality draft | 800 MB | ⚪ about even (before 794 MB) |
+| --quality export | 2,982 MB | ⚪ about even (before 2,978 MB) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 49 s | 48 s |
+| CPU time | 178 s | 178 s |
+| renderMs | 48 s | 47 s |
+
+Stopped after 10 of 10 runs.
+3 runs re-done because the machine was busy.
+```

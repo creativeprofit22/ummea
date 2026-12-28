@@ -29,9 +29,16 @@ export type Card = {
   name: string;
   driver: string;
   device: GPUDevice;
-  // Straight-alpha RGBA, as FFmpeg takes. Jobs run one at a time.
+  // Runs a job on its own. A fault of the card becomes a GpuError; an error of the job's own, such as a
+  // missing file, is passed on.
+  work<T>(job: () => T | Promise<T>): Promise<T>;
+  // Straight-alpha RGBA, as FFmpeg takes.
   run(job: PictureJob): Promise<Uint8Array>;
-  // Frees the pictures held on the card, after any job still running. The card stays open.
+  // What jobs keep on the card, until free() or release().
+  texture(descriptor: GPUTextureDescriptor): GPUTexture;
+  buffer(descriptor: GPUBufferDescriptor): GPUBuffer;
+  free(held: GPUTexture | GPUBuffer): void;
+  // Frees everything held on the card, after any job still running. The card stays open.
   release(): Promise<void>;
 };
 
@@ -44,25 +51,31 @@ export type OpenOptions = {
 };
 
 // The WebGPU spec's flag values; the package keeps them off the global scope.
-const TEXTURE = { COPY_SRC: 1, COPY_DST: 2, BINDING: 4, TARGET: 16 };
-const BUFFER = { MAP_READ: 1, COPY_DST: 8 };
-const MAP_READ = 1;
-const FRAGMENT = 2;
+export const TEXTURE = { COPY_SRC: 1, COPY_DST: 2, BINDING: 4, TARGET: 16 };
+export const BUFFER = { MAP_READ: 1, COPY_DST: 8, UNIFORM: 64 };
+export const MAP_READ = 1;
+export const STAGE = { VERTEX: 1, FRAGMENT: 2 };
 
-const FORMAT = "rgba8unorm";
+export const FORMAT = "rgba8unorm";
 // Copies off the card need rows in multiples of this many bytes.
-const ROW_BYTES = 256;
+export const rowBytesFor = (width: number) => Math.ceil((width * 4) / 256) * 256;
 const ERROR_SCOPES = ["validation", "out-of-memory", "internal"] as const;
+// The names of what a failed promise of the card's own rejects with.
+const CARD_ERRORS = ["AbortError", "OperationError", "GPUPipelineError"];
 
-const FULL_FRAME = `
-@group(0) @binding(0) var picture: texture_2d<f32>;
+export const FULL_FRAME = `
 @vertex fn full_frame(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[i], 0, 1);
 }
-@fragment fn straight(@builtin(position) p: vec4f) -> @location(0) vec4f {
-  let c = draw(vec2i(p.xy));
+fn straightened(c: vec4f) -> vec4f {
   if (c.a <= 0) { return vec4f(0); }
   return vec4f(c.rgb / c.a, c.a);
+}
+`;
+const PICTURE = `
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@fragment fn straight(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  return straightened(draw(vec2i(p.xy)));
 }
 `;
 
@@ -80,12 +93,29 @@ type Frame = {
 
 function createCard(device: GPUDevice, name: string, driver: string): Card {
   const layout = device.createBindGroupLayout({
-    entries: [{ binding: 0, visibility: FRAGMENT, texture: {} }],
+    entries: [{ binding: 0, visibility: STAGE.FRAGMENT, texture: {} }],
   });
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
   const pipelines = new Map<string, GPURenderPipeline>();
   let frame: Frame | null = null;
   let queue: Promise<unknown> = Promise.resolve();
+  const held = new Set<GPUTexture | GPUBuffer>();
+
+  function hold<T extends GPUTexture | GPUBuffer>(made: T): T {
+    held.add(made);
+    return made;
+  }
+  const createTexture = (descriptor: GPUTextureDescriptor) =>
+    hold(device.createTexture(descriptor));
+  const createBuffer = (descriptor: GPUBufferDescriptor) => hold(device.createBuffer(descriptor));
+  function free(made: GPUTexture | GPUBuffer): void {
+    if (held.delete(made)) made.destroy();
+  }
+  function freeAll(): void {
+    for (const made of held) made.destroy();
+    held.clear();
+    frame = null;
+  }
 
   function inTurn<T>(work: () => T | Promise<T>): Promise<T> {
     const next = queue.then(work);
@@ -94,9 +124,7 @@ function createCard(device: GPUDevice, name: string, driver: string): Card {
   }
 
   function freeFrame(): void {
-    frame?.picture.destroy();
-    frame?.output.destroy();
-    frame?.back.destroy();
+    if (frame) for (const made of [frame.picture, frame.output, frame.back]) free(made);
     frame = null;
   }
 
@@ -104,11 +132,11 @@ function createCard(device: GPUDevice, name: string, driver: string): Card {
     if (frame?.width === width && frame.height === height) return frame;
     freeFrame();
     const texture = (usage: number) =>
-      device.createTexture({ size: { width, height }, format: FORMAT, usage });
-    const rowBytes = Math.ceil((width * 4) / ROW_BYTES) * ROW_BYTES;
+      createTexture({ size: { width, height }, format: FORMAT, usage });
+    const rowBytes = rowBytesFor(width);
     const picture = texture(TEXTURE.BINDING | TEXTURE.COPY_DST);
     const output = texture(TEXTURE.TARGET | TEXTURE.COPY_SRC);
-    const back = device.createBuffer({
+    const back = createBuffer({
       size: rowBytes * height,
       usage: BUFFER.MAP_READ | BUFFER.COPY_DST,
     });
@@ -123,7 +151,7 @@ function createCard(device: GPUDevice, name: string, driver: string): Card {
   async function pipelineFor(shader: string): Promise<GPURenderPipeline> {
     const known = pipelines.get(shader);
     if (known) return known;
-    const module = device.createShaderModule({ code: FULL_FRAME + shader });
+    const module = device.createShaderModule({ code: FULL_FRAME + PICTURE + shader });
     const made = await device.createRenderPipelineAsync({
       layout: pipelineLayout,
       vertex: { module, entryPoint: "full_frame" },
@@ -134,14 +162,19 @@ function createCard(device: GPUDevice, name: string, driver: string): Card {
   }
 
   // Without these a bad job hands back blank pixels instead of failing.
-  async function checked<T>(work: () => Promise<T>): Promise<T> {
+  async function checked<T>(job: () => T | Promise<T>): Promise<T> {
     for (const scope of ERROR_SCOPES) device.pushErrorScope(scope);
-    const [result] = await Promise.allSettled([work()]);
-    const errors = await Promise.all(ERROR_SCOPES.map(() => device.popErrorScope()));
-    const error = errors.find((e) => e !== null);
-    if (error) throw new Error(error.message);
-    if (result.status === "rejected") throw result.reason;
-    return result.value;
+    const [result] = await Promise.allSettled([(async () => job())()]);
+    const errors = await Promise.allSettled(ERROR_SCOPES.map(() => device.popErrorScope()));
+    for (const e of errors) {
+      if (e.status === "rejected") throw await failure(e.reason);
+      if (e.value) throw await failure(new Error(e.value.message));
+    }
+    if (result.status === "fulfilled") return result.value;
+    const failed = await failure(result.reason);
+    throw failed.code === "lost" || CARD_ERRORS.includes(result.reason?.name)
+      ? failed
+      : result.reason;
   }
 
   async function draw({ shader, picture, width, height }: PictureJob): Promise<Uint8Array> {
@@ -186,26 +219,32 @@ function createCard(device: GPUDevice, name: string, driver: string): Card {
       : new GpuError("job_failed", `a graphics card job failed: ${oneLine(error)}`);
   }
 
+  const work = <T>(job: () => T | Promise<T>) => inTurn(() => checked(job));
+
   return {
     name,
     driver,
     device,
+    work,
+    texture: createTexture,
+    buffer: createBuffer,
+    free,
     run: async (job) => {
       const bytes = job.width * job.height * 4;
       if (job.picture.length !== bytes)
         throw new Error(
           `A ${job.width}x${job.height} picture needs ${bytes} bytes, not ${job.picture.length}.`,
         );
-      return inTurn(async () => {
+      return work(async () => {
         try {
-          return await checked(() => draw(job));
+          return await draw(job);
         } catch (error) {
           freeFrame();
-          throw await failure(error);
+          throw error;
         }
       });
     },
-    release: () => inTurn(freeFrame),
+    release: () => inTurn(freeAll),
   };
 }
 
@@ -277,6 +316,8 @@ function turnOff(error: GpuError, log: Log): GpuError {
 // One start per launch; later callers share the card, or the reason there is none.
 export function openCard(options: OpenOptions): Promise<Card> {
   if (off) return Promise.reject(off);
+  if (!opened && process.env.UMMEA_GPU === "off" && !options.adapter && !options.load)
+    return Promise.reject(turnOff(new GpuError("no_card", "UMMEA_GPU is off"), options.log));
   opened ??= open(options).catch((error: GpuError) => {
     throw turnOff(error, options.log);
   });
@@ -310,6 +351,14 @@ export async function onCard<T>({
   }
   return cpu();
 }
+
+// How a card's pictures are told from the CPU's and other cards' in a draft's name.
+export const CPU = "cpu";
+export const labelOf = ({ name, driver }: Card) => `${name}, driver ${driver}`;
+
+// What onCard would draw with now.
+export const drawnWith = (options: OpenOptions): Promise<string> =>
+  openCard(options).then(labelOf, () => CPU);
 
 export function resetCard(): void {
   opened = null;

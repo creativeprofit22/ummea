@@ -72,7 +72,14 @@ export type {
 } from "./draw";
 export type { ParticlesLayer } from "./particles";
 export { unit } from "./particles";
-export { captionLookFor, drawGraphicsFrame, drawGraphicsItems, isPanel, lottieFrame } from "./draw";
+export {
+  captionLookFor,
+  drawGraphicsFrame,
+  drawGraphicsItems,
+  type DrawOptions,
+  isPanel,
+  lottieFrame,
+} from "./draw";
 export type { CaptionLook } from "./caption-style";
 export { captionColour, captionStateKey } from "./caption-style";
 export { countText } from "./text-count";
@@ -120,7 +127,7 @@ export {
   panelMatrix,
 } from "./follow";
 export { cameraBlurs, withoutFocus } from "./scene-camera";
-export { boxCorners, outlineOnScreen, planeOf, type PanelMatrix } from "./panel";
+export { boxCorners, isFlat, outlineOnScreen, planeOf, type PanelMatrix } from "./panel";
 export { copiesOf } from "./repeat";
 export { inDepthOrder } from "./depth-order";
 export { timelineNotes } from "./timeline-notes";

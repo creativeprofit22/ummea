@@ -25,8 +25,10 @@ import {
   type Sequence,
 } from "@ummea/core";
 import { FfmpegError, type Log } from "./ffmpeg";
+import { CPU, drawnWith } from "./gpu";
 import type { Snapshot } from "./journal";
 import { render } from "./render";
+import { usesCard } from "./render-graphics-card";
 
 interface DraftRendererDeps {
   readonly load: () => Snapshot;
@@ -46,6 +48,8 @@ const DRAFT_RECIPE = [
   STRETCH_ENGINE_SHA256,
   STRETCH_RECIPE_VERSION,
 ] as const;
+// drawnBy: as render() reports it, so the card's pictures and the CPU's never share a draft.
+export const recipeFor = (drawnBy: string) => [...DRAFT_RECIPE, drawnBy];
 
 // Style groups a draft never reads: pacing, caption, motionFeel, shape, texture and density are
 // baked into timeline commands and items, and only exports read motion (drafts render without blur).
@@ -71,7 +75,7 @@ export function draftName(
   revision: number,
   sequenceId: string,
   style: ReadonlyStylePreset,
-  recipe: readonly unknown[] = DRAFT_RECIPE,
+  recipe: readonly unknown[] = recipeFor(CPU),
   range: FrameRange | null = null,
 ) {
   const read = Object.entries(style).filter(([group]) => !NOT_IN_DRAFTS.includes(group));
@@ -142,7 +146,7 @@ function coveringRange(dir: string, base: string, frames: readonly number[]): Fr
   return null;
 }
 
-type Rendered = { ms: number; notes: string[] };
+type Rendered = { ms: number; notes: string[]; path: string };
 type Drafting = { promise: Promise<Rendered>; controller: AbortController; waiters: number };
 
 // Render notes live beside the draft, so a reused draft still reports them.
@@ -207,12 +211,16 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     });
   }
 
+  const drawnBy = (sequence: Sequence): string | Promise<string> =>
+    usesCard(sequence) ? drawnWith({ log: deps.log }) : CPU;
+
   // Renders once per revision, sequence, range and render inputs; later calls reuse the file.
   async function draftOf(
     { project, revision }: Snapshot,
     sequenceId: string | undefined,
     signal: AbortSignal,
     asked: FrameRange | null,
+    expected: string,
   ) {
     const sequence = resolveSequence(project, sequenceId);
     const style = deps.style ?? projectStyle(project);
@@ -229,8 +237,9 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         throw new Error(`Range in ${inFrame} must be below out ${outFrame}.`);
       if (inFrame === 0 && outFrame === end) range = null;
     }
-    const name = draftName(revision, sequence.id, style, DRAFT_RECIPE, range);
-    const path = join(dir, `${name}.mp4`);
+    const nameBy = (by: string) => draftName(revision, sequence.id, style, recipeFor(by), range);
+    const pathBy = (by: string) => join(dir, `${nameBy(by)}.mp4`);
+    const path = pathBy(expected);
     const size = renderSize(sequence.width, sequence.height, "draft");
     const found = { path, revision, sequence, size, range };
     if (existsSync(path)) return { ...found, ms: null, notes: readNotes(path) };
@@ -242,7 +251,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         sweepStaleParts(dir);
       }
       // Unique per render so another app instance drafting the same revision never shares it.
-      const part = join(dir, `${name}.${crypto.randomUUID()}.part.mp4`);
+      const part = join(dir, `${nameBy(expected)}.${crypto.randomUUID()}.part.mp4`);
       const result = await render(project, sequence.id, {
         quality: "draft",
         outPath: part,
@@ -253,24 +262,34 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         signal: shared,
         ...(range ? { range } : {}),
       });
+      // The card can fail part-way, so the draft is named by what drew it.
+      const drawn = pathBy(result.drawnBy);
       try {
-        if (result.notes.length > 0) writeFileSync(notesPath(path), JSON.stringify(result.notes));
-        renameSync(part, path);
+        if (drawn !== path && existsSync(drawn)) rmSync(part, { force: true });
+        else {
+          if (result.notes.length > 0)
+            writeFileSync(notesPath(drawn), JSON.stringify(result.notes));
+          renameSync(part, drawn);
+        }
       } catch (error) {
         rmSync(part, { force: true });
         throw error;
       }
-      return { ms: result.ms, notes: result.notes };
+      return { ms: result.ms, notes: result.notes, path: drawn };
     });
     const done = await wait(path, entry, signal);
-    return { ...found, ms: joined ? null : done.ms, notes: done.notes };
+    return { ...found, path: done.path, ms: joined ? null : done.ms, notes: done.notes };
   }
 
-  const draft = (
+  const draft = async (
     sequenceId: string | undefined,
     signal: AbortSignal,
     asked: { range?: FrameRange | undefined } = {},
-  ) => draftOf(deps.load(), sequenceId, signal, asked.range ?? null);
+  ) => {
+    const snapshot = deps.load();
+    const by = await drawnBy(resolveSequence(snapshot.project, sequenceId));
+    return draftOf(snapshot, sequenceId, signal, asked.range ?? null, by);
+  };
 
   // The draft holding each asked frame, in the order asked. Reuses a full draft or covering range
   // drafts; otherwise renders short ranges, or the full draft when they would cover most of it.
@@ -286,7 +305,10 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     const end = sequenceEndFrame(sequence);
     if (end === 0) throw emptyError(sequence.id);
     checkFrames(sequence, frames);
-    const base = draftName(revision, sequence.id, deps.style ?? projectStyle(project));
+    // Read once, so the drafts looked for are the ones drawn.
+    const by = await drawnBy(sequence);
+    const style = deps.style ?? projectStyle(project);
+    const base = draftName(revision, sequence.id, style, recipeFor(by));
 
     let plan: { group: readonly number[]; range: FrameRange }[] = [];
     if (!existsSync(join(dir, `${base}.mp4`))) {
@@ -304,12 +326,12 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
       }
     }
     if (plan.length === 0) {
-      const full = await draftOf(snapshot, sequence.id, signal, null);
+      const full = await draftOf(snapshot, sequence.id, signal, null, by);
       return frames.map(() => full);
     }
     const holding = new Map<number, Awaited<ReturnType<typeof draftOf>>>();
     for (const { group, range } of plan) {
-      const part = await draftOf(snapshot, sequence.id, signal, range);
+      const part = await draftOf(snapshot, sequence.id, signal, range, by);
       for (const frame of group) holding.set(frame, part);
     }
     return frames.map((frame) => holding.get(frame)!);

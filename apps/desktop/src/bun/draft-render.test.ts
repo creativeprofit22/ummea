@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,8 +20,9 @@ import {
   type Sequence,
   stylePresetSchema,
 } from "@ummea/core";
-import { NOT_IN_DRAFTS, createDraftRenderer, draftName } from "./draft-render";
+import { NOT_IN_DRAFTS, createDraftRenderer, draftName, recipeFor } from "./draft-render";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
+import { CPU, drawnWith, openCard, resetCard } from "./gpu";
 import type { Snapshot } from "./journal";
 import * as renderModule from "./render";
 import { resolveTools } from "./toolchain";
@@ -40,7 +41,15 @@ function fakeRender(
     seen.cacheDir = options.cacheDir;
     seen.ranges?.push(options.range ?? null);
     writeFileSync(options.outPath, "video");
-    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0, notes: [] };
+    return {
+      ms: 1,
+      width: 160,
+      height: 90,
+      encoder: "libx264",
+      graphicsDraws: 0,
+      drawnBy: CPU,
+      notes: [],
+    };
   });
   return createDraftRenderer({
     load: () =>
@@ -74,7 +83,12 @@ function fakeRender(
 }
 
 test("a style.mix change at the same revision names a different draft", async () => {
-  const sequence = { id: "seq", width: 1920, height: 1080 } as Sequence;
+  const sequence = {
+    id: "seq",
+    width: 1920,
+    height: 1080,
+    tracks: [] as Sequence["tracks"],
+  } as Sequence;
   const quiet = {
     ...DEFAULT_STYLE_PRESET,
     mix: { ...DEFAULT_STYLE_PRESET.mix, integratedLufs: -23 },
@@ -165,7 +179,15 @@ test("with no explicit style, the project's look names the draft and styles the 
   spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
     styles.push(options.style);
     writeFileSync(options.outPath, "video");
-    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0, notes: [] };
+    return {
+      ms: 1,
+      width: 160,
+      height: 90,
+      encoder: "libx264",
+      graphicsDraws: 0,
+      drawnBy: CPU,
+      notes: [],
+    };
   });
   const sequence = {
     id: "seq",
@@ -204,7 +226,15 @@ test("a motion blur change keeps the draft name, and the draft render uses no mo
   spyOn(renderModule, "render").mockImplementation(async (_project, _sequenceId, options) => {
     blurs.push(renderModule.motionBlurFor(options, blurred));
     writeFileSync(options.outPath, "video");
-    return { ms: 1, width: 160, height: 90, encoder: "libx264", graphicsDraws: 0, notes: [] };
+    return {
+      ms: 1,
+      width: 160,
+      height: 90,
+      encoder: "libx264",
+      graphicsDraws: 0,
+      drawnBy: CPU,
+      notes: [],
+    };
   });
   const sequence = {
     id: "seq",
@@ -356,15 +386,23 @@ test("a stretch engine or stretch recipe change gives a new draft name", () => {
     DEFAULT_BUILD,
     STRETCH_ENGINE_SHA256,
     STRETCH_RECIPE_VERSION,
+    CPU,
   ];
   const name = draftName(3, "seq", DEFAULT_STYLE_PRESET);
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, recipe)).toBe(name);
-  const engine = [RENDER_RECIPE_VERSION, DEFAULT_BUILD, "0".repeat(64), STRETCH_RECIPE_VERSION];
+  const engine = [
+    RENDER_RECIPE_VERSION,
+    DEFAULT_BUILD,
+    "0".repeat(64),
+    STRETCH_RECIPE_VERSION,
+    CPU,
+  ];
   const version = [
     RENDER_RECIPE_VERSION,
     DEFAULT_BUILD,
     STRETCH_ENGINE_SHA256,
     STRETCH_RECIPE_VERSION + 1,
+    CPU,
   ];
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, engine)).not.toBe(name);
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, version)).not.toBe(name);
@@ -526,3 +564,87 @@ test("a range starting after the clip audio has ended renders", async () => {
   expect(info.video).not.toBeNull();
   expect(info.audio).toHaveLength(1);
 }, 30_000);
+
+test("the card, its driver and the CPU each name their own draft", () => {
+  const names = [CPU, "one, driver 1", "one, driver 2", "two, driver 1"].map((by) =>
+    draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(by)),
+  );
+  expect(new Set(names).size).toBe(4);
+  expect(names[0]).toBe(draftName(1, "seq", DEFAULT_STYLE_PRESET));
+});
+
+// On Windows' software card; elsewhere there is none to name a draft after.
+describe.if(process.platform === "win32")("a sequence with a tilted card", () => {
+  let by = "";
+  beforeAll(async () => {
+    resetCard();
+    await openCard({ log: () => {}, adapter: "Microsoft" });
+    by = await drawnWith({ log: () => {} });
+  });
+  afterAll(() => resetCard());
+
+  const signal = new AbortController().signal;
+  const nameOf = (drawnBy: string) =>
+    `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(drawnBy))}.mp4`;
+  // drawnBy: what the fake render says it drew with.
+  function tilted(projectId: string, drawnBy: () => string) {
+    const item = {
+      id: "card",
+      kind: "graphics",
+      range: {
+        in: { value: 0, rateNumerator: 30, rateDenominator: 1 },
+        out: { value: 30, rateNumerator: 30, rateDenominator: 1 },
+      },
+      transform: { rotationYMilliDegrees: 30_000 },
+      layers: [{ kind: "rect" }],
+    };
+    const tracks = [{ kind: "graphics", items: [item] }];
+    const render = spyOn(renderModule, "render").mockImplementation(async (_p, _s, options) => {
+      writeFileSync(options.outPath, "new");
+      const notes = ["a note"];
+      const size = { width: 160, height: 90 };
+      return { ms: 1, ...size, encoder: "libx264", graphicsDraws: 0, drawnBy: drawnBy(), notes };
+    });
+    const sequence = { id: "seq", width: 160, height: 90, tracks };
+    const project = { activeSequenceId: "seq", sequences: [sequence] } as unknown as Project;
+    const draft = createDraftRenderer({
+      load: () => ({ project, revision: 1 }) as Snapshot,
+      appDataDir: work,
+      projectId,
+      toolsDir: work,
+      cacheDir: join(work, "cache"),
+      log: () => {},
+      style: DEFAULT_STYLE_PRESET,
+    });
+    return { draft, render, files: () => readdirSync(join(work, "drafts", projectId)).sort() };
+  }
+
+  test("asked frames reuse the draft drawn on the card", async () => {
+    expect(by).toStartWith("microsoft-basic-render-driver, driver ");
+    const { draft, render } = tilted("on-card", () => by);
+    const full = await draft(undefined, signal);
+    expect(basename(full.path)).toBe(nameOf(by));
+    const [frame] = await draft.forFrames(undefined, signal, [4]);
+    expect(frame!.path).toBe(full.path);
+    expect(frame!.notes).toEqual(["a note"]);
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  test("a card that fails part-way leaves a CPU draft, and nothing under the card's name", async () => {
+    const { draft, files } = tilted("fell-back", () => CPU);
+    const made = await draft(undefined, signal);
+    expect(basename(made.path)).toBe(nameOf(CPU));
+    expect(made.notes).toEqual(["a note"]);
+    expect(files()).toEqual([nameOf(CPU), nameOf(CPU).replace(".mp4", ".notes.json")].sort());
+  });
+
+  test("a CPU draft that is already there is kept", async () => {
+    const dir = join(work, "drafts", "kept");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, nameOf(CPU)), "old");
+    const { draft, files } = tilted("kept", () => CPU);
+    const made = await draft(undefined, signal);
+    expect(fs.readFileSync(made.path, "utf8")).toBe("old");
+    expect(files()).toEqual([nameOf(CPU)]);
+  });
+});
