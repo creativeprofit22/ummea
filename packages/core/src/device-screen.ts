@@ -151,7 +151,8 @@ export function onScreen(
       const points = g.points.map(([x, y, z]) =>
         z === undefined ? place(x, y) : [...place(x, y), Math.round(z * size)],
       );
-      return { ...g, points };
+      if (!("radiusPermille" in g) || g.radiusPermille === undefined) return { ...g, points };
+      return { ...g, points, radiusPermille: length(g.radiusPermille) };
     }
     const centre = place(g.centre[0], g.centre[1]);
     if (g.type === "ellipse") return { ...g, centre, rx: some(g.rx), ry: some(g.ry) };

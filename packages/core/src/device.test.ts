@@ -352,6 +352,32 @@ describe("layers drawn on the screen", () => {
     expect(to![2]).toBe(31);
   });
 
+  test("a polygon's corner radius is sized to the screen, as a rect's is", () => {
+    const polygon = (extra: object = {}): ShapeLayer => ({
+      kind: "shape",
+      geometry: {
+        type: "polygon",
+        points: [
+          [200, 200],
+          [800, 200],
+          [500, 600],
+        ],
+        ...extra,
+      },
+      stroke: "#ffffff",
+      strokeWidthPermille: 10,
+    });
+    const radiusPermille = 100;
+    const [rect, rounded, sharp] = own(
+      fill(box(200, 200, 600, 400), { radiusPermille }),
+      polygon({ radiusPermille }),
+      polygon(),
+    ) as [RectLayer, ShapeLayer, ShapeLayer];
+    expect(rect.radiusPermille).toBeCloseTo(100 * scale, 2);
+    expect(rounded.geometry).toHaveProperty("radiusPermille", rect.radiusPermille);
+    expect(sharp.geometry).not.toHaveProperty("radiusPermille");
+  });
+
   test("a full rect takes the screen's corners, and one over a corner is cut to it", () => {
     const [full, header, inside, sheet, off] = [
       ...own(fill(box(0, 0, 1_000, 1_000))),
