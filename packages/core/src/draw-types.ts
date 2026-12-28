@@ -123,6 +123,10 @@ export type FocusBlur = (
   paint: (c: Canvas2D) => void,
 ) => void;
 
+// Draws what paint draws as one picture at opacity (0..1), so overlapping layers don't show through each
+// other. paint gets a canvas with ctx's size and transform. Injected by the host, like LottieDrawer.
+export type FadeDrawer = (ctx: Canvas2D, opacity: number, paint: (c: Canvas2D) => void) => void;
+
 // Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
 // (canvas shadows are per draw call). bounds (user space) holds the picture and reach (pixels) its
 // shadow. Injected by the host, like LottieDrawer.

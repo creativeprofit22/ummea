@@ -5,6 +5,7 @@ import { drawLayer, type LayerScene } from "./draw-layer";
 import { clipToMask, layerBounds, strokeDraw } from "./draw-shape";
 import type {
   Canvas2D,
+  FadeDrawer,
   FocusBlur,
   LottieDrawer,
   LottieLayer,
@@ -45,6 +46,7 @@ export { captionBox, captionLookFor } from "./draw-caption";
 export { layerBounds, shapeLength, trimDash } from "./draw-shape";
 export type {
   Canvas2D,
+  FadeDrawer,
   FocusBlur,
   LottieDrawer,
   LottieLayer,
@@ -127,8 +129,8 @@ export function drawGraphicsFrame(
   drawGraphicsItems(ctx, items, width, height, options);
 }
 
-// Anything left out takes the default style; lottie, paint, group, panel and
-// focus are the desktop's drawing helpers. focusFrame is when the camera's focus is read, frame without it.
+// Anything left out takes the default style; lottie, paint, group, panel, focus
+// and fade are the desktop's drawing helpers. focusFrame is when the camera's focus is read, frame without it.
 export interface DrawOptions {
   font?: string;
   frame?: number;
@@ -142,6 +144,7 @@ export interface DrawOptions {
   group?: ShadowGroup;
   panel?: PanelDrawer;
   focus?: FocusBlur;
+  fade?: FadeDrawer;
 }
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
@@ -163,6 +166,7 @@ export function drawGraphicsItems(
     group,
     panel,
     focus,
+    fade,
   }: DrawOptions = {},
 ): void {
   const host: ItemHost = {
@@ -180,6 +184,7 @@ export function drawGraphicsItems(
     group,
     panel,
     focus,
+    fade,
     shadowScale: 1,
   };
   for (const item of items.flatMap(copiesOf)) {
@@ -197,6 +202,7 @@ interface ItemHost extends Omit<LayerScene, "relFrame" | "seconds" | "morph" | "
   captionLook: Readonly<CaptionLook>;
   panel: PanelDrawer | undefined;
   focus: FocusBlur | undefined;
+  fade: FadeDrawer | undefined;
 }
 
 function drawCaptionItem(ctx: Canvas2D, item: CaptionItem, host: ItemHost): void {
@@ -212,8 +218,17 @@ function drawGraphicsItem(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): vo
   // A still mask clips before the item moves, any other moves with it.
   if (item.maskStill && !clipToMask(ctx, item, t, width, height)) return;
   const line = focus && focusOf(item, t, frame, focusFrame, width, height);
-  if (line) focus(ctx, item, line, (c) => drawInFocus(c, item, t, host));
-  else drawInFocus(ctx, item, t, host);
+  if (line) focus(ctx, item, line, (c) => drawFaded(c, item, t, host));
+  else drawFaded(ctx, item, t, host);
+}
+
+// Alpha applies per draw call, so a see-through item of several layers is drawn solid, then faded as one.
+function drawFaded(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
+  const { opacityPermille } = t;
+  const partly = opacityPermille > 0 && opacityPermille < 1000;
+  if (!host.fade || !partly || item.layers.length < 2) return drawInFocus(ctx, item, t, host);
+  const solid = { ...t, opacityPermille: 1000 };
+  host.fade(ctx, opacityPermille / 1000, (c) => drawInFocus(c, item, solid, host));
 }
 
 function drawInFocus(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {

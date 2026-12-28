@@ -1,4 +1,4 @@
-// Canvas painters for what core's drawing can't do alone: Lottie, grouped shadows and texture fills.
+// Canvas painters for what core's drawing can't do alone: Lottie, grouped shadows, fades and texture fills.
 import {
   type Canvas,
   type CanvasPattern,
@@ -12,6 +12,7 @@ import {
 import {
   coverPlacement,
   coverTileSize,
+  type FadeDrawer,
   imageTileSize,
   linearGradient,
   lottieFrame,
@@ -127,6 +128,25 @@ export function shadowStamp(): ShadowGroup {
     ctx2.restore();
   };
   return shadowGroup;
+}
+
+export function fadePainter(): FadeDrawer {
+  const picture = createCanvas(1, 1);
+  return (c, opacity, paint) => {
+    const ctx = c as SKRSContext2D;
+    const pctx = cleared(picture, ctx.canvas.width, ctx.canvas.height);
+    pctx.save();
+    pctx.setTransform(ctx.getTransform());
+    paint(pctx);
+    pctx.restore();
+    // Skia draws lazily: finishing the picture before copying it is much faster.
+    pctx.getImageData(0, 0, 1, 1);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = opacity;
+    ctx.drawImage(picture, 0, 0);
+    ctx.restore();
+  };
 }
 
 export async function texturePainter(

@@ -1287,6 +1287,107 @@ describe("flat layers turned in 3D", () => {
       expect(Math.abs(at(px, x, 90)[3]! - 128)).toBeLessThanOrEqual(1);
   });
 
+  describe("a see-through item fades as one picture", () => {
+    const frame = { width: W, height: H };
+    const white = card({ box: box(0, 0, 1_000, 1_000), color: "#ffffff" });
+    const phone = deviceLayers(
+      { kind: "phone", layers: [white] },
+      frame,
+      DEFAULT_STYLE_PRESET.type,
+    );
+    const front = { rotationYMilliDegrees: 0 };
+    const turned = { rotationYMilliDegrees: 30_000 };
+    const half = { opacityPermille: 500 };
+    const shadow = {
+      color: "#000000",
+      blurPermille: 0,
+      offsetXPermille: 100,
+      offsetYPermille: 0,
+    };
+    // Core without a fade drawer still fades layer by layer, as every item once did.
+    const layerByLayer = (item: OverlayItem) => {
+      const ctx = createCanvas(W, H).getContext("2d");
+      drawGraphicsFrame(ctx, [item], W, H, { frame: 0 });
+      return new Uint8Array(ctx.getImageData(0, 0, W, H).data);
+    };
+
+    test("a phone's screen keeps its colour, front-on and turned", async () => {
+      for (const tilt of [front, turned]) {
+        const solid = at(await still([panel(phone, {}, tilt)]), W / 2, H / 2);
+        const faded = at(await still([panel(phone, {}, { ...tilt, ...half })]), W / 2, H / 2);
+        expect(solid).toEqual([255, 255, 255, 255]);
+        expect(faded.slice(0, 3)).toEqual([255, 255, 255]);
+        expect(Math.abs(faded[3]! - 128)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    test("solid items and one-layer faded ones keep their old pixels", async () => {
+      const solid = panel([card(), outline("#00ff00")], {}, front);
+      for (const item of [solid, panel([card()], {}, { ...front, ...half })])
+        expect(Buffer.compare(await still([item]), layerByLayer(item))).toBe(0);
+      const two = panel([card(), card()], {}, { ...front, ...half });
+      expect(Buffer.compare(await still([two]), layerByLayer(two))).not.toBe(0);
+    });
+
+    test("masks still cut it, and a shadow fades with it", async () => {
+      const mask = {
+        type: "ellipse" as const,
+        centre: [500, 500] as [number, number],
+        rx: 100,
+        ry: 100,
+      };
+      for (const maskStill of [true, false]) {
+        const px = await still([
+          panel([card(), card({ color: "#ffffff" })], { mask, maskStill }, { ...front, ...half }),
+        ]);
+        expect(at(px, 160, 90).slice(0, 3)).toEqual([255, 255, 255]);
+        expect(at(px, 80, 90)[3]).toBe(0);
+      }
+      const px = await still([
+        panel([card({ shadow }), card({ color: "#ffffff" })], {}, { ...front, ...half }),
+      ]);
+      // Right of the card, where only its shadow falls.
+      const cast = at(px, 264, 90);
+      expect(cast.slice(0, 3)).toEqual([0, 0, 0]);
+      expect(Math.abs(cast[3]! - 128)).toBeLessThanOrEqual(1);
+    });
+
+    test("overlapping particles don't show the layer under them", async () => {
+      const dots: GraphicsLayer = {
+        kind: "particles",
+        shape: "dot",
+        seed: 1,
+        source: { type: "line", from: [500, 500], to: [500, 500] },
+        ratePerSecond: 300,
+        lifetimeMs: 1_000,
+        speedPermille: 0,
+        directionDeg: 0,
+        spreadDeg: 0,
+        sizePermille: [200, 200],
+        opacityPermille: [1_000, 1_000],
+        colors: ["#0000ff"],
+      };
+      const px = await still([panel([card(), dots], {}, { ...front, ...half })], { start: 5 });
+      const [r, , b, a] = at(px, 160, 90);
+      expect([r, b]).toEqual([0, 255]);
+      expect(Math.abs(a! - 128)).toBeLessThanOrEqual(1);
+    });
+
+    test("fast frames equal reference frames during a fade", async () => {
+      const keyframes = [
+        { property: "opacityPermille" as const, frame: 0, value: 0 },
+        { property: "opacityPermille" as const, frame: 4, value: 1_000 },
+      ];
+      for (const tilt of [front, turned])
+        for (const [, blur] of BLURS.slice(0, 2)) {
+          const items = [panel(phone, { keyframes }, tilt)];
+          const fast = await framesOf(items, 5, 64, 36, blur, false, true);
+          const plain = await framesOf(items, 5, 64, 36, blur, true);
+          fast.frames.forEach((px, i) => expect(Buffer.compare(px, plain.frames[i]!)).toBe(0));
+        }
+    });
+  });
+
   test("text running past its box, and a card's shadow, are not cut off", async () => {
     const long: GraphicsLayer = {
       kind: "text",

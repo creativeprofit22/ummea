@@ -19,7 +19,7 @@ import {
   sampleGroups,
 } from "./render-graphics-blur";
 import { costlyToCover, itemKey, moving, opaque, withCountAt } from "./render-graphics-items";
-import { lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
+import { fadePainter, lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
 import { panelPainter } from "./render-graphics-panel";
 
@@ -101,6 +101,7 @@ export function graphicsFrames({
     const ctx = canvas.getContext("2d");
     const { lottieAt, drawLottie } = lottiePlayer(lottie, fps);
     const shadowGroup = shadowStamp();
+    const fade = fadePainter();
     let drawing = startFrame;
     let onScreen: readonly OverlayItem[] = [];
     function* timesAhead(item: OverlayItem) {
@@ -146,6 +147,7 @@ export function graphicsFrames({
         group: shadowGroup,
         panel,
         focus: focusBlur((i) => itemKey(i, at, frame, captionLook, lottieAt)),
+        fade,
       });
       stats.itemDraws += shown.length;
     };

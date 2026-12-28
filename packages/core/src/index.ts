@@ -56,6 +56,7 @@ export {
   sourceFilter,
 } from "./media";
 export type {
+  FadeDrawer,
   FocusBlur,
   LottieDrawer,
   LottieLayer,
