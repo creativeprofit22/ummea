@@ -447,19 +447,19 @@ export function cardStacker(
       return block;
     }
     const item = items[0] as Panel["item"];
+    const [start, end] = item.part ?? [0, item.layers.length];
     // Layers dealt with so far. Copying and searching a sheet is slow, so only when a layer drew on it.
-    let done = 0;
+    let done = start;
     const endSheetBefore = (layer: number) => {
       if (layer > done) endSheet();
       done = layer;
     };
-    const layerCount = item.layers.length;
     // Restored before the sheet is cleared, or a mask would keep some of it.
     const paintAll = (c: Parameters<FadeDrawer>[0], paint: Parameters<FadeDrawer>[2]) => {
       c.save();
       paint(c);
       c.restore();
-      endSheetBefore(layerCount);
+      endSheetBefore(end);
     };
     const panel: PanelDrawer = (c, flat) => {
       if (c.globalAlpha === 0) return;
@@ -519,7 +519,7 @@ export function cardStacker(
       ...(cardTilts(item) ? { panel } : {}),
       ...(cardBlurs(item) ? { focus: soften } : {}),
     });
-    endSheetBefore(layerCount);
+    endSheetBefore(end);
     return block;
   };
 
