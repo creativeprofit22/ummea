@@ -1424,8 +1424,25 @@ describe("gradient flow", () => {
       }
   });
 
+  test("outline colours can flow, and only a shape's drawn part can start elsewhere", () => {
+    const shape = {
+      kind: "shape",
+      geometry: { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 },
+      stroke: "#ffffff",
+      strokeColors: colors,
+      strokeWidthPermille: 5,
+    };
+    const project = on(undefined, { drawStartPermille: -200 }, 500) as Loose;
+    const tracks: Loose[] = project.sequences[0]!.tracks;
+    tracks.find((t) => t.kind === "graphics").items[0].layers = [shape];
+    expect(projectSchema.parse(project)).toEqual(project as Loose);
+    expect(messages(on(undefined, { drawStartPermille: 200 }))).toEqual([
+      "drawStartPermille needs a shape layer",
+    ]);
+  });
+
   test("flow without a gradient is an error, except at rest", () => {
-    const needs = "flowPermille needs a layer with a gradient texture";
+    const needs = "flowPermille needs a layer with a gradient texture or strokeColors";
     expect(messages(on(undefined, {}, 0))).toEqual([needs]);
     expect(messages(on(undefined, { flowPermille: 200 }))).toEqual([needs]);
     expect(messages(on({ kind: "stripes", scalePermille: 20, colors }, {}, 5))).toEqual([needs]);

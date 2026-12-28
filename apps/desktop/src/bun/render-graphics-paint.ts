@@ -12,6 +12,9 @@ import {
 import {
   coverPlacement,
   coverTileSize,
+  type EdgeField,
+  edgeField,
+  edgePixels,
   type FadeDrawer,
   imageTileSize,
   type Gradient,
@@ -151,6 +154,57 @@ export function fadePainter(): FadeDrawer {
   };
 }
 
+const EDGE_CACHE_BYTES = 64 * 1024 * 1024;
+type Edge = { field: EdgeField; style?: string; pattern?: CanvasPattern };
+const edgeBytes = ({ field: f }: Edge) => f.width * f.height * 4 + f.pixels.byteLength * 2;
+
+// Pictures of outline colours, a texel to a canvas pixel. Finding how far along each pixel is costs the
+// most, so it is kept while an outline holds still, and the picture while its colours do too.
+function edgePainter(palette: ReadonlyStylePreset["colour"]["palette"]) {
+  const edges = new Map<string, Edge>();
+  let held = 0;
+  const picture = createCanvas(1, 1);
+  const forget = () => {
+    for (const [key, edge] of edges) {
+      if (held <= EDGE_CACHE_BYTES || edges.size === 1) return;
+      held -= edgeBytes(edge);
+      edges.delete(key);
+    }
+  };
+  const paintEdge: NonNullable<TexturePaint["edge"]> = (c, path, { colors, ...stroke }, flow) => {
+    const ctx = c as SKRSContext2D;
+    const m = ctx.getTransform();
+    const { width, height } = ctx.canvas;
+    const at = [m.a, m.b, m.c, m.d, m.e, m.f];
+    const key = `${width}x${height}|${JSON.stringify(stroke)}|${at.join()}|${path.loop}|${path.points.join()}|${path.at.join()}`;
+    let edge = edges.get(key);
+    if (edge) edges.delete(key);
+    else {
+      const field = edgeField(path, stroke, m, width, height);
+      // Off the canvas, so any colour does.
+      if (!field) return "#808080";
+      edge = { field };
+      held += edgeBytes(edge);
+    }
+    edges.set(key, edge);
+    forget();
+    const { field } = edge;
+    const style = `${flow ?? 0}|${colors.join()}`;
+    if (!edge.pattern || edge.style !== style) {
+      const pctx = cleared(picture, field.width, field.height);
+      const data = pctx.createImageData(field.width, field.height);
+      data.data.set(edgePixels(field, colors, palette, flow));
+      pctx.putImageData(data, 0, 0);
+      edge.pattern = ctx.createPattern(picture, "no-repeat")!;
+      if (!edge.pattern) throw new Error("Outline pattern failed");
+      edge.style = style;
+    }
+    edge.pattern.setTransform(new DOMMatrix(at).inverse().translate(field.x, field.y));
+    return edge.pattern;
+  };
+  return paintEdge;
+}
+
 export async function texturePainter(
   textures: Readonly<Record<string, string>>,
   height: number,
@@ -241,6 +295,7 @@ export async function texturePainter(
     pattern.setTransform(scaleX === 1 && scaleY === 1 ? matrix : matrix.scale(scaleX, scaleY));
     return pattern;
   };
+  paintTexture.edge = edgePainter(palette);
   paintTexture.opaque = (texture) => {
     if (isGradient(texture)) return opaqueGradient(texture, palette);
     const tile =

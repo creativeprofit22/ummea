@@ -146,7 +146,7 @@ function checkVisualKeyframes(
 // Without what it drives the value would do nothing, silently.
 function checkUnused(
   item: GraphicsItem,
-  property: "pathPermille" | "flowPermille",
+  property: "pathPermille" | "flowPermille" | "drawStartPermille",
   needs: string,
   itemPath: Path,
   issue: Report,
@@ -258,7 +258,15 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
       checkVisualKeyframes(item, itemPath, ctx);
       if (!item.path) checkUnused(item, "pathPermille", "path", itemPath, ctx.issue);
       if (!item.layers.some(hasGradient))
-        checkUnused(item, "flowPermille", "a layer with a gradient texture", itemPath, ctx.issue);
+        checkUnused(
+          item,
+          "flowPermille",
+          "a layer with a gradient texture or strokeColors",
+          itemPath,
+          ctx.issue,
+        );
+      if (!item.layers.some((l) => l.kind === "shape"))
+        checkUnused(item, "drawStartPermille", "a shape layer", itemPath, ctx.issue);
       checkRepeat(item, itemPath, ctx.issue);
       item.layers.forEach((layer, l) => {
         if (layer.kind === "lottie")

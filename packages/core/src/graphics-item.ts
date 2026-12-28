@@ -8,8 +8,8 @@ import { nonNegativeInt } from "./time-schema";
 // Draws the item as one more layer inside another item (follow.ts).
 const followSchema = z
   .object({
-    itemId: z.uuid().describe("video, image or graphics item to move with"),
-    upright: z.boolean().optional().describe("take its point, not its size or angle"),
+    itemId: z.uuid().describe("video, image or graphics item"),
+    upright: z.boolean().optional().describe("its point, not size or angle"),
   })
   .strict();
 export type Follow = z.infer<typeof followSchema>;

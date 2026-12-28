@@ -282,7 +282,7 @@ export function createReferenceTools(
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds: re-reads shapes closely there, fromS/toS cut to it, camera moves whole-film; faint = seen by a shadow or line; its box and colour are that mark's, not the whole shape's; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
+      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds: re-reads shapes closely there, fromS/toS cut to it, camera moves whole-film; faint = seen by a shadow or line, whose box and colour it gives; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
     parameters: z.object({
       path: z.string().min(1),
       elements: z.boolean().optional(),
@@ -338,7 +338,7 @@ export function createReferenceTools(
   const compareRef = defineTool({
     name: "compare_reference",
     description:
-      "Compare the draft (or a frame range) with a reference video (asset id or absolute path), per shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), worst frame, empty stretches. elements: true adds per-shape differences (missing, still, early/late, easing, travel) with strips, reference over draft. Advice notes only.",
+      "Compare the draft (or a frame range) with a reference video (asset id or absolute path), per shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), worst frame, empty stretches. elements: true adds per-shape differences (missing, still, early/late, easing, travel) with strips, reference on top. Advice only.",
     parameters: z.object({
       reference: z.string().min(1),
       sequenceId: uuid.optional(),

@@ -14,6 +14,7 @@ export {
   opaqueGradient,
   textureTile,
 } from "./texture";
+export { edgeField, edgePixels, type EdgeField } from "./edge-light";
 export { drawShape, layerBounds } from "./draw-shape";
 export { foldingMorphSteps, type MorphFold } from "./shape-morph";
 export type { Point } from "./trace";

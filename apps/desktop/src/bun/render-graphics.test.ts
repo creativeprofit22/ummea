@@ -791,6 +791,99 @@ describe("texture fills", () => {
       expect(keyAt(plain, 1)).toBe(keyAt(plain, 2));
     });
 
+    describe("along an outline", () => {
+      const slide = [
+        { property: "drawStartPermille" as const, frame: 0, value: -100, easing: "linear" },
+        { property: "drawStartPermille" as const, frame: 8, value: 900 },
+      ];
+      const glow = { color: "#36c5ff", blurPermille: 40, offsetXPermille: 0, offsetYPermille: 0 };
+      // Its plain stroke is clear, so only the painter's colours show where it draws.
+      const light = (extra: object = {}, layer: object = {}): OverlayItem => ({
+        ...card([
+          {
+            kind: "shape",
+            geometry: {
+              type: "polygon",
+              points: [
+                [150, 200],
+                [800, 200],
+                [800, 800],
+                [150, 800],
+              ],
+              radiusPermille: 100,
+            },
+            stroke: "#00000000",
+            strokeColors: ["#ff5a36", "#36c5ff"],
+            strokeWidthPermille: 30,
+            ...layer,
+          },
+        ]),
+        range: { in: t(0), out: t(12) },
+        keyframes: flow,
+        ...extra,
+      });
+      const keyAt = (item: OverlayItem, frame: number) =>
+        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0);
+
+      for (const [name, transform, layer] of [
+        ["flat", {}, {}],
+        ["tilted", { rotationYMilliDegrees: 35_000 }, {}],
+        ["glowing", {}, { shadow: glow }],
+      ] as const)
+        test(`${name}, a travelling part: fast frames equal reference frames`, async () => {
+          const moving = light(
+            {
+              transform: { ...IDENTITY, drawPermille: 250, ...transform },
+              keyframes: [...flow, ...slide],
+            },
+            layer,
+          );
+          const under = { ...light({ keyframes: [] }), id: id(7) };
+          const [w, h, end] = [64, 36, 3];
+          const fast = await framesOf([under, moving], end, w, h, blur, false);
+          const reference = await framesOf([under, moving], end, w, h, blur, true);
+          fast.frames.forEach((px, f) =>
+            expect(Buffer.compare(px, reference.frames[f]!), `frame ${f}`).toBe(0),
+          );
+          for (let f = 1; f < end; f++)
+            expect(Buffer.compare(fast.frames[f]!, fast.frames[f - 1]!)).not.toBe(0);
+        });
+
+      test("two outlines keep their own colours, and a loop of them closes", async () => {
+        const ringAt = (n: number, x: number, strokeColors: string[]) => ({
+          ...light(
+            {},
+            {
+              geometry: { type: "ellipse", centre: [x, 500], rx: 300, ry: 300 },
+              strokeColors,
+            },
+          ),
+          id: id(n),
+        });
+        const left = ringAt(7, 250, ["#ff5a36", "#36c5ff"]);
+        const right = ringAt(8, 750, ["#ffd400", "#101418", "#ffffff"]);
+        const draw = async (items: OverlayItem[]) =>
+          (await framesOf(items, 9, W, H, NO_MOTION_BLUR, false)).frames;
+        const [both, one, two] = [
+          await draw([left, right]),
+          await draw([left]),
+          await draw([right]),
+        ];
+        both.forEach((px, f) => {
+          const apart = one[f]!.map((v, i) => v | two[f]![i]!);
+          expect(Buffer.compare(px, apart), `frame ${f}`).toBe(0);
+        });
+        expect(Buffer.compare(both[0]!, both[8]!)).toBe(0);
+      });
+
+      test("the item key follows the flow and the start", () => {
+        for (const keyframes of [flow, slide]) {
+          expect(keyAt(light({ keyframes }), 1)).not.toBe(keyAt(light({ keyframes }), 2));
+          expect(keyAt(light({ keyframes }), 9)).toBe(keyAt(light({ keyframes }), 10));
+        }
+      });
+    });
+
     test("a see-through round fill's shadow fades with it", async () => {
       const shadow = {
         color: "#000000",

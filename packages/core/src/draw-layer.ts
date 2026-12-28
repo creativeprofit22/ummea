@@ -50,6 +50,7 @@ export interface LayerScene {
   morph: number;
   count: number;
   flow: number | undefined;
+  drawStart: number | undefined;
   view: ShapeView | undefined;
   paint: TexturePaint | undefined;
   group: ShadowGroup | undefined;
@@ -66,9 +67,9 @@ export function drawLayer(
 ): void {
   const { width, height, palette } = scene;
   if (layer.kind === "shape") {
-    const { morph, view, paint, flow } = scene;
+    const { morph, view, paint, flow, drawStart } = scene;
     const paintShape = (c: Canvas2D) =>
-      drawShape(c, layer, width, height, draw, palette, morph, view, paint, flow);
+      drawShape(c, layer, width, height, draw, palette, morph, view, paint, flow, drawStart);
     // No shadow if the item or its leader turns in 3D or is under the camera, or any of its shapes has
     // z points.
     if (!layer.shadow || view) paintShape(ctx);

@@ -82,7 +82,7 @@ export const commandSchema = z.discriminatedUnion("type", [
         .array(z.uuid())
         .min(1)
         .refine((ids) => new Set(ids).size === ids.length, "trackIds must not repeat")
-        .describe("Later items on these move left; other tracks stay"),
+        .describe("Later items on these move left; others stay"),
       startFrame: nonNegativeInt.describe("First frame removed"),
       endFrame: positiveInt.describe("First frame kept"),
     })

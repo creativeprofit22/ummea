@@ -20,16 +20,17 @@ export type TextureTile = {
   scaleX: number;
   scaleY: number;
 };
-type Rgba = [number, number, number, number];
+export type Rgba = [number, number, number, number];
 
 export const isGradient = (texture: FillTexture): texture is Gradient =>
   texture.kind === "linearGradient" || texture.kind === "radialGradient";
-// One that flowPermille moves; a still gradient does not count.
+// One that flowPermille moves, in the fill or along the outline; a still gradient does not count.
 export const hasGradient = (layer: GraphicsLayer): boolean =>
-  "texture" in layer &&
-  layer.texture !== undefined &&
-  isGradient(layer.texture) &&
-  !layer.texture.still;
+  (layer.kind === "shape" && layer.strokeColors !== undefined) ||
+  ("texture" in layer &&
+    layer.texture !== undefined &&
+    isGradient(layer.texture) &&
+    !layer.texture.still);
 
 const TEXTURE_TILE_MAX = 1024;
 // Image tiles may be larger: a full-frame 16:9 picture at 4K fits.
@@ -108,7 +109,7 @@ export function coverPlacement(
   };
 }
 
-function parseColour(ref: string, palette: Palette): Rgba {
+export function parseColour(ref: string, palette: Palette): Rgba {
   const hex = captionColour(ref, palette).slice(1);
   const n = (i: number) => parseInt(hex.slice(i, i + 2), 16);
   return [n(0), n(2), n(4), hex.length >= 8 ? n(6) : 255];
@@ -123,7 +124,7 @@ function put(out: Uint8ClampedArray, i: number, a: Rgba, b: Rgba, t: number) {
   out[i + 3] = alpha;
 }
 
-function ramp(out: Uint8ClampedArray, i: number, colours: readonly Rgba[], v: number) {
+export function ramp(out: Uint8ClampedArray, i: number, colours: readonly Rgba[], v: number) {
   const p = Math.min(1, Math.max(0, v)) * (colours.length - 1);
   const k = Math.min(colours.length - 2, Math.floor(p));
   put(out, i, colours[k]!, colours[k + 1]!, p - k);

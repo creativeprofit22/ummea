@@ -345,7 +345,7 @@ export function createViewFramesTool(
 
   return defineTool({
     name: "view_frames",
-    description: `See images: the draft at timeline frames, an asset at seconds, or its contact sheet. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${imageLimit} per run.`,
+    description: `See the draft at timeline frames, an asset at seconds, or its contact sheet. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${imageLimit} per run.`,
     parameters: z.object({
       source: frameSourceSchema,
       region: regionSchema.optional(),

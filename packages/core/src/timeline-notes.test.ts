@@ -175,6 +175,14 @@ describe("timelineNotes: corners not on screen", () => {
       ]);
   });
 
+  test("a line's part slid off its ends gives none; a closed outline has no ends", () => {
+    const part = { drawPermille: 200, drawStartPermille: 1_000 };
+    const open: ShapeLayer = { ...shape(), geometry: { type: "line", points: ring(24) } };
+    expect(notesOf(item(1, [open], {}, { ...part, drawStartPermille: 500 }))).toHaveLength(1);
+    expect(notesOf(item(1, [open], {}, part))).toEqual([]);
+    expect(notesOf(item(1, [shape(ring(24))], {}, part))).toHaveLength(1);
+  });
+
   test("a filled curve at draw 0 still gives a note", () => {
     const layer = shape(ring(24), { fill: "#ffffff" });
     expect(notesOf(item(1, [layer], {}, { drawPermille: 0 }))).toEqual([note(1, "0-8", "3.4")]);

@@ -21,7 +21,7 @@ export function createGenTools(ctx: VideoToolsContext, { probeFor }: Deps): Agen
   const generateImage = defineTool({
     name: "generate_image",
     description:
-      "Generate a still image with kie.ai (paid, inside the budget); draft is cheap, final is 2K. Imports it as an asset in one undo step; a reference is uploaded to kie.ai.",
+      "Generate a still with kie.ai (paid, inside the budget); draft is cheap, final is 2K. Imports it as an asset in one undo step; a reference is uploaded there.",
     parameters: z.object({
       prompt: z.string().min(1).max(4000),
       size: z.enum(["auto", "1:1", "16:9", "9:16", "3:2", "2:3", "21:9", "4:3"]),

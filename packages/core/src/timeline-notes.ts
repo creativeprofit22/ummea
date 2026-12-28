@@ -4,6 +4,7 @@ import {
   morphOutline,
   shownGeometry,
   strokeDraw,
+  strokeShows,
   type ShapeLayer,
 } from "./draw-shape";
 import { leaderAttacher, liesOnPlane, placements, type Leader } from "./follow";
@@ -154,7 +155,7 @@ const in3d = (item: GraphicsItem, t: Transform) =>
   shapesOf(item).some((l) => hasDepth(l.geometry));
 
 // The layers that put something on screen; none for an item too faint or fully masked away. A partly
-// open mask or partly drawn stroke counts as showing.
+// open mask or partly drawn stroke counts as showing, unless it has slid off its line's ends.
 function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
   const masked = item.mask && !item.maskInvert && (t.maskScalePermille ?? 1000) <= 0;
   if (masked || t.opacityPermille < MIN_OPACITY_PERMILLE) return [];
@@ -164,7 +165,9 @@ function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
   return item.layers.filter((layer) => {
     if (layer.kind !== "shape") return true;
     const own = strokeDraw(draw, index++, count, item.drawStaggerPermille);
-    return own > 0 || !!layer.fill || !!layer.texture;
+    if (layer.fill || layer.texture) return true;
+    // Any frame size does: only whether the outline's ends meet is read from it.
+    return strokeShows(layer, 1000, 1000, t.morphPermille ?? 0, own, t.drawStartPermille);
   });
 }
 

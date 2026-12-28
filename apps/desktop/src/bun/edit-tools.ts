@@ -2,7 +2,6 @@
 import { defineTool, type AgentTool } from "@ummea/agent";
 import {
   DEFAULT_BUILD,
-  EASING_HELP,
   PUNCH_IN,
   cameraBlurs,
   commandSchema,
@@ -179,7 +178,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
       cutFrames: z.array(z.number()).min(1).max(500),
       zoomPermille: z.number().optional(),
       rampFrames: z.int().min(0).max(600).optional(),
-      easing: z.string().min(1).max(200).describe(EASING_HELP).optional(),
+      easing: z.string().min(1).max(200).describe("as keyframe easing").optional(),
     }),
     toCommands: ({ sequenceId, trackId, cutFrames, ...options }, project) => {
       const sequence = resolveSequence(project, sequenceId);
@@ -248,7 +247,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
   const importMediaTool = defineTool({
     name: "import_media",
     description:
-      "Add media files (absolute paths) to the project as assets in one undo step; a file already imported is reused.",
+      "Import media files (absolute paths) as assets in one undo step; one already imported is reused.",
     parameters: z.object({
       paths: z.array(z.string().min(1)).min(1).max(50),
       baseRevision: z.number().optional(),
@@ -290,7 +289,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
 
   const undo = defineTool({
     name: "undo",
-    description: "Undo your own last steps in this run, newest first; stops at anyone else's step.",
+    description: "Undo your own last steps in this run, newest first; stops at others' steps.",
     parameters: z.object({ steps: z.int().min(1).max(20).default(1) }),
     effect: "write",
     tier: "auto",

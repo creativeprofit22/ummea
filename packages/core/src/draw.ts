@@ -198,7 +198,7 @@ export function drawGraphicsItems(
 // What every item in a frame is drawn with.
 interface ItemHost extends Omit<
   LayerScene,
-  "relFrame" | "seconds" | "morph" | "count" | "flow" | "view"
+  "relFrame" | "seconds" | "morph" | "count" | "flow" | "drawStart" | "view"
 > {
   frame: number | undefined;
   focusFrame: number | undefined;
@@ -358,6 +358,7 @@ function layerScene(item: GraphicsItem, t: Transform, host: ItemHost): LayerScen
     morph,
     count: t.countPermille ?? 1000,
     flow: t.flowPermille,
+    drawStart: t.drawStartPermille,
     view: undefined,
   };
 }

@@ -1,6 +1,7 @@
 // Shape morphing: both outlines resampled by arc length to one point count, aligned, then lerped.
 // Opt-in match "points" skips both steps and lerps point i to point i, unless that folds the shape.
 // Least-residual alignment idea from morphicons plan.ts alignPair (MIT, 8c3e3c7c); no code copied.
+import { roundCorners } from "./round-corners";
 import { SMOOTH_STEPS, smoothCurve } from "./smooth-curve";
 import type { GraphicsLayer } from "./timeline";
 import { morphForms } from "./timeline-items";
@@ -51,6 +52,33 @@ export function curved<P extends Parameters<typeof smoothCurve>[0][number]>(
   return closed ? curve.slice(0, -1) : curve;
 }
 
+// A polygon's corners rounded, in few enough steps for a morph to resample; an unrounded one as it is.
+export function rounded<P extends Parameters<typeof roundCorners>[0][number]>(
+  points: readonly P[],
+  g: Extract<Geometry, { type: "line" | "polygon" }>,
+  height: number,
+): P[] {
+  const radius = g.type === "polygon" ? ((g.radiusPermille ?? 0) * height) / 1000 : 0;
+  if (radius === 0) return [...points];
+  return roundCorners(points, radius, Math.floor((MAX_POINTS - 1) / points.length) - 1);
+}
+
+export function ellipsePoints(
+  g: Extract<Geometry, { type: "ellipse" }>,
+  width: number,
+  height: number,
+  count = ELLIPSE_POINTS,
+): Pt[] {
+  const cx = (g.centre[0] * width) / 1000;
+  const cy = (g.centre[1] * height) / 1000;
+  const rx = (g.rx * height) / 1000;
+  const ry = (g.ry * height) / 1000;
+  return Array.from({ length: count }, (_, i): Pt => {
+    const a = toCanvasAngle((i * 360) / count);
+    return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
+  });
+}
+
 // Pixel outline; an ellipse becomes a fixed polygon starting at 12 o'clock, clockwise, as drawn.
 // `smooth` curves lines and polygons only.
 export function outline(
@@ -62,19 +90,11 @@ export function outline(
   if (g.type === "line" || g.type === "polygon") {
     const points = pixelPoints(g.points, width, height);
     const closed = g.type === "polygon";
-    return { points: smooth ? curved(points, closed) : points, closed };
+    return { points: smooth ? curved(points, closed) : rounded(points, g, height), closed };
   }
   if (g.type === "regularPolygon")
     return { points: regularPolygonPoints(g, width, height), closed: true };
-  const cx = (g.centre[0] * width) / 1000;
-  const cy = (g.centre[1] * height) / 1000;
-  const rx = (g.rx * height) / 1000;
-  const ry = (g.ry * height) / 1000;
-  const points = Array.from({ length: ELLIPSE_POINTS }, (_, i): Pt => {
-    const a = toCanvasAngle((i * 360) / ELLIPSE_POINTS);
-    return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
-  });
-  return { points, closed: true };
+  return { points: ellipsePoints(g, width, height), closed: true };
 }
 
 const ARC_POINTS_PER_TURN = 128;
@@ -84,12 +104,13 @@ export function arcPoints(
   g: Extract<Geometry, { type: "arc" }>,
   width: number,
   height: number,
+  perTurn = ARC_POINTS_PER_TURN,
 ): Pt[] {
   const cx = (g.centre[0] * width) / 1000;
   const cy = (g.centre[1] * height) / 1000;
   const r = (g.radius * height) / 1000;
   const sweep = Math.max(-360, Math.min(360, g.endDeg - g.startDeg));
-  const n = Math.max(1, Math.ceil((Math.abs(sweep) / 360) * ARC_POINTS_PER_TURN));
+  const n = Math.max(1, Math.ceil((Math.abs(sweep) / 360) * perTurn));
   return Array.from({ length: n + 1 }, (_, i): Pt => {
     const a = toCanvasAngle(g.startDeg + (sweep * i) / n);
     return [cx + r * Math.cos(a), cy + r * Math.sin(a)];

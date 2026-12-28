@@ -7,6 +7,7 @@ import {
   morphMatchProblem,
   morphToSchema,
   pointSchema,
+  roundsCorners,
   shapeGeometrySchema,
 } from "./shape-geometry";
 import { COUNT_PLACEHOLDER } from "./text-count";
@@ -174,6 +175,9 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       kind: z.literal("shape"),
       geometry: shapeGeometrySchema,
       stroke: layerColorSchema,
+      // Replace stroke, which still draws where no painter is injected. A closed outline blends back to
+      // the first colour; an open one runs first to last.
+      strokeColors: textureRamp.describe("along the outline; key flowPermille").optional(),
       strokeWidthPermille: z.number().positive().max(200),
       dashPermille: z
         .tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)])
@@ -181,13 +185,13 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       cap: z.enum(["butt", "round", "square"]).optional(),
       join: z.enum(["miter", "round", "bevel"]).optional(),
       fill: layerColorSchema.optional(),
-      // Fills the shape even without fill; the stroke stays solid.
+      // Fills the shape even without fill; the stroke never takes it.
       texture: fillTextureSchema.optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
       // Covers geometry and every morphTo form.
       smooth: z
         .boolean()
-        .describe("curve through line/polygon points, z too; repeated point = sharp corner")
+        .describe("curve through the points, z too; repeated point = sharp corner")
         .optional(),
       morphTo: morphToSchema.optional(),
       // Absent: outlines are matched by length along them.
@@ -195,7 +199,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       // One shadow for fill and stroke together; none if the item or its leader turns in 3D or is
       // under the camera, or any of its shapes has z points.
       shadow: itemShadowSchema
-        .describe("not if it or its leader turns in 3D or is under a camera, or any shape has z")
+        .describe("none with a 3D turn (its or its leader's), camera or any z")
         .optional(),
     })
     .strict()
@@ -208,6 +212,10 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
     .refine((l) => !l.smooth || [l.geometry, ...morphForms(l)].some((g) => "points" in g), {
       path: ["smooth"],
       message: "smooth needs a line or polygon in the layer; other shapes are already exact",
+    })
+    .refine((l) => !l.smooth || !roundsCorners(l.geometry), {
+      path: ["smooth"],
+      message: "smooth already curves the corners; drop smooth or radiusPermille",
     })
     .superRefine((l, ctx) => {
       const message = morphMatchProblem(l);

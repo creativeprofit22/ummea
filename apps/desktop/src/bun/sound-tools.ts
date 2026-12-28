@@ -99,7 +99,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
 
   const placeSounds = soundTool(
     "place_sounds",
-    `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. Re-measured; misses come back as notes.`,
+    `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. Misses come back as notes.`,
     z.object({
       sequenceId: uuid,
       trackId: uuid,
@@ -167,7 +167,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
 
   const scoreTones = soundTool(
     "score_tones",
-    `Plan and place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses, off stressed words; under speech only on downbeats, 6 dB quieter.`,
+    `Place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses, off stressed words; under speech only on downbeats, 6 dB quieter.`,
     z.object({
       sequenceId: uuid,
       trackId: uuid,

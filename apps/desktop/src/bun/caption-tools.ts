@@ -125,7 +125,7 @@ export function createMakeCaptionsTool(
   return defineTool({
     name: "make_captions",
     description:
-      "Caption the speech under video/audio items from cached transcripts onto a caption track (new id adds one), timed by the style preset. Replaces cues over those items: call again after cuts. One undo step.",
+      "Caption the speech under video/audio items from cached transcripts onto a caption track (new id adds one), timed by the style preset. Replaces cues there: call again after cuts. One undo step.",
     // Own z.uuid() per field keeps $defs out of the schema.
     parameters: z.object({
       sequenceId: z.uuid(),

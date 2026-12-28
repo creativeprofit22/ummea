@@ -1,4 +1,5 @@
 // The types every drawing module shares: the canvas, what is drawn on it and what the host injects.
+import type { EdgePath, EdgeStroke } from "./edge-light";
 import type { FocusLine, Leader } from "./follow";
 import type { PanelMatrix } from "./panel";
 import type { Copy } from "./repeat";
@@ -95,12 +96,16 @@ export type LottieDrawer = (
 // host, like LottieDrawer.
 // flow is the item's flowPermille, which only gradients read, unless still.
 // opaque says every texel is, so a card's shadow can be cast by a flat rect instead.
+// edge is a stroke style whose colours follow path, which is in ctx's own pixels.
 export type TexturePaint = ((
   ctx: Canvas2D,
   texture: FillTexture,
   bounds: { x: number; y: number; width: number; height: number },
   flow?: number | undefined,
-) => unknown) & { opaque?: (texture: FillTexture) => boolean };
+) => unknown) & {
+  opaque?: (texture: FillTexture) => boolean;
+  edge?: (ctx: Canvas2D, path: EdgePath, stroke: EdgeStroke, flow: number | undefined) => unknown;
+};
 
 // Neighbouring flat layers of an item that turns in 3D, drawn as one picture and tilted as one.
 // matrix takes item pixels to ctx's. paint draws the layers flat onto a canvas already scaled by

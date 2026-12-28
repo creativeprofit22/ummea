@@ -11,7 +11,13 @@ export type Copy = {
   sizePermille: readonly [number, number];
 };
 
-const COLOUR_KEYS: ReadonlySet<string> = new Set(["color", "stroke", "fill", "colors"]);
+const COLOUR_KEYS: ReadonlySet<string> = new Set([
+  "color",
+  "stroke",
+  "strokeColors",
+  "fill",
+  "colors",
+]);
 const STYLED_KEYS: ReadonlySet<string> = new Set(["outline", "shadow", "texture"]);
 
 // The same object back when nothing in it is marked "each".

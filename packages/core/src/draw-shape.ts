@@ -1,16 +1,19 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
 import type { Canvas2D, TexturePaint } from "./draw-types";
+import { drawnPart, edgePath, type EdgePath } from "./edge-light";
 import { outlineOnScreen, projectPanel, type PanelMatrix } from "./panel";
 import { particleSourceBounds, type ParticlesLayer } from "./particles";
 import { project, type Pt3, type View } from "./project-3d";
 import {
   arcPoints,
   curved,
+  ellipsePoints,
   morphPoints,
   outline,
   pixelPoints,
   regularPolygonPoints,
+  rounded,
   toCanvasAngle,
   type Outline,
   type Pt,
@@ -285,7 +288,7 @@ export function shapePoints3d(
       (p[1] * height) / 1000,
       ((p[2] ?? 0) * height) / 1000,
     ]);
-    if (layer.smooth) points = curved(points, closed);
+    points = layer.smooth ? curved(points, closed) : rounded(points, g, height);
   } else {
     const flat =
       g.type === "arc"
@@ -314,6 +317,12 @@ export function shapePoints3d(
 export type ShapeView = View | PanelMatrix;
 const onScreen = (view: ShapeView): view is PanelMatrix => "rows" in view;
 
+const toScreen = (points: readonly Pt3[], view: ShapeView): Pt[] | undefined => {
+  if (!onScreen(view)) return project(points, view);
+  const screen = view.stretch > 0 ? projectPanel(points, view) : undefined;
+  return screen?.map(([x, y]) => [x / view.stretch, y / view.stretch]);
+};
+
 type ScreenPath = { points: [number, number][]; closed: boolean };
 
 // The layer's outline as seen, or undefined when the camera can't show it. A screen one is in pixels
@@ -326,12 +335,47 @@ function projectShape(
   view: ShapeView,
 ): ScreenPath | undefined {
   const { points, closed } = shapePoints3d(layer, width, height, morph);
-  if (!onScreen(view)) {
-    const screen = project(points, view);
-    return screen && { points: screen, closed };
+  const screen = toScreen(points, view);
+  return screen && { points: screen, closed };
+}
+
+// Steps per turn for a flat curve's colours and drawn part, so they keep to the true curve at 4K.
+const FINE_STEPS = 720;
+
+// The outline with how far along it each point is, where it is stroked: before the layer's own rotation
+// when flat, on screen when turned.
+function strokePath(
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  morph: number,
+  view?: ShapeView,
+): EdgePath {
+  if (view) {
+    const { points, closed } = shapePoints3d(layer, width, height, morph);
+    // Seen: the shape drawn from the same points was, and the pieces lie between them.
+    return edgePath(points, closed, (pieces) => toScreen(pieces, view)!);
   }
-  const screen = view.stretch > 0 ? projectPanel(points, view) : undefined;
-  return screen && { points: screen.map(([x, y]) => [x / view.stretch, y / view.stretch]), closed };
+  const between = morphOutline(layer, morph, width, height);
+  if (between) return edgePath(between.points, between.closed);
+  const g = shownGeometry(layer, morph);
+  if (g.type === "arc") return edgePath(arcPoints(g, width, height, FINE_STEPS), false);
+  if (g.type === "ellipse") return edgePath(ellipsePoints(g, width, height, FINE_STEPS), true);
+  const { points, closed } = outline(g, width, height, layer.smooth);
+  return edgePath(points, closed);
+}
+
+// Whether any stroke is left once a line's drawn part has slid along it, maybe off its ends.
+export function strokeShows(
+  layer: ShapeLayer,
+  width: number,
+  height: number,
+  morph: number,
+  draw: number,
+  start: number | undefined,
+): boolean {
+  if (!(draw > 0) || start === undefined) return draw > 0;
+  return (start < 1000 && start + draw > 0) || strokePath(layer, width, height, morph).loop;
 }
 
 // Traces an already-projected outline; returns its stroke length.
@@ -399,16 +443,43 @@ function strokeShape(
   draw: number,
   palette: Palette,
   length: () => number,
+  path: () => EdgePath,
+  start: number | undefined,
+  paint: TexturePaint | undefined,
+  flow: number | undefined,
 ) {
   // Nothing drawn means no stroke at all: round caps would otherwise leave a dot.
   if (!(draw > 0)) return;
+  const edge = layer.strokeColors && paint?.edge;
+  const along = edge || start !== undefined ? path() : undefined;
+  // A whole loop has no start to move, unless dashes show it.
+  const whole = draw >= 1000 && (along?.loop ? !layer.dashPermille : start === 0);
+  const part =
+    start !== undefined && !whole ? drawnPart(along!, start / 1000, draw / 1000) : undefined;
+  if (start !== undefined && !whole && !part) return;
   const px = (permille: number) => (permille * height) / 1000;
   ctx.strokeStyle = captionColour(layer.stroke, palette);
   ctx.lineWidth = px(layer.strokeWidthPermille);
   ctx.lineCap = layer.cap ?? "butt";
   ctx.lineJoin = layer.join ?? "miter";
   const dash = layer.dashPermille?.map(px);
-  const total = draw >= 1000 ? 0 : length();
+  if (edge)
+    ctx.strokeStyle = edge(
+      ctx,
+      along!,
+      {
+        colors: layer.strokeColors!,
+        width: ctx.lineWidth,
+        miter: ctx.lineJoin === "miter",
+        square: ctx.lineCap === "square",
+      },
+      flow,
+    );
+  if (part) {
+    ctx.beginPath();
+    trace(ctx, part);
+  }
+  const total = part || draw >= 1000 ? 0 : length();
   if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
   else if (dash) ctx.setLineDash(dash);
   ctx.stroke();
@@ -416,7 +487,7 @@ function strokeShape(
 
 // draw (0..1000) is the share of the stroke drawn from the path start; fill is never trimmed.
 // morph (1000 per form) is how far the layer has gone through its morphTo; view turns it in 3D; flow
-// moves a gradient's colours.
+// moves a gradient's colours; start (1000 per outline) moves where the drawn share begins.
 export function drawShape(
   ctx: Canvas2D,
   layer: ShapeLayer,
@@ -428,6 +499,7 @@ export function drawShape(
   view?: ShapeView,
   paint?: TexturePaint,
   flow?: number,
+  start?: number,
 ): void {
   const projected = view && projectShape(layer, width, height, morph, view);
   if (view && !projected) return;
@@ -443,7 +515,8 @@ export function drawShape(
       ? pointBounds(projected.points, (layer.strokeWidthPermille * height) / 2000)
       : layerBounds(layer, width, height, morph);
   fillShape(ctx, layer, palette, boundsFor, paint, flow);
-  strokeShape(ctx, layer, height, draw, palette, length);
+  const path = () => strokePath(layer, width, height, morph, view);
+  strokeShape(ctx, layer, height, draw, palette, length, path, start, paint, flow);
   ctx.restore();
 }
 

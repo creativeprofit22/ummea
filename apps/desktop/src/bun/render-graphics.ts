@@ -126,6 +126,7 @@ export function graphicsFrames({
     // texture could, and skips Skia's slow shadowed-pattern path.
     // Mid grey, as Skia tunes text edges to a solid colour's brightness and grey matches a pattern.
     const flatPaint: TexturePaint = () => "#808080";
+    flatPaint.edge = () => "#808080";
     const drawAt = (
       c: SKRSContext2D,
       shown: readonly OverlayItem[],

@@ -34,6 +34,8 @@ const polygon3Geometry = z
   .object({
     type: z.literal("polygon"),
     points: z.array(shapePointSchema).min(3, POLYGON_POINTS).max(1_000),
+    // Corner radius, permille of frame height, as a rect's.
+    radiusPermille: z.number().min(0).max(2_000).optional(),
   })
   .strict();
 const regularPolygonGeometry = z
@@ -120,6 +122,9 @@ export const maskGeometrySchema = z.discriminatedUnion("type", [
 export const hasDepth = (g: z.infer<typeof shapeGeometrySchema>) =>
   (g.type === "line" || g.type === "polygon") && g.points.some((p) => p.length === 3);
 
+export const roundsCorners = (g: z.infer<typeof shapeGeometrySchema>) =>
+  g.type === "polygon" && !!g.radiusPermille;
+
 export function morphMatchProblem(l: {
   geometry: z.infer<typeof shapeGeometrySchema>;
   morphTo?: MorphGeometry | MorphGeometry[] | undefined;
@@ -127,6 +132,8 @@ export function morphMatchProblem(l: {
 }): string | undefined {
   if (l.morphMatch === undefined) return undefined;
   if (!l.morphTo) return "morphMatch needs morphTo";
+  if (roundsCorners(l.geometry))
+    return 'morphMatch "points" can\'t match rounded corners; drop morphMatch or radiusPermille';
   const listed = Array.isArray(l.morphTo);
   let from = l.geometry;
   for (const [i, to] of morphForms(l).entries()) {
