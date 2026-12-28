@@ -171,6 +171,16 @@ describe("riding a turned leader", () => {
     );
   });
 
+  test("the topmost turned leader's perspective wins over the follower's own", () => {
+    const matrix = (leader: Partial<GraphicsItem>, own: Partial<GraphicsItem>) => {
+      const it = attach([item(1, MILD, leader), item(2, STEEP, { ...ride(1), ...own })]);
+      return panelMatrix(it, it.transform, 0, W, H);
+    };
+    const near = { perspectivePermille: 300 };
+    expect(matrix({}, near)).toEqual(matrix({}, {}));
+    expect(matrix(near, {})).not.toEqual(matrix({}, {}));
+  });
+
   test("a leader's flat place above the turn moves the finished picture", () => {
     const items = [item(1, { positionXPermille: 100 }), item(2, STEEP, ride(1))];
     close(

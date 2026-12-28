@@ -78,7 +78,8 @@ export const graphicsItemSchema = z
     motionBlur: z.boolean().optional(),
     // Shape layers draw in turn: each starts once the previous has drawn this share; absent = all at once.
     drawStaggerPermille: int.min(0).max(1_000).optional(),
-    // Eye distance for 3D-turned shapes, permille of frame height; absent = 2000.
+    // Eye distance for the item's 3D turn, permille of frame height; absent = 2000. The topmost
+    // turned leader's value wins for its followers.
     perspectivePermille: int.min(200).max(100_000).optional(),
     follow: followSchema.optional(),
     path: pathSchema.optional(),

@@ -2,7 +2,13 @@
 // stays as it was. The pictures themselves are tested in the desktop's render-graphics.test.ts.
 import { describe, expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { drawGraphicsFrame, type OverlayItem, type Panel, type PanelDrawer } from "./index";
+import {
+  drawGraphicsFrame,
+  type OverlayItem,
+  type Panel,
+  type PanelDrawer,
+  type ShadowGroup,
+} from "./index";
 import { leaderAttacher, panelMatrix } from "./follow";
 import { projectPanel } from "./panel";
 import type { GraphicsItem, GraphicsLayer, Transform } from "./timeline";
@@ -239,6 +245,25 @@ describe("on a turned leader", () => {
     const { at } = draw([leaderAttacher([flat, thin])(thin) as OverlayItem]);
     // 8 px at half size: 98 to 102.
     expect([96, 98, 101, 103].map((y) => at(100, y)[3])).toEqual([0, 255, 255, 0]);
+  });
+
+  test("a shape follower casts no shadow on its plane, but keeps it when upright", () => {
+    const shadow = {
+      color: "#000000",
+      blurPermille: 20,
+      offsetXPermille: 0,
+      offsetYPermille: 10,
+    };
+    const shadowed: GraphicsItem = { ...item, layers: [{ ...outline(), shadow }] };
+    const shadows = (upright?: boolean) => {
+      let calls = 0;
+      const group: ShadowGroup = () => calls++;
+      const ctx = createCanvas(S, S).getContext("2d");
+      drawGraphicsFrame(ctx, [on(shadowed, upright)], S, S, { frame: 0, group });
+      return calls;
+    };
+    expect(shadows()).toBe(0);
+    expect(shadows(true)).toBe(1);
   });
 
   test("an upright follower is drawn flat, and a follower with nothing to tilt needs no picture", () => {
