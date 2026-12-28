@@ -406,15 +406,20 @@ describe("layers drawn on the screen", () => {
   });
 
   test("a glow is sized to the screen, and stays on a rect cut to it", () => {
-    const glow = { strengthPermille: 1_000, reachPermille: 100 };
-    const [inside, cut] = own(
+    const glow = { strengthPermille: 1_000, reachPermille: 100, hotPermille: 400 };
+    const [inside, cut, plain] = own(
       fill(box(100, 100, 200, 100), { glow }),
       fill(box(-50, 400, 300, 100), { glow }),
+      fill(box(-50, 400, 300, 100)),
     );
-    expect([inside!.kind, cut!.kind]).toEqual(["rect", "shape"]);
+    expect([inside!.kind, cut!.kind, plain!.kind]).toEqual(["rect", "shape", "shape"]);
+    expect((cut as ShapeLayer).geometry.type).toBe("polygon");
+    expect(plain).not.toHaveProperty("glow");
     for (const layer of [inside!, cut!]) {
       expect(layer.glow!.strengthPermille).toBe(1_000);
+      expect(layer.glow!.hotPermille).toBe(400);
       expect(layer.glow!.reachPermille).toBeCloseTo(100 * scale, 2);
+      expect(graphicsLayerSchema.safeParse(layer).error).toBeUndefined();
     }
   });
 
