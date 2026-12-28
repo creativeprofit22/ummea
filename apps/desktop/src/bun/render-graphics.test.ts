@@ -840,11 +840,15 @@ describe("texture fills", () => {
       });
       const keyAt = (item: OverlayItem, frame: number) =>
         itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0);
+      const strokeFade = { startPermille: 600, endPermille: 200 };
 
       for (const [name, transform, layer] of [
         ["flat", {}, {}],
         ["tilted", { rotationYMilliDegrees: 35_000 }, {}],
         ["glowing", {}, { shadow: glow }],
+        ["fading", {}, { strokeFade }],
+        ["tilted and fading", { rotationYMilliDegrees: 35_000 }, { strokeFade }],
+        ["glowing and fading", {}, { shadow: glow, strokeFade }],
       ] as const)
         test(`${name}, a travelling part: fast frames equal reference frames`, async () => {
           const moving = light(
@@ -890,6 +894,27 @@ describe("texture fills", () => {
           expect(Buffer.compare(px, apart), `frame ${f}`).toBe(0);
         });
         expect(Buffer.compare(both[0]!, both[8]!)).toBe(0);
+      });
+
+      test("lines alike but for their fade each keep their own", async () => {
+        const fades = [
+          strokeFade,
+          { ...strokeFade, only: "width" },
+          { ...strokeFade, endPermille: 0 },
+        ];
+        // One after another in the same place, so they share the painter's memory.
+        const items = fades.map((fade, n) => ({
+          ...light({ keyframes: [] }, { strokeFade: fade }),
+          id: id(20 + n),
+          range: { in: t(n), out: t(n + 1) },
+        }));
+        const draw = async (shown: OverlayItem[]) =>
+          (await framesOf(shown, 3, W, H, NO_MOTION_BLUR, false)).frames;
+        const together = await draw(items);
+        for (const [n, one] of items.entries()) {
+          expect(Buffer.compare(together[n]!, (await draw([one]))[n]!)).toBe(0);
+          expect(Buffer.compare(together[n]!, together[(n + 1) % 3]!)).not.toBe(0);
+        }
       });
 
       test("the item key follows the flow and the start", () => {

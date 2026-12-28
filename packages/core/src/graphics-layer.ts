@@ -44,6 +44,15 @@ const glowSchema = z
     hotPermille: int.min(0).max(1_000).describe("white centre").optional(),
   })
   .strict();
+// Fades that meet are scaled to fit, so the line always reaches full strength somewhere.
+const strokeFadeSchema = z
+  .object({
+    startPermille: int.min(0).max(1_000).optional(),
+    endPermille: int.min(0).max(1_000).optional(),
+    only: z.enum(["width", "brightness"]).optional(),
+  })
+  .strict()
+  .describe("ends taper and dim to nothing; share of the drawn part");
 // Replaces a layer's flat fill. Scales are permille of frame height; colours ramp low to high.
 const textureScale = z.number().min(1).max(1_000);
 const textureAngle = z.number().min(-360).max(360).optional();
@@ -189,6 +198,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
       // the first colour; an open one runs first to last.
       strokeColors: textureRamp.describe("along the outline; key flowPermille").optional(),
       strokeWidthPermille: z.number().positive().max(200),
+      strokeFade: strokeFadeSchema.optional(),
       dashPermille: z
         .tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)])
         .optional(),

@@ -121,6 +121,32 @@ test("a ring's light is blue beside its blue and red beside its red", async () =
     }
 });
 
+test("a line's light fades with its end", async () => {
+  const line = (extra: object): Layer => ({
+    kind: "shape",
+    geometry: {
+      type: "line",
+      points: [
+        [150, 500],
+        [850, 500],
+      ],
+    },
+    stroke: "#ffffff",
+    strokeWidthPermille: 30,
+    glow: { ...glow, reachPermille: 100 },
+    ...extra,
+  });
+  const beside = async (extra: object) => {
+    const [px] = await light([item(1, [line(extra)])]);
+    return [60, 160, 260].map((x) => sum(at(px!, x, H / 2 + 8)));
+  };
+  const blunt = await beside({});
+  const faded = await beside({ strokeFade: { startPermille: 400 } });
+  expect(faded[0]).toBeLessThan(0.3 * faded[1]!);
+  expect(blunt[0]).toBeGreaterThan(0.8 * blunt[1]!);
+  expect(Math.abs(faded[2]! / blunt[2]! - 1)).toBeLessThan(0.05);
+});
+
 test("light is brightest at the edge, falls smoothly with distance and ends in nothing at the reach", async () => {
   const [width, height] = [960, 540];
   const reach = (glow.reachPermille * height) / 1_000;

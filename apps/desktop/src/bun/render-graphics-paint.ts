@@ -156,7 +156,8 @@ export function fadePainter(): FadeDrawer {
 
 const EDGE_CACHE_BYTES = 64 * 1024 * 1024;
 type Edge = { field: EdgeField; style?: string; pattern?: CanvasPattern };
-const edgeBytes = ({ field: f }: Edge) => f.width * f.height * 4 + f.pixels.byteLength * 2;
+const edgeBytes = ({ field: f }: Edge) =>
+  f.width * f.height * 4 + f.pixels.byteLength * (f.fade ? 3 : 2);
 
 // Pictures of outline colours, a texel to a canvas pixel. Finding how far along each pixel is costs the
 // most, so it is kept while an outline holds still, and the picture while its colours do too.

@@ -1,6 +1,7 @@
 // Shape outlines, item masks and stroke maths for graphics layers.
 import { captionColour } from "./caption-style";
 import type { Canvas2D, TexturePaint } from "./draw-types";
+import { edgeFade } from "./edge-fade";
 import { drawnPart, edgePath, type EdgePath } from "./edge-light";
 import { outlineOnScreen, projectPanel, type PanelMatrix } from "./panel";
 import { particleSourceBounds, type ParticlesLayer } from "./particles";
@@ -450,13 +451,14 @@ function strokeShape(
 ) {
   // Nothing drawn means no stroke at all: round caps would otherwise leave a dot.
   if (!(draw > 0)) return;
-  const edge = layer.strokeColors && paint?.edge;
-  const along = edge || start !== undefined ? path() : undefined;
-  // A whole loop has no start to move, unless dashes show it.
-  const whole = draw >= 1000 && (along?.loop ? !layer.dashPermille : start === 0);
-  const part =
-    start !== undefined && !whole ? drawnPart(along!, start / 1000, draw / 1000) : undefined;
-  if (start !== undefined && !whole && !part) return;
+  const fade = edgeFade(layer.strokeFade);
+  const edge = (layer.strokeColors || fade) && paint?.edge;
+  const cuts = start !== undefined || fade !== undefined;
+  const along = edge || cuts ? path() : undefined;
+  // A whole loop has no start to move, unless dashes or a fade show it.
+  const whole = !fade && draw >= 1000 && (along?.loop ? !layer.dashPermille : start === 0);
+  const part = cuts && !whole ? drawnPart(along!, (start ?? 0) / 1000, draw / 1000) : undefined;
+  if (cuts && !whole && !part) return;
   const px = (permille: number) => (permille * height) / 1000;
   ctx.strokeStyle = captionColour(layer.stroke, palette);
   ctx.lineWidth = px(layer.strokeWidthPermille);
@@ -466,18 +468,19 @@ function strokeShape(
   if (edge)
     ctx.strokeStyle = edge(
       ctx,
-      along!,
+      fade ? { ...part!, loop: along!.loop } : along!,
       {
-        colors: layer.strokeColors!,
+        colors: layer.strokeColors ?? [layer.stroke, layer.stroke],
         width: ctx.lineWidth,
-        miter: ctx.lineJoin === "miter",
-        square: ctx.lineCap === "square",
+        join: layer.join ?? "miter",
+        cap: layer.cap ?? "butt",
+        fade,
       },
-      flow,
+      layer.strokeColors && flow,
     );
   if (part) {
     ctx.beginPath();
-    trace(ctx, part);
+    trace(ctx, part.points);
   }
   const total = part || draw >= 1000 ? 0 : length();
   if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));

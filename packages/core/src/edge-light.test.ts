@@ -216,6 +216,205 @@ describe("a drawn part that starts anywhere", () => {
   });
 });
 
+describe("ends that fade", () => {
+  const FADE = { startPermille: 400, endPermille: 200 };
+  const alphaAt = (px: Picture, x: number, y: number) => at(px, x, y)[3]!;
+  // The line's coverage down a column, in pixels, and its brightest pixel there.
+  const column = (px: Picture, x: number) => {
+    const all = Array.from({ length: px.width }, (_, y) => alphaAt(px, x, y) / 255);
+    return { wide: all.reduce((a, b) => a + b, 0), bright: Math.max(...all) };
+  };
+  const ink = (px: Picture) => {
+    let all = 0;
+    for (let i = 3; i < px.data.length; i += 4) all += px.data[i]! / 255;
+    return all;
+  };
+  const thick = { ...line, strokeWidthPermille: 100 };
+
+  test("narrow, dim or both to nothing at each end, and leave the middle as it was", () => {
+    const plain = draw(thick);
+    for (const only of ["width", "brightness", undefined] as const)
+      for (const colours of [{}, { strokeColors: ["#ff0000", "#0000ff"] }]) {
+        const px = draw({ ...thick, ...colours, strokeFade: { ...FADE, only } });
+        // The line runs from 20 to 180: its start fades over 64 px, its end over 32.
+        for (const [tip, half, full] of [
+          [20, 52, 90],
+          [179, 163, 140],
+        ] as const) {
+          const [end, mid] = [column(px, tip), column(px, half)];
+          // The last pixel holds the first 1/32 of a rise at most: a mean of 0.025.
+          expect(end.wide).toBeLessThan(0.025 * 20);
+          // Halfway in, a quarter sine is 0.71 and a smoothstep 0.5.
+          const wide = only === "brightness" ? 20 : 20 * Math.SQRT1_2;
+          const bright = only === "width" ? 1 : 0.5;
+          expect(Math.abs(mid.bright - bright)).toBeLessThan(0.04);
+          expect(Math.abs(mid.wide - wide * bright)).toBeLessThan(0.7);
+          for (let y = 80; y < 120; y++) expect(alphaAt(px, full, y)).toBe(alphaAt(plain, full, y));
+        }
+      }
+  });
+
+  test("absent or 0, change nothing", () => {
+    const plain = draw({ ...card, strokeColors }, { drawPermille: 600 });
+    for (const strokeFade of [{}, { startPermille: 0, endPermille: 0 }])
+      expect(draw({ ...card, strokeColors, strokeFade }, { drawPermille: 600 }).data).toEqual(
+        plain.data,
+      );
+  });
+
+  test("that would meet still leave full strength between them", () => {
+    const px = draw({ ...thick, strokeFade: { startPermille: 1_000, endPermille: 1_000 } });
+    expect(column(px, 100).wide).toBeGreaterThan(19.5);
+    expect(column(px, 60).wide).toBeCloseTo(column(px, 139).wide, 1);
+  });
+
+  test("follow the drawn part over a closed outline's start without a seam", () => {
+    // Half a lap apart, so one part crosses the start and the other is the same turned half round.
+    const mirrored = (layer: Extra) => {
+      const [over, clear] = [900, 400].map((drawStartPermille) =>
+        draw(layer, { drawPermille: 250, drawStartPermille }),
+      ) as [Picture, Picture];
+      const data = clear.data.map((_, i) => clear.data[(S * S - 1 - (i >> 2)) * 4 + (i % 4)]!);
+      return alphaGap(over, { width: S, data });
+    };
+    for (const colours of [{}, { strokeColors: ["#ffffff", "#ffffff"] }]) {
+      const faded = { ...ring, ...colours, strokeFade: FADE };
+      // The canvas's own curves differ a little between the two.
+      expect(mirrored(faded)).toBeLessThanOrEqual(mirrored(ring) + 1);
+      const tilted = draw(faded, {
+        drawPermille: 250,
+        drawStartPermille: 900,
+        rotationYMilliDegrees: 40_000,
+      });
+      expect(alphaAt(tilted, 100, 20)).toBeGreaterThan(200);
+      for (let x = 92; x < 108; x++)
+        expect(Math.abs(alphaAt(tilted, x, 20) - alphaAt(tilted, x + 1, 20))).toBeLessThan(12);
+    }
+  });
+
+  test("work on a whole lap, where a comet's head keeps its soft edge", () => {
+    const comet = { ...ring, strokeFade: { startPermille: 1_000 } };
+    const px = draw(comet);
+    expect(alphaAt(px, 97, 20)).toBeGreaterThan(245);
+    expect(alphaAt(px, 103, 20)).toBeLessThan(10);
+    expect(draw(comet, { drawStartPermille: 0 }).data).toEqual(px.data);
+  });
+
+  test("a very short part never vanishes, flips or outshines the blunt one as it slides", () => {
+    for (const long of [1, 5, 12]) {
+      const inks = Array.from({ length: 21 }, (_, i) => {
+        const part = { drawPermille: long, drawStartPermille: 500 + i * 0.625 };
+        const faded = draw({ ...thick, strokeFade: FADE }, part);
+        const blunt = draw(thick, part);
+        expect(ink(faded)).toBeLessThan(ink(blunt));
+        return ink(faded);
+      });
+      expect(Math.min(...inks)).toBeGreaterThan(0.2 * 20 * 0.16 * long);
+      expect(Math.max(...inks) / Math.min(...inks)).toBeLessThan(1.25);
+    }
+    // 8 px long: the end that fades faster stays the steeper one.
+    const px = draw(
+      { ...thick, strokeFade: { startPermille: 800, endPermille: 200 } },
+      {
+        drawPermille: 50,
+        drawStartPermille: 500,
+      },
+    );
+    const wide = Array.from({ length: 8 }, (_, i) => column(px, 100 + i).wide);
+    expect(wide.indexOf(Math.max(...wide))).toBeGreaterThanOrEqual(5);
+    expect(wide[0]).toBeLessThan(wide[2]!);
+    expect(wide[2]).toBeLessThan(wide[4]!);
+  });
+
+  test("a corner in a taper keeps its join", () => {
+    const corner = (join: "miter" | "round" | "bevel") =>
+      draw({
+        geometry: {
+          type: "line",
+          points: [
+            [100, 800],
+            [500, 800],
+            [500, 100],
+          ],
+        },
+        strokeWidthPermille: 120,
+        join,
+        strokeFade: { startPermille: 800, only: "width" },
+      });
+    // The corner is 80 px along 220, so the line is 0.65 of its 24 px there: 7.8 px each way.
+    const [miter, round, bevel] = [corner("miter"), corner("round"), corner("bevel")];
+    expect(alphaAt(miter, 106, 166)).toBeGreaterThan(250);
+    expect(alphaAt(miter, 109, 169)).toBe(0);
+    expect(alphaAt(round, 106, 166)).toBeLessThan(90);
+    expect(alphaAt(round, 104, 164)).toBeGreaterThan(250);
+    expect(alphaAt(bevel, 104, 164)).toBeLessThan(90);
+    expect(alphaAt(bevel, 102, 162)).toBeGreaterThan(250);
+  });
+
+  test("an end just past a corner leaves no notch in it", () => {
+    const points: [number, number][] = [
+      [100, 500],
+      [500, 500],
+      [500, 525],
+    ];
+    for (const cap of ["butt", "round", "square"] as const)
+      for (const [way, strokeFade] of [
+        [points, { startPermille: 300 }],
+        [[...points].reverse(), { endPermille: 300 }],
+      ] as const) {
+        const bent: Extra = { ...thick, geometry: { type: "line", points: way }, cap };
+        const [plain, px] = [draw(bent), draw({ ...bent, strokeFade })];
+        for (let x = 70; x < 120; x++)
+          for (let y = 80; y < 125; y++)
+            expect(Math.abs(alphaAt(px, x, y) - alphaAt(plain, x, y))).toBeLessThanOrEqual(2);
+      }
+  });
+
+  test("a faint tail leaves no hole in the bright line it crosses", () => {
+    const px = draw({
+      geometry: {
+        type: "line",
+        points: [
+          [100, 500],
+          [900, 500],
+          [900, 150],
+          [500, 150],
+          [500, 900],
+        ],
+      },
+      strokeFade: { endPermille: 600 },
+    });
+    for (let x = 80; x < 120; x++)
+      for (let y = 95; y < 105; y++) expect(alphaAt(px, x, y)).toBe(255);
+    expect(alphaAt(px, 100, 130)).toBeLessThan(150);
+  });
+
+  test("taper evenly in proportion on a shape scaled unevenly", () => {
+    const px = draw({ ...thick, strokeFade: { ...FADE, only: "width" } }, { scaleYPermille: 500 });
+    expect(Math.abs(column(px, 52).wide - 10 * Math.SQRT1_2)).toBeLessThan(0.4);
+    expect(column(px, 100).wide).toBeCloseTo(10, 1);
+  });
+
+  test("are checked as shares, with one of two things to fade", () => {
+    const parse = (strokeFade: object) =>
+      graphicsLayerSchema.safeParse({
+        kind: "shape",
+        stroke: "#ffffff",
+        strokeWidthPermille: 5,
+        ...line,
+        strokeFade,
+      }).success;
+    expect(parse({ startPermille: 300, endPermille: 1_000, only: "width" })).toBe(true);
+    for (const bad of [
+      { startPermille: 1_001 },
+      { endPermille: -1 },
+      { only: "colour" },
+      { to: 1 },
+    ])
+      expect(parse(bad)).toBe(false);
+  });
+});
+
 describe("rounded polygon corners", () => {
   test("lie on a rect's of the same radius, one too large making a pill", () => {
     const [left, top, right, bottom] = [20, 60, 180, 140];
