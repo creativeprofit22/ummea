@@ -81,6 +81,35 @@ describe("journal", () => {
     ]);
   });
 
+  test("a camera move is set, changed, undone and redone in single steps", () => {
+    const j = fresh();
+    const glide = (value: number) => ({
+      keyframes: [
+        { property: "xPermille", frame: 0, value: 0, easing: "easeInOut" },
+        { property: "xPermille", frame: 90, value },
+      ],
+    });
+    const film = (baseRevision: number, value: unknown) =>
+      j.apply(PROJECT, {
+        baseRevision,
+        commands: [{ type: "setProperty", target: "sequence", id: SEQ, key: "camera", value }],
+        actor: "agent",
+        label: "Camera",
+      });
+    const camera = () => j.load(PROJECT).project.sequences[0]!.camera as unknown;
+    film(0, glide(200));
+    film(1, glide(-300));
+    expect(camera()).toEqual(glide(-300));
+    j.undo(PROJECT, 2);
+    expect(camera()).toEqual(glide(200));
+    j.undo(PROJECT, 3);
+    expect(j.load(PROJECT).project).toEqual(project());
+    j.redo(PROJECT, 4);
+    expect(camera()).toEqual(glide(200));
+    j.redo(PROJECT, 5);
+    expect(camera()).toEqual(glide(-300));
+  });
+
   test("undo and redo round-trip", () => {
     const j = fresh();
     j.apply(PROJECT, { baseRevision: 0, commands: rename("A"), actor: "user", label: "A" });

@@ -107,6 +107,7 @@ export { grainPlate, grainPlateSize } from "./grain";
 export { leaderAttacher, leaderKey, leaderMoves, panelMagnification, panelMatrix } from "./follow";
 export { boxCorners, outlineOnScreen, planeOf, type PanelMatrix } from "./panel";
 export { copiesOf } from "./repeat";
+export { inDepthOrder } from "./depth-order";
 export { timelineNotes } from "./timeline-notes";
 export { sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP, easingSpec } from "./motion";

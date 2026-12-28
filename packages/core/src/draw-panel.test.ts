@@ -11,6 +11,7 @@ import {
 } from "./index";
 import { leaderAttacher, panelMatrix } from "./follow";
 import { projectPanel } from "./panel";
+import type { Camera } from "./scene-camera";
 import type { GraphicsItem, GraphicsLayer, Transform } from "./timeline";
 import { item, t } from "./draw-fixtures";
 
@@ -270,5 +271,79 @@ describe("on a turned leader", () => {
     expect(draw([on({ ...item, layers: [card] }, true)]).panels).toEqual([]);
     const { panels } = draw([on({ ...item, layers: [], range: { in: t(0), out: t(9) } })]);
     expect(panels).toEqual([]);
+  });
+});
+
+describe("under the camera", () => {
+  // The eye is 400 px away, so 400 px further back is half the size.
+  const under = (it: GraphicsItem, depthPermille: number, camera: Camera = {}) =>
+    leaderAttacher([it], camera)({ ...it, depthPermille }) as OverlayItem;
+  const alphas = (at: (x: number, y: number) => number[], xs: number[], y = 100) =>
+    xs.map((x) => at(x, y)[3]);
+
+  test("flat layers and shapes shrink with depth and shift with the camera", () => {
+    const layers = [card, outline(300, 700)];
+    const { panels, at } = draw([under({ ...item, layers }, 2_000)]);
+    expect(panels).toHaveLength(1);
+    // The card's 40..160 px become 70..130, the shape's 60..140 become 80..120.
+    expect(alphas(at, [69, 70, 129, 130])).toEqual([0, 255, 255, 0]);
+    expect(at(82, 100)).toEqual([0, 0, 255, 255]);
+    const moved = draw([under({ ...item, layers }, 2_000, { xPermille: 100 })]);
+    expect(alphas(moved.at, [59, 60, 119, 120])).toEqual([0, 255, 255, 0]);
+  });
+
+  test("an item outside it stays where it is", () => {
+    const flat = { ...item, layers: [card] };
+    const camera = { xPermille: 300, zPermille: 500, rotationYMilliDegrees: 30_000 };
+    expect(same(draw([under(flat, 0, camera)]).data, draw([flat]).data)).toBe(false);
+    const outside = leaderAttacher([flat], camera)(flat) as OverlayItem;
+    expect(draw([outside]).panels).toEqual([]);
+    expect(same(draw([outside]).data, draw([flat]).data)).toBe(true);
+  });
+
+  test("a stroke thins with distance", () => {
+    const line: GraphicsLayer = {
+      kind: "shape",
+      geometry: {
+        type: "line",
+        points: [
+          [0, 500],
+          [1_000, 500],
+        ],
+      },
+      stroke: "#ffffff",
+      strokeWidthPermille: 80,
+    };
+    const { at } = draw([under({ ...item, layers: [line] }, 2_000)]);
+    // 16 px at half size: 96 to 104.
+    expect([95, 96, 103, 104].map((y) => at(100, y)[3])).toEqual([0, 255, 255, 0]);
+  });
+
+  test("particles stay level but move and shrink with depth", () => {
+    const dust: GraphicsLayer = {
+      kind: "particles",
+      seed: 1,
+      source: { type: "area", box: box(0, 0, 1_000, 1_000) },
+      ratePerSecond: 200,
+      lifetimeMs: 1_000,
+      speedPermille: 100,
+      directionDeg: 0,
+      spreadDeg: 90,
+      sizePermille: [40, 40],
+      opacityPermille: [1_000, 1_000],
+      colors: ["#ffffff"],
+      shape: "dot",
+    };
+    const it = { ...item, layers: [dust] };
+    const half = { scaleXPermille: 500, scaleYPermille: 500, positionXPermille: -50 };
+    const flat = draw([{ ...it, transform: { ...item.transform, ...half } }], 20).data;
+    expect(flat.some((b) => b !== 0)).toBe(true);
+    const level = draw([under(it, 2_000, { xPermille: 100 })], 20).data;
+    expect(same(level, flat)).toBe(true);
+    // Turned about their own middle they still face the eye.
+    const turnedOn = draw([under(it, 2_000, { rotationYMilliDegrees: 0 })], 20).data;
+    const edgeOn = { ...it, transform: { ...item.transform, rotationYMilliDegrees: 90_000 } };
+    expect(same(draw([under(edgeOn, 2_000)], 20).data, turnedOn)).toBe(true);
+    expect(draw([under(it, 0, { zPermille: 2_500 })], 20).data.every((b) => b === 0)).toBe(true);
   });
 });

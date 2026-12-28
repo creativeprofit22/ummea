@@ -76,13 +76,18 @@ const moveField = (
   }) as z.ZodType<z.infer<typeof moveSchema>>
 ).optional();
 
-// frame is an offset from the item start in sequence frames; easing eases into the next key.
+// easing eases into the next key.
+export const keyFields = {
+  frame: nonNegativeInt,
+  value: int,
+  easing: z.string().min(1).max(200).describe(EASING_HELP).optional(),
+};
+
+// frame is an offset from the item start in sequence frames.
 const keyframeSchema = z
   .object({
     property: z.enum(TRANSFORM_PROPERTIES),
-    frame: nonNegativeInt,
-    value: int,
-    easing: z.string().min(1).max(200).describe(EASING_HELP).optional(),
+    ...keyFields,
     // The entrance or exit this key belongs to ("both": the frame they share), so a new move replaces
     // exactly the old one. Absent on keys set by hand and in older saves.
     move: moveField,

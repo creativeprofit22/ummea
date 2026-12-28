@@ -1,6 +1,7 @@
-import { IDENTITY_TRANSFORM } from "./keyframes";
+import { IDENTITY_TRANSFORM, type Key } from "./keyframes";
 import { EASING_HELP, easingSpec } from "./motion";
 import { marksColour, marksText } from "./repeat";
+import { cameraFields } from "./scene-camera";
 import type { Sequence, Track } from "./timeline";
 import {
   type Asset,
@@ -11,7 +12,6 @@ import {
   GRAPHICS_ONLY_PROPERTIES,
   isGraphicsOnly,
   itemLength,
-  type Keyframe,
   type MidiItem,
   type TimelineItem,
   transformSchema,
@@ -45,8 +45,9 @@ export type ProjectCheckContext = {
   issue: Report;
 };
 
-function checkKeyframes(
-  keys: readonly Keyframe[],
+function checkKeyframes<P extends string>(
+  keys: readonly Key<P>[],
+  fields: Record<P, { safeParse: (value: unknown) => { success: boolean } }>,
   length: number,
   path: Path,
   issue: Report,
@@ -63,7 +64,7 @@ function checkKeyframes(
     }
     last.set(key.property, key.frame);
     if (key.frame > length) issue("Keyframe must be within the item", [...path, i, "frame"]);
-    if (!transformSchema.shape[key.property].safeParse(key.value).success) {
+    if (!fields[key.property].safeParse(key.value).success) {
       issue(`Keyframe value is out of range for ${key.property}`, [...path, i, "value"]);
     }
     if (key.easing !== undefined && easingSpec(key.easing) === undefined) {
@@ -137,7 +138,8 @@ function checkVisualKeyframes(
   }
   // A split repeat's later piece keeps the keys from before the cut.
   const played = item.kind === "graphics" ? (item.repeat?.startFrame ?? 0) : 0;
-  checkKeyframes(item.keyframes, itemLength(item) + played, [...itemPath, "keyframes"], ctx.issue);
+  const path = [...itemPath, "keyframes"];
+  checkKeyframes(item.keyframes, transformSchema.shape, itemLength(item) + played, path, ctx.issue);
 }
 
 // Without a path the value would do nothing, silently.
@@ -310,6 +312,8 @@ export function checkSequence(
     checkTransitions(track, trackPath, ctx);
   });
   checkFollow(sequence, sequencePath, issue);
+  const cameraPath = [...sequencePath, "camera", "keyframes"];
+  checkKeyframes(sequence.camera?.keyframes ?? [], cameraFields, Infinity, cameraPath, issue);
 }
 
 const LEADER_KINDS: readonly TimelineItem["kind"][] = ["video", "image", "graphics"];

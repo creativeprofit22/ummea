@@ -180,7 +180,10 @@ export function collectItems(
     stretched,
     drawn: new Set(),
     range,
-    withLeader: leaderAttacher(sequence.tracks.flatMap((track) => track.items)),
+    withLeader: leaderAttacher(
+      sequence.tracks.flatMap((track) => track.items),
+      sequence.camera,
+    ),
   };
   for (const track of sequence.tracks) {
     walk.links = trackLinks(track);

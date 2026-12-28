@@ -2,7 +2,7 @@
 import type { CaptionLook } from "./caption-style";
 import { drawCaption } from "./draw-caption";
 import { drawLayer, type LayerScene } from "./draw-layer";
-import { clipToMask, strokeDraw } from "./draw-shape";
+import { clipToMask, layerBounds, strokeDraw } from "./draw-shape";
 import type {
   Canvas2D,
   LottieDrawer,
@@ -13,10 +13,26 @@ import type {
   ShadowGroup,
   TexturePaint,
 } from "./draw-types";
-import { leaderTurns, panelMatrix, placements, type Leader, type Placement } from "./follow";
+import {
+  liesOnPlane,
+  panelMatrix,
+  placements,
+  underCamera,
+  type Leader,
+  type Placement,
+} from "./follow";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
-import { everTurns, panelPoints, panelView, projectPanel, viewOf } from "./panel";
-import type { View } from "./project-3d";
+import {
+  everTurns,
+  matrixOf,
+  panelPoints,
+  panelView,
+  projectPanel,
+  throughPanel,
+  viewOf,
+  type PanelMatrix,
+} from "./panel";
+import type { Pt3, View } from "./project-3d";
 import { copiesOf } from "./repeat";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
@@ -61,11 +77,13 @@ export function lottieFrame(
 }
 
 // Whether its layers tilt together as one panel: flat layers that ever turn, or anything lying on a
-// turned leader. Shapes turning on their own need no picture, and particles never tilt.
+// turned leader or under the camera. Shapes turning on their own need no picture, and particles never
+// tilt, though the camera moves them.
 export function isPanel(item: OverlayItem): item is Extract<OverlayItem, { kind: "graphics" }> {
   if (item.kind !== "graphics") return false;
   const solid = item.layers.filter((l) => l.kind !== "particles");
-  return solid.length > 0 && (leaderTurns(item) || (everTurns(item) && solid.some(isFlat)));
+  if (solid.length === 0) return underCamera(item);
+  return liesOnPlane(item) || (everTurns(item) && solid.some(isFlat));
 }
 
 const isFlat = (layer: GraphicsLayer) => layer.kind !== "shape" && layer.kind !== "particles";
@@ -198,7 +216,7 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
   if (!item.maskStill && !clipToMask(ctx, item, t, width, height, matrix)) return;
   ctx.globalAlpha = t.opacityPermille / 1000;
   const flat = layerScene(item, t, host);
-  const own = leaderTurns(item) ? undefined : panelView(item, t, width, height);
+  const own = liesOnPlane(item) ? undefined : panelView(item, t, width, height);
   const scene = { ...flat, view: own ?? matrix };
   const points = panelPoints(item.layers, width, height, flat.morph);
   const visible = matrix.stretch > 0 && projectPanel(points, matrix) !== undefined;
@@ -229,8 +247,13 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
       return;
     }
     endRun();
-    if (layer.kind === "particles") drawPlaced(() => drawLayer(ctx, layer, scene, draw));
-    else if (!visible) return;
+    if (layer.kind === "particles") {
+      if (!underCamera(item)) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+      else if (faceEye(ctx, layer, placements(item, t, frame, width, height), matrix, host)) {
+        drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+        ctx.restore();
+      }
+    } else if (!visible) return;
     else if (own) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
     else drawLayer(ctx, layer, scene, draw);
   });
@@ -238,6 +261,28 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
 }
 
 type PanelItem = GraphicsItem & { leader?: Leader };
+
+// Saves ctx and moves what is drawn flat to where matrix has the layer's middle, at the size that far
+// away; false, with nothing saved, when that is behind the eye.
+function faceEye(
+  ctx: Canvas2D,
+  layer: GraphicsLayer,
+  flat: readonly Placement[],
+  matrix: PanelMatrix,
+  { width, height }: ItemHost,
+): boolean {
+  const b = layerBounds(layer, width, height);
+  const middle: Pt3 = [b.x + b.width / 2, b.y + b.height / 2, 0];
+  const [x, y, w] = throughPanel(matrix, middle);
+  if (w < matrix.nearest) return false;
+  const steps = flat.map((placement) => ({ placement, view: undefined }));
+  const [flatX, flatY] = throughPanel(matrixOf(steps, width, height), middle);
+  ctx.save();
+  ctx.translate(x / w, y / w);
+  ctx.scale(1 / w, 1 / w);
+  ctx.translate(-flatX, -flatY);
+  return true;
+}
 
 function placeItem(ctx: Canvas2D, item: OverlayItem, t: Transform, host: ItemHost): void {
   const { width, height, frame } = host;

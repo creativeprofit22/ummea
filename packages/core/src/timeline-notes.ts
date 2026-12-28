@@ -6,7 +6,7 @@ import {
   strokeDraw,
   type ShapeLayer,
 } from "./draw-shape";
-import { leaderAttacher, leaderTurns, placements, type Leader } from "./follow";
+import { leaderAttacher, liesOnPlane, placements, type Leader } from "./follow";
 import { transformAt } from "./keyframes";
 import { overlaps, type FrameRange } from "./render-walk";
 import { copiesOf } from "./repeat";
@@ -149,7 +149,7 @@ const mayCurve = (layer: ShapeLayer) =>
 
 // An item in 3D is drawn through a camera, so its flat outline would give wrong pixels.
 const in3d = (item: GraphicsItem, t: Transform) =>
-  leaderTurns(item) ||
+  liesOnPlane(item) ||
   !!(t.rotationXMilliDegrees || t.rotationYMilliDegrees || t.rotationZMilliDegrees) ||
   shapesOf(item).some((l) => hasDepth(l.geometry));
 
@@ -185,9 +185,12 @@ function itemCorner(item: GraphicsItem, frame: number, width: number, height: nu
   return worst;
 }
 
-function corners({ tracks, width, height }: Sequence, range?: FrameRange) {
+function corners({ tracks, width, height, camera }: Sequence, range?: FrameRange) {
   // Hidden items still lead, as in the renderer.
-  const withLeader = leaderAttacher(tracks.flatMap((track) => track.items));
+  const withLeader = leaderAttacher(
+    tracks.flatMap((track) => track.items),
+    camera,
+  );
   const found: Found[] = [];
   for (const track of tracks) {
     if (track.kind !== "graphics" || track.hidden) continue;
@@ -270,8 +273,11 @@ function reachPast([x, y]: Pt, box: Box, round: boolean): number {
   return (round ? Math.hypot(across, down) : Math.max(across, down)) - 1;
 }
 
-function candidatesOf(tracks: Sequence["tracks"]): Candidate[] {
-  const withLeader = leaderAttacher(tracks.flatMap((track) => track.items));
+function candidatesOf({ tracks, camera }: Sequence): Candidate[] {
+  const withLeader = leaderAttacher(
+    tracks.flatMap((track) => track.items),
+    camera,
+  );
   const found: Candidate[] = [];
   for (const [index, track] of tracks.entries()) {
     if (track.kind !== "graphics" || track.hidden) continue;
@@ -421,8 +427,8 @@ function outsideRuns(
 // Parts tied to a host (they follow it, or share its centre) that reach outside it only while it
 // changes size. Judged over all the time the two share, so a range may cover just the change.
 function outsideHosts(sequence: Sequence, range?: FrameRange): Outside[] {
-  const { tracks, width, height } = sequence;
-  const candidates = candidatesOf(tracks);
+  const { width, height } = sequence;
+  const candidates = candidatesOf(sequence);
   return candidates.flatMap((candidate) => {
     const host = overlaps(range, candidate.from, candidate.to)
       ? hostOf(candidate, width, height)

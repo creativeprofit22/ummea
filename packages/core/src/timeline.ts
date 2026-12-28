@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cameraSchema } from "./scene-camera";
 import { checkSequence, findCycle, type Path, type ProjectCheckContext } from "./timeline-check";
 import {
   assetSchema,
@@ -91,6 +92,7 @@ const sequenceSchema = z
     height: evenDimension,
     audioSampleRate: int.min(8_000).max(384_000),
     tracks: z.array(trackSchema),
+    camera: cameraSchema.optional(),
   })
   .strict();
 

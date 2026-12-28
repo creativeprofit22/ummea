@@ -58,14 +58,9 @@ export function boxCorners(layer: GraphicsLayer, b: Bounds): Pt[] {
   ].map(([dx, dy]) => [cx + dx! * cos - dy! * sin, cy + dx! * sin + dy! * cos]);
 }
 
-// The item's own turn about the middle of `points`, or of the frame when it draws nothing.
-export function viewOf(
-  t: Transform,
-  points: readonly Pt3[],
-  perspectivePermille: number | undefined,
-  width: number,
-  height: number,
-): View {
+// The middle of `points`, or of the frame when there are none.
+export function middleOf(points: readonly Pt3[], width: number, height: number): Pt3 {
+  if (points.length === 0) return [width / 2, height / 2, 0];
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const p of points)
@@ -73,15 +68,24 @@ export function viewOf(
       lo[i] = Math.min(lo[i]!, p[i]!);
       hi[i] = Math.max(hi[i]!, p[i]!);
     }
+  return [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2];
+}
+
+// The item's own turn about the middle of `points`.
+export function viewOf(
+  t: Transform,
+  points: readonly Pt3[],
+  perspectivePermille: number | undefined,
+  width: number,
+  height: number,
+): View {
   return {
     matrix: rotation3d(
       t.rotationXMilliDegrees ?? 0,
       t.rotationYMilliDegrees ?? 0,
       t.rotationZMilliDegrees ?? 0,
     ),
-    pivot: points.length
-      ? [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2]
-      : [width / 2, height / 2, 0],
+    pivot: middleOf(points, width, height),
     distance: ((perspectivePermille ?? DEFAULT_PERSPECTIVE_PERMILLE) * height) / 1000,
   };
 }
@@ -141,7 +145,7 @@ function turned({ matrix: m, pivot: [x, y, z] }: View): number[] {
 }
 
 // prettier-ignore
-function seen({ pivot: [x, y, z], distance }: View): number[] {
+function seen({ pivot: [x, y, z], distance }: Omit<View, "matrix">): number[] {
   const near = 1 / distance;
   const w = 1 - z * near;
   return [
@@ -152,10 +156,21 @@ function seen({ pivot: [x, y, z], distance }: View): number[] {
   ];
 }
 
-// steps run from the top leader down to the item, whose turn is its own.
-export function matrixOf(steps: readonly Step[], width: number, height: number): PanelMatrix {
+// steps run from the top leader down to the item, whose turn is its own. scene (scene-camera.ts) puts
+// them all under the camera, whose eye is then the only one.
+export function matrixOf(
+  steps: readonly Step[],
+  width: number,
+  height: number,
+  scene?: readonly number[],
+): PanelMatrix {
   let all = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   let nearest = 0;
+  if (scene) {
+    const distance = (DEFAULT_PERSPECTIVE_PERMILLE * height) / 1000;
+    nearest = 1 / distance;
+    all = multiply(seen({ pivot: [width / 2, height / 2, 0], distance }), scene);
+  }
   let stretch = 1;
   for (const { placement, view } of steps) {
     all = multiply(all, placed(placement, width, height));

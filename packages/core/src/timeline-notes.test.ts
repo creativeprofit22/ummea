@@ -128,6 +128,22 @@ describe("timelineNotes: corners", () => {
     expect(timelineNotes(s)).toEqual([note(2, "0-8", "1.7")]);
   });
 
+  test("an item under the camera counts as 3D, still or moving, but not without one", () => {
+    const deep = item(1, [shape()], { depthPermille: 0 });
+    const s = sequence(graphics(800, [deep]));
+    expect(timelineNotes(s)).toEqual([note(1, "0-8", "3.4")]);
+    const keyframes = [0, 9].map((frame) => ({
+      property: "xPermille" as const,
+      frame,
+      value: frame,
+    }));
+    for (const camera of [{}, { keyframes }]) {
+      expect(timelineNotes({ ...s, camera })).toEqual([]);
+      const fixed = sequence(graphics(800, [item(1, [shape()])]));
+      expect(timelineNotes({ ...fixed, camera })).toEqual([note(1, "0-8", "3.4")]);
+    }
+  });
+
   test("a follower on a turned leader's plane counts as 3D, an upright one does not", () => {
     const leader = item(1, [], {}, { rotationYMilliDegrees: 30_000 });
     const rider = (upright?: boolean) =>

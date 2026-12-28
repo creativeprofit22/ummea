@@ -11,6 +11,7 @@ import {
 import { rippleDelete } from "./command-ripple";
 import { commandSchema, type Command } from "./command-schema";
 import { splitItem, type Step } from "./command-split";
+import { sceneMismatches } from "./scene-camera";
 import { projectStyle } from "./style-preset";
 import { blendMismatches } from "./timeline-transitions";
 import { hasTransitions, isPlayable, itemAssetId } from "./timeline-items";
@@ -242,9 +243,11 @@ export function applyCommands(
     throw new CommandError("invalid_project", z.prettifyError(parsed.error));
   }
   if (!replay) {
-    const before = blendMismatches(project.sequences);
-    for (const [key, message] of blendMismatches(parsed.data.sequences)) {
-      if (!before.has(key)) throw new CommandError("invalid_project", message);
+    for (const mismatches of [blendMismatches, sceneMismatches]) {
+      const before = mismatches(project.sequences);
+      for (const [key, message] of mismatches(parsed.data.sequences)) {
+        if (!before.has(key)) throw new CommandError("invalid_project", message);
+      }
     }
   }
   // A bad style fails the edit here rather than the next render.

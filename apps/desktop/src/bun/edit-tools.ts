@@ -98,6 +98,29 @@ function foldNote(commands: Command[], before: Project, after: Project): string 
   return notes.length > 0 ? notes.join("\n") : undefined;
 }
 
+type Sequence = Project["sequences"][number];
+
+// A depth without a camera, or a camera without a depth, does nothing on screen.
+function sceneGap({ camera, tracks }: Sequence): string | undefined {
+  const deep = tracks.some((t) =>
+    t.items.some((i) => i.kind === "graphics" && i.depthPermille !== undefined && !i.follow),
+  );
+  if (deep === (camera !== undefined)) return undefined;
+  return deep
+    ? "has items with depthPermille but no camera, so they draw flat. Set its camera"
+    : "has a camera but no item with depthPermille, so nothing moves. Set depthPermille on the graphics items it should move";
+}
+
+// Said once, by the edit that leaves it so.
+function sceneNote(before: Project, after: Project): string | undefined {
+  const old = new Map(before.sequences.map((s) => [s.id, sceneGap(s)]));
+  const notes = after.sequences.flatMap((s) => {
+    const gap = sceneGap(s);
+    return gap && gap !== old.get(s.id) ? [`Note: sequence ${s.id} ${gap}.`] : [];
+  });
+  return notes.length > 0 ? notes.join("\n") : undefined;
+}
+
 // Returned in the agent's tool order: import_media, edit_timeline, punch_in, motion_preset, undo.
 export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps) {
   const target = { journal: ctx.journal, projectId: ctx.projectId, runId: ctx.runId };
@@ -109,7 +132,8 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
     // addAsset carries a file path, so it gets the same folder check as import_media.
     paths: ({ commands }) => commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
     toCommands: ({ commands }, project) => withFullStyle(commands, project),
-    notes: ({ commands }, before, after) => foldNote(commands, before, after),
+    notes: ({ commands }, before, after) =>
+      [foldNote(commands, before, after), sceneNote(before, after)].filter(Boolean).join("\n"),
   });
 
   const punchIn = journaledTool(target, {

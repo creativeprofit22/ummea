@@ -3,6 +3,7 @@ import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   copiesOf,
   drawGraphicsItems,
+  inDepthOrder,
   type MotionBlur,
   type OverlayItem,
   type PanelDrawer,
@@ -357,9 +358,10 @@ export function graphicsFrames({
     for (let frame = startFrame; frame < endFrame; frame++) {
       if (signal?.aborted) return;
       drawing = frame;
-      const shown = drawn
+      const visible = drawn
         .filter(({ range }) => range.in.value <= frame && frame < range.out.value)
         .flatMap(({ copies }) => copies.map((i) => withCountAt(i, frame)));
+      const shown = inDepthOrder(visible, frame, width, height);
       onScreen = shown;
       yield shown.length === 0 ? empty : pixelsAt(shown, frame);
     }

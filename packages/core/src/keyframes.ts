@@ -23,11 +23,19 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   pathPermille: 0,
 };
 
+// An item's key or the camera's.
+export type Key<P extends string = string> = {
+  property: P;
+  frame: number;
+  value: number;
+  easing?: string | undefined;
+};
+
 // Shared by the sampler, keyframeRuns and keyframeExpression so preview and export move the same.
-const ownKeys = (keys: readonly Keyframe[], property: TransformProperty): Keyframe[] =>
+const ownKeys = <P extends string>(keys: readonly Key<P>[], property: NoInfer<P>): Key<P>[] =>
   keys.filter((key) => key.property === property);
-const easingOf = (key: Keyframe): string => key.easing ?? DEFAULT_KEYFRAME_EASING;
-const segmentValue = (left: Keyframe, right: Keyframe, n: number): number =>
+const easingOf = (key: Key): string => key.easing ?? DEFAULT_KEYFRAME_EASING;
+const segmentValue = (left: Key, right: Key, n: number): number =>
   easeBetween(
     left.value,
     right.value,
@@ -35,13 +43,13 @@ const segmentValue = (left: Keyframe, right: Keyframe, n: number): number =>
     easingOf(left),
   );
 
-// Value of one property at an item-relative frame; undefined when the property has no keys.
-export function sampleKeyframes(
-  keys: readonly Keyframe[],
-  property: TransformProperty,
+// Value of one property at a frame counted as its keys are; undefined when the property has no keys.
+export function sampleKeyframes<P extends string>(
+  keys: readonly Key<P>[],
+  property: NoInfer<P>,
   offset: number,
 ): number | undefined {
-  let left: Keyframe | undefined;
+  let left: Key | undefined;
   for (const key of ownKeys(keys, property)) {
     if (key.frame > offset) return left ? segmentValue(left, key, offset) : key.value;
     left = key;
@@ -51,8 +59,8 @@ export function sampleKeyframes(
 
 // Drops keys on a straight line between their neighbours (exact integer test), so linear
 // interpolation still hits every sampled value on its frame.
-export function pruneKeys(keys: Keyframe[]): Keyframe[] {
-  const out: Keyframe[] = [];
+export function pruneKeys<K extends Key>(keys: readonly K[]): K[] {
+  const out: K[] = [];
   for (const key of keys) {
     while (out.length >= 2) {
       const a = out.at(-2)!;

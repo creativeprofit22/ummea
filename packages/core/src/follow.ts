@@ -1,20 +1,25 @@
 // Where an item is drawn: on its path if it has one, and as one more layer inside its leader if it
-// follows another item, tilted with that leader if it turns in 3D.
+// follows another item, tilted with that leader if it turns in 3D or is under the sequence's camera.
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
+import { layerBounds } from "./draw-shape";
 import {
+  boxCorners,
   everTurns,
   magnification,
   matrixOf,
+  middleOf,
   panelPoints,
   panelView,
   pivotMorphs,
   projectPanel,
+  throughPanel,
   type PanelMatrix,
   type Step,
   type Turnable,
 } from "./panel";
 import { pathPose } from "./path-travel";
 import { firstCopy, withCopy, type Copy } from "./repeat";
+import { cameraAt, cameraMoves, cameraSpace, type Camera } from "./scene-camera";
 import type { GraphicsItem, TimelineItem, Transform, TransformProperty } from "./timeline";
 import type { Follow, PathTravel } from "./timeline-items";
 
@@ -27,6 +32,9 @@ export type Leader = Turnable & {
   // On a repeated item's copies, and on a leader standing for its first copy, with that copy's time.
   copy?: Copy | undefined;
   startFrame?: number | undefined;
+  // Attached for drawing to an item that has a depth and follows nothing; what follows it shares it.
+  camera?: Camera | undefined;
+  depthPermille?: number | undefined;
 };
 
 // One step of the canvas transform: centre (pixels), then rotation, then scale.
@@ -70,9 +78,31 @@ const heldPose = (leader: Leader, frame: number): Transform =>
   );
 
 // Whether a leader whose plane the item lies on ever turns. Upright followers only take its point.
-export function leaderTurns(item: Leader): boolean {
+function leaderTurns(item: Leader): boolean {
   const leader = item.follow?.upright ? undefined : leaderOf(item);
   return !!leader && (everTurns(leader) || leaderTurns(leader));
+}
+
+// Whether the item, or a leader whose plane it lies on, is under the camera.
+export function underCamera(item: Leader): boolean {
+  const leader = leaderOf(item);
+  if (!leader) return !!item.camera;
+  return !item.follow?.upright && underCamera(leader);
+}
+
+// Whether something besides its own turn tilts it.
+export const liesOnPlane = (item: Leader): boolean => underCamera(item) || leaderTurns(item);
+
+function topOf(item: Leader): Leader {
+  const leader = leaderOf(item);
+  return leader ? topOf(leader) : item;
+}
+
+// The camera's part of its matrix at a frame; undefined for an item fixed to the frame.
+function sceneOf(item: Leader, frame: number | undefined, width: number, height: number) {
+  if (!underCamera(item)) return undefined;
+  const { camera, depthPermille = 0 } = topOf(item);
+  return cameraSpace(cameraAt(camera!, frame), depthPermille, width, height);
 }
 
 // Steps from the top leader down to the item, whose own transform is t. Leaders are sampled at the
@@ -92,14 +122,21 @@ function stepsTo(
     frame === undefined ? (leader.transform ?? IDENTITY_TRANSFORM) : heldPose(leader, frame);
   const chain = stepsTo(leader, pose, frame, width, height);
   if (!item.follow?.upright) return [...chain, own];
-  return [{ ...own, placement: uprightIn(chain, placement, width, height) }];
+  const scene = sceneOf(leader, frame, width, height);
+  return [{ ...own, placement: uprightIn(chain, placement, width, height, scene) }];
 }
 
 // Level and at its own size, at the point its place in the leader has on screen.
-function uprightIn(chain: Step[], own: Placement, width: number, height: number): Placement {
+function uprightIn(
+  chain: Step[],
+  own: Placement,
+  width: number,
+  height: number,
+  scene: readonly number[] | undefined,
+): Placement {
   let { x, y } = own;
-  if (chain.some((step) => step.view)) {
-    const at = projectPanel([[x, y, 0]], matrixOf(chain, width, height))?.[0];
+  if (scene || chain.some((step) => step.view)) {
+    const at = projectPanel([[x, y, 0]], matrixOf(chain, width, height, scene))?.[0];
     // Behind the eye there is no such point, so nothing of it shows.
     return at ? { ...own, x: at[0], y: at[1] } : { ...own, scaleX: 0, scaleY: 0 };
   }
@@ -113,8 +150,8 @@ function uprightIn(chain: Step[], own: Placement, width: number, height: number)
   return { ...own, x, y };
 }
 
-// The flat part of its place on screen: turns in 3D are left out, but for the point an upright
-// follower takes.
+// The flat part of its place on screen: turns in 3D and the camera are left out, but for the point an
+// upright follower takes.
 export const placements = (
   item: Leader,
   t: Transform,
@@ -123,14 +160,48 @@ export const placements = (
   height: number,
 ): Placement[] => stepsTo(item, t, frame, width, height).map((step) => step.placement);
 
-// Its own pixels to the screen, turns and all.
-export const panelMatrix = (
+// The middle of what it draws, in its own pixels; of its particles when it has nothing else.
+function ownMiddle({ layers = [] }: Leader, t: Transform, width: number, height: number) {
+  const points = panelPoints(layers, width, height, t.morphPermille ?? 0);
+  if (points.length) return middleOf(points, width, height);
+  const boxes = layers.flatMap((l) => boxCorners(l, layerBounds(l, width, height)));
+  return middleOf(
+    boxes.map(([x, y]) => [x, y, 0]),
+    width,
+    height,
+  );
+}
+
+// Its own pixels to the screen, turns, camera and all.
+export function panelMatrix(
   item: Leader,
   t: Transform,
   frame: number | undefined,
   width: number,
   height: number,
-): PanelMatrix => matrixOf(stepsTo(item, t, frame, width, height), width, height);
+): PanelMatrix {
+  const scene = sceneOf(item, frame, width, height);
+  const matrix = matrixOf(stepsTo(item, t, frame, width, height), width, height, scene);
+  if (!scene) return matrix;
+  // Strokes thin out with distance; behind the eye nothing of it shows.
+  const [, , w] = throughPanel(matrix, ownMiddle(item, t, width, height));
+  return { ...matrix, stretch: w < matrix.nearest ? 0 : matrix.stretch / w };
+}
+
+// How far before the eye the middle of its top leader is, in pixels; undefined when that one isn't under
+// the camera.
+export function sceneDistance(
+  item: Leader,
+  frame: number,
+  width: number,
+  height: number,
+): number | undefined {
+  const top = topOf(item);
+  if (!top.camera) return undefined;
+  const t = top === item ? transformAt(item, frame) : heldPose(top, frame);
+  const matrix = panelMatrix(top, t, frame, width, height);
+  return throughPanel(matrix, ownMiddle(top, t, width, height))[2] / matrix.nearest;
+}
 
 // The most its flat layers are ever enlarged on screen, over its whole range whatever part is
 // rendered, so a draft of a few frames draws them as a full render does.
@@ -164,21 +235,25 @@ const INHERITED: ReadonlySet<TransformProperty> = new Set<TransformProperty>([
   "pathPermille",
 ]);
 
+// Whether anything above the item, the camera included, moves it.
 export function leaderMoves(item: Leader): boolean {
   const leader = leaderOf(item);
+  if (!leader) return !!item.camera && cameraMoves(item.camera);
   return (
-    !!leader &&
-    (!!leader.keyframes?.some((k) => INHERITED.has(k.property)) ||
-      (morphLeads(leader) && !!leader.keyframes?.some((k) => k.property === "morphPermille")) ||
-      !!leader.drift ||
-      leaderMoves(leader))
+    !!leader.keyframes?.some((k) => INHERITED.has(k.property)) ||
+    (morphLeads(leader) && !!leader.keyframes?.some((k) => k.property === "morphPermille")) ||
+    !!leader.drift ||
+    leaderMoves(leader)
   );
 }
 
-// Equal keys mean the whole chain above the item holds the same pose.
+// Equal keys mean the whole chain above the item, up to the camera, holds the same pose.
 export function leaderKey(item: Leader, frame: number): string {
   const leader = leaderOf(item);
-  if (!leader) return "";
+  if (!leader)
+    return item.camera && cameraMoves(item.camera)
+      ? `=${Object.values(cameraAt(item.camera, frame)).join(":")}`
+      : "";
   const t = heldPose(leader, frame);
   const turn = everTurns(leader)
     ? `/${t.rotationXMilliDegrees ?? 0}:${t.rotationYMilliDegrees ?? 0}:${t.rotationZMilliDegrees ?? 0}:${morphLeads(leader) ? (t.morphPermille ?? 0) : 0}`
@@ -186,9 +261,9 @@ export function leaderKey(item: Leader, frame: number): string {
   return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}:${t.pathPermille ?? 0}${turn}${leaderKey(leader, frame)}`;
 }
 
-// Attaches each follower's chain of leaders, found among all the sequence's items: hidden leaders
+// Attaches the sequence's camera to items with a depth, and each follower's chain of leaders, found among all the sequence's items: hidden leaders
 // and leaders outside the rendered range still lead.
-export function leaderAttacher(items: readonly TimelineItem[]) {
+export function leaderAttacher(items: readonly TimelineItem[], camera?: Camera) {
   const byId = new Map(items.map((item) => [item.id, item]));
   const leaderFor = (follow: Follow, seen: ReadonlySet<string>): Leader => {
     const found = byId.get(follow.itemId);
@@ -200,6 +275,7 @@ export function leaderAttacher(items: readonly TimelineItem[]) {
       path,
       layers,
       perspectivePermille,
+      depthPermille,
     }: Partial<GraphicsItem> = found.kind === "graphics" ? found : {};
     return {
       range,
@@ -210,11 +286,14 @@ export function leaderAttacher(items: readonly TimelineItem[]) {
       layers,
       perspectivePermille,
       ...(found.kind === "graphics" && firstCopy(found)),
-      ...(up && { follow: up, leader: leaderFor(up, new Set([...seen, found.id])) }),
+      ...(up
+        ? { follow: up, leader: leaderFor(up, new Set([...seen, found.id])) }
+        : camera && depthPermille !== undefined && { camera, depthPermille }),
     };
   };
-  return <T extends TimelineItem>(item: T): T & { leader?: Leader } =>
-    item.kind === "graphics" && item.follow
-      ? { ...item, leader: leaderFor(item.follow, new Set([item.id])) }
-      : item;
+  return <T extends TimelineItem>(item: T): T & { leader?: Leader; camera?: Camera } => {
+    if (item.kind !== "graphics") return item;
+    if (item.follow) return { ...item, leader: leaderFor(item.follow, new Set([item.id])) };
+    return camera && item.depthPermille !== undefined ? { ...item, camera } : item;
+  };
 }

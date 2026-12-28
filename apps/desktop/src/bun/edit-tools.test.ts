@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   lookPreset,
   projectStyle,
@@ -148,6 +150,34 @@ describe("edit tools", () => {
     expect(item(id(30)).drawStaggerPermille).toBe(250);
     expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
     expect(item(id(30)).drawStaggerPermille).toBeUndefined();
+    journal.close();
+  });
+
+  test("the craft doc's camera is taken as written, and half a scene gives a note", async () => {
+    const { call, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const doc = resolve(import.meta.dir, "../../../../docs/craft/motion-and-graphics.md");
+    const written = readFileSync(doc, "utf8").match(/`(\{"zPermille".*?\})`/)![1]!;
+    const camera = JSON.parse(written) as object;
+    const film = { type: "setProperty", target: "sequence", id: SEQ, key: "camera", value: camera };
+    const place = (n: number) => ({
+      type: "setProperty",
+      target: "item",
+      id: id(n),
+      key: "depthPermille",
+      value: 500,
+    });
+    const said = async (...commands: object[]) =>
+      (await call("editTimeline", { commands })).content.split("\n").slice(1);
+    const flat = `Note: sequence ${SEQ} has items with depthPermille but no camera, so they draw flat. Set its camera.`;
+    const empty = `Note: sequence ${SEQ} has a camera but no item with depthPermille, so nothing moves. Set depthPermille on the graphics items it should move.`;
+    expect(await said(film)).toEqual([empty]);
+    // Said once, not on every later edit.
+    expect(await said({ ...film, value: { zPermille: 5 } })).toEqual([]);
+    await call("undo", { steps: 2 });
+    expect(await said(place(30))).toEqual([flat]);
+    expect(await said(film, place(31))).toEqual([]);
+    expect(journal.load(PROJECT).project.sequences[0]!.camera as object).toEqual(camera);
     journal.close();
   });
 

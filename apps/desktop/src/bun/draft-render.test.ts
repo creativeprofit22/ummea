@@ -275,6 +275,15 @@ test("exportBlursGraphics is true only for moving graphics an export would blur"
     renderModule.exportBlursGraphics({ tracks } as unknown as Sequence, style);
   const off = resolveStylePreset({ motion: { blurSamples: 1 } });
   expect(blurs([track([item("a", slide)])])).toBe(true);
+  // Moved by the camera alone: only an item with a depth, and only while the camera moves.
+  const filmed = (extra: object, camera: object) =>
+    renderModule.exportBlursGraphics(
+      { tracks: [track([item("a", extra)])], camera } as unknown as Sequence,
+      DEFAULT_STYLE_PRESET,
+    );
+  expect(filmed({ depthPermille: 0 }, key("xPermille"))).toBe(true);
+  expect(filmed({ depthPermille: 0 }, { xPermille: 200 })).toBe(false);
+  expect(filmed({}, key("xPermille"))).toBe(false);
   expect(blurs([track([item("a")])])).toBe(false);
   expect(blurs([track([item("a", { ...slide, motionBlur: false })])])).toBe(false);
   // The preset is off, but one item opts in; the others stay sharp.

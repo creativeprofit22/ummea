@@ -8,6 +8,13 @@ Defaults, not rules. The user's choice wins.
 - A first backward move, first sideways move or the biggest move in the film each lands harder if saved for one moment.
 - **Default** push-in of 5% scale over a shot (range 0–15%). This number is ummea's own starting point, not from a source.
 - **Override when** the shot is a flight through a space, a crash zoom, or deliberately static.
+- **Default** use one `camera` when several graphics items stand at different depths: a single move slides the near ones past the far ones. Use `drift` for one item, or one flat picture.
+- To set it up, give each item a `depthPermille` and the sequence a `camera` (`setProperty`, target `sequence`, key `camera`), in one edit. A slow glide: `{"zPermille":100,"keyframes":[{"property":"xPermille","frame":0,"value":-150,"easing":"easeInOut"},{"property":"xPermille","frame":120,"value":150},{"property":"rotationYMilliDegrees","frame":0,"value":-12000,"easing":"easeInOut"},{"property":"rotationYMilliDegrees","frame":120,"value":8000}]}`.
+- `depthPermille` is in frame heights: 0 is the plane the camera looks at, 500 half a frame height behind it, -300 in front. At 2000 an item shows at half its size, so draw it larger.
+- `xPermille` and `yPermille` are the point looked at, from the frame centre. `zPermille` moves in: 1000 doubles what is at depth 0, 2000 reaches it. `rotationXMilliDegrees`, `rotationYMilliDegrees` and `rotationZMilliDegrees` turn the scene round that point. All six take keys, whose frames count from the sequence start.
+- Items without a depth stay fixed to the frame: captions, logos, legal lines, backgrounds. Followers take their leader's depth.
+- Nearer items cover further ones, whatever their track; at equal distance the track decides. Video between two graphics tracks keeps them apart. Put a card's parts in one item, or have them `follow` the card, or they can swap as the camera turns.
+- **Override when** the words are for reading: let the camera settle, or leave their item without a depth.
 
 ## Things that move together
 

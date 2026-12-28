@@ -150,7 +150,10 @@ export function graphicsBlurFor(
 
 // Whether an export would blur a moving graphic that a draft shows sharp.
 export function exportBlursGraphics(sequence: Sequence, style: ReadonlyStylePreset): boolean {
-  const withLeader = leaderAttacher(sequence.tracks.flatMap((t) => t.items));
+  const withLeader = leaderAttacher(
+    sequence.tracks.flatMap((t) => t.items),
+    sequence.camera,
+  );
   const items = sequence.tracks
     .filter((t) => t.kind !== "audio" && !t.hidden)
     .flatMap((t) => t.items)

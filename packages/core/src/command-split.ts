@@ -1,9 +1,10 @@
+import type { z } from "zod";
 import type { Command } from "./command-schema";
 import { captionDisplay } from "./caption-style";
 import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
-import { DEFAULT_KEYFRAME_EASING, pruneKeys, sampleKeyframes } from "./keyframes";
+import { DEFAULT_KEYFRAME_EASING, pruneKeys, sampleKeyframes, type Key } from "./keyframes";
 import { isEntering, isLeaving, unmarked } from "./item-transform";
 import { easingSpec } from "./motion";
 import { isPlayable, MAX_KEYFRAMES, shiftDrift, transformSchema } from "./timeline-items";
@@ -13,15 +14,13 @@ import {
   type Project,
   type TimelineItem,
   type Track,
-  type TransformProperty,
 } from "./timeline";
 
-const withEasing = (key: Keyframe, easing: string | undefined): Keyframe =>
-  easing === undefined ? key : { ...key, easing };
+// What each keyed property may hold.
+type KeyFields<P extends string> = Record<P, z.ZodNumber | z.ZodOptional<z.ZodNumber>>;
 
 // The nearest whole value a key may hold: springs overshoot what some properties allow.
-function keyValue(property: TransformProperty, value: number): number {
-  const field = transformSchema.shape[property];
+function keyValue(field: KeyFields<string>[string], value: number): number {
   const { minValue, maxValue } = "unwrap" in field ? field.unwrap() : field;
   const low = minValue ?? -Infinity;
   // minValue is exclusive for scales (positive).
@@ -55,40 +54,54 @@ function markPiece(own: readonly Keyframe[], piece: Keyframe[], from: number, to
 
 // Keys inside [from, to] shifted to start at 0, plus rounded boundary keys where keys were cut off.
 // A cut eased segment is keyed frame by frame, as its easing would otherwise start over.
-function sliceKeys(keys: readonly Keyframe[], from: number, to: number): Keyframe[] {
+export function sliceKeys<P extends string>(
+  keys: readonly Key<P>[],
+  from: number,
+  to: number,
+  fields: KeyFields<P>,
+  most = MAX_KEYFRAMES,
+): Key<P>[] {
   const pieces = [...new Set(keys.map((key) => key.property))].map((property) => {
     const own = keys.filter((key) => key.property === property);
     const inside = own.filter((key) => key.frame >= from && key.frame <= to);
     const before = own.filter((key) => key.frame < from).at(-1);
     const sample = (frame: number) =>
-      keyValue(property, sampleKeyframes(own, property, from + frame)!);
-    const out: Keyframe[] = [];
+      keyValue(fields[property], sampleKeyframes(own, property, from + frame)!);
+    const out: Key<P>[] = [];
     const cut = new Set<number>();
     if (before && inside[0]?.frame !== from) {
       cut.add(0);
-      out.push(withEasing({ property, frame: 0, value: sample(0) }, before.easing));
+      const { easing } = before;
+      out.push({ property, frame: 0, value: sample(0), ...(easing !== undefined && { easing }) });
     }
     for (const key of inside) out.push({ ...key, frame: key.frame - from });
     if (own.some((key) => key.frame > to) && inside.at(-1)?.frame !== to) {
       cut.add(out.length - 1);
       out.push({ property, frame: to - from, value: sample(to - from) });
     }
-    return { property, own, out, cut, sample };
+    return { property, out, cut, sample };
   });
   let total = pieces.reduce((sum, { out }) => sum + out.length, 0);
-  return pieces.flatMap(({ property, own, out, cut, sample }) => {
-    const piece = out.flatMap((left, i) => {
+  return pieces.flatMap(({ property, out, cut, sample }) =>
+    out.flatMap((left, i) => {
       const right = out[i + 1];
       if (!right || !cut.has(i) || survivesCut(left.easing)) return [left];
       const frames = Array.from({ length: right.frame - left.frame + 1 }, (_, n) => left.frame + n);
       const baked = pruneKeys(
         frames.map((frame) => ({ property, frame, value: sample(frame), easing: "linear" })),
       ).slice(0, -1);
-      if (total + baked.length - 1 > MAX_KEYFRAMES) return [left];
+      if (total + baked.length - 1 > most) return [left];
       total += baked.length - 1;
       return baked;
-    });
-    return markPiece(own, piece, from, to);
+    }),
+  );
+}
+
+function sliceItemKeys(keys: readonly Keyframe[], from: number, to: number): Keyframe[] {
+  const cut = sliceKeys(keys, from, to, transformSchema.shape) as Keyframe[];
+  return [...new Set(keys.map((key) => key.property))].flatMap((property) => {
+    const own = (list: readonly Keyframe[]) => list.filter((key) => key.property === property);
+    return markPiece(own(keys), own(cut), from, to);
   });
 }
 
@@ -117,11 +130,11 @@ function sliceMotion(next: Sliceable, from: number, to: number): void {
   if (repeat && (repeat.delayFrames || repeat.startFrame)) {
     // Copies stand at different times, so no one cut fits their keys: note the time played instead.
     const played = repeat.startFrame ?? 0;
-    if (next.keyframes) next.keyframes = sliceKeys(next.keyframes, 0, played + to);
+    if (next.keyframes) next.keyframes = sliceItemKeys(next.keyframes, 0, played + to);
     if (played + from > 0) repeat.startFrame = played + from;
     return;
   }
-  if (next.keyframes) next.keyframes = sliceKeys(next.keyframes, from, to);
+  if (next.keyframes) next.keyframes = sliceItemKeys(next.keyframes, from, to);
   if (next.drift) next.drift = shiftDrift(next.drift, -from);
 }
 

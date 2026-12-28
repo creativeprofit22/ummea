@@ -59,6 +59,14 @@ const repeatSchema = z
   .strict()
   .describe("lists cycle");
 
+const depthSchema = int.min(-1_000_000).max(1_000_000);
+// No shape in the tool schemas, whose size is a budget, as for drift.
+const depthField = (
+  z.unknown().refine((v) => depthSchema.safeParse(v).success, {
+    message: "Invalid depthPermille; use a whole number from -1000000 to 1000000",
+  }) as z.ZodType<number>
+).optional();
+
 export const graphicsItemSchema = z
   .object({
     ...itemBase,
@@ -81,6 +89,8 @@ export const graphicsItemSchema = z
     // Eye distance for the item's 3D turn, permille of frame height; absent = 2000. The topmost
     // turned leader's value wins for its followers.
     perspectivePermille: int.min(200).max(100_000).optional(),
+    // Puts the item under the sequence's camera, this much of frame height behind the plane it looks at.
+    depthPermille: depthField,
     follow: followSchema.optional(),
     path: pathSchema.optional(),
     repeat: repeatSchema.optional(),

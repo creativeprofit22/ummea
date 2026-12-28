@@ -2,6 +2,7 @@
 import type { Leader } from "./follow";
 import type { PanelMatrix } from "./panel";
 import type { Copy } from "./repeat";
+import type { Camera } from "./scene-camera";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer } from "./timeline";
 import type { FillTexture } from "./timeline-items";
@@ -71,8 +72,10 @@ export interface Canvas2D {
   ): { addColorStop(offset: number, colour: string): void };
 }
 
-// leader is attached when a render collects its items, copy when a repeat is drawn; neither is saved.
-export type OverlayItem = (GraphicsItem & { leader?: Leader; copy?: Copy }) | CaptionItem;
+// leader and camera are attached when a render collects its items, copy when a repeat is drawn; none is
+// saved.
+type DrawnGraphics = GraphicsItem & { leader?: Leader; camera?: Camera; copy?: Copy };
+export type OverlayItem = DrawnGraphics | CaptionItem;
 
 export type Palette = ReadonlyStylePreset["colour"]["palette"];
 
@@ -102,7 +105,7 @@ export type TexturePaint = ((
 // scale from item pixels, filling textures with fill; what it draws depends only on layers, count and
 // relFrame, so it can be kept. Injected by the host, like LottieDrawer.
 export type Panel = {
-  item: GraphicsItem & { leader?: Leader; copy?: Copy };
+  item: DrawnGraphics;
   layers: readonly GraphicsLayer[];
   matrix: PanelMatrix;
   relFrame: number;

@@ -1379,6 +1379,81 @@ describe("flat layers turned in 3D", () => {
         expect(new Set(seen).size).toBe(seen.length);
       });
 
+    describe("under a moving camera", () => {
+      const depth = { rotationYMilliDegrees: 0 };
+      const sweep = (
+        property: "xPermille" | "rotationYMilliDegrees",
+        from: number,
+        to: number,
+      ) => ({
+        keyframes: [
+          { property, frame: 1, value: from, easing: "linear" },
+          { property, frame: 7, value: to },
+        ],
+      });
+      const blue = [card({ color: "#0000ff", box: box(350, 300, 500, 500) }), outline("#00ff0080")];
+      const items: Item[] = [
+        under,
+        { ...panel([card({ shadow }), number], {}, depth), depthPermille: 300 },
+        { ...panel(blue, {}, depth), id: id(5), depthPermille: -100 },
+        rider([card({ color: "#ffff00", box: box(400, 400, 100, 100) })]),
+      ];
+      const filmed = (camera: ReturnType<typeof sweep>, of = items) =>
+        of.map((i) => leaderAttacher(of, camera)(i) as OverlayItem);
+      const slide = sweep("xPermille", -200, 200);
+      // Side by side at one depth, so the turn swaps which is nearer half-way.
+      const pair: Item[] = [
+        { ...panel([card({ box: box(100, 200, 500, 600) })], {}, depth), depthPermille: 0 },
+        { ...panel(blue, {}, depth), id: id(5), depthPermille: 0 },
+      ];
+      const turn = sweep("rotationYMilliDegrees", -40_000, 40_000);
+      const blur = BLURS[1]![1];
+      let slideReference: ReturnType<typeof framesOf> | undefined;
+      const slideFrames = () => (slideReference ??= framesOf(filmed(slide), 9, 64, 36, blur, true));
+
+      for (const [name, shown, slow] of [
+        ["a slide past items with no keys of their own", filmed(slide), slideFrames],
+        [
+          "a turn that swaps two items",
+          filmed(turn, pair),
+          () => framesOf(filmed(turn, pair), 9, 64, 36, blur, true),
+        ],
+      ] as const)
+        test(name, async () => {
+          const reference = await slow();
+          const fast = await framesOf(shown, 9, 64, 36, blur, false, true);
+          fast.frames.forEach((f, n) => expect(Buffer.compare(f, reference.frames[n]!)).toBe(0));
+          const seen = reference.frames.slice(1, 7).map((f) => Buffer.from(f).toString("base64"));
+          expect(new Set(seen).size).toBe(seen.length);
+        });
+
+      test("the nearer of two covers the other, before and after the swap", async () => {
+        const { frames } = await framesOf(filmed(turn, pair), 9, 64, 36, NO_MOTION_BLUR, false);
+        // Right of the middle, inside both cards. The left one is nearer once its side turns in.
+        const middle = (18 * 64 + 34) * 4;
+        expect([...frames[0]!.subarray(middle, middle + 3)]).not.toEqual([255, 0, 0]);
+        expect([...frames[8]!.subarray(middle, middle + 3)]).toEqual([255, 0, 0]);
+      });
+
+      test("a render starting mid-move", async () => {
+        const shown = filmed(slide);
+        const whole = await slideFrames();
+        const source = graphicsFrames({
+          items: shown,
+          startFrame: 4,
+          endFrame: 6,
+          width: 64,
+          height: 36,
+          blur,
+          style: DEFAULT_STYLE_PRESET,
+        });
+        let n = 4;
+        for await (const px of source.frames)
+          expect(Buffer.compare(px, whole.frames[n++]!)).toBe(0);
+        expect(n).toBe(6);
+      });
+    });
+
     test("a render starting mid-turn", async () => {
       const blur = BLURS[1]![1];
       // The first thing drawn is what blur covers, with fills in flat grey, which must not be kept.

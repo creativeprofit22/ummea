@@ -3,6 +3,7 @@ import { CommandError } from "./commands";
 import { leaderAttacher, placements } from "./follow";
 import { applyCommands, projectSchema, type Command, type Project } from "./index";
 import { transformAt } from "./keyframes";
+import { cameraAt, type Camera } from "./scene-camera";
 import type { TimelineItem } from "./timeline";
 
 const applyCommand = (p: Project, c: Command) => applyCommands(p, [c]);
@@ -1322,5 +1323,114 @@ describe("following a leader", () => {
       later(after, 30),
       later(after, 30),
     ]);
+  });
+});
+
+describe("a scene camera", () => {
+  const CARD = id(70);
+  const OTHER = id(71);
+  type Graphics = Extract<TimelineItem, { kind: "graphics" }>;
+  const scene = (extra: Partial<Graphics> = {}, camera?: Camera): Project => {
+    const p = project();
+    const graphic = (itemId: string, more: Partial<Graphics> = {}): Graphics => ({
+      id: itemId,
+      kind: "graphics",
+      range: range(0, 120),
+      transform,
+      layers: [],
+      ...more,
+    });
+    p.sequences[0]!.tracks.push({
+      id: id(25),
+      kind: "graphics",
+      items: [graphic(CARD, extra), graphic(OTHER)],
+    });
+    if (camera) p.sequences[0]!.camera = camera;
+    return projectSchema.parse(p);
+  };
+  const set = (key: string, value: unknown): Command => ({
+    type: "setProperty",
+    target: "item",
+    id: CARD,
+    key,
+    value,
+  });
+
+  test("depth beside follow or its own perspective is refused, naming the fix", () => {
+    const pairs: [Partial<Graphics>, Command, string][] = [
+      [
+        { depthPermille: 0 },
+        set("follow", { itemId: OTHER }),
+        "set it on the leader, or clear follow",
+      ],
+      [{ follow: { itemId: OTHER } }, set("depthPermille", 0), "Remove depthPermille"],
+      [{ depthPermille: 5 }, set("perspectivePermille", 900), "Remove one of the two"],
+      [{ perspectivePermille: 900 }, set("depthPermille", 5), "Remove one of the two"],
+    ];
+    for (const [has, command, fix] of pairs) {
+      const p = scene(has);
+      expect(() => applyCommand(p, command)).toThrow(fix);
+      // History that already holds the pair replays, and the project takes other edits.
+      const saved = applyCommands(p, [command], { replay: true }).project;
+      expect(() =>
+        applyCommand(saved, { ...set("name", "x"), target: "sequence", id: SEQ } as Command),
+      ).not.toThrow();
+    }
+  });
+
+  const glide: Camera = {
+    zPermille: 100,
+    keyframes: [
+      { property: "xPermille", frame: 0, value: -300, easing: "easeInOut" },
+      { property: "xPermille", frame: 100, value: 300 },
+      { property: "yPermille", frame: 10, value: 0, easing: "linear" },
+      { property: "yPermille", frame: 20, value: 50 },
+      { property: "rotationYMilliDegrees", frame: 90, value: 0, easing: "spring(0.3,500)" },
+      { property: "rotationYMilliDegrees", frame: 110, value: 20_000 },
+    ],
+  };
+  const cut = (trackIds: string[], startFrame = 40, endFrame = 60): Command => ({
+    type: "rippleDelete",
+    sequenceId: SEQ,
+    trackIds,
+    startFrame,
+    endFrame,
+  });
+  // V2 holds nothing, so it needn't be named.
+  const filled = [V1, A1, id(25)];
+  const cameraOf = (p: Project) => p.sequences[0]!.camera!;
+
+  test("a ripple over every track with items takes the camera along, and undoes exactly", () => {
+    for (const [from, to] of [
+      [40, 60],
+      [0, 15],
+      [95, 130],
+      [0, 1],
+    ] as const) {
+      const before = scene({ depthPermille: 0 }, glide);
+      const { project: after, inverse } = applyCommands(before, [cut(filled, from, to)]);
+      for (let frame = 0; frame < 120; frame++) {
+        const was = cameraAt(glide, frame < from ? frame : frame + to - from);
+        const now = cameraAt(cameraOf(after), frame);
+        for (const key of Object.keys(was) as (keyof typeof was)[])
+          expect(Math.abs(now[key] - was[key])).toBeLessThanOrEqual(0.5 + 1e-9);
+      }
+      expect(applyCommands(after, inverse).project).toEqual(before);
+    }
+  });
+
+  test("at the join the view jumps, so motion blur can't sweep across the cut", () => {
+    const after = applyCommand(scene({}, glide), cut(filled)).project;
+    const x = (frame: number) => cameraAt(cameraOf(after), frame).xPermille;
+    expect(x(39.9)).toBe(x(39));
+    expect(x(40) - x(39)).toBeGreaterThan(100);
+    // What the cut doesn't reach keeps its keys.
+    const y = (p: Project) => cameraOf(p).keyframes!.filter((k) => k.property === "yPermille");
+    expect(y(after)).toEqual(y(scene({}, glide)));
+  });
+
+  test("a ripple that leaves a filled track alone leaves the camera alone", () => {
+    const after = applyCommand(scene({}, glide), cut([V1, id(25)])).project;
+    expect(cameraOf(after)).toEqual(glide);
   });
 });

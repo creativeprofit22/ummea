@@ -94,6 +94,9 @@ its picture each frame. Nothing tried was both faster there and as sharp.
 
 - It orbits the point it looks at. Every panel gets the same rigid view: `m = Rcam·Ritem`,
   `t = Rcam·(position - look)`. Under the camera the eye stays 2 frame heights back, today's default.
+- **Built in SCENE-2** (`scene-camera.ts`): `zPermille` shortens the distance to the point looked at after the
+  turn, so the scene always turns round a point on the depth 0 plane. `focusPermille` and `blurPermille` are
+  not accepted yet; SCENE-3 adds them.
 - Rejected: a camera item others follow. It needs a new item kind and a link on every panel.
 - Tried on a copy of the code: `setProperty` on the sequence sets it, undo restores it exactly, a
   misspelt field is refused by name, a project without it opens, and the 204 journal, timeline and
@@ -112,6 +115,9 @@ its picture each frame. Nothing tried was both faster there and as sharp.
   camera at 140°, track order drew far panels over near ones; the sort was right.
 - **Limit:** footage between graphics tracks splits them into bands drawn separately (`collectOverlay`),
   so depth cannot cross footage. Panels that pass through each other are not cut.
+- **Built in SCENE-2** (`depth-order.ts`), as below, with two points settled there. Camera items swap only among
+  the places they hold in the stack, so fixed items keep theirs. A follower sorts with its top leader: by its
+  own centre, a badge on the far side of a tilted card would vanish behind the card.
 - Design: fix the order once per output frame, so motion-blur samples cannot flip it, and sort before
   `itemKey` strings are joined, so the snapshot and cache follow the drawn order.
 
@@ -163,8 +169,11 @@ Two readers outside the renderer judge an item by its own fields, so SCENE-2 mus
 
 - The limit is 48,500 characters (`video-tools.test.ts`; the table in [graphics.md](graphics.md) is
   older). The list is 48,457 today. The totals add up: 48,488 holds both fields.
+- **Measured after SCENE-2: 48,491.** `depthPermille` cost 19 as expected, but the list had grown by 15 since
+  this research (a shadow note reworded in SCENE-1). SCENE-4's 12 more would make 48,503, 3 over the limit, so
+  it must first trim some wording.
 - That needs the shapeless schema `drift` uses (`z.unknown()` plus a check). A plain `depthPermille`
-  field measures 48,496 alone, a keyed one 48,566. Only 12 characters would be left after SCENE-4.
+  field measures 48,496 alone, a keyed one 48,566.
 - `read_project` already returns sequence fields, so the agent sees the camera.
 - All fields are optional, so no migration is needed.
 
@@ -177,10 +186,13 @@ Two readers outside the renderer judge an item by its own fields, so SCENE-2 mus
 - **Own perspective under the camera:** an item with `depthPermille` uses the camera's one eye distance, so
   its `perspectivePermille` would do nothing. SCENE-2 refuses the pair for new edits, with an error naming
   the fix (remove one of the two), only in the `!replay` part of `applyCommands`, so old saves still open.
+- **`follow` with its own `depthPermille`** is refused the same way: a follower takes its leader's depth.
+- **Ripple delete:** the view jumps at the join. The last frame before the cut holds, or motion blur would sweep.
 - Shapes with real depth stay point-projected, drawn between flat layers that share the same view.
 - Past edge-on shows the mirrored back, as shapes do now. A corner within 1 px of the eye hides the panel.
 - Shadows are drawn into the flat picture and tilt with it. Item opacity applies when it is placed.
-- Masks work inside the flat picture; `maskStill` still clips the frame. Particles stay flat.
+- Masks work inside the flat picture; `maskStill` still clips the frame. Particles stay flat;
+  under the camera they face the viewer, but move and shrink with depth.
 - Each repeat copy is its own panel. A path moves the panel in its own plane.
 - Followers take the tilted leader's plane. Tried: a chain of Skottie parent layers matches the exact
   skewed result (error 0.155).

@@ -1,7 +1,16 @@
 import type { Command } from "./command-schema";
 import { findItem, findSequence, findTrack, transitionsOf } from "./command-lookup";
-import { followSplit, moveOutgoing, reshape, sliceItem, type Step } from "./command-split";
+import {
+  followSplit,
+  moveOutgoing,
+  reshape,
+  sliceItem,
+  sliceKeys,
+  type Step,
+} from "./command-split";
 import { derivedItemId } from "./derived-id";
+import { MAX_KEYFRAMES } from "./item-transform";
+import { cameraFields, type CameraKey } from "./scene-camera";
 import type { Project, Sequence, TimelineItem, Track } from "./timeline";
 
 // Where an item sits against the cut [start, end): "span" covers it on both sides.
@@ -105,6 +114,43 @@ function rippleTrack(r: Ripple): void {
   for (const item of items) rippleItem[overlaps.get(item.id)!](r, item);
 }
 
+// The camera's keys with the frames [start, end) taken out. The last frame before the cut holds, so the
+// view jumps at the join instead of sweeping there.
+function cutCameraKeys(keys: readonly CameraKey[], start: number, end: number): CameraKey[] {
+  const properties = [...new Set(keys.map((key) => key.property))];
+  // A cut eased move is keyed frame by frame while there is room for it.
+  let spare = MAX_KEYFRAMES - keys.length - 4 * properties.length;
+  return properties.flatMap((property) => {
+    const own = keys.filter((key) => key.property === property);
+    if (own.at(-1)!.frame < start) return own;
+    if (own[0]!.frame >= end)
+      return own.map((key) => ({ ...key, frame: key.frame - (end - start) }));
+    const slice = (from: number, to: number): CameraKey[] => {
+      const inside = own.filter((key) => key.frame >= from && key.frame <= to).length;
+      const cut = sliceKeys(own, from, to, cameraFields, inside + 2 + Math.max(0, spare));
+      spare -= Math.max(0, cut.length - inside - 2);
+      return cut;
+    };
+    const left = start > 0 ? slice(0, start - 1) : [];
+    const right = slice(end, Math.max(end, own.at(-1)!.frame));
+    return [
+      ...left.map((key) => (key.frame === start - 1 ? { ...key, easing: "steps(1)" } : key)),
+      ...right.map((key) => ({ ...key, frame: key.frame + start })),
+    ];
+  });
+}
+
+// Only when the cut moves every item: a track left where it is keeps its picture.
+function rippleCamera(r: Omit<Ripple, "track" | "pieces">, cutTracks: readonly Track[]): void {
+  const { camera, tracks } = r.sequence;
+  if (!camera?.keyframes?.length) return;
+  if (tracks.some((track) => track.items.length > 0 && !cutTracks.includes(track))) return;
+  const keyframes = cutCameraKeys(camera.keyframes, r.start, r.end);
+  if (JSON.stringify(keyframes) === JSON.stringify(camera.keyframes)) return;
+  const value = { ...camera, keyframes };
+  r.step({ type: "setProperty", target: "sequence", id: r.sequenceId, key: "camera", value });
+}
+
 export function rippleDelete(
   draft: Project,
   step: Step,
@@ -113,6 +159,7 @@ export function rippleDelete(
   const { sequenceId, startFrame: start, endFrame: end } = command;
   const sequence = findSequence(draft, sequenceId);
   const tracks = command.trackIds.map((id) => findTrack(sequence, id));
+  rippleCamera({ step, sequence, sequenceId, start, end }, tracks);
   const pieces: Ripple["pieces"] = [];
   for (const track of tracks)
     rippleTrack({ step, sequence, sequenceId, track, start, end, pieces });
