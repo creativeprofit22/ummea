@@ -140,11 +140,27 @@ function cutCameraKeys(keys: readonly CameraKey[], start: number, end: number): 
   });
 }
 
-// Only when the cut moves every item: a track left where it is keeps its picture.
+// Whether the camera moves the item: it has a depth, or its top leader does. Upright followers count,
+// as the camera moves the point they take.
+function filmed(item: TimelineItem, byId: ReadonlyMap<string, TimelineItem>): boolean {
+  const seen = new Set<string>();
+  let top: TimelineItem | undefined = item;
+  while (top?.kind === "graphics" && top.follow && !seen.has(top.id)) {
+    seen.add(top.id);
+    top = byId.get(top.follow.itemId);
+  }
+  return top?.kind === "graphics" && !top.follow && top.depthPermille !== undefined;
+}
+
+// Only when the cut covers every track with items under the camera, whatever other tracks stay. With no
+// such items, every track with items must be cut.
 function rippleCamera(r: Omit<Ripple, "track" | "pieces">, cutTracks: readonly Track[]): void {
   const { camera, tracks } = r.sequence;
   if (!camera?.keyframes?.length) return;
-  if (tracks.some((track) => track.items.length > 0 && !cutTracks.includes(track))) return;
+  const byId = new Map(tracks.flatMap((track) => track.items.map((item) => [item.id, item])));
+  const underIt = tracks.filter((track) => track.items.some((item) => filmed(item, byId)));
+  const needed = underIt.length ? underIt : tracks.filter((track) => track.items.length > 0);
+  if (needed.some((track) => !cutTracks.includes(track))) return;
   const keyframes = cutCameraKeys(camera.keyframes, r.start, r.end);
   if (JSON.stringify(keyframes) === JSON.stringify(camera.keyframes)) return;
   const value = { ...camera, keyframes };

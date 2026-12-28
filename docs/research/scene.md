@@ -101,8 +101,10 @@ its picture each frame. Nothing tried was both faster there and as sharp.
 - Tried on a copy of the code: `setProperty` on the sequence sets it, undo restores it exactly, a
   misspelt field is refused by name, a project without it opens, and the 204 journal, timeline and
   command tests pass with the saved fixture untouched.
-- **Ripple delete** moves items but leaves camera keys. Rule for SCENE-2: move the keys when the ripple
-  covers every track, else leave them. Splits and trims need nothing.
+- **Ripple delete** takes the camera keys along when the cut covers every track holding items under the
+  camera: those with a depth, and whatever follows them, upright or not. Other tracks (music, footage,
+  captions, fixed graphics) may stay uncut. With no items under the camera, the cut must cover every track
+  that holds items. Else the keys stay. Splits and trims need nothing.
 - An item with no `depthPermille` stays fixed to the frame: captions, logos, legal lines. Its eye distance,
   the recipe's `D`, stays its own `perspectivePermille ?? 2000` (permille of frame height), flat panels
   and shapes alike.
@@ -188,6 +190,7 @@ Two readers outside the renderer judge an item by its own fields, so SCENE-2 mus
   the fix (remove one of the two), only in the `!replay` part of `applyCommands`, so old saves still open.
 - **`follow` with its own `depthPermille`** is refused the same way: a follower takes its leader's depth.
 - **Ripple delete:** the view jumps at the join. The last frame before the cut holds, or motion blur would sweep.
+  If one track under the camera is cut and another is not, the keys stay, so the cut one drifts out of step.
 - Shapes with real depth stay point-projected, drawn between flat layers that share the same view.
 - Past edge-on shows the mirrored back, as shapes do now. A corner within 1 px of the eye hides the panel.
 - Shadows are drawn into the flat picture and tilt with it. Item opacity applies when it is placed.

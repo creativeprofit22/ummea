@@ -1433,4 +1433,53 @@ describe("a scene camera", () => {
     const after = applyCommand(scene({}, glide), cut([V1, id(25)])).project;
     expect(cameraOf(after)).toEqual(glide);
   });
+
+  const lateKeys: Camera = {
+    keyframes: [
+      { property: "xPermille", frame: 60, value: 0, easing: "linear" },
+      { property: "xPermille", frame: 90, value: 300 },
+    ],
+  };
+  // The card has a depth; a second graphics track, never cut, holds one more item.
+  const withSecondTrack = (extra: Partial<Graphics>): Project => {
+    const p = scene({ depthPermille: 0 }, lateKeys);
+    const items = [
+      {
+        id: id(72),
+        kind: "graphics" as const,
+        range: range(0, 120),
+        transform,
+        layers: [],
+        ...extra,
+      },
+    ];
+    p.sequences[0]!.tracks.push({ id: id(26), kind: "graphics", items });
+    return projectSchema.parse(p);
+  };
+  const keyFrames = (p: Project) => cameraOf(p).keyframes!.map((key) => key.frame);
+
+  test("music and footage left uncut don't hold the camera back, and it undoes exactly", () => {
+    const before = scene({ depthPermille: 0 }, lateKeys);
+    const { project: after, inverse } = applyCommands(before, [cut([id(25)], 0, 30)]);
+    expect(keyFrames(after)).toEqual([30, 60]);
+    expect(applyCommands(after, inverse).project).toEqual(before);
+  });
+
+  test("an uncut track of fixed graphics doesn't hold the camera back", () => {
+    for (const extra of [{}, { follow: { itemId: OTHER } }]) {
+      const after = applyCommand(withSecondTrack(extra), cut([id(25)], 0, 30)).project;
+      expect(keyFrames(after)).toEqual([30, 60]);
+    }
+  });
+
+  test("an uncut track with an item under the camera leaves the camera alone", () => {
+    for (const extra of [
+      { depthPermille: 200 },
+      { follow: { itemId: CARD } },
+      { follow: { itemId: CARD, upright: true as const } },
+    ]) {
+      const after = applyCommand(withSecondTrack(extra), cut([V1, A1, id(25)], 0, 30)).project;
+      expect(cameraOf(after)).toEqual(lateKeys);
+    }
+  });
 });
