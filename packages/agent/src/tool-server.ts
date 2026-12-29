@@ -97,6 +97,31 @@ function shortenRefs(node: unknown): unknown {
   );
 }
 
+type Limits = { type?: unknown; minimum?: number; exclusiveMinimum?: number; maximum?: number };
+const BOUNDS = ["type", "minimum", "maximum"];
+
+// zod points each bounded number at the plain number it was made from too, which adds nothing once the
+// field's own type and limits are as strict.
+function dropLooserNumbers(schema: Record<string, unknown>): Record<string, unknown> {
+  const defs = (schema.$defs ?? {}) as Record<string, Limits>;
+  const adds = (def: Limits | undefined, own: Limits) =>
+    !def ||
+    Object.keys(def).some((key) => !BOUNDS.includes(key)) ||
+    def.type !== own.type ||
+    (def.maximum !== undefined && !(own.maximum! <= def.maximum)) ||
+    (def.minimum !== undefined && !((own.minimum ?? own.exclusiveMinimum)! >= def.minimum));
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (typeof node !== "object" || node === null) return node;
+    const { $ref, ...own } = node as Record<string, unknown>;
+    const looser =
+      typeof $ref === "string" && !adds(defs[$ref.slice("#/$defs/".length)], own as Limits);
+    const kept = looser ? own : node;
+    return Object.fromEntries(Object.entries(kept).map(([key, value]) => [key, walk(value)]));
+  };
+  return walk(schema) as Record<string, unknown>;
+}
+
 // A shared part referenced once costs more than writing it where it is used, which means the same.
 function inlineOnce(schema: Record<string, unknown>): Record<string, unknown> {
   const { $defs, ...rest } = schema;
@@ -133,7 +158,8 @@ function inputSchema(tool: AgentTool): Record<string, unknown> {
     io: "input",
     reused: "ref",
   });
-  return inlineOnce(shortenRefs(dropFormatPatterns(schema)) as Record<string, unknown>);
+  const short = shortenRefs(dropFormatPatterns(schema)) as Record<string, unknown>;
+  return inlineOnce(dropLooserNumbers(short));
 }
 
 function toResult(tool: AgentTool, returned: unknown, log: Log): ToolCallResult {

@@ -153,6 +153,35 @@ describe("tool server", () => {
     expect(refs.map(([, name]) => name)).toEqual(Array(2).fill(Object.keys(schema.$defs)[0]));
   });
 
+  it("leaves out a shared number that a field's own limits already cover, and keeps one that adds a limit", async () => {
+    const whole = z.number().int();
+    const share = whole.min(0).max(1_000);
+    const sizes = defineTool({
+      name: "sizes",
+      description: "Sizes.",
+      parameters: z.object({
+        plain: whole,
+        again: whole,
+        share: share.describe("part"),
+        above: whole.positive(),
+      }),
+      effect: "read",
+      tier: "auto",
+      execute: async () => "ok",
+    });
+    const { request } = connectClient({ tools: [sizes] });
+    const list = (await request("tools/list")).result as { tools: { inputSchema: object }[] };
+    const { properties } = list.tools[0]!.inputSchema as { properties: Record<string, object> };
+    expect(properties.share).toEqual({
+      type: "integer",
+      minimum: 0,
+      maximum: 1_000,
+      description: "part",
+    });
+    expect(properties.above).toMatchObject({ exclusiveMinimum: 0 });
+    expect(properties.above).toHaveProperty("$ref");
+  });
+
   it("calls a tool with checked arguments", async () => {
     const { request, calls } = connectClient();
     const reply = await request("tools/call", { name: "add", arguments: { a: 2, b: 3 } });
