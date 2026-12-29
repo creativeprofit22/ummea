@@ -498,3 +498,8 @@ The owner set the `bun run test` budget to 25 000 ms after the suite took about 
 The owner set the `bun run test` budget to 30 000 ms after the suite took 24.8 to 28.1 s (2045 tests, 105 files), with or
 without DETAIL-9's change. Splitting `video-tools.test.ts`, the longest file, gave no speedup and was undone: total CPU
 work is the limit, not one long file.
+
+## Budget raised to 60 s (2026-12-28)
+
+The owner set the `bun run test` budget to 60 000 ms, up from 45 000 ms, after the suite took 44.3 to 52.2 s (2574 tests,
+132 files) with GPU-4's tests and 40.0 to 52.6 s without them, with Discord and other programs open.
