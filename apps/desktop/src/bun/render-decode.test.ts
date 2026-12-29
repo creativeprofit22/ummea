@@ -95,16 +95,20 @@ describe("a render whose card decoding fails", () => {
     audio: [],
   };
   // Each try is what FFmpeg does on that render; past the end it works.
-  async function failing(tries: ((options: ffmpeg.RunOptions) => void)[]) {
+  // `small` is shown at full size, so it is decoded in software.
+  async function failing(tries: ((options: ffmpeg.RunOptions) => void)[], small?: string) {
     const lines: string[] = [];
     const runs: { card: boolean; encoder: string }[] = [];
     const outPath = join(dir, "failing.mp4");
     const chosen = { build: "8.1.2" as const, tools, results: [] };
     const spies = [
-      spyOn(ffmpeg, "probeMedia").mockResolvedValue(info),
+      spyOn(ffmpeg, "probeMedia").mockImplementation(async (_exe, path) =>
+        path === small ? { ...info, video: { ...info.video!, width: 1920, height: 1080 } } : info,
+      ),
       spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({ ...chosen, encoder: "h264_nvenc" }),
       spyOn(ffmpeg, "demoteEncoder").mockResolvedValue({ ...chosen, encoder: "libx264" }),
       spyOn(ffmpeg, "runFfmpeg").mockImplementation(async (_exe, args, options) => {
+        if (options.label === "card decode check") return;
         expect(existsSync(outPath)).toBe(false);
         writeFileSync(outPath, "part");
         const encoder = args.find((a) => a === "h264_nvenc" || a === "libx264")!;
@@ -113,16 +117,27 @@ describe("a render whose card decoding fails", () => {
       }),
     ];
     const clips = ["C:/m/one.mp4", "C:/m/two.mp4"].map((path) => ({ path }));
+    const project = timeline(clips, 1920, 1080);
+    const gpu = process.env.UMMEA_GPU;
+    delete process.env.UMMEA_GPU;
     try {
-      const result = await render(timeline(clips, 1920, 1080), SEQ, {
+      const result = await render(project, SEQ, {
         quality: "export",
         outPath,
         toolsDir,
         log: (line) => lines.push(line),
         decode: "card",
       });
-      return { runs, result, off: lines.filter((l) => l.startsWith("card decoding off")) };
+      const next = await decodeMode(
+        project.sequences[0]!,
+        async () => tools,
+        () => {},
+      );
+      const starting = (start: string) => lines.filter((l) => l.startsWith(start));
+      const [off, on] = [starting("card decoding off"), starting("card decoding stays on")];
+      return { runs, result, off, on, next };
     } finally {
+      if (gpu !== undefined) process.env.UMMEA_GPU = gpu;
       for (const spy of spies) spy.mockRestore();
       rmSync(outPath, { force: true });
     }
@@ -142,7 +157,7 @@ describe("a render whose card decoding fails", () => {
     expect(runs).toEqual([card, software]);
     expect(result).toMatchObject({ encoder: "h264_nvenc", decode: "software" });
     expect(off).toEqual([
-      `card decoding off until the next launch, rendering again in software: C:/m/two.mp4: ${BAD_SECOND.trim()}`,
+      `card decoding off until the next launch, rendered again in software: C:/m/two.mp4: ${BAD_SECOND.trim()}`,
     ]);
   });
 
@@ -162,10 +177,51 @@ describe("a render whose card decoding fails", () => {
   });
 
   test("libx264 is used only when software decoding fails too", async () => {
-    const { runs, result, off } = await failing([fail("exit"), fail("exit")]);
+    const { runs, result, off, on, next } = await failing([fail("exit"), fail("exit")]);
     expect(runs).toEqual([card, software, { card: false, encoder: "libx264" }]);
     expect(result.encoder).toBe("libx264");
+    // Software failed the same way, so the encoder was at fault and not the card.
+    expect(off).toEqual([]);
+    expect(on).toHaveLength(1);
+    expect(next).toBe("card");
+  });
+
+  const UNNUMBERED = "[h264 @ 0000013c2099b100] out of range intra chroma pred mode\n";
+  const damaged = (o: ffmpeg.RunOptions) => o.onStderr?.(UNNUMBERED);
+
+  test("errors that software decoding repeats leave the card on", async () => {
+    const { runs, result, off, on, next } = await failing([damaged, damaged], "C:/m/two.mp4");
+    expect(runs).toEqual([card, software]);
+    expect(result).toMatchObject({ encoder: "h264_nvenc", decode: "software" });
+    expect(off).toEqual([]);
+    expect(on).toEqual([
+      `card decoding stays on, software decoding failed too: footage is damaged: ${UNNUMBERED.trim()}`,
+    ]);
+    expect(next).toBe("card");
+  });
+
+  test("errors only on the card turn it off, with the file unknown if FFmpeg gives no number", async () => {
+    const { runs, off, on, next } = await failing([damaged]);
+    expect(runs).toEqual([card, software]);
+    expect(off).toEqual([
+      `card decoding off until the next launch, rendered again in software: file unknown, decoded on the card: C:/m/one.mp4, C:/m/two.mp4: ${UNNUMBERED.trim()}`,
+    ]);
+    expect(on).toEqual([]);
+    expect(next).toBe("software");
+  });
+
+  test("a numbered input decoded in software never blames a card file", async () => {
+    const { off } = await failing([(o) => o.onStderr?.(BAD_SECOND)], "C:/m/two.mp4");
     expect(off).toHaveLength(1);
+    expect(off[0]).toContain("input 1, decoded in software: [vist#1:0/h264");
+    expect(off[0]).not.toContain("C:/m/one.mp4");
+  });
+
+  test("an encoder failing in between does not clear a card that gave decoder errors", async () => {
+    const { result, off, next } = await failing([fail("exit", BAD_SECOND), fail("exit")]);
+    expect(result.encoder).toBe("libx264");
+    expect(off).toHaveLength(1);
+    expect(next).toBe("software");
   });
 
   test("a clean card render is kept", async () => {
@@ -241,6 +297,31 @@ function hasNvidia(): boolean {
     return false;
   }
 }
+
+test.if(hasNvidia())(
+  "a damaged clip decoded in software leaves the real card on",
+  async () => {
+    const intact = await make("intact.mp4", "1280x720", [...X264, ...TAGGED]);
+    const path = await make("damaged.mp4", "640x360", [...X264, ...TAGGED]);
+    const bytes = readFileSync(path);
+    const from = bytes.indexOf("mdat") + 4_000;
+    const to = bytes.indexOf("moov") - 1_000;
+    for (let i = 0; i < 3_000; i++) bytes[from + ((i * 7_919) % (to - from))] = (i * 31) % 256;
+    writeFileSync(path, bytes);
+    const lines: string[] = [];
+    const result = await render(timeline([{ path: intact }, { path }], 640, 360), SEQ, {
+      quality: "draft",
+      outPath: join(dir, "damaged-out.mp4"),
+      toolsDir,
+      decode: "card",
+      log: (line) => lines.push(line),
+    });
+    expect(result.decode).toBe("software");
+    expect(lines.filter((l) => l.startsWith("card decoding off"))).toEqual([]);
+    expect(lines.filter((l) => l.startsWith("card decoding stays on"))).toHaveLength(1);
+  },
+  30_000,
+);
 
 const CASES = [
   "plain",

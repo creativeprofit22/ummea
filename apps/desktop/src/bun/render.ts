@@ -34,7 +34,7 @@ import {
   type Log,
 } from "./ffmpeg";
 import { type Card, CPU, labelOf, onCard } from "./gpu";
-import { decodeFault, decodeMode, stopCardDecoding } from "./render-decode";
+import { cardSuspect, decodeFault, decodeMode } from "./render-decode";
 import { registerFonts } from "./render-fonts";
 import { gradeLut } from "./render-grade";
 import { grainFile } from "./render-grain";
@@ -230,7 +230,6 @@ async function encodeOnce(
         )
       : null;
   let stderr = "";
-  const cardDecoded = plan.cardInputs.length > 0;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads, keyGainsDb }), {
     label: `render ${options.quality}`,
     log: options.log,
@@ -239,10 +238,12 @@ async function encodeOnce(
     stallMs: STALL_MS,
     ...(source ? { input: source.frames } : {}),
     ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}),
-    ...(cardDecoded ? { onStderr: (text) => (stderr = (stderr + text).slice(0, 16_384)) } : {}),
+    onStderr: (text) => (stderr = (stderr + text).slice(0, 16_384)),
   });
-  const fault = cardDecoded && decodeFault(stderr);
-  if (fault) throw new FfmpegError("failed", `card decoding failed: ${fault}`, stderr, "decode");
+  const fault = decodeFault(stderr);
+  // Software decoder errors are accepted: damaged footage still gives a video.
+  if (fault && plan.cardInputs.length > 0)
+    throw new FfmpegError("failed", `card decoding failed: ${fault}`, stderr, "decode");
   if (source) {
     const s = source.stats();
     const f = (n: number) => Math.round(n);
@@ -250,7 +251,7 @@ async function encodeOnce(
       `render graphics: ${s.draws} draws, ${s.itemDraws} item draws, draw ${f(s.drawMs)} ms, read ${f(s.readMs)} ms, blend ${f(s.blendMs)} ms`,
     );
   }
-  return { plan, draws: source?.draws() ?? 0 };
+  return { plan, draws: source?.draws() ?? 0, fault };
 }
 
 export async function render(
@@ -315,26 +316,28 @@ export async function render(
     const plan = stretched.size ? planWith(encoder, stretched) : draft;
     const calibration = await measure(plan, tools, options, style);
     let current = plan;
+    const suspect = cardSuspect(log);
     const encode = async (card: Card | null) => {
       const drawnBy = card ? labelOf(card) : CPU;
       // Software decoding is tried first, with the same encoder: only a failure that remains can be
       // the encoder's. Each pass takes away one of the two, so this ends.
       for (;;) {
         try {
-          return {
-            ...(await encodeOnce(current, calibration, tools, options, style, card)),
-            drawnBy,
-          };
+          const made = await encodeOnce(current, calibration, tools, options, style, card);
+          suspect.softwareFinished(made.fault);
+          return { ...made, drawnBy };
         } catch (error) {
           if (!(error instanceof FfmpegError)) throw error;
           const { failure } = error;
           if (current.cardInputs.length > 0 && failure && failure !== "input") {
-            stopCardDecoding(error, current.cardInputs, log);
+            suspect.failed(error, current.cardInputs);
             decode = "software";
-          } else if (failure === "exit" && encoder !== "libx264") {
+          } else {
+            suspect.softwareFailed(error);
+            if (failure !== "exit" || encoder === "libx264") throw error;
             const reason = `${encoder} render failed: ${error.message}`;
             ({ encoder, tools } = await demoteEncoder(reason));
-          } else throw error;
+          }
           rmSync(options.outPath, { force: true });
           current = planWith(encoder, stretched);
         }

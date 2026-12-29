@@ -649,6 +649,14 @@ test("footage decoded on the card names its own draft, by what the render ended 
     expect(basename((await make("fell-back-decode")(undefined, signal)).path)).toBe(
       nameOf("software"),
     );
+    // Card decoding is still on, but this revision is known to end up in software.
+    const damaged = make("fell-back-again");
+    const first = await damaged(undefined, signal);
+    const calls = render.mock.calls.length;
+    expect(await damaged(undefined, signal)).toMatchObject({ path: first.path, ms: null });
+    const [frame] = await damaged.forFrames(undefined, signal, [4]);
+    expect(frame!.path).toBe(first.path);
+    expect(render).toHaveBeenCalledTimes(calls);
   } finally {
     mode.mockRestore();
     render.mockRestore();

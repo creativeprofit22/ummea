@@ -206,12 +206,15 @@ What the card can realistically shorten:
 ## Built: decoding footage on the card (GPU-4)
 
 `packages/core/src/render-decode.ts` picks the clips; `apps/desktop/src/bun/render-decode.ts` checks the card once
-per launch and turns it off after a fault. NVIDIA only, through FFmpeg's `-hwaccel cuda`; other cards use software.
+per launch and turns it off after a fault of its own. NVIDIA only, through FFmpeg's `-hwaccel cuda`; other cards use software.
 
 - **Rule:** a clip shown at half its size or less is halved on the card, then finished in software. The rest are
   decoded in software. Results and the shrink comparison: GPU-4 in [render.md](../benchmarks/render.md).
 - **Failure:** FFmpeg can exit 0 after decoder errors, so its error output is read too. The render is redone with
   software decoding and the same encoder; only if that fails as well is the encoder changed.
+  The card is turned off for the launch only when the software render finishes with no decoder errors of its own.
+  If software fails the same way, as with damaged footage, the card stays on. A file is named only when FFmpeg gives
+  its input number.
 
 ## Feature gaps
 

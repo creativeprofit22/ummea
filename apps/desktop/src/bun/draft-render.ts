@@ -179,6 +179,9 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
   const dir = join(deps.appDataDir, "drafts", deps.projectId);
   // Concurrent callers for one draft share a render; it is cancelled only once all of them abort.
   const drafting = new Map<string, Drafting>();
+  // Drafts asked for on the card but made in software, as with damaged footage, by revision and
+  // sequence. Looked for and made in software from then on, or each request would render twice.
+  const fellBack = new Set<string>();
   let swept = false;
 
   function share(path: string, start: (signal: AbortSignal) => Promise<Rendered>) {
@@ -219,9 +222,11 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     });
   }
 
-  const madeWith = async (sequence: Sequence): Promise<MadeWith> => ({
+  const madeWith = async (sequence: Sequence, revision: number): Promise<MadeWith> => ({
     drawnBy: usesCard(sequence) ? await drawnWith({ log: deps.log }) : CPU,
-    decode: await decodeMode(sequence, () => toolsFor(DEFAULT_BUILD, deps.toolsDir), deps.log),
+    decode: fellBack.has(`${revision} ${sequence.id}`)
+      ? "software"
+      : await decodeMode(sequence, () => toolsFor(DEFAULT_BUILD, deps.toolsDir), deps.log),
   });
 
   // Renders once per revision, sequence, range and render inputs; later calls reuse the file.
@@ -272,7 +277,10 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         style,
         signal: shared,
         ...(range ? { range } : {}),
+        ...(fellBack.has(`${revision} ${sequence.id}`) ? { decode: "software" as const } : {}),
       });
+      if (expected.decode !== "software" && result.decode === "software")
+        fellBack.add(`${revision} ${sequence.id}`);
       // The card can fail part-way, so the draft is named by what made it.
       const drawn = pathBy(result);
       try {
@@ -298,7 +306,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     asked: { range?: FrameRange | undefined } = {},
   ) => {
     const snapshot = deps.load();
-    const made = await madeWith(resolveSequence(snapshot.project, sequenceId));
+    const made = await madeWith(resolveSequence(snapshot.project, sequenceId), snapshot.revision);
     return draftOf(snapshot, sequenceId, signal, asked.range ?? null, made);
   };
 
@@ -317,7 +325,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     if (end === 0) throw emptyError(sequence.id);
     checkFrames(sequence, frames);
     // Read once, so the drafts looked for are the ones drawn.
-    const made = await madeWith(sequence);
+    const made = await madeWith(sequence, revision);
     const style = deps.style ?? projectStyle(project);
     const base = draftName(revision, sequence.id, style, recipeFor(made.drawnBy, made.decode));
 

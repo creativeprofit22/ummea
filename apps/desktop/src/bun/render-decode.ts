@@ -1,4 +1,4 @@
-// Whether renders decode footage on the NVIDIA card: checked once per launch, off for good after a fault.
+// Whether renders decode footage on the NVIDIA card: checked once per launch, off for good after a fault of the card's own.
 import type { DecodeMode, RenderPlan, Sequence } from "@ummea/core";
 import { elapsed, type FfmpegError, type Log, runFfmpeg } from "./ffmpeg";
 import type { Tools } from "./toolchain";
@@ -56,12 +56,16 @@ export const decodeFault = (stderr: string): string | null =>
     .find((line) => /\b(h264|hevc|cuda|cuvid|nvdec|hwdownload)\b|CUDA_ERROR/i.test(line))
     ?.trim() ?? null;
 
-// The card-decoded file FFmpeg's error names by input number, else all of them.
+// What FFmpeg's error blames, by input number; without a number the file isn't known.
 function failedFiles(stderr: string, cardInputs: RenderPlan["cardInputs"]): string {
-  const numbers = [...stderr.matchAll(/(?:vist#|in#|stream #)(\d+)/g)].map((m) => Number(m[1]));
+  const found = stderr.matchAll(/(?:\bvist#|\bin#|(?<!output )\bstream #)(\d+)/gi);
+  const numbers = [...new Set([...found].map((m) => Number(m[1])))];
+  const paths = (inputs: RenderPlan["cardInputs"]) =>
+    [...new Set(inputs.map((i) => i.path))].join(", ");
   const named = cardInputs.filter((i) => numbers.includes(i.index));
-  const files = (named.length ? named : cardInputs).map((i) => i.path);
-  return [...new Set(files)].join(", ");
+  if (named.length) return paths(named);
+  if (numbers.length) return `input ${numbers.join(", ")}, decoded in software`;
+  return `file unknown, decoded on the card: ${paths(cardInputs)}`;
 }
 
 // For the rest of the launch, never back on.
@@ -73,8 +77,36 @@ export function stopCardDecoding(
   off = true;
   const reason = decodeFault(error.stderr) ?? error.message;
   log(
-    `card decoding off until the next launch, rendering again in software: ${failedFiles(error.stderr, cardInputs)}: ${reason}`,
+    `card decoding off until the next launch, rendered again in software: ${failedFiles(error.stderr, cardInputs)}: ${reason}`,
   );
+}
+
+// Finds out whether a failed render was the card's fault, from how software decoding then does.
+export function cardSuspect(log: Log) {
+  let suspect: { error: FfmpegError; cardInputs: RenderPlan["cardInputs"] } | null = null;
+  const clear = (why: string) => {
+    log(`card decoding stays on, software decoding failed too: ${why}`);
+    suspect = null;
+  };
+  return {
+    failed(error: FfmpegError, cardInputs: RenderPlan["cardInputs"]): void {
+      suspect = { error, cardInputs };
+      log("render with card decoding failed, rendering again in software");
+    },
+    // Input errors and cancelling say nothing about decoding, nor does an encoder failing after
+    // the card gave decoder errors: the question stays open.
+    softwareFailed({ failure, stderr, message }: FfmpegError): void {
+      if (!suspect || (failure !== "exit" && failure !== "stalled")) return;
+      const fault = decodeFault(stderr);
+      if (fault || !decodeFault(suspect.error.stderr)) clear(fault ?? message);
+    },
+    softwareFinished(fault: string | null): void {
+      if (!suspect) return;
+      if (fault) return clear(`footage is damaged: ${fault}`);
+      stopCardDecoding(suspect.error, suspect.cardInputs, log);
+      suspect = null;
+    },
+  };
 }
 
 export function resetCardDecoding(): void {
