@@ -12,23 +12,34 @@ import {
 import {
   coverPlacement,
   coverTileSize,
+  drawGraphicsItems,
   type EdgeField,
   edgeField,
   edgePixels,
   type FadeDrawer,
+  formCount,
+  type FormDots,
+  formDots,
+  type FormDrawer,
+  type FormTarget,
+  IDENTITY_TRANSFORM,
   imageTileSize,
   type Gradient,
   gradientFill,
+  isForm,
   isGradient,
   lottieFrame,
   type FillTexture,
   type LottieDrawer,
   opaqueGradient,
+  type OverlayItem,
+  pickPoints,
   type ReadonlyStylePreset,
   type ShadowGroup,
   type TexturePaint,
   textureTile,
 } from "@ummea/core";
+import { DEFAULT_FONT } from "./render-fonts";
 import type { LottieAt } from "./render-graphics-items";
 
 type ImageTexture = Extract<FillTexture, { kind: "image" }>;
@@ -133,6 +144,99 @@ export function shadowStamp(): ShadowGroup {
     ctx2.restore();
   };
   return shadowGroup;
+}
+
+// Forms' targets are drawn this many pixels across their shorter side to find their dots, whatever the
+// output's size, so a draft's dots sit where its export's do.
+const FORM_SIDE = 1080;
+
+// Pictures of the forms' real layers and the dots found in them, each made once per render.
+export async function formDotFinder(
+  items: readonly OverlayItem[],
+  textures: Readonly<Record<string, string>>,
+  width: number,
+  height: number,
+  { type, layout, captionLook, colour: { palette } }: ReadonlyStylePreset,
+): Promise<FormDrawer["dots"]> {
+  const scale = FORM_SIDE / Math.min(width, height);
+  const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
+  const formed = items.some((i) => i.kind === "graphics" && i.layers.some(isForm));
+  const paint = formed ? await texturePainter(textures, h, palette) : undefined;
+  let canvas: Canvas | undefined;
+  const pointsFor = (target: FormTarget, count: number, seed: number) => {
+    canvas ??= createCanvas(w, h);
+    const ctx = cleared(canvas, w, h);
+    // The solid layer alone: its shadow isn't part of it.
+    const { shadow: _shadow, ...layer } = target;
+    const at = { value: 0, rateNumerator: 30, rateDenominator: 1 };
+    const item: OverlayItem = {
+      id: "form",
+      kind: "graphics",
+      range: { in: at, out: { ...at, value: 1 } },
+      transform: IDENTITY_TRANSFORM,
+      layers: [layer as FormTarget],
+    };
+    drawGraphicsItems(ctx, [item], w, h, {
+      font: DEFAULT_FONT,
+      type,
+      layout,
+      captionLook,
+      palette,
+      ...(paint && { paint }),
+    });
+    const { data } = ctx.getImageData(0, 0, w, h);
+    const points = pickPoints({ data, width: w, height: h }, count, seed);
+    if (!points)
+      throw new Error(
+        `Particles can't form a ${target.kind} that shows nothing in the frame; check its place, colour and picture`,
+      );
+    return points;
+  };
+  const known = new Map<string, FormDots>();
+  return (layer) => {
+    const key = JSON.stringify(layer);
+    let dots = known.get(key);
+    if (!dots) {
+      dots = formDots(layer, (target) => pointsFor(target, formCount(layer), layer.seed));
+      known.set(key, dots);
+    }
+    return dots;
+  };
+}
+
+export function formMixer(): FormDrawer["mix"] {
+  const mixed = createCanvas(1, 1);
+  const real = createCanvas(1, 1);
+  return (c, share, paintDots, paintReal) => {
+    const ctx = c as SKRSContext2D;
+    const { width, height } = ctx.canvas;
+    const painted = (canvas: Canvas, paint: (c: SKRSContext2D) => void) => {
+      const own = cleared(canvas, width, height);
+      own.save();
+      own.setTransform(ctx.getTransform());
+      paint(own);
+      own.restore();
+      // Skia draws lazily: finishing the picture before copying it is much faster.
+      own.getImageData(0, 0, 1, 1);
+      return own;
+    };
+    painted(real, paintReal);
+    const mctx = painted(mixed, paintDots);
+    mctx.save();
+    // Dots times what is left of them, plus the real layer times its share.
+    mctx.globalCompositeOperation = "destination-in";
+    mctx.fillStyle = `rgba(0,0,0,${1 - share})`;
+    mctx.fillRect(0, 0, width, height);
+    mctx.globalCompositeOperation = "lighter";
+    mctx.globalAlpha = share;
+    mctx.drawImage(real, 0, 0);
+    mctx.restore();
+    mctx.getImageData(0, 0, 1, 1);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(mixed, 0, 0);
+    ctx.restore();
+  };
 }
 
 export function fadePainter(): FadeDrawer {

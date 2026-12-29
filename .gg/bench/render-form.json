@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "processor", "command": "bash", "args": ["-c", "UMMEA_GPU=off bun scripts/render-graphics-bench.ts --form {item}"] },
+    { "name": "card", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --form {item}"] }
+  ],
+  "items": ["3000", "750"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

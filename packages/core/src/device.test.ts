@@ -405,6 +405,20 @@ describe("layers drawn on the screen", () => {
     }
   });
 
+  test("particles fly between layers fitted to the screen", () => {
+    const area = { kind: "area" as const, box: box(0, 0, 1_000, 1_000) };
+    const target = fill(box(250, 250, 500, 100));
+    const [alone] = own(target);
+    const [formed] = own({ kind: "particles", shape: "form", seed: 1, from: area, to: target });
+    expect(formed).toMatchObject({ to: alone! });
+    const spread = (formed as unknown as { from: RectLayer }).from.box;
+    expect(spread.heightPermille).toBeLessThan(1_000);
+    const words = { kind: "text", box: box(0, 900, 1_000, 200), text: "Go", color: "#ffffff" };
+    const past = { kind: "particles", shape: "form", seed: 1, from: area, to: words };
+    const phone = { kind: "phone" as const };
+    expect(pastScreen([past as GraphicsLayer], deviceScreen(phone, WIDE))).toEqual([0]);
+  });
+
   test("a glow is sized to the screen, and stays on a rect cut to it", () => {
     const glow = { strengthPermille: 1_000, reachPermille: 100, hotPermille: 400 };
     const [inside, cut, plain] = own(

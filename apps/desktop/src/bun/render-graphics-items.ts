@@ -6,6 +6,7 @@ import {
   everBlurs,
   hasGlow,
   hasGradient,
+  isForm,
   isPanel,
   leaderKey,
   leaderMoves,
@@ -24,8 +25,9 @@ const timedCaption = (i: OverlayItem): i is TimedCaption =>
 const lottieLayers = (i: OverlayItem): LottieLayer[] =>
   i.kind === "graphics" ? i.layers.filter((l) => l.kind === "lottie") : [];
 
-const hasParticles = (i: OverlayItem) =>
-  i.kind === "graphics" && i.layers.some((l) => l.kind === "particles");
+// A form's particles hold still while its formPermille does, which is keyed like any other.
+const hasStream = (i: OverlayItem) =>
+  i.kind === "graphics" && i.layers.some((l) => l.kind === "particles" && !isForm(l));
 
 // Drawing these a second time, for coverage, costs more than averaging the whole frame. A panel's
 // shadows are inside its picture, which coverage only outlines; focus blur reaches past any outline.
@@ -86,7 +88,7 @@ export const moving = (i: OverlayItem) =>
   glowOf(i) !== undefined ||
   timedCaption(i) ||
   lottieLayers(i).length > 0 ||
-  hasParticles(i);
+  hasStream(i);
 
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 export type LottieAt = (layer: LottieLayer, relFrame: number) => number;
@@ -115,7 +117,7 @@ export const itemKey = (
   const glow = glowOf(i);
   if (glow !== undefined) key += `!${glow}`;
   for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
-  if (hasParticles(i)) key += `*${frame - i.range.in.value}`;
+  if (hasStream(i)) key += `*${frame - i.range.in.value}`;
   return key;
 };
 

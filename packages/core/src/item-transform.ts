@@ -43,6 +43,8 @@ export const transformSchema = z
     // How far text layers' letters have moved to the plain line; absent = 1000, there. A wave runs once
     // per 1000 and is plain at each.
     lettersPermille: int.min(0).max(100_000).optional(),
+    // How far a form's particles have flown from its `from` to its `to`; absent = 1000, there.
+    formPermille: int.min(0).max(1_000).optional(),
   })
   .strict();
 
@@ -65,6 +67,7 @@ export const TRANSFORM_PROPERTIES = [
   "flowPermille",
   "glowPermille",
   "lettersPermille",
+  "formPermille",
 ] as const satisfies readonly (keyof Transform)[];
 
 // Keyed properties only graphics items have (their shape layers), with what each drives.
@@ -81,6 +84,7 @@ export const GRAPHICS_ONLY_PROPERTIES = {
   flowPermille: "gradient flow",
   glowPermille: "glow strength",
   lettersPermille: "moving letters",
+  formPermille: "particle form",
 } as const satisfies Partial<Record<(typeof TRANSFORM_PROPERTIES)[number], string>>;
 
 export const isGraphicsOnly = (

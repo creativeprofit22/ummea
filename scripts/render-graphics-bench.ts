@@ -11,7 +11,8 @@
 // .gg/bench/render-scene.json races them. With --focus on|off the tilted cards stand at two depths under
 // a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those. --glow
 // renders a second of a sliding ring and a turning card, with and without their glow (GFX-25), and prints the
-// difference as BENCH glowMs=. Fixtures are built once, outside the timing.
+// difference as BENCH glowMs=. --form n renders n dots swirling from one word into another (FX-10);
+// .gg/bench/render-form.json races the card against the CPU. Fixtures are built once, outside the timing.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -920,6 +921,43 @@ const glowProject = (glows: boolean): Project => {
   };
 };
 
+// --form n (FX-10): 1.5 seconds at 1920x1080 of a word breaking up into n dots that swirl into another.
+const swarm = arg("--form");
+const formProject = (count: number): Project => {
+  const word = (text: string, color: string) => ({
+    kind: "text" as const,
+    box: box(100, 350, 800, 300),
+    text,
+    color,
+    fontSizePermille: 220,
+    weight: 700,
+    align: "centre" as const,
+  });
+  const to = {
+    ...word("Velora", "#ff6a3d"),
+    texture: { kind: "linearGradient" as const, colors: ["#ff6a3d", "#e0438f", "#5b5bf0"] },
+  };
+  const item: GraphicsItem = {
+    id: id(8201),
+    kind: "graphics",
+    range: range(0, 45),
+    transform,
+    layers: [
+      { kind: "particles", shape: "form", seed: 7, count, from: word("Brindle", "#ffffff"), to },
+    ],
+    keyframes: [
+      { property: "formPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "formPermille", frame: 44, value: 1_000 },
+    ],
+  };
+  const [sequence] = panelsProject.sequences;
+  return {
+    ...panelsProject,
+    name: "Render form bench",
+    sequences: [{ ...sequence!, tracks: [{ id: id(27), kind: "graphics", items: [item] }] }],
+  };
+};
+
 // --hash prints a hash of every drawn frame instead of rendering, to check both scenes draw the same.
 if (process.argv.includes("--hash")) {
   registerFonts(log);
@@ -962,11 +1000,13 @@ if (process.argv.includes("--glow")) {
   console.log(`BENCH glowMs=${withGlow - without}`);
   process.exit(0);
 }
-const [scenes, name] = panels
-  ? [panelsProject, focus ? `-focus-${focus}` : `-panels-${panels}`]
-  : shapes
-    ? [shapesProject, `-shapes-${shapes}`]
-    : textures
-      ? [textureProject, `-textures-${texH}`]
-      : [project, ""];
+const [scenes, name] = swarm
+  ? [formProject(Number(swarm)), `-form-${swarm}`]
+  : panels
+    ? [panelsProject, focus ? `-focus-${focus}` : `-panels-${panels}`]
+    : shapes
+      ? [shapesProject, `-shapes-${shapes}`]
+      : textures
+        ? [textureProject, `-textures-${texH}`]
+        : [project, ""];
 console.log(`BENCH renderMs=${await timeOf(scenes, name)}`);

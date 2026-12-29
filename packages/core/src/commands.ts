@@ -11,6 +11,7 @@ import {
 import { rippleDelete } from "./command-ripple";
 import { commandSchema, type Command } from "./command-schema";
 import { splitItem, type Step } from "./command-split";
+import { solidLayers } from "./form-ends";
 import { sceneMismatches } from "./scene-camera";
 import { projectStyle } from "./style-preset";
 import { blendMismatches } from "./timeline-transitions";
@@ -51,7 +52,12 @@ const usesAsset = (item: TimelineItem, assetId: string) =>
     item.layers.some(
       (l) =>
         (l.kind === "lottie" && l.assetId === assetId) ||
-        ("texture" in l && l.texture?.kind === "image" && l.texture.assetId === assetId),
+        solidLayers(l).some(
+          ({ layer }) =>
+            "texture" in layer &&
+            layer.texture?.kind === "image" &&
+            layer.texture.assetId === assetId,
+        ),
     ));
 
 function removeAsset(draft: Project, command: Of<"removeAsset">): Command[] {

@@ -2880,3 +2880,70 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 Stopped after 10 of 10 runs.
 20 runs re-done because the machine was busy.
 ```
+
+## FX-10: dots that form a word or logo (2026-12-29)
+
+`render-graphics-bench.ts --form n` exports 1.5 seconds at 1920x1080 with 8 blur samples: a word breaks up into n
+dots that swirl into another. 3,000 is the limit; 750 already covers the sample logo (97.2% of it, against 97.8%
+with 3,000). On the GTX 1080.
+
+**Choice: the card draws the dots of motion-blurred frames.** The rule set beforehand was: surely faster, and at
+least 20% lower at both counts. **The 3,000 limit stays**, as more dots add no cover to the sample logo.
+
+The trial raced the canvas (its samples still stacked on the card) against dots drawn on the card. The switch is
+gone, so this one can't be run again. Output as printed:
+
+```
+**card is 51–57% lower on renderMs than canvas (sure).**
+
+🟢 = card better · ⚪ = about even · 🔴 = card worse · ❔ = not sure. "67% less" means card needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | card | vs canvas |
+|---|---|---|
+| All items (tested) | 3.55 s | 🟢 **51–57% lower** (2.1–2.3x faster) |
+| 3000 | 4.28 s | 🟢 **56% lower** (2.3x faster) (canvas 9.71 s) |
+| 750 | 2.81 s | 🟢 **53% lower** (2.1x faster) (canvas 5.95 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | canvas | card |
+|---|---|---|
+| Wall time | 8.52 s | 4.2 s |
+| CPU time | 9.92 s | 5.76 s |
+| Peak memory | 1,409 MB | 1,030 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+The shipped code, [`render-form.json`](../../.gg/bench/render-form.json), `UMMEA_GPU=off` against the card. The
+canvas now draws dots as twelve-sided shapes, which match the card's but take it longer than its own circles:
+
+```
+**card is 58–72% lower on renderMs than processor (sure).**
+
+🟢 = card better · ⚪ = about even · 🔴 = card worse · ❔ = not sure. "67% less" means card needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | card | vs processor |
+|---|---|---|
+| All items (tested) | 3.55 s | 🟢 **58–72% lower** (2.4–3.6x faster) |
+| 3000 | 4.3 s | 🟢 **70% lower** (3.4x faster) (processor 14 s) |
+| 750 | 2.8 s | 🟢 **60% lower** (2.5x faster) (processor 6.98 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | processor | card |
+|---|---|---|
+| Wall time | 11 s | 4.18 s |
+| CPU time | 13 s | 5.7 s |
+| Peak memory | 1,285 MB | 1,039 MB |
+
+Stopped after 10 of 10 runs.
+```

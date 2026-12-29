@@ -82,6 +82,7 @@ export {
 export type {
   FadeDrawer,
   FocusBlur,
+  FormDrawer,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -91,6 +92,8 @@ export type {
   TexturePaint,
 } from "./draw";
 export type { ParticlesLayer } from "./particles";
+export { type FormLayer, type FormTarget, isForm } from "./form-ends";
+export { type FormDots, formCount, formDots, pickPoints } from "./particle-form";
 export { unit } from "./particles";
 export {
   captionLookFor,
@@ -152,7 +155,7 @@ export { boxCorners, isFlat, outlineOnScreen, planeOf, type PanelMatrix } from "
 export { copiesOf } from "./repeat";
 export { inDepthOrder } from "./depth-order";
 export { timelineNotes } from "./timeline-notes";
-export { sampleKeyframes, transformAt } from "./keyframes";
+export { IDENTITY_TRANSFORM, sampleKeyframes, transformAt } from "./keyframes";
 export { EASING_HELP, easingSpec } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";
 export { motionChoiceSchema, motionPresetCommands } from "./motion-presets";

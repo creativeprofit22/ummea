@@ -18,7 +18,7 @@ const COLOUR_KEYS: ReadonlySet<string> = new Set([
   "fill",
   "colors",
 ]);
-const STYLED_KEYS: ReadonlySet<string> = new Set(["outline", "shadow", "texture"]);
+const STYLED_KEYS: ReadonlySet<string> = new Set(["outline", "shadow", "texture", "from", "to"]);
 
 // The same object back when nothing in it is marked "each".
 function recoloured<T extends object>(part: T, colour: string): T {

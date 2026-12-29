@@ -3,6 +3,7 @@
 // cover images are the exceptions: they span their layer once.
 import { captionColour } from "./caption-style";
 import type { Canvas2D } from "./draw-types";
+import { solidLayers } from "./form-ends";
 import { hash32 } from "./particles";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsLayer } from "./timeline";
@@ -25,7 +26,9 @@ export type Rgba = [number, number, number, number];
 export const isGradient = (texture: FillTexture): texture is Gradient =>
   texture.kind === "linearGradient" || texture.kind === "radialGradient";
 // One that flowPermille moves, in the fill or along the outline; a still gradient does not count.
-export const hasGradient = (layer: GraphicsLayer): boolean =>
+export const hasGradient = (whole: GraphicsLayer): boolean =>
+  solidLayers(whole).some(({ layer }) => flows(layer));
+const flows = (layer: GraphicsLayer): boolean =>
   (layer.kind === "shape" && layer.strokeColors !== undefined) ||
   ("texture" in layer &&
     layer.texture !== undefined &&

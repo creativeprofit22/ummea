@@ -3,6 +3,7 @@
 import type { GraphicsItem, GraphicsLayer } from "./timeline";
 import type { OverlayItem } from "./draw-types";
 import { panelMatrix } from "./follow";
+import { isForm } from "./form-ends";
 import { transformAt } from "./keyframes";
 import { panelPoints, projectPanel } from "./panel";
 
@@ -25,12 +26,18 @@ const partOf = (item: Drawn, from: number, to: number): Drawn => ({
   part: [from, to],
 });
 
+function unshaded<L extends object>(layer: L): L {
+  if (!("shadow" in layer)) return layer;
+  const { shadow: _shadow, ...rest } = layer;
+  return rest as L;
+}
+
 // The layer alone. Its shadow is left out, or that would shine too.
 function sourceOf(item: Drawn, index: number): Drawn {
   const layers = item.layers.map((layer, n) => {
-    if (n !== index || !("shadow" in layer)) return layer;
-    const { shadow: _shadow, ...rest } = layer;
-    return rest as GraphicsLayer;
+    if (n !== index) return layer;
+    if (isForm(layer)) return { ...layer, from: unshaded(layer.from), to: unshaded(layer.to) };
+    return unshaded(layer);
   });
   return partOf({ ...item, layers }, index, index + 1);
 }
@@ -154,6 +161,7 @@ const REDRAWS = [
   "maskScalePermille",
   "morphPermille",
   "lettersPermille",
+  "formPermille",
 ] as const;
 const FADES = 100;
 

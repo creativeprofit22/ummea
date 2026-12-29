@@ -964,6 +964,47 @@ test("removeAsset refuses an asset a lottie layer uses", () => {
   expect(() => applyCommand(start, { type: "removeAsset", assetId: FX })).toThrow(GFX);
 });
 
+test("removeAsset refuses a logo particles form or leave", () => {
+  const MARK = id(51);
+  const GFX = id(52);
+  const box = { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 };
+  const mark = {
+    kind: "rect" as const,
+    box,
+    color: "#ffffff",
+    texture: { kind: "image" as const, assetId: MARK, fit: "cover" as const },
+  };
+  const area = { kind: "area" as const, box };
+  for (const ends of [
+    { from: area, to: mark },
+    { from: mark, to: area },
+  ]) {
+    const start = applyCommands(project(), [
+      { type: "addAsset", asset: { id: MARK, name: "mark", path: "mark.png", media: "image" } },
+      {
+        type: "addTrack",
+        sequenceId: SEQ,
+        index: 3,
+        track: { id: id(53), kind: "graphics", items: [] },
+      },
+      {
+        type: "addItem",
+        sequenceId: SEQ,
+        trackId: id(53),
+        index: 0,
+        item: {
+          id: GFX,
+          kind: "graphics",
+          range: range(0, 30),
+          transform,
+          layers: [{ kind: "particles", shape: "form", seed: 1, ...ends }],
+        },
+      },
+    ]).project;
+    expect(() => applyCommand(start, { type: "removeAsset", assetId: MARK })).toThrow(GFX);
+  }
+});
+
 test("removeAsset refuses an image a layer texture uses", () => {
   const PAPER = id(51);
   const GFX = id(52);

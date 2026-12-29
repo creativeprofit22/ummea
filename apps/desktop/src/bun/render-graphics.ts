@@ -5,6 +5,7 @@ import {
   copiesOf,
   drawGraphicsItems,
   type DrawOptions,
+  type FormDrawer,
   glowMoments,
   glowRoom,
   glowSteps,
@@ -28,7 +29,14 @@ import {
 import { cardDraw, cardPainter, cardReader, cardStacker, needsCard } from "./render-graphics-card";
 import { cardLight } from "./render-graphics-card-light";
 import { costlyToCover, itemKey, moving, opaque, withHeldAt } from "./render-graphics-items";
-import { fadePainter, lottiePlayer, shadowStamp, texturePainter } from "./render-graphics-paint";
+import {
+  fadePainter,
+  formDotFinder,
+  formMixer,
+  lottiePlayer,
+  shadowStamp,
+  texturePainter,
+} from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
 import { blackFrame, type KeyOf, lightPainter, type SourceTimes } from "./render-graphics-light";
 import { panelPainter, panelPictures } from "./render-graphics-panel";
@@ -53,7 +61,9 @@ export type FrameSource = {
 // move inside the shutter.
 type FrameKeys = { itemKeys: string[]; at: number; sampleKeys: string[][] | null };
 
-type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade" | "focus">;
+type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade" | "focus"> & {
+  swarm?: FormDrawer["swarm"];
+};
 
 // Pull-based: a frame is drawn only when FFmpeg takes the previous one. Frames showing the same
 // items at the same keyframed values and caption word state reuse one buffer, so a still title is
@@ -123,6 +133,10 @@ export function graphicsFrames({
     const { lottieAt, drawLottie } = lottiePlayer(lottie, fps);
     const shadowGroup = shadowStamp();
     const fade = fadePainter();
+    const form = {
+      dots: await formDotFinder(items, textures, width, height, style),
+      mix: formMixer(),
+    };
     let drawing = startFrame;
     let onScreen: readonly OverlayItem[] = [];
     function* timesAhead(item: OverlayItem) {
@@ -160,7 +174,7 @@ export function graphicsFrames({
       shown: readonly OverlayItem[],
       at: number,
       frame: number,
-      own: OwnDrawers = {},
+      { swarm, ...own }: OwnDrawers = {},
       size: { width: number; height: number } = { width, height },
       { paint, panel, focus }: Painters = {
         paint: paintTexture,
@@ -182,6 +196,7 @@ export function graphicsFrames({
         panel,
         focus: focus((i) => itemKey(i, at, frame, captionLook, lottieAt)),
         fade,
+        form: swarm ? { ...form, swarm } : form,
         ...own,
       });
       stats.itemDraws += shown.length;

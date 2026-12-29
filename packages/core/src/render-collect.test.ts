@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
+import type { FormLayer } from "./form-ends";
 import type { MediaInfo } from "./media";
 import { collectItems } from "./render-collect";
 import { bandLabel, type FrameRange } from "./render-walk";
@@ -146,6 +147,14 @@ describe("files graphics draw", () => {
     const out = collect([graphicsTrack(20, [graphic(40, 0, 30, layers)])]);
     expect(out.lottie).toEqual({ [FX]: "C:/m/fx.json" });
     expect(out.textures).toEqual({ [PAPER]: "C:/m/paper.png" });
+  });
+
+  test("so are the logos particles fly between", () => {
+    const [from] = textured(PAPER) as [FormLayer["from"]];
+    const [to] = textured(LOGO) as [FormLayer["to"]];
+    const layers: Graphics["layers"] = [{ kind: "particles", shape: "form", seed: 1, from, to }];
+    const out = collect([graphicsTrack(20, [graphic(40, 0, 30, layers)])]);
+    expect(out.textures).toEqual({ [PAPER]: "C:/m/paper.png", [LOGO]: "C:/m/logo.png" });
   });
 
   test("a texture that is not an image asset is missing media", () => {

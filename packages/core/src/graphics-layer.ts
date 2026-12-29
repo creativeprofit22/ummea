@@ -176,190 +176,262 @@ const lettersSchema = z
   .describe("key lettersPermille 0 to 1000 = the plain line; wave: 1000 per wave");
 export type TextLetters = z.infer<typeof lettersSchema>;
 
+const textLayerSchema = z
+  .object({
+    kind: z.literal("text"),
+    box: boxSchema,
+    text: z.string().min(1).max(10_000),
+    color: layerColorSchema,
+    fontSizePermille: int.positive().max(1_000).optional(),
+    // Size from the style's type scale (type-scale.ts) and font from the role, instead of permille.
+    role: z.enum(TYPE_ROLES).optional(),
+    step: int.min(-4).max(8).optional(),
+    // Overrides the style's layout.align for this layer.
+    align: z.enum(["left", "centre"]).optional(),
+    weight: int.min(100).max(900).optional(),
+    italic: z.boolean().optional(),
+    width: z.enum(FONT_WIDTHS).optional(),
+    // widthPermille: of the fitted font size, so it scales as the text shrinks to fit.
+    outline: z
+      .object({ color: layerColorSchema, widthPermille: z.number().positive().max(200) })
+      .strict()
+      .optional(),
+    // A smaller unit right after the last line, on its baseline; sizePermille: of the fitted size.
+    suffix: z
+      .object({ text: z.string().min(1).max(40), sizePermille: int.positive().max(1_000) })
+      .strict()
+      .optional(),
+    // The bounds keep whole steps of the last decimal exact in a double.
+    count: z
+      .object({
+        from: z.number().min(-1e12).max(1e12),
+        to: z.number().min(-1e12).max(1e12),
+        decimals: int.min(0).max(3).optional(),
+      })
+      .strict()
+      .describe("{count} in text; key countPermille")
+      .optional(),
+    letters: lettersSchema.optional(),
+    rotationMilliDegrees: layerRotationSchema.optional(),
+    shadow: itemShadowSchema.optional(),
+    texture: fillTextureSchema.optional(),
+    glow: glowSchema.optional(),
+  })
+  .strict()
+  .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
+    message: "text layer needs fontSizePermille or step",
+  })
+  .refine((l) => l.count === undefined || l.text.includes(COUNT_PLACEHOLDER), {
+    message: `count needs ${COUNT_PLACEHOLDER} in the layer's text, where the number goes`,
+  })
+  .refine((l) => l.letters === undefined || l.count === undefined, {
+    path: ["letters"],
+    message: "A counting layer can't move its letters; put the number in its own layer",
+  })
+  .superRefine(({ letters, text }, ctx) => {
+    const letter = letters?.letter;
+    // A copy's own text is only known when it is drawn.
+    if (letter === undefined || text.includes(EACH_PLACEHOLDER)) return;
+    if (findLetter(text, letter, false)) return;
+    const message = text.includes(letter)
+      ? `"${letter}" ends in a letter joined to its neighbour; pick another letter`
+      : `"${letter}" is not in the layer's text; use a letter that is`;
+    ctx.addIssue({ code: "custom", path: ["letters", "letter"], message });
+  });
+
+const rectLayerSchema = z
+  .object({
+    kind: z.literal("rect"),
+    box: boxSchema,
+    color: layerColorSchema,
+    // Corner radius, permille of frame height.
+    radiusPermille: z.number().min(0).max(2_000).optional(),
+    rotationMilliDegrees: layerRotationSchema.optional(),
+    shadow: itemShadowSchema.optional(),
+    texture: fillTextureSchema.optional(),
+    glow: glowSchema.optional(),
+  })
+  .strict();
+
+const shapeLayerSchema = z
+  .object({
+    kind: z.literal("shape"),
+    geometry: shapeGeometrySchema,
+    stroke: layerColorSchema,
+    // Replace stroke, which still draws where no painter is injected. A closed outline blends back to
+    // the first colour; an open one runs first to last.
+    strokeColors: textureRamp.describe("along the outline; key flowPermille").optional(),
+    strokeWidthPermille: z.number().positive().max(200),
+    strokeFade: strokeFadeSchema.optional(),
+    dashPermille: z.tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)]).optional(),
+    cap: z.enum(["butt", "round", "square"]).optional(),
+    join: z.enum(["miter", "round", "bevel"]).optional(),
+    fill: layerColorSchema.optional(),
+    // Fills the shape even without fill; the stroke never takes it.
+    texture: fillTextureSchema.optional(),
+    rotationMilliDegrees: layerRotationSchema.optional(),
+    // Covers geometry and every morphTo form.
+    smooth: z
+      .boolean()
+      .describe("curve through the points, z too; repeated point = sharp corner")
+      .optional(),
+    morphTo: morphToSchema.optional(),
+    // Absent: outlines are matched by length along them.
+    morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
+    // One shadow for fill and stroke together; none if the item or its leader turns in 3D or is
+    // under the camera, or any of its shapes has z points.
+    shadow: itemShadowSchema
+      .describe("none with a 3D turn (its or its leader's), camera or any z")
+      .optional(),
+    glow: glowSchema.optional(),
+  })
+  .strict()
+  .refine((l) => l.morphTo === undefined || l.geometry.type !== "arc", {
+    message: "an arc shape can't morph; use a line, polygon or ellipse",
+  })
+  .refine((l) => l.morphTo === undefined || !hasDepth(l.geometry), {
+    message: "a shape with z points can't morph; drop z or morphTo",
+  })
+  .refine((l) => !l.smooth || [l.geometry, ...morphForms(l)].some((g) => "points" in g), {
+    path: ["smooth"],
+    message: "smooth needs a line or polygon in the layer; other shapes are already exact",
+  })
+  .refine((l) => !l.smooth || !roundsCorners(l.geometry), {
+    path: ["smooth"],
+    message: "smooth already curves the corners; drop smooth or radiusPermille",
+  })
+  .superRefine((l, ctx) => {
+    const message = morphMatchProblem(l);
+    if (message) ctx.addIssue({ code: "custom", path: ["morphMatch"], message });
+  });
+
+const lottieLayerSchema = z
+  .object({
+    kind: z.literal("lottie"),
+    assetId: z.uuid(),
+    box: boxSchema,
+    // Lottie frame shown at the item start.
+    startFrame: nonNegativeInt.optional(),
+    speedPermille: int.min(1).max(10_000).optional(),
+    // Past the last frame: wrap when true, else hold the last frame.
+    loop: z.boolean().optional(),
+    glow: glowSchema.optional(),
+  })
+  .strict();
+
+// Seeded particles: the same seed and settings draw the same frame every time.
+const streamLayerSchema = z
+  .object({
+    kind: z.literal("particles"),
+    seed: int.min(0).max(2_147_483_647),
+    source: z.discriminatedUnion("type", [
+      z.object({ type: z.literal("area"), box: boxSchema }).strict(),
+      z.object({ type: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
+    ]),
+    ratePerSecond: z.number().min(1).max(2_000),
+    lifetimeMs: int.min(50).max(10_000),
+    // Each particle's life varies by up to this share either way.
+    lifetimeSpreadPermille: int.min(0).max(900).optional(),
+    speedPermille: z.number().min(0).max(5_000).describe("frame heights/1000 per second"),
+    speedSpreadPermille: int.min(0).max(1_000).optional(),
+    directionDeg: z.number().min(-360).max(360).describe("0 = right, clockwise"),
+    spreadDeg: z.number().min(0).max(360),
+    gravityPermille: z.number().min(-5_000).max(5_000).describe("per s², + = down").optional(),
+    driftPermille: z.number().min(-5_000).max(5_000).describe("+ = right").optional(),
+    sizePermille: z
+      .tuple([z.number().min(0).max(200), z.number().min(0).max(200)])
+      .describe("[at birth, at death]"),
+    opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
+    colors: z.array(layerColorSchema).min(1).max(8),
+    shape: z
+      .enum(["dot", "streak", "shard", "lightning", "glass", "smoke"])
+      .describe("lightning: bolt per particle; glass: area shatters into ~rate shards at start"),
+    glow: glowSchema.optional(),
+  })
+  .strict()
+  .refine((l) => liveParticleMax(l) <= PARTICLE_LIVE_MAX, {
+    message: `over ${PARTICLE_LIVE_MAX} live particles; lower ratePerSecond or lifetimeMs`,
+  })
+  .refine((l) => l.shape !== "glass" || l.source.type === "area", {
+    message: "glass shatters an area; use an area source",
+  })
+  .refine((l) => l.shape !== "glass" || l.ratePerSecond <= GLASS_SHARDS_MAX, {
+    message: `glass takes at most ${GLASS_SHARDS_MAX} shards; lower ratePerSecond`,
+  })
+  .refine((l) => l.shape !== "smoke" || liveParticleMax(l) <= SMOKE_LIVE_MAX, {
+    message: `smoke holds at most ${SMOKE_LIVE_MAX} live puffs; lower ratePerSecond or lifetimeMs`,
+  });
+
+const FORM_REFUSED = {
+  glow: "put glow on the particles layer",
+  letters: "leave out letters",
+  count: "write the final number in text and leave out count",
+  morphTo: "use the shape it ends as and leave out morphTo",
+} as const;
+// Where a swarm starts or ends: a real layer, which it swaps with exactly, or a loose spread of dots.
+const formEndSchema = z.discriminatedUnion("kind", [
+  textLayerSchema,
+  rectLayerSchema,
+  shapeLayerSchema,
+  z.object({ kind: z.literal("area"), box: boxSchema }).strict(),
+  z.object({ kind: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
+]);
+// Seeded dots that fly from one place to another as the item's formPermille goes from 0 to 1000.
+const formLayerSchema = z
+  .object({
+    kind: z.literal("particles"),
+    shape: z.literal("form").describe("dots gather into a word, shape or logo; key formPermille"),
+    seed: int.min(0).max(2_147_483_647),
+    from: formEndSchema,
+    to: formEndSchema.describe(
+      "real layer shown at 1000; logo: rect with a see-through image fill",
+    ),
+    count: int
+      .min(1)
+      .max(PARTICLE_LIVE_MAX, { error: `over ${PARTICLE_LIVE_MAX} particles; lower count` })
+      .optional(),
+    swirlPermille: int.min(0).max(3_000).describe("0 = straight, 1000 = natural").optional(),
+    colors: z
+      .array(layerColorSchema)
+      .min(1)
+      .max(8)
+      .describe("in flight; absent = the layers' own")
+      .optional(),
+    glow: glowSchema.optional(),
+  })
+  .strict()
+  .superRefine((l, ctx) => {
+    const ends = [l.from, l.to];
+    if (ends.every((e) => e.kind === "area" || e.kind === "line"))
+      ctx.addIssue({
+        code: "custom",
+        path: ["to"],
+        message: "form needs a text, shape or rect as from or to",
+      });
+    ends.forEach((end, n) => {
+      const path = n === 0 ? "from" : "to";
+      for (const [field, fix] of Object.entries(FORM_REFUSED))
+        if ((end as Record<string, unknown>)[field] !== undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: [path, field],
+            message: `${field} does nothing in a form's ${path}; ${fix}`,
+          });
+      if (end.kind === "text" && end.text.includes(EACH_PLACEHOLDER))
+        ctx.addIssue({
+          code: "custom",
+          path: [path, "text"],
+          message: `${EACH_PLACEHOLDER} does nothing in a form's ${path}; write the text out`,
+        });
+    });
+  });
+
 export const graphicsLayerSchema = z.discriminatedUnion("kind", [
-  z
-    .object({
-      kind: z.literal("text"),
-      box: boxSchema,
-      text: z.string().min(1).max(10_000),
-      color: layerColorSchema,
-      fontSizePermille: int.positive().max(1_000).optional(),
-      // Size from the style's type scale (type-scale.ts) and font from the role, instead of permille.
-      role: z.enum(TYPE_ROLES).optional(),
-      step: int.min(-4).max(8).optional(),
-      // Overrides the style's layout.align for this layer.
-      align: z.enum(["left", "centre"]).optional(),
-      weight: int.min(100).max(900).optional(),
-      italic: z.boolean().optional(),
-      width: z.enum(FONT_WIDTHS).optional(),
-      // widthPermille: of the fitted font size, so it scales as the text shrinks to fit.
-      outline: z
-        .object({ color: layerColorSchema, widthPermille: z.number().positive().max(200) })
-        .strict()
-        .optional(),
-      // A smaller unit right after the last line, on its baseline; sizePermille: of the fitted size.
-      suffix: z
-        .object({ text: z.string().min(1).max(40), sizePermille: int.positive().max(1_000) })
-        .strict()
-        .optional(),
-      // The bounds keep whole steps of the last decimal exact in a double.
-      count: z
-        .object({
-          from: z.number().min(-1e12).max(1e12),
-          to: z.number().min(-1e12).max(1e12),
-          decimals: int.min(0).max(3).optional(),
-        })
-        .strict()
-        .describe("{count} in text; key countPermille")
-        .optional(),
-      letters: lettersSchema.optional(),
-      rotationMilliDegrees: layerRotationSchema.optional(),
-      shadow: itemShadowSchema.optional(),
-      texture: fillTextureSchema.optional(),
-      glow: glowSchema.optional(),
-    })
-    .strict()
-    .refine((l) => l.fontSizePermille !== undefined || l.step !== undefined, {
-      message: "text layer needs fontSizePermille or step",
-    })
-    .refine((l) => l.count === undefined || l.text.includes(COUNT_PLACEHOLDER), {
-      message: `count needs ${COUNT_PLACEHOLDER} in the layer's text, where the number goes`,
-    })
-    .refine((l) => l.letters === undefined || l.count === undefined, {
-      path: ["letters"],
-      message: "A counting layer can't move its letters; put the number in its own layer",
-    })
-    .superRefine(({ letters, text }, ctx) => {
-      const letter = letters?.letter;
-      // A copy's own text is only known when it is drawn.
-      if (letter === undefined || text.includes(EACH_PLACEHOLDER)) return;
-      if (findLetter(text, letter, false)) return;
-      const message = text.includes(letter)
-        ? `"${letter}" ends in a letter joined to its neighbour; pick another letter`
-        : `"${letter}" is not in the layer's text; use a letter that is`;
-      ctx.addIssue({ code: "custom", path: ["letters", "letter"], message });
-    }),
-  z
-    .object({
-      kind: z.literal("rect"),
-      box: boxSchema,
-      color: layerColorSchema,
-      // Corner radius, permille of frame height.
-      radiusPermille: z.number().min(0).max(2_000).optional(),
-      rotationMilliDegrees: layerRotationSchema.optional(),
-      shadow: itemShadowSchema.optional(),
-      texture: fillTextureSchema.optional(),
-      glow: glowSchema.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("shape"),
-      geometry: shapeGeometrySchema,
-      stroke: layerColorSchema,
-      // Replace stroke, which still draws where no painter is injected. A closed outline blends back to
-      // the first colour; an open one runs first to last.
-      strokeColors: textureRamp.describe("along the outline; key flowPermille").optional(),
-      strokeWidthPermille: z.number().positive().max(200),
-      strokeFade: strokeFadeSchema.optional(),
-      dashPermille: z
-        .tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)])
-        .optional(),
-      cap: z.enum(["butt", "round", "square"]).optional(),
-      join: z.enum(["miter", "round", "bevel"]).optional(),
-      fill: layerColorSchema.optional(),
-      // Fills the shape even without fill; the stroke never takes it.
-      texture: fillTextureSchema.optional(),
-      rotationMilliDegrees: layerRotationSchema.optional(),
-      // Covers geometry and every morphTo form.
-      smooth: z
-        .boolean()
-        .describe("curve through the points, z too; repeated point = sharp corner")
-        .optional(),
-      morphTo: morphToSchema.optional(),
-      // Absent: outlines are matched by length along them.
-      morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
-      // One shadow for fill and stroke together; none if the item or its leader turns in 3D or is
-      // under the camera, or any of its shapes has z points.
-      shadow: itemShadowSchema
-        .describe("none with a 3D turn (its or its leader's), camera or any z")
-        .optional(),
-      glow: glowSchema.optional(),
-    })
-    .strict()
-    .refine((l) => l.morphTo === undefined || l.geometry.type !== "arc", {
-      message: "an arc shape can't morph; use a line, polygon or ellipse",
-    })
-    .refine((l) => l.morphTo === undefined || !hasDepth(l.geometry), {
-      message: "a shape with z points can't morph; drop z or morphTo",
-    })
-    .refine((l) => !l.smooth || [l.geometry, ...morphForms(l)].some((g) => "points" in g), {
-      path: ["smooth"],
-      message: "smooth needs a line or polygon in the layer; other shapes are already exact",
-    })
-    .refine((l) => !l.smooth || !roundsCorners(l.geometry), {
-      path: ["smooth"],
-      message: "smooth already curves the corners; drop smooth or radiusPermille",
-    })
-    .superRefine((l, ctx) => {
-      const message = morphMatchProblem(l);
-      if (message) ctx.addIssue({ code: "custom", path: ["morphMatch"], message });
-    }),
-  z
-    .object({
-      kind: z.literal("lottie"),
-      assetId: z.uuid(),
-      box: boxSchema,
-      // Lottie frame shown at the item start.
-      startFrame: nonNegativeInt.optional(),
-      speedPermille: int.min(1).max(10_000).optional(),
-      // Past the last frame: wrap when true, else hold the last frame.
-      loop: z.boolean().optional(),
-      glow: glowSchema.optional(),
-    })
-    .strict(),
-  // Seeded particles: the same seed and settings draw the same frame every time.
-  z
-    .object({
-      kind: z.literal("particles"),
-      seed: int.min(0).max(2_147_483_647),
-      source: z.discriminatedUnion("type", [
-        z.object({ type: z.literal("area"), box: boxSchema }).strict(),
-        z.object({ type: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
-      ]),
-      ratePerSecond: z.number().min(1).max(2_000),
-      lifetimeMs: int.min(50).max(10_000),
-      // Each particle's life varies by up to this share either way.
-      lifetimeSpreadPermille: int.min(0).max(900).optional(),
-      speedPermille: z.number().min(0).max(5_000).describe("frame heights/1000 per second"),
-      speedSpreadPermille: int.min(0).max(1_000).optional(),
-      directionDeg: z.number().min(-360).max(360).describe("0 = right, clockwise"),
-      spreadDeg: z.number().min(0).max(360),
-      gravityPermille: z.number().min(-5_000).max(5_000).describe("per s², + = down").optional(),
-      driftPermille: z.number().min(-5_000).max(5_000).describe("+ = right").optional(),
-      sizePermille: z
-        .tuple([z.number().min(0).max(200), z.number().min(0).max(200)])
-        .describe("[at birth, at death]"),
-      opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
-      colors: z.array(layerColorSchema).min(1).max(8),
-      shape: z
-        .enum(["dot", "streak", "shard", "lightning", "glass", "smoke"])
-        .describe("lightning: bolt per particle; glass: area shatters into ~rate shards at start"),
-      glow: glowSchema.optional(),
-    })
-    .strict()
-    .refine((l) => liveParticleMax(l) <= PARTICLE_LIVE_MAX, {
-      message: `over ${PARTICLE_LIVE_MAX} live particles; lower ratePerSecond or lifetimeMs`,
-    })
-    .refine((l) => l.shape !== "glass" || l.source.type === "area", {
-      message: "glass shatters an area; use an area source",
-    })
-    .refine((l) => l.shape !== "glass" || l.ratePerSecond <= GLASS_SHARDS_MAX, {
-      message: `glass takes at most ${GLASS_SHARDS_MAX} shards; lower ratePerSecond`,
-    })
-    .refine((l) => l.shape !== "smoke" || liveParticleMax(l) <= SMOKE_LIVE_MAX, {
-      message: `smoke holds at most ${SMOKE_LIVE_MAX} live puffs; lower ratePerSecond or lifetimeMs`,
-    }),
+  textLayerSchema,
+  rectLayerSchema,
+  shapeLayerSchema,
+  lottieLayerSchema,
+  z.discriminatedUnion("shape", [streamLayerSchema, formLayerSchema]),
 ]);
 
 export type FillTexture = z.infer<typeof fillTextureSchema>;

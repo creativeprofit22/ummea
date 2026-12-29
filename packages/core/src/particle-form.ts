@@ -1,0 +1,347 @@
+// Dots that fly from one word, shape or picture to another. Where each is comes from the seed, its index
+// and how far the flight has gone, so any frame can be drawn by itself. Places are shares of the frame.
+import { type FormEnd, type FormLayer, isTarget } from "./form-ends";
+import { hash32, PARTICLE_LIVE_MAX, unit } from "./particles";
+
+// Red, green, blue and alpha, 0 to 255.
+type Rgba = readonly [number, number, number, number];
+// A dot resting on a target: x and y of the frame's width and height, r of its height.
+export type FormPoint = { x: number; y: number; r: number; colour: Rgba };
+export type FormPixels = {
+  // Straight alpha, four bytes a pixel.
+  data: ArrayLike<number>;
+  width: number;
+  height: number;
+};
+
+const SALT = {
+  shuffle: 20,
+  spareAt: 21,
+  spareSize: 22,
+  looseX: 23,
+  looseY: 24,
+  pairFrom: 25,
+  pairTo: 26,
+  span: 27,
+  delay: 28,
+  reach: 29,
+  turn: 30,
+  size: 31,
+  colour: 32,
+} as const;
+
+// The part of the picture that is solid, one pixel of room round it.
+type Solid = { x: number; y: number; w: number; h: number; inside: Uint8Array; area: number };
+
+function solidPart({ data, width, height }: FormPixels): Solid | undefined {
+  let strongest = 0;
+  for (let i = 3; i < width * height * 4; i += 4) strongest = Math.max(strongest, data[i]!);
+  if (strongest === 0) return undefined;
+  const least = strongest / 2;
+  let [x0, y0, x1, y1] = [width, height, -1, -1];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3]! < least) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      y1 = y;
+    }
+  const [w, h] = [x1 - x0 + 3, y1 - y0 + 3];
+  const inside = new Uint8Array(w * h);
+  let area = 0;
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++)
+      if (data[(y * width + x) * 4 + 3]! >= least) {
+        inside[(y - y0 + 1) * w + x - x0 + 1] = 1;
+        area++;
+      }
+  return { x: x0 - 1, y: y0 - 1, w, h, inside, area };
+}
+
+// How far each solid pixel is from the nearest one that isn't, middle to middle: Felzenszwalb and
+// Huttenlocher's exact squared distances, columns first, then rows.
+function depths({ w, h, inside }: Solid): Float64Array {
+  const far = (w + h) ** 2;
+  const out = Float64Array.from(inside, (v) => (v ? far : 0));
+  const longest = Math.max(w, h);
+  const line = new Float64Array(longest);
+  const at = new Int32Array(longest);
+  const edge = new Float64Array(longest + 1);
+  const pass = (start: number, step: number, n: number) => {
+    for (let q = 0; q < n; q++) line[q] = out[start + q * step]!;
+    let k = 0;
+    at[0] = 0;
+    edge[0] = -Infinity;
+    edge[1] = Infinity;
+    for (let q = 1; q < n; q++) {
+      const meets = () => (line[q]! + q * q - line[at[k]!]! - at[k]! ** 2) / (2 * (q - at[k]!));
+      let s = meets();
+      while (s <= edge[k]!) {
+        k--;
+        s = meets();
+      }
+      at[++k] = q;
+      edge[k] = s;
+      edge[k + 1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0; q < n; q++) {
+      while (edge[k + 1]! < q) k++;
+      out[start + q * step] = (q - at[k]!) ** 2 + line[at[k]!]!;
+    }
+  };
+  for (let x = 0; x < w; x++) pass(x, w, h);
+  for (let y = 0; y < h; y++) pass(y * w, 1, w);
+  return out.map(Math.sqrt);
+}
+
+// Share of the target its dots should cover before they stop getting larger.
+const COVER = 0.98;
+
+// `count` dots that together cover the solid part of the picture, none past its outline: large ones deep
+// inside, ever smaller ones towards the edge. Undefined when nothing in it is solid.
+export function pickPoints(
+  pixels: FormPixels,
+  count: number,
+  seed: number,
+): FormPoint[] | undefined {
+  const solid = solidPart(pixels);
+  if (!solid) return undefined;
+  const { w, area, inside } = solid;
+  const depth = depths(solid);
+  // The outline runs half a pixel short of the nearest clear one.
+  const roomAt = (p: number) => Math.max(0.5, depth[p]! - 0.5);
+  const shuffled = new Int32Array(area);
+  for (let p = 0, n = 0; p < inside.length; p++) if (inside[p]) shuffled[n++] = p;
+  let state = hash32(seed, 0, SALT.shuffle);
+  for (let n = area - 1; n > 0; n--) {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    const k = Math.floor((state / 4_294_967_296) * (n + 1));
+    const held = shuffled[n]!;
+    shuffled[n] = shuffled[k]!;
+    shuffled[k] = held;
+  }
+  let deepest = 0;
+  for (const p of shuffled) deepest = Math.max(deepest, roomAt(p));
+
+  // The deepest first, in half pixels; past the cap all are alike, so those are in shuffled order.
+  const orderFor = (cap: number) => {
+    const bins = Math.ceil(cap * 2) + 1;
+    const binOf = (p: number) => bins - 1 - Math.floor(Math.min(cap, roomAt(p)) * 2);
+    const starts = new Int32Array(bins + 1);
+    for (const p of shuffled) starts[binOf(p) + 1]!++;
+    for (let b = 0; b < bins; b++) starts[b + 1]! += starts[b]!;
+    const order = new Int32Array(area);
+    for (const p of shuffled) order[starts[binOf(p)]!++] = p;
+    return order;
+  };
+  const coverWith = (cap: number) => {
+    const covered = new Uint8Array(inside.length);
+    const picked: { p: number; r: number }[] = [];
+    let left = area;
+    for (const p of orderFor(cap)) {
+      if (picked.length === count) break;
+      if (covered[p]) continue;
+      const r = Math.min(cap, roomAt(p));
+      picked.push({ p, r });
+      const reach = Math.floor(r);
+      for (let dy = -reach; dy <= reach; dy++) {
+        const half = Math.floor(Math.sqrt(r * r - dy * dy));
+        for (let q = p + dy * w - half; q <= p + dy * w + half; q++)
+          if (inside[q] && !covered[q]) {
+            covered[q] = 1;
+            left--;
+          }
+      }
+    }
+    return { picked, share: 1 - left / area };
+  };
+  // Dots this large just about cover it when scattered evenly; an outline with much edge needs larger ones.
+  let cap = Math.max(0.5, Math.min(deepest, Math.sqrt((0.6 * area) / count)));
+  let best = coverWith(cap);
+  while (best.share < COVER && cap < deepest) {
+    cap = Math.min(deepest, cap * 1.15);
+    const next = coverWith(cap);
+    if (next.share > best.share) best = next;
+  }
+  const { picked } = best;
+  // A small target is full before all have landed: the rest land on top of those.
+  for (let n = picked.length; n < count; n++) {
+    const p = shuffled[Math.floor(unit(seed, n, SALT.spareAt) * area)]!;
+    picked.push({
+      p,
+      r: Math.min(cap, roomAt(p)) * (0.5 + 0.5 * unit(seed, n, SALT.spareSize)),
+    });
+  }
+
+  const { data, width, height } = pixels;
+  // Nearly the same colours count as one, so a picture's dots draw in few fills; a plain one stays exact.
+  const colours = new Map<number, Rgba>();
+  return picked.map(({ p, r }) => {
+    const x = solid.x + (p % w);
+    const y = solid.y + Math.floor(p / w);
+    const i = (y * width + x) * 4;
+    const own: Rgba = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
+    const key = own.reduce((k, v) => k * 32 + (v >> 3), 0);
+    let colour = colours.get(key);
+    if (!colour) colours.set(key, (colour = own));
+    return { x: (x + 0.5) / width, y: (y + 0.5) / height, r: r / height, colour };
+  });
+}
+
+type FormDot = {
+  from: FormPoint;
+  to: FormPoint;
+  // When it leaves and how long it flies, as shares of the whole flight.
+  delay: number;
+  span: number;
+  // Its loop: how far out, where on it the dot starts and how far round it goes.
+  reach: number;
+  angle: number;
+  turn: number;
+  // Its radius midway, of the frame's height.
+  midSize: number;
+  flight: number;
+};
+// looseFrom, looseTo: an end that is no picture, where dots fade.
+// seeThrough: a real end is, so dots that overlap must be filled as one.
+export type FormDots = {
+  dots: FormDot[];
+  looseFrom: boolean;
+  looseTo: boolean;
+  seeThrough: boolean;
+};
+
+// A solid end's outline is see-through too, but only the smallest dots sit on it.
+const EDGE_DOT = 0.001;
+const isSeeThrough = (points: readonly FormPoint[]): boolean =>
+  points.every((p) => p.colour[3] < 255) || points.some((p) => p.r > EDGE_DOT && p.colour[3] < 255);
+
+export const formCount = (layer: FormLayer): number => layer.count ?? PARTICLE_LIVE_MAX;
+
+const lerp = (a: number, b: number, s: number) => a + (b - a) * s;
+const smooth = (s: number) => s * s * (3 - 2 * s);
+const clamp = (s: number) => Math.min(1, Math.max(0, s));
+
+const placeIn = (
+  end: Exclude<FormEnd, { kind: "text" | "rect" | "shape" }>,
+  u: number,
+  v: number,
+) =>
+  end.kind === "area"
+    ? {
+        x: (end.box.xPermille + u * end.box.widthPermille) / 1000,
+        y: (end.box.yPermille + v * end.box.heightPermille) / 1000,
+      }
+    : {
+        x: lerp(end.from[0], end.to[0], u) / 1000,
+        y: lerp(end.from[1], end.to[1], u) / 1000,
+      };
+
+// Each dot's two ends and its way between them. Dots are paired left to left, loosely, and leave and land
+// in that order, so the swarm streams from one end to the other.
+export function formDots(
+  layer: FormLayer,
+  points: (end: Extract<FormEnd, { kind: "text" | "rect" | "shape" }>) => FormPoint[],
+): FormDots {
+  const { seed, from, to } = layer;
+  const count = formCount(layer);
+  const ranked = (end: FormEnd, salt: number) => {
+    if (!isTarget(end)) return undefined;
+    const all = points(end);
+    const xs = all.map((p) => p.x);
+    const wide = Math.max(...xs) - Math.min(...xs);
+    return all
+      .map((point, i) => ({ point, at: point.x + (unit(seed, i, salt) - 0.5) * 0.3 * wide, i }))
+      .sort((a, b) => a.at - b.at || a.i - b.i)
+      .map(({ point }) => point);
+  };
+  const starts = ranked(from, SALT.pairFrom);
+  const lands = ranked(to, SALT.pairTo);
+  const loose = (end: FormEnd, other: FormPoint, i: number): FormPoint => {
+    if (isTarget(end)) throw new Error("A loose end has no picture");
+    return { ...other, ...placeIn(end, unit(seed, i, SALT.looseX), unit(seed, i, SALT.looseY)) };
+  };
+  const all = (starts ?? lands)!;
+  const middle = all.reduce((sum, p) => sum + p.r, 0) / all.length;
+  const dots = Array.from({ length: count }, (_, i): FormDot => {
+    const rank = count > 1 ? i / (count - 1) : 0.5;
+    const span = 0.5 + 0.2 * unit(seed, i, SALT.span);
+    const reach = 0.1 + 0.4 * unit(seed, i, SALT.reach) ** 1.4;
+    return {
+      from: starts?.[i] ?? loose(from, lands![i]!, i),
+      to: lands?.[i] ?? loose(to, starts![i]!, i),
+      delay: (1 - span) * (0.65 * rank + 0.35 * unit(seed, i, SALT.delay)),
+      span,
+      reach,
+      angle: (0.75 + 0.9 * rank + 0.3 * (unit(seed, i, SALT.turn) - 0.5)) * Math.PI,
+      turn: (1.25 + 0.4 * unit(seed, i, SALT.turn)) * Math.PI,
+      // Those that go furthest out are the largest, as if nearer. They are the fastest too, and small ones
+      // would blur into rows of beads.
+      midSize: (0.5 + 0.7 * unit(seed, i, SALT.size)) * (0.6 * middle + 0.018 * reach),
+      flight: hash32(seed, i, SALT.colour),
+    };
+  });
+  const seeThrough = [starts, lands].some((end) => end && isSeeThrough(end));
+  return { dots, looseFrom: !starts, looseTo: !lands, seeThrough };
+}
+
+// The share of the flight at each real end in which the dots, all at rest there, swap with the real layer.
+export const FORM_SWAP = 0.08;
+
+// What a form shows at formPermille: how far the dots are, and how much of a real end is laid over them.
+export function formStage(
+  { from, to }: FormLayer,
+  permille: number,
+): { flown: number; real?: { end: FormEnd; share: number } } {
+  const f = clamp(permille / 1000);
+  const first = isTarget(from) ? FORM_SWAP : 0;
+  const last = isTarget(to) ? 1 - FORM_SWAP : 1;
+  const flown = clamp((f - first) / (last - first));
+  if (f < first) return { flown, real: { end: from, share: smooth(1 - f / FORM_SWAP) } };
+  if (f > last) return { flown, real: { end: to, share: smooth(1 - (1 - f) / FORM_SWAP) } };
+  return { flown };
+}
+
+// Whether dots show at formPermille, rather than one end alone.
+export const formFlies = (permille: number): boolean => permille > 0 && permille < 1000;
+
+// Loops are wider than tall, as frames are.
+const LOOP = { x: 1.4, y: 0.75 };
+const COLOUR_STEPS = 16;
+const FADE_STEPS = 32;
+
+// Every dot in pixels once the swarm has flown this far, 0 to 1. colours replace the dots' own midway.
+export function formAt(
+  { dots, looseFrom, looseTo }: FormDots,
+  flown: number,
+  swirl: number,
+  colours: readonly Rgba[] | undefined,
+  width: number,
+  height: number,
+): { x: number; y: number; r: number; colour: Rgba }[] {
+  return dots.map(({ from, to, delay, span, reach, angle, turn, midSize, flight }) => {
+    const u = clamp((flown - delay) / span);
+    const e = smooth(u);
+    // Nothing at either end, and no speed there, so a dot eases out of its place and into the next.
+    const away = Math.sin(Math.PI * u) ** 2;
+    const out = away * swirl * reach * height;
+    const a = angle + turn * u;
+    // Most of the way in its new colour, as two far apart are muddy between.
+    const step = (s: number) => Math.round(s * COLOUR_STEPS) / COLOUR_STEPS;
+    const [blend, own] = [step(clamp(e * 1.5)), step(clamp(away * 1.6))];
+    const mid = colours && colours[flight % colours.length]!;
+    const fade = (looseFrom ? clamp(u / 0.25) : 1) * (looseTo ? clamp((1 - u) / 0.35) : 1);
+    const at = (n: 0 | 1 | 2 | 3) => {
+      const between = lerp(from.colour[n], to.colour[n], blend);
+      return Math.round(mid ? lerp(between, mid[n], own) : between);
+    };
+    return {
+      x: lerp(from.x, to.x, e) * width + LOOP.x * out * Math.cos(a),
+      y: lerp(from.y, to.y, e) * height + LOOP.y * out * Math.sin(a),
+      r: lerp(lerp(from.r, to.r, e), midSize, away) * height,
+      colour: [at(0), at(1), at(2), at(3) * (Math.round(fade * FADE_STEPS) / FADE_STEPS)],
+    };
+  });
+}

@@ -138,6 +138,7 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - Words appear through masked reveals or motion, not plain fades; on-screen lines drop their end periods.
 - **Default** leave most lines plain. Move the letters of one line where the move acts out its meaning: `rise` for arriving, `wave` for playful or unsure, `scatter` for broken then solved, `stretch` for more or longer.
 - Set `letters` on the text layer and key the item's `lettersPermille` 0 to 1000, `linear`, over 15–40 frames, then hold it to be read: `"letters":{"move":"stretch","letter":"mo"}` pulls "more" out to "moooore". `scatter` keyed 1000 to 0 breaks a line up. Leave room beside a stretch; it isn't shrunk to fit.
+- **Default** save dots that form a word or logo for the one key change in a video, such as an old name becoming the new logo: a `particles` layer with `shape: "form"`, a `from` and a `to`. Key `formPermille` 0 to 1000, `linear`, over 60–90 frames, then hold the result to be read. It draws the real word or logo at both ends, so don't add them again.
 
 ## Not a slideshow
 

@@ -1,0 +1,72 @@
+// Draws a form: one of its real layers at rest, its dots in between.
+import type { Canvas2D, FormDrawer, Palette, SwarmDot } from "./draw-types";
+import { type FormLayer, type FormTarget, isTarget } from "./form-ends";
+import { formAt, formStage } from "./particle-form";
+import { parseColour } from "./texture";
+
+type FormScene = {
+  width: number;
+  height: number;
+  palette: Palette;
+  // The item's formPermille.
+  formed: number;
+  form: FormDrawer | undefined;
+};
+
+// The canvas draws small circles unevenly, up to a tenth too small, so dots are shapes of twelve sides, as
+// large as the circle they stand for: truer, and the same as the graphics card's.
+const STEP = Math.PI / 6;
+const SAME_AREA = Math.sqrt(STEP / Math.sin(STEP));
+const CORNERS = Array.from({ length: 12 }, (_, n) => ({
+  x: SAME_AREA * Math.cos(n * STEP),
+  y: SAME_AREA * Math.sin(n * STEP),
+}));
+
+function traceDot(c: Canvas2D, { x, y, r }: SwarmDot): void {
+  CORNERS.forEach((corner, n) => {
+    if (n) c.lineTo(x + r * corner.x, y + r * corner.y);
+    else c.moveTo(x + r * corner.x, y + r * corner.y);
+  });
+  c.closePath();
+}
+
+export function drawForm(
+  ctx: Canvas2D,
+  layer: FormLayer,
+  { width, height, palette, formed, form }: FormScene,
+  drawEnd: (c: Canvas2D, end: FormTarget) => void,
+): void {
+  if (formed <= 0 || formed >= 1000) {
+    const end = formed <= 0 ? layer.from : layer.to;
+    if (isTarget(end)) drawEnd(ctx, end);
+    return;
+  }
+  if (!form) throw new Error("Particles that form a layer need a form drawer");
+  const { flown, real } = formStage(layer, formed);
+  const colours = layer.colors?.map((c) => parseColour(c, palette));
+  const swirl = (layer.swirlPermille ?? 1000) / 1000;
+  // One path and one fill per colour, so thousands of dots cost a few fills.
+  const fills = new Map<string, SwarmDot[]>();
+  const swarm = form.dots(layer);
+  for (const dot of formAt(swarm, flown, swirl, colours, width, height)) {
+    const [r, g, b, a] = dot.colour;
+    if (a < 1) continue;
+    const key = `rgba(${r},${g},${b},${a / 255})`;
+    const list = fills.get(key);
+    if (list) list.push(dot);
+    else fills.set(key, [dot]);
+  }
+  const seeThrough = swarm.seeThrough || colours?.some(([, , , a]) => a < 255);
+  if (!real && !seeThrough && form.swarm?.(ctx, layer, [...fills.values()].flat())) return;
+  const drawDots = (c: Canvas2D) => {
+    for (const [colour, list] of fills) {
+      c.fillStyle = colour;
+      c.beginPath();
+      for (const dot of list) traceDot(c, dot);
+      c.fill();
+    }
+  };
+  if (!real || !isTarget(real.end)) return drawDots(ctx);
+  const { end, share } = real;
+  form.mix(ctx, share, drawDots, (c) => drawEnd(c, end));
+}

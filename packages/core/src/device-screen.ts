@@ -1,6 +1,7 @@
 // Fits layers drawn in thousandths of a device's screen onto that screen, in the frame.
 import { roundedOutline, type Rect } from "./device-outline";
 import { layerBounds, shapePoints3d } from "./draw-shape";
+import { type FormEnd, isForm, solidLayers } from "./form-ends";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { boxCorners } from "./panel";
 import type { GraphicsLayer } from "./timeline";
@@ -79,7 +80,8 @@ export function pastScreen(layers: readonly GraphicsLayer[], screen: Screen): nu
       return fits(sides, 0, corner);
     });
   };
-  const layerFits = (l: GraphicsLayer) => {
+  const layerFits = (l: GraphicsLayer): boolean => {
+    if (isForm(l)) return solidLayers(l).every(({ layer }) => layerFits(layer));
     if (l.kind === "particles") return true;
     if (l.kind === "shape") return shapeFits(l);
     const b = layerBounds(l, width, height);
@@ -119,8 +121,9 @@ function sizeProblem(
   const past = (now - Number(limit)) / size;
   // Only a length that must be over 0 can be too small for a small device.
   const device = `${!big && Number(limit) === 0 ? "raise" : "lower"} device.heightPermille`;
-  if (given.kind === "text" && given.step !== undefined && key === "fontSizePermille")
-    return `step: ${given.step} is too big at this device size; use fontSizePermille ${Math.floor(Number(limit) / size)} or less instead, or ${device}.`;
+  const { step } = (valueAt(given, path.slice(0, -1)) ?? {}) as { step?: number };
+  if (step !== undefined && key === "fontSizePermille")
+    return `step: ${step} is too big at this device size; use fontSizePermille ${Math.floor(Number(limit) / size)} or less instead, or ${device}.`;
   const value = valueAt(given, path) as number;
   const use = big ? `${Math.floor(value - past)} or less` : `${Math.ceil(value - past)} or more`;
   return `${path.join(".")}: ${value} is too ${big ? "big" : "small"} at this device size; use ${use}, or ${device}.`;
@@ -177,8 +180,16 @@ export function onScreen(
     return out as L;
   };
 
+  const fitEnd = (end: FormEnd): FormEnd => {
+    if (end.kind === "area") return { ...end, box: boxInFrame(frame, area(end.box)) };
+    if (end.kind === "line") return { ...end, from: place(...end.from), to: place(...end.to) };
+    const [fitted] = fit(end);
+    // Cut away whole: kept where it is, off the screen.
+    return (fitted ?? { ...end, box: boxInFrame(frame, area((end as RectLayer).box)) }) as FormEnd;
+  };
   const fit = (raw: GraphicsLayer): GraphicsLayer[] => {
     const l = filled(raw);
+    if (isForm(l)) return [{ ...l, from: fitEnd(l.from), to: fitEnd(l.to) }];
     switch (l.kind) {
       case "rect": {
         const radius = length(l.radiusPermille ?? 0);

@@ -52,7 +52,7 @@ export type OpenOptions = {
 
 // The WebGPU spec's flag values; the package keeps them off the global scope.
 export const TEXTURE = { COPY_SRC: 1, COPY_DST: 2, BINDING: 4, TARGET: 16 };
-export const BUFFER = { MAP_READ: 1, COPY_DST: 8, UNIFORM: 64 };
+export const BUFFER = { MAP_READ: 1, COPY_DST: 8, VERTEX: 32, UNIFORM: 64 };
 export const MAP_READ = 1;
 export const STAGE = { VERTEX: 1, FRAGMENT: 2 };
 

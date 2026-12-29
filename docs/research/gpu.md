@@ -333,6 +333,18 @@ and 2 to 3 for the turning card (three runs):
 - One level of noise per colour did not survive H.264: rings showed at near-black. Two levels of grey and of
   colour two pixels wide did.
 
+## Built: dots that form a word or logo (FX-10)
+
+- One draw call per swarm: a square per dot, with 16 spots a pixel deciding how much the dot covers. Core still works
+  out every place, size and colour, so the card and the CPU put dots in the same places.
+- Only while the swarm moves in the shutter, on an item that isn't masked or tilted. The fade into the real layer,
+  frames without motion blur, and see-through dots, whose overlaps would build up, stay on the canvas.
+- The canvas draws small circles up to a tenth too small and unevenly: 0.75% of pixels were over 8/255. As
+  twelve-sided shapes of the same area they pass the 0.5% limit on the software card.
+- A card lost while a swarm flies gives the CPU's bytes.
+
+Results: FX-10 in [render.md](../benchmarks/render.md).
+
 ## Not tested
 
 - A real driver crash or reset; only a destroyed device was tried.

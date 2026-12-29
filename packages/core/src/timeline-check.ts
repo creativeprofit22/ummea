@@ -1,5 +1,6 @@
 import { IDENTITY_TRANSFORM, type Key } from "./keyframes";
 import { EASING_HELP, easingSpec } from "./motion";
+import { isForm, solidLayers } from "./form-ends";
 import { marksColour, marksText } from "./repeat";
 import { cameraFields } from "./scene-camera";
 import { hasGradient } from "./texture";
@@ -151,7 +152,8 @@ function checkUnused(
     | "flowPermille"
     | "drawStartPermille"
     | "glowPermille"
-    | "lettersPermille",
+    | "lettersPermille"
+    | "formPermille",
   needs: string,
   itemPath: Path,
   issue: Report,
@@ -277,17 +279,26 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
         checkUnused(item, "glowPermille", "a layer with glow", itemPath, ctx.issue);
       if (!item.layers.some((l) => l.kind === "text" && l.letters))
         checkUnused(item, "lettersPermille", "a text layer with letters", itemPath, ctx.issue);
+      if (!item.layers.some(isForm))
+        checkUnused(
+          item,
+          "formPermille",
+          'a particles layer with shape "form"',
+          itemPath,
+          ctx.issue,
+        );
       checkRepeat(item, itemPath, ctx.issue);
       item.layers.forEach((layer, l) => {
-        if (layer.kind === "lottie")
-          checkAsset("lottie", layer.assetId, [...itemPath, "layers", l, "assetId"], ctx);
-        else if ("texture" in layer && layer.texture?.kind === "image")
-          checkAsset(
-            "texture",
-            layer.texture.assetId,
-            [...itemPath, "layers", l, "texture", "assetId"],
-            ctx,
-          );
+        const at = [...itemPath, "layers", l];
+        if (layer.kind === "lottie") checkAsset("lottie", layer.assetId, [...at, "assetId"], ctx);
+        for (const { path, layer: solid } of solidLayers(layer))
+          if ("texture" in solid && solid.texture?.kind === "image")
+            checkAsset(
+              "texture",
+              solid.texture.assetId,
+              [...at, ...path, "texture", "assetId"],
+              ctx,
+            );
       });
       break;
     case "midi":

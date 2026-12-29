@@ -244,7 +244,7 @@ export const IDENTITY = {
 };
 type ParticlesLayer = Extract<
   Extract<OverlayItem, { kind: "graphics" }>["layers"][number],
-  { kind: "particles" }
+  { kind: "particles"; source: object }
 >;
 
 // Embers blown in from the left edge, rising a little as they cool.

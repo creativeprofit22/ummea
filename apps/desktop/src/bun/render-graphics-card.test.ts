@@ -10,7 +10,7 @@ import {
   NO_MOTION_BLUR,
   type OverlayItem,
 } from "@ummea/core";
-import { type Card, openCard, resetCard } from "./gpu";
+import { BUFFER, type Card, onCard, openCard, resetCard } from "./gpu";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
 import { cardTilts } from "./render-graphics-card";
@@ -521,5 +521,147 @@ describe.if(process.platform === "win32")("on the software card", () => {
     const missing = item(1, [{ kind: "lottie", assetId: "gone", box: CARD, loop: true }], TURN);
     await expect(draw([missing], on)).rejects.toThrow("No Lottie file for asset gone");
     await expectClose([item(1, [card()], TURN)]);
+  });
+
+  const swarm = (extra: object = {}): Layer => ({
+    kind: "particles",
+    shape: "form",
+    seed: 3,
+    count: 600,
+    from: { ...text("Brindle"), fontSizePermille: 260, weight: 700 } as Extract<
+      Layer,
+      { kind: "text" }
+    >,
+    to: shape(DOT, { fill: "#36c5ff" }) as Extract<Layer, { kind: "shape" }>,
+    ...extra,
+  });
+  const flying = { keyframes: keys("formPermille", 0, 1_000, 11) };
+  const SWARMS: [string, OverlayItem[]][] = [
+    ["from a word to a shape", [backdrop, item(1, [swarm()], {}, flying)]],
+    [
+      "gathering, in the layer's colours, over and under other layers",
+      [
+        item(
+          1,
+          [
+            card("#224466"),
+            swarm({
+              from: { kind: "area", box: box(0, 0, 1_000, 1_000) },
+              colors: ["#ff7a1a", "#fff1c1"],
+            }),
+            text("Hello"),
+          ],
+          {},
+          flying,
+        ),
+        caption,
+      ],
+    ],
+    [
+      "see-through, turned, moved and enlarged",
+      [
+        backdrop,
+        item(
+          1,
+          [card("#224466"), swarm()],
+          {
+            opacityPermille: 600,
+            rotationMilliDegrees: 25_000,
+            scalePermille: 1_300,
+            positionXPermille: 60,
+          },
+          flying,
+        ),
+      ],
+    ],
+  ];
+  test.each(SWARMS)("a swarm %s is as the canvas draws it", async (_, items) => {
+    const options = { start: 3, end: 7, width: 640, height: 360, blur: BLURS[1]![1] };
+    const buffers = spyOn(on, "buffer");
+    const mine = await draw(items, on, options);
+    const swarms = buffers.mock.calls.filter(([{ usage }]) => usage & BUFFER.VERTEX);
+    buffers.mockRestore();
+    // One for each of 4 frames' samples.
+    expect(swarms).toHaveLength(4 * BLURS[1]![1].samples);
+    const today = await draw(items, null, options);
+    for (const [n, px] of mine.entries()) {
+      expect(px.some((v) => v !== 0)).toBe(true);
+      expect(apart(px, today[n]!)).toBeLessThanOrEqual(TOLERANCE);
+    }
+  });
+
+  const swarmsDrawn = async (items: OverlayItem[]) => {
+    const options = { start: 3, end: 7, width: 640, height: 360, blur: BLURS[1]![1] };
+    const buffers = spyOn(on, "buffer");
+    const mine = await draw(items, on, options);
+    const count = buffers.mock.calls.filter(([{ usage }]) => usage & BUFFER.VERTEX).length;
+    buffers.mockRestore();
+    return { mine, today: await draw(items, null, options), count };
+  };
+
+  test.each<[string, object]>([
+    ["layer", { to: shape(DOT, { fill: "#36c5ff80", stroke: "#36c5ff80" }) }],
+    ["colour in flight", { colors: ["#ff7a1a80"] }],
+  ])("a swarm with a see-through %s is left to the canvas", async (_, extra) => {
+    const { mine, today, count } = await swarmsDrawn([
+      backdrop,
+      item(1, [swarm(extra)], {}, flying),
+    ]);
+    expect(count).toBe(0);
+    for (const [n, px] of mine.entries())
+      expect(apart(px, today[n]!)).toBeLessThanOrEqual(TOLERANCE);
+  });
+
+  test("a moving mask cuts a swarm softened by the camera's focus", async () => {
+    const mask = { type: "ellipse", centre: [500, 500], rx: 200, ry: 200 };
+    const camera = { focusPermille: 0, blurPermille: 40 };
+    const filmed = (extra: object) => {
+      const soft = item(1, [swarm()], {}, { ...flying, depthPermille: 300, ...extra });
+      return [leaderAttacher([soft], camera)(soft) as OverlayItem];
+    };
+    expect((await swarmsDrawn(filmed({}))).count).toBeGreaterThan(0);
+    const { mine, today, count } = await swarmsDrawn(filmed({ mask }));
+    expect(count).toBe(0);
+    // Far outside the mask, with room for the blur.
+    for (const [n, px] of mine.entries()) {
+      expect(px.some((v) => v !== 0)).toBe(true);
+      expect(apart(px, today[n]!)).toBeLessThanOrEqual(TOLERANCE);
+      for (let y = 0; y < 360; y++)
+        for (let x = 0; x < 160; x++) expect(px[(y * 640 + x) * 4 + 3]).toBe(0);
+    }
+  });
+
+  // Last, as it loses the card.
+  test("a card lost while a swarm flies gives the CPU's bytes", async () => {
+    const items = [backdrop, item(1, [swarm()], {}, flying)];
+    const options = { start: 3, end: 7, blur: BLURS[1]![1] };
+    const lines: string[] = [];
+    let drawn = 0;
+    const mine = await onCard({
+      log: (line) => lines.push(line),
+      card: async (c) => {
+        const { frames } = graphicsFrames({
+          items,
+          startFrame: 3,
+          endFrame: 7,
+          width: W,
+          height: H,
+          blur: BLURS[1]![1],
+          style: DEFAULT_STYLE_PRESET,
+          fps: 30,
+          card: c,
+        });
+        const out: Uint8Array[] = [];
+        for await (const px of frames) {
+          out.push(px.slice());
+          if (++drawn === 2) c.device.destroy();
+        }
+        return out;
+      },
+      cpu: () => draw(items, null, options),
+    });
+    expect(drawn).toBe(2);
+    expect(lines).toEqual([expect.stringContaining("the graphics card was lost")]);
+    expectSame(mine, await draw(items, null, options));
   });
 });

@@ -1,5 +1,6 @@
 // Draws one layer of a graphics item, with its own rotation, shadow and fill.
 import { captionColour } from "./caption-style";
+import { drawForm } from "./draw-form";
 import { drawParticles } from "./draw-particles";
 import {
   applyShadow,
@@ -21,12 +22,14 @@ import {
 import { drawText, needsSave } from "./draw-text";
 import type {
   Canvas2D,
+  FormDrawer,
   LottieDrawer,
   LottieLayer,
   Palette,
   ShadowGroup,
   TexturePaint,
 } from "./draw-types";
+import { isForm } from "./form-ends";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsLayer } from "./timeline";
 
@@ -51,6 +54,8 @@ export interface LayerScene {
   count: number;
   flow: number | undefined;
   letters: number;
+  formed: number;
+  form: FormDrawer | undefined;
   drawStart: number | undefined;
   view: ShapeView | undefined;
   paint: TexturePaint | undefined;
@@ -75,6 +80,12 @@ export function drawLayer(
     // z points.
     if (!layer.shadow || view) paintShape(ctx);
     else drawShadowedShape(ctx, layer, layer.shadow, scene, paintShape);
+    return;
+  }
+  if (isForm(layer)) {
+    // Its layers rest as they are, whatever the item's keys do to other layers.
+    const resting = { ...scene, morph: 0, drawStart: undefined, view: undefined };
+    drawForm(ctx, layer, scene, (c, end) => drawLayer(c, end, resting, 1000));
     return;
   }
   if (layer.kind === "particles") {

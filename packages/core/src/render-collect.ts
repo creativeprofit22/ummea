@@ -2,6 +2,7 @@
 import type { MediaInfo } from "./media";
 import type { OverlayItem } from "./draw";
 import { leaderAttacher } from "./follow";
+import { solidLayers } from "./form-ends";
 import {
   itemInput,
   transitionChains,
@@ -43,13 +44,15 @@ function collectOverlay(walk: Walk, track: Track, item: OverlayItem): void {
     out.last = bandLabel(out.bands.length - 1);
   }
   if (item.kind !== "graphics") return;
-  for (const layer of item.layers)
+  for (const layer of item.layers) {
     if (layer.kind === "lottie")
       walk.out.lottie[layer.assetId] = walk.lottiePath(layer.assetId, item.id);
-    else if ("texture" in layer && layer.texture?.kind === "image") {
-      const id = layer.texture.assetId;
-      walk.out.textures[id] = walk.texturePath(id, item.id);
-    }
+    for (const { layer: solid } of solidLayers(layer))
+      if ("texture" in solid && solid.texture?.kind === "image") {
+        const id = solid.texture.assetId;
+        walk.out.textures[id] = walk.texturePath(id, item.id);
+      }
+  }
 }
 
 function drawVisual(

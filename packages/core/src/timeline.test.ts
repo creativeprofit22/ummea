@@ -1761,6 +1761,101 @@ describe("particle layers", () => {
   });
 });
 
+describe("particles that form a layer", () => {
+  const box = { xPermille: 0, yPermille: 0, widthPermille: 900, heightPermille: 100 };
+  const word = { kind: "text", box, text: "Go", color: "#ffffff", fontSizePermille: 50 };
+  const area = { kind: "area", box };
+  const line = { kind: "line", from: [0, 0], to: [1_000, 1_000] };
+  const drop = {
+    kind: "shape",
+    geometry: { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 },
+    stroke: "#ffffff",
+    strokeWidthPermille: 5,
+  };
+  const form = { kind: "particles", shape: "form", seed: 1, from: area, to: word };
+  const at = ["sequences", 0, "tracks", 4, "items", 0];
+  const with_ = (over: Loose, value = 0) =>
+    mutate((p) => {
+      const item = p.sequences[0].tracks[4].items[0];
+      item.layers = [{ ...form, ...over }];
+      item.keyframes = [{ property: "formPermille", frame: 0, value }];
+    });
+
+  test("every kind of end is kept as written, and the flight can be keyed", () => {
+    for (const over of [
+      {},
+      { from: line, to: drop, count: 3_000, swirlPermille: 0, colors: ["accent", "each"] },
+      { from: word, to: area, glow: { strengthPermille: 1_000, reachPermille: 40 } },
+    ]) {
+      const project = with_(over) as Loose;
+      if (over.colors)
+        project.sequences[0].tracks[4].items[0].repeat = {
+          count: 2,
+          step: [0, 100],
+          colors: ["#ffffff"],
+        };
+      expect(projectSchema.parse(project)).toEqual(project);
+    }
+  });
+
+  test.each<[string, Loose, (string | number)[], string]>([
+    ["too many", { count: 3_001 }, ["count"], "over 3000 particles; lower count"],
+    ["two loose ends", { to: line }, ["to"], "form needs a text, shape or rect as from or to"],
+    [
+      "glow inside",
+      { to: { ...word, glow: { strengthPermille: 1_000, reachPermille: 40 } } },
+      ["to", "glow"],
+      "glow does nothing in a form's to; put glow on the particles layer",
+    ],
+    [
+      "moving letters inside",
+      { to: { ...word, letters: { move: "rise" } } },
+      ["to", "letters"],
+      "letters does nothing in a form's to; leave out letters",
+    ],
+    [
+      "a count inside",
+      { from: { ...word, text: "{count}", count: { from: 0, to: 9 } } },
+      ["from", "count"],
+      "count does nothing in a form's from; write the final number in text and leave out count",
+    ],
+    [
+      "a morph inside",
+      { to: { ...drop, morphTo: { ...drop.geometry, rx: 50 } } },
+      ["to", "morphTo"],
+      "morphTo does nothing in a form's to; use the shape it ends as and leave out morphTo",
+    ],
+    [
+      "a copy's text inside",
+      { to: { ...word, text: "{each}" } },
+      ["to", "text"],
+      "{each} does nothing in a form's to; write the text out",
+    ],
+  ])("%s is refused with the fix named", (_name, over, path, message) => {
+    expect(issues(with_(over))).toEqual([{ path: [...at, "layers", 0, ...path], message }]);
+  });
+
+  test("a logo that is not an image asset is an error where it stands", () => {
+    const texture = { kind: "image", assetId: id(500), fit: "cover" };
+    const found = issues(with_({ to: { kind: "rect", box, color: "#ffffff", texture } }));
+    expect(found).toEqual([
+      { path: [...at, "layers", 0, "to", "texture", "assetId"], message: "Asset does not exist" },
+    ]);
+  });
+
+  test("formPermille without a form is an error, except at rest", () => {
+    const bare = (value: number) => {
+      const project = with_({}, value) as Loose;
+      project.sequences[0].tracks[4].items[0].layers = [word];
+      return project;
+    };
+    expect(issues(bare(0)).map((i) => i.message)).toEqual([
+      'formPermille needs a particles layer with shape "form"',
+    ]);
+    expect(issues(bare(1_000))).toHaveLength(1);
+  });
+});
+
 describe("follow", () => {
   const GRAPHIC = id(36);
   const items = (p: Loose, track: number) => p.sequences[0].tracks[track].items;

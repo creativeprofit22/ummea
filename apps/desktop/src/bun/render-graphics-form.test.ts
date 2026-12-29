@@ -1,0 +1,287 @@
+// Particles that form a real layer, as drawn: where they land, how they swap with it, and with other effects.
+import { createCanvas } from "@napi-rs/canvas";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  DEFAULT_STYLE_PRESET,
+  type FormLayer,
+  type MotionBlur,
+  NO_MOTION_BLUR,
+  type OverlayItem,
+} from "@ummea/core";
+import { registerFonts } from "./render-fonts";
+import { graphicsFrames } from "./render-graphics";
+import { formDotFinder } from "./render-graphics-paint";
+import { BLURS, id, IDENTITY, t } from "./render-graphics-fuzz";
+
+type Item = Extract<OverlayItem, { kind: "graphics" }>;
+type Layer = Item["layers"][number];
+type End = FormLayer["to"];
+const LOGO = id(70);
+const [W, H] = [960, 540];
+const dir = mkdtempSync(join(tmpdir(), "ummea-form-"));
+const textures = { [LOGO]: join(dir, "logo.png") };
+
+beforeAll(() => {
+  registerFonts(() => {});
+  // A ring and a dot on clear, in two colours.
+  const canvas = createCanvas(400, 400);
+  const c = canvas.getContext("2d");
+  c.strokeStyle = "#e0438f";
+  c.lineWidth = 70;
+  c.beginPath();
+  c.arc(200, 200, 150, 0, 5);
+  c.stroke();
+  c.fillStyle = "#ffb03a";
+  c.beginPath();
+  c.arc(200, 200, 60, 0, 7);
+  c.fill();
+  writeFileSync(textures[LOGO]!, canvas.toBuffer("image/png"));
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const box = { xPermille: 200, yPermille: 300, widthPermille: 600, heightPermille: 400 };
+const word = {
+  kind: "text",
+  box,
+  text: "Brindle",
+  color: "#ffffff",
+  fontSizePermille: 200,
+  weight: 700,
+  align: "centre",
+} as const satisfies End;
+const drop = {
+  kind: "shape",
+  geometry: { type: "ellipse", centre: [500, 500], rx: 220, ry: 160 },
+  stroke: "#36c5ff",
+  strokeWidthPermille: 10,
+  fill: "#36c5ff",
+} as const satisfies End;
+const logo = {
+  kind: "rect",
+  box: { xPermille: 360, yPermille: 250, widthPermille: 281, heightPermille: 500 },
+  color: "#ffffff",
+  texture: { kind: "image", assetId: LOGO, fit: "cover" },
+} as const satisfies End;
+const loose = {
+  kind: "area",
+  box: { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 },
+} as const satisfies End;
+
+const form = (over: Partial<FormLayer> = {}): FormLayer => ({
+  kind: "particles",
+  shape: "form",
+  seed: 4,
+  from: word,
+  to: logo,
+  ...over,
+});
+const item = (layers: Layer[], formPermille?: number, extra: Partial<Item> = {}): Item => ({
+  id: id(1),
+  kind: "graphics",
+  range: { in: t(0), out: t(20) },
+  transform: { ...IDENTITY, ...(formPermille !== undefined && { formPermille }) },
+  layers,
+  ...extra,
+});
+const flying = [
+  { property: "formPermille", frame: 4, value: 0, easing: "linear" },
+  { property: "formPermille", frame: 14, value: 1_000 },
+] as const;
+
+type Options = {
+  size?: readonly [number, number];
+  blur?: MotionBlur;
+  start?: number;
+  end?: number;
+  reference?: boolean;
+  light?: boolean;
+};
+async function render(
+  items: OverlayItem[],
+  { size: [width, height] = [W, H], blur = NO_MOTION_BLUR, start = 0, end, ...rest }: Options = {},
+) {
+  const source = graphicsFrames({
+    items,
+    startFrame: start,
+    endFrame: end ?? start + 1,
+    width,
+    height,
+    blur,
+    style: DEFAULT_STYLE_PRESET,
+    textures,
+    fps: 30,
+    ...rest,
+  });
+  const frames: Uint8Array[] = [];
+  for await (const px of source.frames) frames.push(px.slice());
+  return { frames, draws: source.draws() };
+}
+const still = async (layer: Layer, permille?: number, options?: Options) =>
+  (await render([item([layer], permille)], options)).frames[0]!;
+const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+// The furthest any colour is apart once laid over black, or how solid it is.
+function furthest(a: Uint8Array, b: Uint8Array): number {
+  let most = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const [p, q] = [a[i + 3]!, b[i + 3]!];
+    most = Math.max(most, Math.abs(p - q));
+    for (const k of [0, 1, 2]) most = Math.max(most, Math.abs(a[i + k]! * p - b[i + k]! * q) / 255);
+  }
+  return most;
+}
+const ends: [string, End][] = [
+  ["a word", word],
+  ["a shape", drop],
+  ["a see-through logo", logo],
+];
+
+describe("landing", () => {
+  // Every dot has landed at 920 and the real layer is not over them yet.
+  test.each(ends)("the dots alone cover %s and stay on it", async (_name, to) => {
+    const size = [1_920, 1_080] as const;
+    const real = await still(to as Layer, undefined, { size });
+    const dots = await still(form({ from: loose, to }), 920, { size });
+    let [solid, covered, past] = [0, 0, 0];
+    for (let i = 3; i < real.length; i += 4) {
+      if (real[i]! >= 128) {
+        solid++;
+        if (dots[i]! >= 128) covered++;
+      } else if (dots[i]! >= 128) {
+        // At most the soft edge itself.
+        const row = size[0] * 4;
+        if (![i - 4, i + 4, i - row, i + row].some((n) => real[n]! >= 128)) past++;
+      }
+    }
+    expect(solid).toBeGreaterThan(20_000);
+    expect(covered / solid).toBeGreaterThanOrEqual(0.95);
+    expect(past).toBe(0);
+  });
+
+  test.each(ends)("at rest %s is the plain layer, byte for byte", async (_name, end) => {
+    const real = await still(end as Layer);
+    expect(same(await still(form({ from: loose, to: end }), 1_000), real)).toBe(true);
+    expect(same(await still(form({ from: loose, to: end })), real)).toBe(true);
+    expect(same(await still(form({ from: end, to: loose }), 0), real)).toBe(true);
+  });
+
+  test("the last and first steps change no pixel abruptly", async () => {
+    const options = { size: [480, 270] } as const;
+    const [first, last] = [
+      await still(word, undefined, options),
+      await still(logo, undefined, options),
+    ];
+    expect(furthest(await still(form(), 1, options), first)).toBeLessThanOrEqual(2);
+    expect(furthest(await still(form(), 999, options), last)).toBeLessThanOrEqual(2);
+    // From the dots alone to the real layer, 10 at a time.
+    const landing = item([form()], undefined, {
+      keyframes: [
+        { property: "formPermille", frame: 0, value: 920, easing: "linear" },
+        { property: "formPermille", frame: 8, value: 1_000 },
+      ],
+    });
+    const { frames } = await render([landing], { ...options, end: 9 });
+    frames.slice(1).forEach((now, f) => expect(furthest(now, frames[f]!)).toBeLessThan(70));
+    expect(same(frames[8]!, last)).toBe(true);
+  });
+
+  test("a draft's dots are its export's", async () => {
+    const dotsAt = async (width: number, height: number) =>
+      (await formDotFinder([item([form()])], textures, width, height, DEFAULT_STYLE_PRESET))(
+        form(),
+      );
+    expect(await dotsAt(480, 270)).toEqual(await dotsAt(1_920, 1_080));
+  });
+});
+
+describe("in a render", () => {
+  const size = [320, 180] as const;
+  const few = { count: 300 };
+  const moving = (extra: Partial<Item> = {}, layer = form()) => [
+    item([layer], undefined, { keyframes: [...flying], ...extra }),
+  ];
+
+  test("a middle frame drawn first is the one drawn in order", async () => {
+    const blur = BLURS[1]![1];
+    const inOrder = await render(moving({}, form(few)), { size, blur, start: 8, end: 11 });
+    const alone = await render(moving({}, form(few)), { size, blur, start: 9 });
+    expect(same(alone.frames[0]!, inOrder.frames[1]!)).toBe(true);
+    const other = await render(moving({}, form({ ...few, seed: 5 })), { size, blur, start: 9 });
+    expect(same(alone.frames[0]!, other.frames[0]!)).toBe(false);
+  });
+
+  const bar = {
+    kind: "rect",
+    box: { xPermille: 0, yPermille: 450, widthPermille: 1_000, heightPermille: 100 },
+    color: "#20406080",
+  } as const;
+  const lit = form({
+    ...few,
+    glow: { strengthPermille: 1_000, reachPermille: 60 },
+    colors: ["#ff5a36", "accent"],
+  });
+  // Rest, fading out of the word, flight, fading into the logo, rest.
+  const quick = [
+    { property: "formPermille", frame: 1, value: 0, easing: "linear" },
+    { property: "formPermille", frame: 2, value: 40, easing: "linear" },
+    { property: "formPermille", frame: 5, value: 960, easing: "linear" },
+    { property: "formPermille", frame: 6, value: 1_000 },
+  ] as const;
+  const [sharp, blurred] = [NO_MOTION_BLUR, BLURS[1]![1]];
+  const faded = { transform: { ...IDENTITY, opacityPermille: 500 } };
+  const cases: [string, OverlayItem[], MotionBlur, boolean][] = [
+    ["sharp", moving({}, form(few)), sharp, false],
+    ["blurred", moving({}, form(few)), blurred, false],
+    ["faded", moving(faded, form(few)), sharp, false],
+    ["faded and blurred", moving(faded, form(few)), blurred, false],
+    ["glowing over another layer", moving({ layers: [bar, lit] }), sharp, true],
+  ];
+  test.each(cases)("fast frames equal reference frames: %s", async (_name, items, blur, light) => {
+    const keyed = items.map((i) => ({ ...i, keyframes: [...quick] }) as OverlayItem);
+    const options = { size, blur, end: 8, light };
+    const fast = await render(keyed, options);
+    const slow = await render(keyed, { ...options, reference: true });
+    expect(fast.frames).toHaveLength(8);
+    fast.frames.forEach((px, f) => expect(same(px, slow.frames[f]!)).toBe(true));
+  });
+
+  test("a formed logo is drawn once while it holds", async () => {
+    const { draws } = await render(moving(), { size, start: 14, end: 20 });
+    expect(draws).toBe(1);
+  });
+
+  test("overlapping dots of a faded swarm don't show through each other", async () => {
+    const plain = form({ from: drop, to: loose, swirlPermille: 0 });
+    const half = item([plain], 400, {
+      transform: { ...IDENTITY, formPermille: 400, opacityPermille: 500 },
+    });
+    const [px] = (await render([half], { size })).frames;
+    let most = 0;
+    for (let i = 3; i < px!.length; i += 4) most = Math.max(most, px![i]!);
+    expect(most).toBeLessThanOrEqual(128);
+  });
+
+  test("each copy of a repeat forms in its own colour", async () => {
+    const copies = item(
+      [form({ from: loose, to: { ...drop, fill: "each", stroke: "each" } })],
+      920,
+      {
+        repeat: { count: 2, step: [0, 0], colors: ["#ff0000", "#00ff00"] },
+      },
+    );
+    const [px] = (await render([copies], { size })).frames;
+    const middle = (90 * size[0] + 160) * 4;
+    // The last copy is on top; a dot's soft edge may let a little of the first through.
+    expect(px![middle]).toBeLessThan(40);
+    expect(px![middle + 1]).toBeGreaterThan(200);
+  });
+
+  test("a target that shows nothing fails with what to check", async () => {
+    const hidden = { ...word, box: { ...box, yPermille: 1_800 } };
+    await expect(still(form({ to: hidden }), 500, { size })).rejects.toThrow(
+      "Particles can't form a text that shows nothing in the frame",
+    );
+  });
+});

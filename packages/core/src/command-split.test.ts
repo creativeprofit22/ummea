@@ -107,12 +107,13 @@ describe("sliceItem", () => {
     "drawStartPermille",
     "glowPermille",
     "lettersPermille",
+    "formPermille",
   ] as const) {
     test.each(easings)(`a cut inside a ${property} segment eased %p moves nothing`, (easing) => {
       const first = { property, frame: 4, value: 0, ...(easing && { easing }) };
       const item = keyed([first, { property, frame: 28, value: 1_000 }]);
-      // Keys can't hold a count past 1000, and the drawn number stops there too.
-      const top = property === "countPermille" ? 1_000 : Infinity;
+      // Keys can't hold a count or a flight past 1000, and what is drawn stops there too.
+      const top = ["countPermille", "formPermille"].includes(property) ? 1_000 : Infinity;
       for (let cut = 1; cut < 60; cut++) {
         const pieces = [sliceItem(item, 0, cut), sliceItem(item, cut, 60)];
         for (const { value } of pieces.flatMap(keysOf)) {

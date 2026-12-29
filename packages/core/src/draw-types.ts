@@ -1,7 +1,9 @@
 // The types every drawing module shares: the canvas, what is drawn on it and what the host injects.
 import type { EdgePath, EdgeStroke } from "./edge-light";
 import type { FocusLine, Leader } from "./follow";
+import type { FormLayer } from "./form-ends";
 import type { PanelMatrix } from "./panel";
+import type { FormDots } from "./particle-form";
 import type { Copy } from "./repeat";
 import type { Camera } from "./scene-camera";
 import type { ReadonlyStylePreset } from "./style-preset";
@@ -141,6 +143,27 @@ export type FocusBlur = (
 // Draws what paint draws as one picture at opacity (0..1), so overlapping layers don't show through each
 // other. paint gets a canvas with ctx's size and transform. Injected by the host, like LottieDrawer.
 export type FadeDrawer = (ctx: Canvas2D, opacity: number, paint: (c: Canvas2D) => void) => void;
+
+// What a form's particles need of a real canvas. dots: their places, found once per render from pictures
+// of its real layers. mix: paints dots and real as a picture each and draws share (0..1) of the way from
+// the first to the second, so that what both cover stays solid. Injected by the host, like LottieDrawer.
+// swarm: draws the dots alone, in ctx's own pixels before its transform; false when it can't.
+export type SwarmDot = {
+  x: number;
+  y: number;
+  r: number;
+  colour: readonly [number, number, number, number];
+};
+export type FormDrawer = {
+  swarm?: (ctx: Canvas2D, layer: FormLayer, dots: readonly SwarmDot[]) => boolean;
+  dots: (layer: FormLayer) => FormDots;
+  mix: (
+    ctx: Canvas2D,
+    share: number,
+    dots: (c: Canvas2D) => void,
+    real: (c: Canvas2D) => void,
+  ) => void;
+};
 
 // Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
 // (canvas shadows are per draw call). bounds (user space) holds the picture and reach (pixels) its

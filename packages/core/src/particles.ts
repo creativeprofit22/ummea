@@ -3,7 +3,10 @@
 // d2b96d6e L79-174); the hash here is integer-only (Math.imul), never Math.sin.
 import type { GraphicsLayer } from "./timeline";
 
-export type ParticlesLayer = Extract<GraphicsLayer, { kind: "particles" }>;
+export type ParticlesLayer = Exclude<
+  Extract<GraphicsLayer, { kind: "particles" }>,
+  { shape: "form" }
+>;
 export type Particle = {
   x: number;
   y: number;
@@ -350,11 +353,10 @@ export function particlesAt(
 
 // Pixel extent of a particle source, for motion presets that place the layer.
 export function particleSourceBounds(
-  layer: ParticlesLayer,
+  src: ParticlesLayer["source"],
   width: number,
   height: number,
 ): { x: number; y: number; width: number; height: number } {
-  const src = layer.source;
   if (src.type === "area")
     return {
       x: (src.box.xPermille * width) / 1000,

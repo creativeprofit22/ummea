@@ -4,7 +4,8 @@ import type { Canvas2D, TexturePaint } from "./draw-types";
 import { edgeFade } from "./edge-fade";
 import { drawnPart, edgePath, type EdgePath } from "./edge-light";
 import { outlineOnScreen, projectPanel, type PanelMatrix } from "./panel";
-import { particleSourceBounds, type ParticlesLayer } from "./particles";
+import { isForm, isTarget } from "./form-ends";
+import { particleSourceBounds } from "./particles";
 import { project, type Pt3, type View } from "./project-3d";
 import {
   arcPoints,
@@ -28,7 +29,7 @@ type Palette = ReadonlyStylePreset["colour"]["palette"];
 export type Box = { x: number; y: number; w: number; h: number };
 type Bounds = { x: number; y: number; width: number; height: number };
 export type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
-export type BoxLayer = Exclude<GraphicsLayer, ShapeLayer | ParticlesLayer>;
+export type BoxLayer = Extract<GraphicsLayer, { box: object }>;
 
 export function layerBox(layer: BoxLayer, width: number, height: number): Box {
   return {
@@ -543,7 +544,26 @@ export function layerBounds(
   height: number,
   morph = 0,
 ): { x: number; y: number; width: number; height: number } {
-  if (layer.kind === "particles") return particleSourceBounds(layer, width, height);
+  if (isForm(layer)) {
+    // Both ends, though in between the swarm may fly wider.
+    const ends = [layer.from, layer.to].map((end) => {
+      if (isTarget(end)) return layerBounds(end, width, height);
+      return particleSourceBounds(
+        end.kind === "area" ? { type: "area", box: end.box } : { ...end, type: "line" },
+        width,
+        height,
+      );
+    });
+    const x = Math.min(...ends.map((b) => b.x));
+    const y = Math.min(...ends.map((b) => b.y));
+    return {
+      x,
+      y,
+      width: Math.max(...ends.map((b) => b.x + b.width)) - x,
+      height: Math.max(...ends.map((b) => b.y + b.height)) - y,
+    };
+  }
+  if (layer.kind === "particles") return particleSourceBounds(layer.source, width, height);
   if (layer.kind !== "shape") {
     const b = layerBox(layer, width, height);
     return { x: b.x, y: b.y, width: b.w, height: b.h };

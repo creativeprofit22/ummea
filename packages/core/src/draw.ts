@@ -7,6 +7,7 @@ import type {
   Canvas2D,
   FadeDrawer,
   FocusBlur,
+  FormDrawer,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -24,6 +25,7 @@ import {
   type Leader,
   type Placement,
 } from "./follow";
+import { isForm } from "./form-ends";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import {
   everTurns,
@@ -36,6 +38,7 @@ import {
   viewOf,
   type PanelMatrix,
 } from "./panel";
+import { formFlies } from "./particle-form";
 import type { Pt3, View } from "./project-3d";
 import { copiesOf } from "./repeat";
 import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
@@ -48,6 +51,7 @@ export type {
   Canvas2D,
   FadeDrawer,
   FocusBlur,
+  FormDrawer,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -129,8 +133,8 @@ export function drawGraphicsFrame(
   drawGraphicsItems(ctx, items, width, height, options);
 }
 
-// Anything left out takes the default style; lottie, paint, group, panel, focus
-// and fade are the desktop's drawing helpers. focusFrame is when the camera's focus is read, frame without it.
+// Anything left out takes the default style; lottie, paint, group, panel, focus,
+// fade and form are the desktop's drawing helpers. focusFrame is when the camera's focus is read, frame without it.
 export interface DrawOptions {
   font?: string;
   frame?: number;
@@ -145,6 +149,7 @@ export interface DrawOptions {
   panel?: PanelDrawer;
   focus?: FocusBlur;
   fade?: FadeDrawer;
+  form?: FormDrawer;
 }
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
@@ -167,6 +172,7 @@ export function drawGraphicsItems(
     panel,
     focus,
     fade,
+    form,
   }: DrawOptions = {},
 ): void {
   const host: ItemHost = {
@@ -185,6 +191,7 @@ export function drawGraphicsItems(
     panel,
     focus,
     fade,
+    form,
     shadowScale: 1,
   };
   for (const item of items.flatMap(copiesOf)) {
@@ -198,7 +205,7 @@ export function drawGraphicsItems(
 // What every item in a frame is drawn with.
 interface ItemHost extends Omit<
   LayerScene,
-  "relFrame" | "seconds" | "morph" | "count" | "flow" | "letters" | "drawStart" | "view"
+  "relFrame" | "seconds" | "morph" | "count" | "flow" | "letters" | "formed" | "drawStart" | "view"
 > {
   frame: number | undefined;
   focusFrame: number | undefined;
@@ -229,7 +236,10 @@ function drawGraphicsItem(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): vo
 function drawFaded(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
   const { opacityPermille } = t;
   const partly = opacityPermille > 0 && opacityPermille < 1000;
-  if (!host.fade || !partly || item.layers.length < 2) return drawInFocus(ctx, item, t, host);
+  // Dots overlap each other too.
+  const dots = formFlies(t.formPermille ?? 1000) && item.layers.some(isForm);
+  const several = item.layers.length > 1 || dots;
+  if (!host.fade || !partly || !several) return drawInFocus(ctx, item, t, host);
   const solid = { ...t, opacityPermille: 1000 };
   host.fade(ctx, opacityPermille / 1000, (c) => drawInFocus(c, item, solid, host));
 }
@@ -360,6 +370,7 @@ function layerScene(item: GraphicsItem, t: Transform, host: ItemHost): LayerScen
     count: t.countPermille ?? 1000,
     flow: t.flowPermille,
     letters: t.lettersPermille ?? 1000,
+    formed: t.formPermille ?? 1000,
     drawStart: t.drawStartPermille,
     view: undefined,
   };
