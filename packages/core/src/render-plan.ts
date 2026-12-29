@@ -4,8 +4,8 @@
 // The track walk lives in render-collect.ts, render-sound.ts and render-walk.ts.
 import {
   colorFilter,
-  DRAFT_ENCODER,
   draftCodecArgs,
+  draftEncoderOf,
   encoderCodecArgs,
   encoderPixFmt,
   type Encoder,
@@ -319,7 +319,9 @@ function renderArgs(p: PlanParts, { measured, threads, keyGainsDb }: ArgsOptions
     "-map",
     "[vout]",
     ...(a ? audioMapArgs(!!range) : []),
-    ...(p.quality === "draft" ? draftCodecArgs() : encoderCodecArgs(p.encoder)),
+    ...(p.quality === "draft"
+      ? draftCodecArgs(draftEncoderOf(p.encoder))
+      : encoderCodecArgs(p.encoder)),
     "-threads",
     String(ENCODER_THREADS),
     "-t",
@@ -482,7 +484,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     black: options.grade?.black,
     range,
     rangeIn: range ? seconds(us(range.inFrame)) : "",
-    pix: encoderPixFmt(quality === "draft" ? DRAFT_ENCODER : encoder),
+    pix: encoderPixFmt(quality === "draft" ? draftEncoderOf(encoder) : encoder),
     grain: options.grain ?? null,
     rate,
   });

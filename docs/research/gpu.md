@@ -58,8 +58,8 @@ old code, byte for byte. The canvas still draws all text, shapes and Lottie:
 - **Old path:** `cardTilts` is the one list. Masked items and items with nothing flat to tilt are drawn by the
   canvas, and the card only stacks them. GPU-3 below adds focus blur.
 - **Choice:** `render()` opens the card for a sequence `usesCard` accepts (and, since GPU-3, for an export with
-  motion blur), and returns `drawnBy`, which is part of the draft's name. `UMMEA_GPU=off` draws graphics
-  and decodes footage for drafts and exports on the CPU; tests set it. Exports may still encode on the card, and
+  motion blur), and returns `drawnBy`, which is part of the draft's name. `UMMEA_GPU=off` draws graphics,
+  decodes footage and encodes drafts on the CPU; tests set it. Exports may still encode on the card, and
   reference videos may still decode on it.
 
 Against the CPU path at 1920x1080 on the GTX 1080 (captions, a dense table, an app window, six turning cards,
@@ -217,6 +217,13 @@ per launch and turns it off after a fault of its own. NVIDIA only, through FFmpe
   The card is turned off for the launch only when the software render finishes with no decoder errors of its own.
   If software fails the same way, as with damaged footage, the card stays on. A file is named only when FFmpeg gives
   its input number.
+
+## Built: encoding drafts on the card (GPU-5)
+
+`draftEncoder` in `apps/desktop/src/bun/render.ts` gives a draft NVENC when the encoder probe exports share chose it and
+the size is 160 to 4096 pixels on each side; otherwise libx264. NVENC drafts use the FFmpeg build the probe proved,
+so 7.1 on older drivers. Encoder and build are part of the draft's name. A failed encode is redone on libx264, and both
+drafts and exports stay there until the next launch. Times are about even: GPU-5 in [render.md](../benchmarks/render.md).
 
 ## Feature gaps
 

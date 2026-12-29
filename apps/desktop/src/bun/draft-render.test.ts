@@ -47,6 +47,7 @@ function fakeRender(
       width: 160,
       height: 90,
       encoder: "libx264",
+      build: DEFAULT_BUILD,
       graphicsDraws: 0,
       drawnBy: CPU,
       decode: "software",
@@ -186,6 +187,7 @@ test("with no explicit style, the project's look names the draft and styles the 
       width: 160,
       height: 90,
       encoder: "libx264",
+      build: DEFAULT_BUILD,
       graphicsDraws: 0,
       drawnBy: CPU,
       decode: "software",
@@ -234,6 +236,7 @@ test("a motion blur change keeps the draft name, and the draft render uses no mo
       width: 160,
       height: 90,
       encoder: "libx264",
+      build: DEFAULT_BUILD,
       graphicsDraws: 0,
       drawnBy: CPU,
       decode: "software",
@@ -387,29 +390,32 @@ test("a reused draft without notes reports none, and a corrupt notes file fails 
 test("a stretch engine or stretch recipe change gives a new draft name", () => {
   const recipe = [
     RENDER_RECIPE_VERSION,
-    DEFAULT_BUILD,
     STRETCH_ENGINE_SHA256,
     STRETCH_RECIPE_VERSION,
     CPU,
     "software",
+    "libx264",
+    DEFAULT_BUILD,
   ];
   const name = draftName(3, "seq", DEFAULT_STYLE_PRESET);
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, recipe)).toBe(name);
   const engine = [
     RENDER_RECIPE_VERSION,
-    DEFAULT_BUILD,
     "0".repeat(64),
     STRETCH_RECIPE_VERSION,
     CPU,
     "software",
+    "libx264",
+    DEFAULT_BUILD,
   ];
   const version = [
     RENDER_RECIPE_VERSION,
-    DEFAULT_BUILD,
     STRETCH_ENGINE_SHA256,
     STRETCH_RECIPE_VERSION + 1,
     CPU,
     "software",
+    "libx264",
+    DEFAULT_BUILD,
   ];
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, engine)).not.toBe(name);
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, version)).not.toBe(name);
@@ -608,10 +614,20 @@ test("an export with something moving inside the shutter is put together on the 
 
 test("the card, its driver and the CPU each name their own draft", () => {
   const names = [CPU, "one, driver 1", "one, driver 2", "two, driver 1"].map((by) =>
-    draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(by)),
+    draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor({ drawnBy: by })),
   );
   expect(new Set(names).size).toBe(4);
   expect(names[0]).toBe(draftName(1, "seq", DEFAULT_STYLE_PRESET));
+});
+
+test("the encoder and its FFmpeg build each name their own draft", () => {
+  const names = [
+    {},
+    { encoder: "h264_nvenc" as const },
+    { build: "7.1" as const },
+    { encoder: "h264_nvenc" as const, build: "7.1" as const },
+  ].map((made) => draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(made)));
+  expect(new Set(names).size).toBe(4);
 });
 
 test("footage decoded on the card names its own draft, by what the render ended up using", async () => {
@@ -619,7 +635,7 @@ test("footage decoded on the card names its own draft, by what the render ended 
   let used: "card" | "software" = "card";
   const render = spyOn(renderModule, "render").mockImplementation(async (_p, _s, options) => {
     writeFileSync(options.outPath, "new");
-    const made = { encoder: "libx264", decode: used, drawnBy: CPU } as const;
+    const made = { encoder: "libx264", build: DEFAULT_BUILD, decode: used, drawnBy: CPU } as const;
     return { ms: 1, width: 160, height: 90, ...made, graphicsDraws: 0, notes: [] };
   });
   const out = { value: 30, rateNumerator: 30, rateDenominator: 1 };
@@ -627,7 +643,7 @@ test("footage decoded on the card names its own draft, by what the render ended 
   const sequence = { id: "seq", width: 160, height: 90, tracks };
   const project = { activeSequenceId: "seq", sequences: [sequence] } as unknown as Project;
   const nameOf = (decode: "card" | "software") =>
-    `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(CPU, decode))}.mp4`;
+    `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor({ decode }))}.mp4`;
   expect(nameOf("card")).not.toBe(nameOf("software"));
   const make = (projectId: string) =>
     createDraftRenderer({
@@ -675,7 +691,7 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
 
   const signal = new AbortController().signal;
   const nameOf = (drawnBy: string) =>
-    `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(drawnBy))}.mp4`;
+    `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor({ drawnBy }))}.mp4`;
   // drawnBy: what the fake render says it drew with.
   function tilted(projectId: string, drawnBy: () => string, scene: "tilted" | "soft" = "tilted") {
     const item = {
@@ -694,7 +710,7 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
       writeFileSync(options.outPath, "new");
       const notes = ["a note"];
       const size = { width: 160, height: 90 };
-      const made = { encoder: "libx264", decode: "software" } as const;
+      const made = { encoder: "libx264", build: DEFAULT_BUILD, decode: "software" } as const;
       return { ms: 1, ...size, ...made, graphicsDraws: 0, drawnBy: drawnBy(), notes };
     });
     const camera = scene === "soft" ? { blurPermille: 20 } : undefined;

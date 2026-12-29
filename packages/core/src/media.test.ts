@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   ENCODERS,
+  draftCodecArgs,
+  fitsNvenc,
   encoderArgs,
   encoderLadder,
   inputPath,
@@ -26,6 +28,25 @@ describe("encoderArgs", () => {
     }
     expect(encoderArgs("h264_mf").join(" ")).toContain("format=nv12");
     expect(encoderArgs("libx264").join(" ")).toContain("-tune animation");
+  });
+});
+
+describe("drafts", () => {
+  const TAGS = "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv";
+  test("arguments per encoder", () => {
+    expect(draftCodecArgs("libx264").join(" ")).toBe(
+      `-c:v libx264 -preset ultrafast -crf 23 ${TAGS}`,
+    );
+    expect(draftCodecArgs("h264_nvenc").join(" ")).toBe(
+      `-c:v h264_nvenc -preset p1 -rc vbr -cq 21 -b:v 0 ${TAGS}`,
+    );
+  });
+
+  test("NVENC takes ordinary sizes, not tiny or very wide ones", () => {
+    expect(fitsNvenc({ width: 160, height: 160 })).toBe(true);
+    expect(fitsNvenc({ width: 4096, height: 540 })).toBe(true);
+    expect(fitsNvenc({ width: 158, height: 540 })).toBe(false);
+    expect(fitsNvenc({ width: 4098, height: 540 })).toBe(false);
   });
 });
 

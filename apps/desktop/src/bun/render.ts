@@ -6,6 +6,7 @@ import {
   compileRenderPlan,
   DEFAULT_BUILD,
   DEFAULT_STYLE_PRESET,
+  fitsNvenc,
   itemAssetId,
   leaderAttacher,
   motionBlurFrom,
@@ -16,6 +17,7 @@ import {
   withoutFocus,
   type DecodeMode,
   type Encoder,
+  type EncoderCandidate,
   type MediaInfo,
   type OverlayItem,
   type Project,
@@ -53,6 +55,7 @@ type RenderResult = {
   width: number;
   height: number;
   encoder: Encoder;
+  build: EncoderCandidate["build"];
   graphicsDraws: number;
   // CPU, or labelOf the card that such graphics were drawn on.
   drawnBy: string;
@@ -155,6 +158,19 @@ export function graphicsBlurFor(
         blurByDefault: false,
       }
     : { blur, blurByDefault: true };
+}
+
+// What a draft of this size encodes with now: the proven NVENC, else libx264. Reads the choice
+// exports share, so a failure in either moves both to libx264.
+export async function draftEncoder(
+  size: { width: number; height: number },
+  { toolsDir, log }: Pick<RenderOptions, "toolsDir" | "log">,
+): Promise<EncoderCandidate> {
+  if (process.env.UMMEA_GPU !== "off" && fitsNvenc(size)) {
+    const { encoder, build } = await chooseEncoder({ settings: encoderSettings(), toolsDir, log });
+    if (encoder === "h264_nvenc") return { encoder, build };
+  }
+  return { encoder: "libx264", build: DEFAULT_BUILD };
 }
 
 // Whether anything of these kinds moves while the shutter is open, so its frames are averaged.
@@ -266,28 +282,18 @@ export async function render(
     registerFonts(log);
     const style = options.style ?? projectStyle(project);
     const grade = gradeLut(style.colour.grade, options.cacheDir, log);
-    let encoder: Encoder = "libx264";
-    let tools = await toolsFor(DEFAULT_BUILD, options.toolsDir);
-    if (quality === "export") {
-      const choice = await chooseEncoder({
-        settings: encoderSettings(),
-        toolsDir: options.toolsDir,
-        log,
-      });
-      encoder = choice.encoder;
-      tools = choice.tools;
-    }
-    const media = await probeAll(project, sequenceId, tools.ffprobe, options);
     const sequence = project.sequences.find((s) => s.id === sequenceId);
     // An unknown sequence is left for compileRenderPlan to report.
-    const grain =
-      sequence &&
-      grainFile(
-        style.grain,
-        planSize(sequence, options.frame ?? null, quality),
-        options.cacheDir,
-        log,
-      );
+    const size = sequence && planSize(sequence, options.frame ?? null, quality);
+    const choose = async () => {
+      if (quality === "export")
+        return chooseEncoder({ settings: encoderSettings(), toolsDir: options.toolsDir, log });
+      const choice = await draftEncoder(size ?? { width: 0, height: 0 }, options);
+      return { ...choice, tools: await toolsFor(choice.build, options.toolsDir) };
+    };
+    let { encoder, build, tools }: EncoderCandidate & { tools: Tools } = await choose();
+    const media = await probeAll(project, sequenceId, tools.ffprobe, options);
+    const grain = size && grainFile(style.grain, size, options.cacheDir, log);
     // Reassigned below, so the lookup must read the tools chosen here.
     const chosen = tools;
     let decode =
@@ -336,7 +342,7 @@ export async function render(
             suspect.softwareFailed(error);
             if (failure !== "exit" || encoder === "libx264") throw error;
             const reason = `${encoder} render failed: ${error.message}`;
-            ({ encoder, tools } = await demoteEncoder(reason));
+            ({ encoder, build, tools } = await demoteEncoder(reason));
           }
           rmSync(options.outPath, { force: true });
           current = planWith(encoder, stretched);
@@ -352,6 +358,7 @@ export async function render(
       width: result.plan.width,
       height: result.plan.height,
       encoder,
+      build,
       graphicsDraws: result.draws,
       drawnBy: result.drawnBy,
       decode,

@@ -7,7 +7,7 @@ This file is the dated decision record. The code is current: `apps/desktop/src/b
 - No worker pool: graphics are drawn on one thread, pulled frame by frame by FFmpeg. Only `-filter_complex_threads` follows cores / 2; libx264 `-threads` is fixed at 6 (`ENCODER_THREADS`) for the same bytes on every machine.
 - libx264 always uses `-tune animation` (`encoderCodecArgs`); there is no `-tune film`.
 - `h264_mf` gets `-pix_fmt nv12` (`encoderPixFmt`); the other encoders get `yuv420p`.
-- Drafts always use `libx264 -preset ultrafast` (`draftCodecArgs`), never `h264_mf`.
+- Drafts use NVENC where the startup probe proved it, else `libx264 -preset ultrafast` (`draftCodecArgs`), never `h264_mf`.
 - Drafts are cached per whole sequence as `r<revision>-<sequenceId>-<hash>` (`draftName` in `apps/desktop/src/bun/draft-render.ts`), not as per-scene segments.
 - No `-hwaccel d3d11va`: sources are decoded in software.
 - The log line is `render export done in N ms, WxH, encoder X, N graphics draws`.

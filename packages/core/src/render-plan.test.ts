@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Encoder } from "./media";
 import {
   ASPECT_PRESETS,
   RenderPlanError,
@@ -110,13 +111,17 @@ function project(tracks: Track[]): Project {
     activeSequenceId: SEQ,
   };
 }
-const plan = (tracks: Track[], quality: "draft" | "export" = "draft") =>
+const plan = (
+  tracks: Track[],
+  quality: "draft" | "export" = "draft",
+  encoder: Encoder = "libx264",
+) =>
   compileRenderPlan({
     project: project(tracks),
     sequenceId: SEQ,
     media,
     quality,
-    encoder: "libx264",
+    encoder,
     outPath: "C:/o/out.mp4",
   });
 const music = (extra: Partial<Extract<Track, { kind: "audio" }>> = {}): Track => ({
@@ -186,6 +191,20 @@ describe("video graph", () => {
     expect(p.graphics).toMatchObject({ endFrame: 30 });
     expect(p.audio).toBeNull();
     expect(p.measureArgs()).toBeNull();
+  });
+
+  test("a draft uses NVENC when given it, and libx264 for any other encoder", () => {
+    const encoded = (encoder: Encoder) => {
+      const p = plan([{ id: id(20), kind: "video", items: [clip(30, 0, 60)] }], "draft", encoder);
+      const args = p.args();
+      const from = args.indexOf("-c:v");
+      expect(p.videoFilter).toContain("format=yuv420p");
+      expect(p.videoFilter).not.toContain("format=nv12");
+      return args.slice(from + 1, from + 4).join(" ");
+    };
+    expect(encoded("libx264")).toBe("libx264 -preset ultrafast");
+    expect(encoded("h264_nvenc")).toBe("h264_nvenc -preset p1");
+    expect(encoded("h264_mf")).toBe("libx264 -preset ultrafast");
   });
 
   test("encoder threads and metadata stay fixed whatever threads is passed", () => {

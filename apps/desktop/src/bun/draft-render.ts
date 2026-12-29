@@ -21,6 +21,7 @@ import {
   resolveSequence,
   sequenceEndFrame,
   type DecodeMode,
+  type EncoderCandidate,
   type FrameRange,
   type ReadonlyStylePreset,
   type Sequence,
@@ -28,7 +29,7 @@ import {
 import { FfmpegError, toolsFor, type Log } from "./ffmpeg";
 import { CPU, drawnWith } from "./gpu";
 import type { Snapshot } from "./journal";
-import { render } from "./render";
+import { draftEncoder, render } from "./render";
 import { decodeMode } from "./render-decode";
 import { usesCard } from "./render-graphics-card";
 
@@ -46,18 +47,22 @@ interface DraftRendererDeps {
 // Drafts persist across launches, so the name carries everything besides the timeline that render() reads.
 const DRAFT_RECIPE = [
   RENDER_RECIPE_VERSION,
-  DEFAULT_BUILD,
   STRETCH_ENGINE_SHA256,
   STRETCH_RECIPE_VERSION,
 ] as const;
 // How a draft's pictures were made, as render() reports it: the card's and the CPU's differ slightly,
 // so they never share a draft.
-type MadeWith = { drawnBy: string; decode: DecodeMode };
-export const recipeFor = (drawnBy: string, decode: DecodeMode = "software") => [
-  ...DRAFT_RECIPE,
-  drawnBy,
-  decode,
-];
+type MadeWith = { drawnBy: string; decode: DecodeMode } & EncoderCandidate;
+const ON_CPU: MadeWith = {
+  drawnBy: CPU,
+  decode: "software",
+  encoder: "libx264",
+  build: DEFAULT_BUILD,
+};
+export const recipeFor = (made: Partial<MadeWith> = {}) => {
+  const { drawnBy, decode, encoder, build } = { ...ON_CPU, ...made };
+  return [...DRAFT_RECIPE, drawnBy, decode, encoder, build];
+};
 
 // Style groups a draft never reads: pacing, caption, motionFeel, shape, texture and density are
 // baked into timeline commands and items, and only exports read motion (drafts render without blur).
@@ -83,7 +88,7 @@ export function draftName(
   revision: number,
   sequenceId: string,
   style: ReadonlyStylePreset,
-  recipe: readonly unknown[] = recipeFor(CPU),
+  recipe: readonly unknown[] = recipeFor(),
   range: FrameRange | null = null,
 ) {
   const read = Object.entries(style).filter(([group]) => !NOT_IN_DRAFTS.includes(group));
@@ -222,12 +227,18 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     });
   }
 
-  const madeWith = async (sequence: Sequence, revision: number): Promise<MadeWith> => ({
-    drawnBy: usesCard(sequence) ? await drawnWith({ log: deps.log }) : CPU,
-    decode: fellBack.has(`${revision} ${sequence.id}`)
-      ? "software"
-      : await decodeMode(sequence, () => toolsFor(DEFAULT_BUILD, deps.toolsDir), deps.log),
-  });
+  const madeWith = async (sequence: Sequence, revision: number): Promise<MadeWith> => {
+    const size = renderSize(sequence.width, sequence.height, "draft");
+    const { encoder, build } = await draftEncoder(size, deps);
+    return {
+      encoder,
+      build,
+      drawnBy: usesCard(sequence) ? await drawnWith({ log: deps.log }) : CPU,
+      decode: fellBack.has(`${revision} ${sequence.id}`)
+        ? "software"
+        : await decodeMode(sequence, () => toolsFor(build, deps.toolsDir), deps.log),
+    };
+  };
 
   // Renders once per revision, sequence, range and render inputs; later calls reuse the file.
   async function draftOf(
@@ -252,8 +263,8 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         throw new Error(`Range in ${inFrame} must be below out ${outFrame}.`);
       if (inFrame === 0 && outFrame === end) range = null;
     }
-    const nameBy = ({ drawnBy, decode }: MadeWith) =>
-      draftName(revision, sequence.id, style, recipeFor(drawnBy, decode), range);
+    const nameBy = (made: MadeWith) =>
+      draftName(revision, sequence.id, style, recipeFor(made), range);
     const pathBy = (made: MadeWith) => join(dir, `${nameBy(made)}.mp4`);
     const path = pathBy(expected);
     const size = renderSize(sequence.width, sequence.height, "draft");
@@ -327,7 +338,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     // Read once, so the drafts looked for are the ones drawn.
     const made = await madeWith(sequence, revision);
     const style = deps.style ?? projectStyle(project);
-    const base = draftName(revision, sequence.id, style, recipeFor(made.drawnBy, made.decode));
+    const base = draftName(revision, sequence.id, style, recipeFor(made));
 
     let plan: { group: readonly number[]; range: FrameRange }[] = [];
     if (!existsSync(join(dir, `${base}.mp4`))) {

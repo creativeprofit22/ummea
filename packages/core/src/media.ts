@@ -61,17 +61,26 @@ export function encoderCodecArgs(encoder: Encoder): string[] {
   }
 }
 
-export const DRAFT_ENCODER: Encoder = "libx264";
-
-export const draftCodecArgs = (): string[] => [
+export type DraftEncoder = Exclude<Encoder, "h264_mf">;
+const DRAFT_CODECS: Record<DraftEncoder, string[]> = {
+  libx264: ["-preset", "ultrafast", "-crf", "23"],
+  // Text and thin lines at least as clean as libx264's above; see GPU-5 in docs/benchmarks/render.md.
+  h264_nvenc: ["-preset", "p1", "-rc", "vbr", "-cq", "21", "-b:v", "0"],
+};
+export const draftEncoderOf = (encoder: Encoder): DraftEncoder =>
+  encoder === "h264_nvenc" ? encoder : "libx264";
+export const draftCodecArgs = (encoder: DraftEncoder): string[] => [
   "-c:v",
-  DRAFT_ENCODER,
-  "-preset",
-  "ultrafast",
-  "-crf",
-  "23",
+  encoder,
+  ...DRAFT_CODECS[encoder],
   ...COLOR,
 ];
+
+// H.264 sizes every NVENC card takes: the smallest allowed varies by card, so this stays above all.
+const NVENC_MIN_SIDE = 160;
+const NVENC_MAX_SIDE = 4096;
+export const fitsNvenc = ({ width, height }: { width: number; height: number }) =>
+  Math.min(width, height) >= NVENC_MIN_SIDE && Math.max(width, height) <= NVENC_MAX_SIDE;
 
 export function encoderArgs(encoder: Encoder): string[] {
   const codec = encoderCodecArgs(encoder);
