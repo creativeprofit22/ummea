@@ -27,20 +27,20 @@ bun run --cwd apps/desktop build   # packaged build
 
 All optional environment variables; the app does not read a `.env` file.
 
-| Variable               | What it does                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------- |
-| `UMMEA_FFMPEG_DIR`     | Folder with `ffmpeg` and `ffprobe` (required outside Windows)                         |
-| `UMMEA_TOOLS_DIR`      | Where the app downloads FFmpeg and the beat runner (default: app data `tools` folder) |
-| `UMMEA_CLAUDE_DIR`     | Where the Claude login is kept (default: app data folder)                             |
-| `UMMEA_NO_BROWSER`     | Tests: show the Claude sign-in link instead of opening a browser                      |
-| `UMMEA_BEAT_DIR`       | Folder with `supa-beat-detect` and `models/` (required outside Windows)               |
-| `UMMEA_BEAT_CUDA_DIR`  | Beat-detection CUDA pack folder (default: `<tools>/beat-detect/cuda`)                 |
-| `UMMEA_BEAT_REAL`      | Tests: set to `1` to run the real beat-detection model test                           |
-| `UMMEA_READY_FILE`     | Startup bench: file the app writes its ready time to, then quits                      |
-| `UMMEA_GPU`            | Set to `off` to draw everything on the CPU, without the graphics card (tests do)      |
-| `UMMEA_GPU_CHECK`      | Build check: set to `1` to open the graphics card at launch and log the result        |
-| `UMMEA_FFMPEG_THREADS` | Most threads each FFmpeg run may use (default: no cap; tests use `2`)                 |
-| `UMMEA_BASE_DIR`       | Benches: older checkout to compare against (default: this one)                        |
+| Variable               | What it does                                                                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `UMMEA_FFMPEG_DIR`     | Folder with `ffmpeg` and `ffprobe` (required outside Windows)                                                                       |
+| `UMMEA_TOOLS_DIR`      | Where the app downloads FFmpeg and the beat runner (default: app data `tools` folder)                                               |
+| `UMMEA_CLAUDE_DIR`     | Where the Claude login is kept (default: app data folder)                                                                           |
+| `UMMEA_NO_BROWSER`     | Tests: show the Claude sign-in link instead of opening a browser                                                                    |
+| `UMMEA_BEAT_DIR`       | Folder with `supa-beat-detect` and `models/` (required outside Windows)                                                             |
+| `UMMEA_BEAT_CUDA_DIR`  | Beat-detection CUDA pack folder (default: `<tools>/beat-detect/cuda`)                                                               |
+| `UMMEA_BEAT_REAL`      | Tests: set to `1` to run the real beat-detection model test                                                                         |
+| `UMMEA_READY_FILE`     | Startup bench: file the app writes its ready time to, then quits                                                                    |
+| `UMMEA_GPU`            | Set to `off` to draw graphics and decode footage for drafts and exports on the CPU (tests do); exports may still encode on the card |
+| `UMMEA_GPU_CHECK`      | Build check: set to `1` to open the graphics card at launch and log the result                                                      |
+| `UMMEA_FFMPEG_THREADS` | Most threads each FFmpeg run may use (default: no cap; tests use `2`)                                                               |
+| `UMMEA_BASE_DIR`       | Benches: older checkout to compare against (default: this one)                                                                      |
 
 ## Licence
 

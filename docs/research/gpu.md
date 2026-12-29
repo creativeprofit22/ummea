@@ -58,7 +58,9 @@ old code, byte for byte. The canvas still draws all text, shapes and Lottie:
 - **Old path:** `cardTilts` is the one list. Masked items and items with nothing flat to tilt are drawn by the
   canvas, and the card only stacks them. GPU-3 below adds focus blur.
 - **Choice:** `render()` opens the card for a sequence `usesCard` accepts (and, since GPU-3, for an export with
-  motion blur), and returns `drawnBy`, which is part of the draft's name. `UMMEA_GPU=off` rules the card out; tests set it.
+  motion blur), and returns `drawnBy`, which is part of the draft's name. `UMMEA_GPU=off` draws graphics
+  and decodes footage for drafts and exports on the CPU; tests set it. Exports may still encode on the card, and
+  reference videos may still decode on it.
 
 Against the CPU path at 1920x1080 on the GTX 1080 (captions, a dense table, an app window, six turning cards,
 thin lines, thin bars, a shrinking table and app window, a see-through phone; 24 frames): no pixel over 8/255, the
