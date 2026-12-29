@@ -709,3 +709,129 @@ Checked with the saved projects and small test exports (`tests/`, `sheets/test-*
 - **A light carries the words in,** swallows them and becomes the frame for the title.
 - **Speed up into the cut.** The last six or seven frames zoom ever faster, and the next scene starts still moving, then settles.
 - **Full, then empty.** A crowded, bright moment is followed by one short line on an almost bare ground.
+
+### Owner's review of TASTE-10 (2026-12-29)
+
+**Short answer: the frames back most of the owner's notes. The clip keeps things alive after they land, gives them depth and finishes small parts properly; ours stops, stays flat or looks rough. Most of the abilities exist and were unused or used too weakly.**
+
+The owner watched each rebuilt moment beside the clip. Times are seconds in each excerpt. **Confirmed**: the frames show it. **Corrected**: something is there, but not what it seemed. **Open**: the frames do not settle it. Numbers come from the checks made when this phase was written; the notes at `logo` 0.13, `screen` 0.27, 1.03 and 2.67 and `ring` 0.00 and 0.63 (line) were checked on new side-by-side frames, by eye. The owner does not want an exact match, so a difference is not always a fault.
+
+#### Owner's notes: `logo`
+
+| Time | Owner's note                                                                            | Result    | What the frames show                                                                                                           |
+| ---- | --------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 0.13 | Our particles are not bad; the clip's look more refined, higher in fidelity, more fluid | Confirmed | The clip's grains are fine, soft streaks along their direction of travel, and the word glows. Ours are fewer, round, hard dots |
+| 0.97 | Density and count differ                                                                | Confirmed | One dense swarm in the clip, separate patches in ours                                                                          |
+| 1.87 | More seems to happen once the logo has formed; maybe the clip is slower                 | Confirmed | The clip's name finishes near f55, ours near f45, and the clip has more still moving after that                                |
+| 1.87 | The clip's particles last through the reveal; ours cut off abruptly                     | Confirmed | The last grains go at about 2 s in the clip, by 1.5 s in ours                                                                  |
+| 1.87 | The clip's logo keeps moving (pull-back or receding); ours is static                    | Confirmed | It shrinks about 1.5% (653 to 643 px wide, f56 to f68); ours 0. Camera or logo cannot be told apart                            |
+| 2.24 | Maybe a light sweep inside the letters                                                  | Corrected | Something does travel through the letters, but it is a band of colour, not light. Ours has one too, paler                      |
+
+#### Owner's notes: `screen`
+
+| Time | Owner's note                                                                                | Result    | What the frames show                                                                                                                              |
+| ---- | ------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.27 | Framing and camera angle of the first card are better in the clip; ours is sloppier         | Confirmed | The clip leaves space round the card's corner and keeps it in view. Ours is larger, and its corner is leaving the frame by f12                    |
+| 1.03 | Our text entrance is good; the clip's is smoother and more satisfying                       | Confirmed | The clip's grey line fades in softly from left to right. Ours drops in word by word, in visible steps. "More satisfying" is the owner's judgement |
+| 1.03 | The clip's cards have depth and shadow; ours are plain                                      | Confirmed | The depth is a soft blue and purple glow round each card. Only the last of our four has a shadow, a faint one                                     |
+| 1.03 | Our cards settle abruptly; maybe the easing                                                 | Corrected | Ours already slow down at the end. But they rise a short way in 10 frames while fading in; the clip's slide up from further below, already solid  |
+| 1.03 | Our card text may be smaller                                                                | Corrected | About the same size                                                                                                                               |
+| 1.03 | Our card icons are too small; fidelity unsure                                               | Confirmed | Smaller than the clip's. Fidelity stays open: they are too small to judge                                                                         |
+| 2.67 | Chat bar and sidebar icons are poorly drawn and read as random shapes                       | Confirmed | The clip's are clear at the same small size. Most of ours are plain circles                                                                       |
+| 3.40 | The window's exit is refined in the clip, abrupt in ours                                    | Confirmed | The clip starts slowly, speeds up and cuts while the window is still on screen. Ours is gone too soon and leaves f102 empty                       |
+| 3.40 | Abrupt is not bad in itself: know when to be abrupt, when to take time and which easing     | Open      | A rule about pacing for every video, not something these frames can prove                                                                         |
+| 3.84 | The clip has screen curvature; ours lacks it                                                | Confirmed | The clip's wall of words bends like the inside of a drum; ours is flat                                                                            |
+| 3.84 | Maybe light in or round the letters                                                         | Corrected | The same travelling band of colour as in the logo. Ours is paler, and its gradient was set to stand still                                         |
+| 4.34 | Our icons are rough and less detailed; real brand icons are fine when a use case needs them | Confirmed | Ours are a few plain shapes each. Using real icons is the owner's direction, not something to check                                               |
+| 4.34 | The clip's icons also turn on their own axes while orbiting                                 | Confirmed | They turn and tilt all the way round. Ours have small turns that fade out, so they barely show                                                    |
+
+#### Owner's notes: `ring`
+
+| Time | Owner's note                                                                              | Result    | What the frames show                                                                                                                                            |
+| ---- | ----------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.00 | Good overall; scale the words up slightly. Ignore that the clip's letters are upside down | Confirmed | The clip's curved words are clearly larger and easier to read                                                                                                   |
+| 0.00 | Aim for a gradient here, as one more pattern, not always                                  | Confirmed | The clip's band runs from red through purple to blue; ours is one blue                                                                                          |
+| 0.63 | The clip's line is heavier. No need to match it, but line width must be adjustable        | Confirmed | Slightly heavier at f19 and f28; in the zoom ours is the thicker one. Width can already be set for each shape, as the owner assumed. It cannot change over time |
+| 0.63 | Our own words are the right idea: take the pattern, make our own version                  | Confirmed | Ours reads as the same shot with different words. Keep doing this                                                                                               |
+| 0.63 | Our white letters are weaker in motion, angle and axial rotation                          | Confirmed | Ours stand upright too soon                                                                                                                                     |
+| 0.63 | The clip's white letters vary in tone, as if lit                                          | Corrected | Only while turning: tinted pink and blue, then nearly pure white once still (about 252 of 255). Ours is 241                                                     |
+| 0.93 | A fast light runs round the whole border; ours lacks it                                   | Confirmed | At f28 the clip's brightest part is about 2.2 times its dimmest (162 against 75). Ours is 1.1 times (183 against 161), so our moving colours hardly show        |
+| 1.63 | The light loops, which is nice                                                            | Confirmed | It keeps going round after the circle has closed                                                                                                                |
+| 1.63 | As our circle grows, it and the white letters lose sharpness; ensure fidelity everywhere  | Open      | The loss shows, but the cause is not known. Enlarging, glow and motion blur all act at that moment                                                              |
+| 2.10 | **Very important, high leverage:** the clip's subtle gradient moves; ours looks static    | Confirmed | Change over f54 to f65, on blurred frames: 7.5 in the clip, 3.3 in ours. Ours slides and slows down; its colours do not move                                    |
+
+#### Agent's TASTE-10 findings
+
+These stay as written above, under "What matches and what looks worse" and "Tool or agent?". This list only marks the overlaps; owner's notes not named here were the owner's alone.
+
+**Also seen by the owner:**
+
+- `logo`: patchy swarm (0.97); name finished early (1.87).
+- `screen`: cards without a halo (1.03); window gone early, f102 empty (3.40); flat wall of words (3.84).
+- `ring`: curved words too small (0.00).
+
+**Seen by both, but differently:**
+
+- `ring` running colours: the agent counted them as a match; the owner saw a gap (0.93), and the numbers back the owner.
+- `ring` in the zoom: the agent saw a thick line, the owner lost sharpness (1.63). Both causes are still open.
+- `ring` last background: the agent saw the wrong shape, a spot instead of a haze; the owner saw too little motion (2.10).
+
+**Agent only:**
+
+- `screen`: far side hardly out of focus; wall sides too sharp; last line late.
+- `ring`: clumped echoes; light never white-hot.
+- Tools: too few blur copies, missed cuts between similar scenes, grain shortening the file, drafts without motion blur.
+
+#### The gaps in general words
+
+"Reading" is seeing it in a reference; "making" is doing it in a video. "Not used" and "used too weakly" come from the saved projects.
+
+| Gap                                                                                     | Reading or making | Ability exists or missing                                                                                               |
+| --------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Things that have landed keep a little life: a slow drift, a small change of size        | Both              | Exists, agent did not use it                                                                                            |
+| Backgrounds move gently all the time, colours included                                  | Both              | Exists, agent used it too weakly: position moved, colours did not                                                       |
+| Colour travels through words and lines strongly enough to notice                        | Both              | Exists, agent used it too weakly, or set it to stand still                                                              |
+| An effect fades out after the thing it made has arrived, not before                     | Both              | Exists, agent did not use it: its own timing                                                                            |
+| Particles look like fine, soft matter flowing together, not separate dots               | Both              | Partly missing: soft and streaked grains exist, a stream along a drawn curve does not                                   |
+| Raised things look raised: a soft shadow or glow under them                             | Both              | Exists for one-colour shadows, agent used it on one card of four, faintly; missing for a halo in several moving colours |
+| Entrances are smooth: enough distance and time, and a soft arrival                      | Both              | Exists, agent did not use it: short moves and visible steps                                                             |
+| Exits are planned: slow start, faster end, cut before the frame is empty                | Both              | Exists, agent used it badly: right easing, wrong timing                                                                 |
+| Speed is a choice: sudden or slow, each for a reason                                    | Both              | Exists, agent did not use it; the choosing needs guidance                                                               |
+| The first frame is composed: space round the subject, a deliberate angle                | Making            | Exists, agent did not use it                                                                                            |
+| Small parts are big enough to read, icons and small words included                      | Making            | Exists, agent did not use it                                                                                            |
+| Icons are recognisable and well drawn                                                   | Making            | Both: finished images can be placed, but the agent drew its own; there is no icon library                               |
+| Moving objects also turn in their own right, not only along their path                  | Both              | Exists, agent used it too weakly                                                                                        |
+| A turning title goes on turning long enough to be felt, and picks up colour as it turns | Both              | Exists, agent used it too weakly (turn) or did not use it (colour)                                                      |
+| A highlight runs along an outline, clearly brighter than the rest, and loops            | Both              | Exists, agent used it too weakly                                                                                        |
+| Line weight suits the shot                                                              | Making            | Exists, agent did not use it; missing: changing it over time                                                            |
+| A flat wall of text or pictures bends as if on a curved surface                         | Both              | Ability missing                                                                                                         |
+| Things stay sharp as they grow                                                          | Making            | Unknown until the cause is found                                                                                        |
+| Take the pattern, not the content: same idea, own words and shapes                      | Both              | Exists, and the agent did use it: keep                                                                                  |
+
+#### Owner's direction (2026-12-29)
+
+**Replication**
+
+- Cover everything a video does, at big and small scale.
+- One way of analysing that works for any subject, not a thousand special cases. The owner's example is uimaxxxing's single adaptable image prompt template. As much as possible should be done by programs.
+- Put the patterns into code or guidance, so agents get help with aesthetic judgement. Left alone, models drift to the average.
+
+**Original videos**
+
+- Creativity by combining: borrow selectively, compare, set one idea against its opposite and make something new from both.
+- Do not rely on the model's training alone. Models know the concepts but carry them out poorly; the result is "a plain-looking HTML video".
+- Goal: very high quality in any style and any domain.
+
+**Taste: experimental, as of 2026-12-29, expected to change as the owner learns**
+
+- Taste is partly subjective. If it lives in code, it is general heuristics, never hard rules.
+- It is learned from three places: videos the owner picks, the owner's choices between two versions, and published research.
+- Open question: can taste be found in maths (computational aesthetics)? A literature review should judge whether it is feasible and whether it suits agents.
+
+**Testing, in this order:** rebuild the three moments, then the whole film, then make original videos.
+
+**Scope**
+
+- The work must serve other use cases, not this film alone. Pacing and every other craft area are wider than what was discussed here.
+- Sound design and music will join along the way.
+- Useful outside code, in any language, is converted to TypeScript where possible, then improved into our own version.
