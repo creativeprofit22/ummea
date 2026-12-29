@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ShapeLayer } from "./draw-shape";
+import type { FormEnd } from "./form-ends";
 import { IDENTITY_TRANSFORM } from "./keyframes";
 import type { Pt } from "./shape-morph";
 import type { GraphicsItem, Keyframe, Sequence, Transform, TransformProperty } from "./timeline";
@@ -292,6 +293,24 @@ describe("timelineNotes: a part outside its changing host", () => {
     expect(timelineNotes(over(host, text("rise", 0)))).toEqual([]);
     expect(timelineNotes(over(host, text("rise", 1)))).toEqual([hostNote("0-6")]);
     expect(timelineNotes(over(host, text("scatter", 0)))).toEqual([hostNote("0-6")]);
+  });
+
+  test("a form at rest on a loose end gives none; in flight, or on a real end, it gives a note", () => {
+    // The same box as the text above, so it is outside up to frame 6.
+    const box = { xPermille: 350, yPermille: 450, widthPermille: 300, heightPermille: 100 };
+    const loose: FormEnd = { kind: "area", box };
+    const real: FormEnd = { kind: "rect", box, color: "#ffffff" };
+    const form = (from: FormEnd, to: FormEnd, formed: number): GraphicsItem => ({
+      ...item(2, [], onScreen),
+      keyframes: keys("formPermille", [0, formed], [12, formed]),
+      layers: [{ kind: "particles", shape: "form", seed: 1, count: 60, from, to }],
+    });
+    const notes = (part: GraphicsItem) => timelineNotes(over(item(1, [disc], growing), part));
+    expect(notes(form(loose, real, 0))).toEqual([]);
+    expect(notes(form(loose, real, 1))).toEqual([hostNote("0-6")]);
+    expect(notes(form(real, loose, 0))).toEqual([hostNote("0-6")]);
+    expect(notes(form(real, loose, 999))).toEqual([hostNote("0-6")]);
+    expect(notes(form(real, loose, 1_000))).toEqual([]);
   });
 
   test("only the layers that draw count towards a part's reach", () => {
