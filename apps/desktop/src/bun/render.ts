@@ -327,6 +327,8 @@ export async function render(
     const calibration = await measure(plan, tools, options, style);
     let current = plan;
     const suspect = cardSuspect(log);
+    // Why the chosen encoder was dropped for this render, until libx264 shows it was at fault.
+    let encoderFailure: string | null = null;
     const encode = async (card: Card | null) => {
       const drawnBy = card ? labelOf(card) : CPU;
       // Software decoding is tried first, with the same encoder: only a failure that remains can be
@@ -335,6 +337,7 @@ export async function render(
         try {
           const made = await encodeOnce(current, calibration, tools, options, style, card);
           suspect.softwareFinished(made.fault);
+          if (encoderFailure) await demoteEncoder(encoderFailure);
           return { ...made, drawnBy };
         } catch (error) {
           if (!(error instanceof FfmpegError)) throw error;
@@ -345,8 +348,11 @@ export async function render(
           } else {
             suspect.softwareFailed(error);
             if (failure !== "exit" || encoder === "libx264") throw error;
-            const reason = `${encoder} render failed: ${error.message}`;
-            ({ encoder, build, tools } = await demoteEncoder(reason));
+            encoderFailure = `${encoder} render failed: ${error.message}`;
+            log(`${encoder} render failed, rendering again with libx264`);
+            tools = await toolsFor(DEFAULT_BUILD, options.toolsDir);
+            encoder = "libx264";
+            build = DEFAULT_BUILD;
           }
           rmSync(options.outPath, { force: true });
           current = planWith(encoder, stretched);

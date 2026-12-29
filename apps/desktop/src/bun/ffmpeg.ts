@@ -449,7 +449,7 @@ function forgetOnFailure(choice: Promise<EncoderChoice>): Promise<EncoderChoice>
   return choice;
 }
 
-// After a failed GPU export: libx264 for the rest of the launch. Never upgrades.
+// After a GPU draft or export failed and libx264 finished it: libx264 for the rest of the launch. Never upgrades.
 export function demoteEncoder(reason: string): Promise<EncoderChoice> {
   if (!lastOptions) throw new Error("demoteEncoder called before chooseEncoder");
   const { toolsDir, log } = lastOptions;

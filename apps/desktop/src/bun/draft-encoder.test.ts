@@ -136,39 +136,65 @@ test("only a proven NVENC takes drafts, at a size it accepts, with the card allo
   }
 });
 
-test("a failed card encode finishes on libx264, under its name, and is reused", async () => {
+// NVENC is chosen and always fails; libx264 works unless `cpuFails`. `events` is what happened, in order.
+function failingCard(cpuFails = false) {
   const chosen = { build: DEFAULT_BUILD, tools, results: [] };
   const choose = spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
     ...chosen,
     encoder: "h264_nvenc",
   });
+  const events: string[] = [];
   const demote = spyOn(ffmpeg, "demoteEncoder").mockImplementation(async () => {
+    events.push("demoted");
     const choice = { ...chosen, encoder: "libx264" as const };
     choose.mockResolvedValue(choice);
     return choice;
   });
   const real = runFfmpeg;
-  const used: string[] = [];
   const run = spyOn(ffmpeg, "runFfmpeg").mockImplementation(async (exe, args, options) => {
     if (options.label !== "render draft") return real(exe, args, options);
     const encoder = args.find((a) => a === "h264_nvenc" || a === "libx264")!;
-    used.push(encoder);
+    events.push(encoder);
     if (encoder === "h264_nvenc")
       throw new FfmpegError("failed", "OpenEncodeSessionEx failed", "", "exit");
-    return real(exe, args, options);
+    if (cpuFails) throw new FfmpegError("failed", "No space left on device", "", "exit");
+    await real(exe, args, options);
+    events.push("finished");
   });
+  const restore = () => {
+    for (const spy of [choose, demote, run]) spy.mockRestore();
+  };
+  return { events, demote, restore };
+}
+
+test("a failed card encode finishes on libx264, under its name, and is reused", async () => {
+  const { events, demote, restore } = failingCard();
   try {
     const { draft } = drafts("fell-back", 10);
     const first = await draft(undefined, signal);
-    expect(used).toEqual(["h264_nvenc", "libx264"]);
-    expect(demote).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(["h264_nvenc", "libx264", "finished", "demoted"]);
+    expect(demote).toHaveBeenCalledWith("h264_nvenc render failed: OpenEncodeSessionEx failed");
     expect(basename(first.path)).toBe(nameOf("libx264", DEFAULT_BUILD));
     expect(await draft(undefined, signal)).toMatchObject({ path: first.path, ms: null });
     const [frame] = await draft.forFrames(undefined, signal, [4]);
     expect(frame!.path).toBe(first.path);
-    expect(used).toHaveLength(2);
+    expect(events).toHaveLength(4);
   } finally {
-    for (const spy of [choose, demote, run]) spy.mockRestore();
+    restore();
+  }
+}, 30_000);
+
+test("a draft that fails on libx264 too keeps the card's encoder", async () => {
+  const { events, demote, restore } = failingCard(true);
+  try {
+    const { draft } = drafts("both-fail", 10);
+    await expect(draft(undefined, signal)).rejects.toThrow("No space left on device");
+    expect(events).toEqual(["h264_nvenc", "libx264"]);
+    expect(demote).not.toHaveBeenCalled();
+    const next = await ffmpeg.chooseEncoder({ settings: { encoder: "auto" }, toolsDir, log() {} });
+    expect(next.encoder).toBe("h264_nvenc");
+  } finally {
+    restore();
   }
 }, 30_000);
 
