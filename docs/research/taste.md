@@ -637,3 +637,75 @@ FUCKING A, FUCKING WELL DONE, I FUCKING LOVE IT AND EVEN CAME A LITTLE IN MY PAN
 - **The snail was not the app's idea.** The clip's route is a rabbit shape. The outside agent chose a slow animal to suit "Third place, first cramp", mostly from general model knowledge; no craft doc says how to do this. The app's first snail read as a spiky helmet until a brief told it to generate a silhouette and trace it.
 - **Small check sheets hide faults.** The corners were found only on full-size frames of an export.
 - **The agent rarely reported these faults itself**, which is close to the "ignoring correct notes" reason in [detail.md](detail.md) for looking at a second agent again.
+
+## TASTE-10: three moments of clip 21 (2026-12-29)
+
+**Short answer: after one revision, the tilted screen and the ring title read as the same shots as the clip. The word turning into a logo does not: its big swarm of particles is still far off. Most faults left are the agent's choices; four come from the tools.**
+
+**Method.** `claude-opus-5-5` (the app's default is Sonnet), with ummea's normal prompt, tools, 20 turns and self-check, on commit `e9d849d`. Each moment is one saved project: one build from a short brief that named no tools, then one revision from a list of faults by frame, which also named some settings. No hand edits, no reference footage on a timeline. Every frame of all six exports was looked at beside the clip. This is my reading of the frames, not the owner's verdict. Files: git-ignored `.gg/runs/taste-10/`. Frames (`f`) count from 0 in each excerpt.
+
+| Moment   | Clip time            | Runs | Turns, build + check | List price            |
+| -------- | -------------------- | ---- | -------------------- | --------------------- |
+| `logo`   | 13.7–16 s, 69 frames | 2    | 15 + 1, 15 + 5       | $1.58 + $2.39 = $3.97 |
+| `screen` | 17.3–22 s, 141       | 2    | 15 + 4, 20 + 5       | $2.41 + $4.79 = $7.20 |
+| `ring`   | 64.8–67 s, 66        | 2    | 20 + 3, 11 + 5       | $1.96 + $2.04 = $4.00 |
+
+$15.17 in all, no paid images. `ring`'s build and `screen`'s revision stopped at 20 turns; the self-check then ran and ended normally, so neither got a finishing run. One try per moment is a small sample.
+
+**Exports.** All 1920x1080 at 30000/1001 with every frame present. All drawn on the graphics card; none lost it or fell back. Log lines, each shortened after the draw count and ending `on nvidia-geforce-gtx-1080`:
+
+- `logo`: `render export done in 35811 ms`, 1180 graphics draws; revised `35769 ms`, 856.
+- `screen`: `render export done in 50594 ms`, 1122; revised `117993 ms`, 4482 (32 blur copies per frame instead of 8).
+- `ring`: `render export done in 26197 ms`, 487; revised `36414 ms`, 499.
+
+### What matches and what looks worse
+
+- **`logo`, matches:** the coloured word breaks up from the left, the cut to the pale scene, the name written left to right by arriving grains, the mark landing over it.
+- **`logo`, worse:** the clip's swarm is one dense bowl of streaks sweeping round the frame (f9–38). Ours is separate patches of dots, with the middle emptier than in the first build. The name is finished near f45, the clip's near f55.
+- **`screen`, matches:** both cuts, the fly-over, words and cards arriving in turn, sharp tilted text, the settle, the turn away, and the marks circling the last line.
+- **`screen`, worse:** the far side hardly goes out of focus (f30–60). The wall of repeated words is flat and sharp, where the clip's bends like the inside of a drum with soft sides (f103–126). The cards lack the coloured halo. The window leaves early, so f102 is empty. The last line starts later and misses the clip's first two words at f127.
+- **`ring`, matches:** the light swallowing the curved words, the spin upright, the true circle closing near f27, colours running round it, the zoom into the cut.
+- **`ring`, worse:** the echoes sit in a clump behind the title instead of trailing round (f12–22). The light never turns white-hot, and the line grows thick in the zoom (f45–52). The curved words are too small to read. The last background is a visible spot with faint rings, not a wide haze.
+
+### Tool or agent?
+
+Checked with the saved projects and small test exports (`tests/`, `sheets/test-*.png`).
+
+**Tools:**
+
+1. **Too few blur copies by default.** Fast text shows as eight stacked copies (`screen` first build, f8 and f132). With `blurSamples` 32 the same project is smooth; 64 looks the same. It is slow: `214233 ms` against `50594 ms`. The revision set 32, but its self-check still saw stacked copies and turned blur off on every item but the drifting ground.
+2. **Cuts between similar scenes are missed.** The cuts at `screen` f103 and f127 and `ring` f53 score about 4.9, 1.1 and 2.7; the finder needs 6. `draft_look` and `compare_reference` therefore gave wrong or no cuts, and both first builds cut 2 to 3 frames early.
+3. **Grain shortens the file.** `logo` has all 69 frames but reports 2.2689 s, one frame short. Without grain the same project reports 2.3023 s.
+4. **Drafts have no motion blur.** The agent cannot see fault 1 on a draft. Only the self-check's full-size frames show it.
+
+**Agent:**
+
+- **Weak focus blur:** `blurPermille` 15, focused on the panel's middle. At 60 one tilted panel goes from sharp to soft along its length, so the tool works; to match the clip the focus must also sit on the near side.
+- **Weak glow:** the agent raised the animated `glowPermille` to its maximum of 4,000, but left the layer's own `strengthPermille`, which multiplies it, at 500 of 4,000. At 1000, with the white centre full, it comes much closer to the clip.
+- **Clumped echoes:** each copy fades at the same age, so the visible ones always sit at the same angles.
+- **Early finish of the name, the empty f102, the late last line, the small curved words:** its own keys and sizes.
+
+**Unclear:** the ring's thick line. Scaling an item scales its line too; changing the ellipse itself with `morphTo` might keep it thin, but was not tried.
+
+**Did it find the new abilities alone?** Mostly. Without being told, the first builds used forming particles, tilted perspective, letters arriving in turn and coloured glowing lines. The camera's focus blur was used only after a revision brief described it.
+
+### Missing abilities (nothing built here)
+
+| Clip time   | What is missing                                                                               | Nearest thing today                                                |
+| ----------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 14.0–15.0 s | Particles that stream along a drawn curve, larger, softer and more streaked as they come near | Straight streams with gravity and drift, or a swirl into a word    |
+| 20.7–21.5 s | Bending a wall of text or cards round a curved surface                                        | Many flat items, each tilted by hand                               |
+| 17.9–19.3 s | A soft halo in several moving colours round a card on a light ground                          | A one-colour shadow; `glow` cannot show on a light ground          |
+| 64.8–65.1 s | Text set along a curve with its natural letter spacing                                        | One copy per letter at even gaps, so wide and narrow letters clash |
+
+### Patterns worth reusing
+
+- **One drifting ground.** The same soft clouds move slowly behind every light scene, so cuts feel like one place.
+- **Hand something on.** The old word's grains become the swarm that writes the new name.
+- **Fly close, then pull back.** Start near one corner of the screen, let the content arrive as the view passes, then settle on the whole.
+- **Each part arrives just before the eye gets there**, never all at once.
+- **Near is sharp, far is soft.** Focus says where to look without a pointer.
+- **One line stands out among its own copies:** the same words fill the frame, only the middle one is dark.
+- **A light carries the words in,** swallows them and becomes the frame for the title.
+- **Speed up into the cut.** The last six or seven frames zoom ever faster, and the next scene starts still moving, then settles.
+- **Full, then empty.** A crowded, bright moment is followed by one short line on an almost bare ground.
