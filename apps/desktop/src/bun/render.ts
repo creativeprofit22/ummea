@@ -318,7 +318,11 @@ export async function render(
       });
     // Measured outside the fallback: a failed audio pass says nothing about the video encoder.
     const draft = planWith(encoder);
-    const { stretched, notes } = await prepareStretch(draft.stretchJobs, tools, options);
+    // Stretched sound is cached under DEFAULT_BUILD's name, so that build always decodes it.
+    const stretchTools = draft.stretchJobs.length
+      ? await toolsFor(DEFAULT_BUILD, options.toolsDir)
+      : tools;
+    const { stretched, notes } = await prepareStretch(draft.stretchJobs, stretchTools, options);
     const plan = stretched.size ? planWith(encoder, stretched) : draft;
     const calibration = await measure(plan, tools, options, style);
     let current = plan;

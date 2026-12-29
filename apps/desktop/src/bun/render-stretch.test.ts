@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,12 +9,13 @@ import {
   STRETCH_RECIPE_VERSION,
   type StretchJob,
 } from "@ummea/core";
-import { runFfmpeg } from "./ffmpeg";
+import * as ffmpeg from "./ffmpeg";
 import { render } from "./render";
 import { prepareStretch, stretchKey } from "./render-stretch";
 import { resolveTools, type Tools } from "./toolchain";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+const { runFfmpeg } = ffmpeg;
 let tools: Tools;
 let dir: string;
 let tone: string;
@@ -157,6 +158,34 @@ test("two stretch runs give the same bytes, and pitch alone keeps the length", a
   ]);
   expect(one.equals(two)).toBe(true);
   expect(samples(pitch)).toBe(48_000);
+}, 30_000);
+
+test("stretched sound is decoded by the default build when the encoder uses another", async () => {
+  const other = join(dir, "older", "ffmpeg.exe");
+  const choose = spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
+    encoder: "libx264",
+    build: "7.1",
+    tools: { ...tools, ffmpeg: other },
+    results: [],
+  });
+  const ran = new Map<string, string>();
+  const run = spyOn(ffmpeg, "runFfmpeg").mockImplementation((path, args, options) => {
+    ran.set(options.label, path);
+    return runFfmpeg(path === other ? tools.ffmpeg : path, args, options);
+  });
+  try {
+    await render(project(60, { timeRatio: 2 }), id(10), {
+      ...base,
+      quality: "export",
+      outPath: join(dir, "older.mp4"),
+      cacheDir: join(dir, "cache-older"),
+    });
+    expect(ran.get("stretch decode")).toBe(tools.ffmpeg);
+    expect(ran.get("render export")).toBe(other);
+  } finally {
+    run.mockRestore();
+    choose.mockRestore();
+  }
 }, 30_000);
 
 test("the stretch cache key covers the engine, stretch recipe and FFmpeg build", () => {

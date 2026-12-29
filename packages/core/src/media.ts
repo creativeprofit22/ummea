@@ -5,7 +5,7 @@ import { createFrameRate, type FrameRate } from "./time";
 export const ENCODERS = ["h264_nvenc", "h264_mf", "libx264"] as const;
 export type Encoder = (typeof ENCODERS)[number];
 export type FfmpegBuild = "8.1.2" | "7.1";
-// The build drafts, analysis and export share; bump only here on an FFmpeg upgrade.
+// The build for analysis, stretched sound and renders, except NVENC renders that need OLDER_NVENC_BUILD; bump only here on an FFmpeg upgrade.
 export const DEFAULT_BUILD: FfmpegBuild = "8.1.2";
 // NVENC API 12.x build for drivers too old for DEFAULT_BUILD; the ladder and the probe skip rule both use it.
 export const OLDER_NVENC_BUILD: FfmpegBuild = "7.1";
