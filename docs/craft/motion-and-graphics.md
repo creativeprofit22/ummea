@@ -33,7 +33,7 @@ Defaults, not rules. The user's choice wins.
 ## Tilted panels
 
 - **Default** tilt a panel (`rotationXMilliDegrees`, `rotationYMilliDegrees`) to show a screen, card or picture as an object, 15–35° and turning slowly. The item's text, rects, pictures and shapes tilt as one; particles stay flat.
-- **Override when** the words are for reading: keep them flat, or settle the turn at 0 first. Past 90° shows the mirrored back. Text that types or counts, a gradient that flows, or a playing Lottie renders slowly on a tilted panel.
+- **Override when** the words are for reading: keep them flat, or settle the turn at 0 first. Past 90° shows the mirrored back. Text that types, counts or moves its `letters`, a gradient that flows, or a playing Lottie renders slowly on a tilted panel.
 
 ## Phones and app windows
 
@@ -136,6 +136,8 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - **Override when** the text is texture, not reading matter.
 - Keep text inside the delivery safe area and out of the caption band when the plan has captions.
 - Words appear through masked reveals or motion, not plain fades; on-screen lines drop their end periods.
+- **Default** leave most lines plain. Move the letters of one line where the move acts out its meaning: `rise` for arriving, `wave` for playful or unsure, `scatter` for broken then solved, `stretch` for more or longer.
+- Set `letters` on the text layer and key the item's `lettersPermille` 0 to 1000, `linear`, over 15–40 frames, then hold it to be read: `"letters":{"move":"stretch","letter":"mo"}` pulls "more" out to "moooore". `scatter` keyed 1000 to 0 breaks a line up. Leave room beside a stretch; it isn't shrunk to fit.
 
 ## Not a slideshow
 

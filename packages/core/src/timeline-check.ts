@@ -146,7 +146,12 @@ function checkVisualKeyframes(
 // Without what it drives the value would do nothing, silently.
 function checkUnused(
   item: GraphicsItem,
-  property: "pathPermille" | "flowPermille" | "drawStartPermille" | "glowPermille",
+  property:
+    | "pathPermille"
+    | "flowPermille"
+    | "drawStartPermille"
+    | "glowPermille"
+    | "lettersPermille",
   needs: string,
   itemPath: Path,
   issue: Report,
@@ -270,6 +275,8 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
         checkUnused(item, "drawStartPermille", "a shape layer", itemPath, ctx.issue);
       if (!item.layers.some((l) => l.glow))
         checkUnused(item, "glowPermille", "a layer with glow", itemPath, ctx.issue);
+      if (!item.layers.some((l) => l.kind === "text" && l.letters))
+        checkUnused(item, "lettersPermille", "a text layer with letters", itemPath, ctx.issue);
       checkRepeat(item, itemPath, ctx.issue);
       item.layers.forEach((layer, l) => {
         if (layer.kind === "lottie")

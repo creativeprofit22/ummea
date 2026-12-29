@@ -337,6 +337,7 @@ const NEVER_ENTRANCE: ReadonlySet<Keyframe["property"]> = new Set([
   "flowPermille",
   "glowPermille",
   "drawStartPermille",
+  "lettersPermille",
 ] as const);
 
 // Per property keyed away from rest at frame 0: the first frame it is back on rest.

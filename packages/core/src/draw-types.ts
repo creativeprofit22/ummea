@@ -11,6 +11,7 @@ import type { FillTexture } from "./timeline-items";
 // The few Canvas 2D members used here; @napi-rs/canvas and the browser both satisfy it.
 export interface Canvas2D {
   globalAlpha: number;
+  globalCompositeOperation: string;
   fillStyle: unknown;
   font: string;
   textAlign: string;
@@ -115,7 +116,7 @@ export type TexturePaint = ((
 // Neighbouring flat layers of an item that turns in 3D, drawn as one picture and tilted as one.
 // matrix takes item pixels to ctx's. paint draws the layers flat onto a canvas already scaled by
 // scale from item pixels, filling textures with fill; what it draws depends only on layers, count,
-// flow and relFrame, so it can be kept. Injected by the host, like LottieDrawer.
+// flow, letters and relFrame, so it can be kept. Injected by the host, like LottieDrawer.
 export type Panel = {
   item: DrawnGraphics;
   layers: readonly GraphicsLayer[];
@@ -123,6 +124,7 @@ export type Panel = {
   relFrame: number;
   count: number;
   flow: number | undefined;
+  letters: number;
   paint: (c: Canvas2D, scale: number, fill?: TexturePaint) => void;
 };
 export type PanelDrawer = (ctx: Canvas2D, panel: Panel) => void;

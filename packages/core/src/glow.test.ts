@@ -177,7 +177,12 @@ describe("how many blur moments the light is made from", () => {
           { property, frame: 10, value },
         ],
       });
-    for (const property of ["drawPermille", "maskScalePermille", "morphPermille"])
+    for (const property of [
+      "drawPermille",
+      "maskScalePermille",
+      "morphPermille",
+      "lettersPermille",
+    ])
       expect(count(keyed(property, 10))).toBe(8);
     expect(count(keyed("opacityPermille", 1_000))).toBe(4);
     expect(count(keyed("opacityPermille", 9_000))).toBe(8);

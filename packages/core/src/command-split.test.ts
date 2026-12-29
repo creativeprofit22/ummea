@@ -106,6 +106,7 @@ describe("sliceItem", () => {
     "flowPermille",
     "drawStartPermille",
     "glowPermille",
+    "lettersPermille",
   ] as const) {
     test.each(easings)(`a cut inside a ${property} segment eased %p moves nothing`, (easing) => {
       const first = { property, frame: 4, value: 0, ...(easing && { easing }) };

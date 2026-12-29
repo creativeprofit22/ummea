@@ -198,7 +198,7 @@ export function drawGraphicsItems(
 // What every item in a frame is drawn with.
 interface ItemHost extends Omit<
   LayerScene,
-  "relFrame" | "seconds" | "morph" | "count" | "flow" | "drawStart" | "view"
+  "relFrame" | "seconds" | "morph" | "count" | "flow" | "letters" | "drawStart" | "view"
 > {
   frame: number | undefined;
   focusFrame: number | undefined;
@@ -262,12 +262,12 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
   };
   const drawRun = (layers: GraphicsLayer[]) => {
     if (!host.panel) throw new Error("Turning text, rects or Lottie in 3D needs a panel drawer");
-    const { relFrame, count, flow } = flat;
+    const { relFrame, count, flow, letters } = flat;
     const paint = (c: Canvas2D, scale: number, fill?: TexturePaint) => {
       const enlarged = { ...flat, paint: fill, shadowScale: scale };
       for (const layer of layers) drawLayer(c, layer, enlarged, 1000);
     };
-    host.panel(ctx, { item, layers, matrix, relFrame, count, flow, paint });
+    host.panel(ctx, { item, layers, matrix, relFrame, count, flow, letters, paint });
   };
   let run: GraphicsLayer[] = [];
   const endRun = () => {
@@ -359,6 +359,7 @@ function layerScene(item: GraphicsItem, t: Transform, host: ItemHost): LayerScen
     morph,
     count: t.countPermille ?? 1000,
     flow: t.flowPermille,
+    letters: t.lettersPermille ?? 1000,
     drawStart: t.drawStartPermille,
     view: undefined,
   };

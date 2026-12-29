@@ -24,6 +24,7 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   pathPermille: 0,
   flowPermille: 0,
   glowPermille: 1000,
+  lettersPermille: 1000,
 };
 
 // An item's key or the camera's.

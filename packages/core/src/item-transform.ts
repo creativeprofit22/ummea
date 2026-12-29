@@ -40,6 +40,9 @@ export const transformSchema = z
     flowPermille: int.min(-1_000_000).max(1_000_000).optional(),
     // Multiplies the strength of every glow the item's layers have; absent = 1000, as set.
     glowPermille: int.min(0).max(4_000).optional(),
+    // How far text layers' letters have moved to the plain line; absent = 1000, there. A wave runs once
+    // per 1000 and is plain at each.
+    lettersPermille: int.min(0).max(100_000).optional(),
   })
   .strict();
 
@@ -61,6 +64,7 @@ export const TRANSFORM_PROPERTIES = [
   "pathPermille",
   "flowPermille",
   "glowPermille",
+  "lettersPermille",
 ] as const satisfies readonly (keyof Transform)[];
 
 // Keyed properties only graphics items have (their shape layers), with what each drives.
@@ -76,6 +80,7 @@ export const GRAPHICS_ONLY_PROPERTIES = {
   pathPermille: "path travel",
   flowPermille: "gradient flow",
   glowPermille: "glow strength",
+  lettersPermille: "moving letters",
 } as const satisfies Partial<Record<(typeof TRANSFORM_PROPERTIES)[number], string>>;
 
 export const isGraphicsOnly = (

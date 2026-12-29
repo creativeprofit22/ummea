@@ -1,10 +1,13 @@
 // Text graphics layers: wrapping, shrink-to-fit and drawing.
 import { captionColour } from "./caption-style";
-import type { Canvas2D } from "./draw-types";
+import { shadowReach } from "./draw-shadow";
 import type { Box, BoxLayer } from "./draw-shape";
+import type { Canvas2D, ShadowGroup, TexturePaint } from "./draw-types";
+import { drawMovingText, lettersAtRest } from "./letter-motion";
 import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsLayer } from "./timeline";
 import { COUNT_PLACEHOLDER, countText, type TextCount } from "./text-count";
+import { parseColour } from "./texture";
 import { typeSize } from "./type-scale";
 
 const LINE_HEIGHT = 1.2;
@@ -219,7 +222,8 @@ function baselineBelowTop(ctx: Canvas2D): number {
   return ascent - ctx.measureText("H").actualBoundingBoxAscent;
 }
 
-// What a text layer is drawn with; count is how far the layer's count has run, 0..1000.
+// What a text layer is drawn with; count is how far the layer's count has run, 0..1000, and letters how far
+// its letters have moved. fill makes the layer's fill for another canvas.
 interface TextScene {
   width: number;
   height: number;
@@ -228,14 +232,19 @@ interface TextScene {
   layout: LayoutStyle;
   palette: Palette;
   count?: number;
+  letters?: number;
+  fill?: (c: Canvas2D) => unknown;
+  paint?: TexturePaint | undefined;
+  group?: ShadowGroup | undefined;
 }
 
-export function drawText(
-  ctx: Canvas2D,
-  layer: TextLayer,
-  box: Box,
-  { width, height, font, type, layout, palette, count: countPermille = 1000 }: TextScene,
-): void {
+const seeThroughFill = (layer: TextLayer, { paint, palette }: TextScene): boolean =>
+  layer.texture && paint
+    ? !paint.opaque?.(layer.texture)
+    : parseColour(layer.color, palette)[3] < 255;
+
+export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextScene): void {
+  const { width, height, font, type, layout, palette, count: countPermille = 1000 } = scene;
   const crosses = crossesFrame(layer);
   const fit = fitArea(box, width, height, layout, crosses);
   const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
@@ -246,12 +255,13 @@ export function drawText(
   const centre = (layer.align ?? layout.align) === "centre";
   const tracking = textTracking(layer, type);
   const prefix = fontPrefix(layer);
-  const setSize = (px: number) => {
-    ctx.font = `${prefix}${px}px ${family}`;
+  const setSizeOn = (c: Canvas2D, px: number) => {
+    c.font = `${prefix}${px}px ${family}`;
     // Setting font resets fontStretch, so it goes after.
-    if (layer.width !== undefined) ctx.fontStretch = layer.width;
-    if (tracking !== undefined) ctx.letterSpacing = `${(px * tracking) / 100}px`;
+    if (layer.width !== undefined) c.fontStretch = layer.width;
+    if (tracking !== undefined) c.letterSpacing = `${(px * tracking) / 100}px`;
   };
+  const setSize = (px: number) => setSizeOn(ctx, px);
   const { count, suffix: unit } = layer;
   const pen = count ? countPen(ctx, count, countPermille) : plainPen(ctx);
   const text = count ? layer.text.replaceAll(COUNT_PLACEHOLDER, SLOT) : layer.text;
@@ -279,9 +289,66 @@ export function drawText(
   const suffix = shown.length === lines.length ? unit : undefined;
   const whole = suffix ? shown.slice(0, -1) : shown;
   const outline = layer.outline;
-  const setStroke = (px: number) => {
-    if (outline) ctx.lineWidth = (2 * outline.widthPermille * px) / 1000;
+  const setStroke = (px: number, c = ctx) => {
+    if (outline) c.lineWidth = (2 * outline.widthPermille * px) / 1000;
   };
+  const { letters: lettersPermille = 1000 } = scene;
+  if (layer.letters && !lettersAtRest(layer.letters, lettersPermille)) {
+    const rows = shown.map((line, i) => {
+      const lineWidth = pen.measure(line) + (i === whole.length ? suffixWidth : 0);
+      return {
+        text: line,
+        x: centre ? left - lineWidth / 2 : left,
+        y: box.y + i * size * lineHeight,
+      };
+    });
+    const last = rows.at(-1)!;
+    const solid = (ref: string) => captionColour(ref, palette).slice(0, 7);
+    const fill = {
+      method: "fillText" as const,
+      seeThrough: seeThroughFill(layer, scene),
+      colour: layer.texture ? "#808080" : solid(layer.color),
+    };
+    const stroke = outline && {
+      method: "strokeText" as const,
+      seeThrough: parseColour(outline.color, palette)[3] < 255,
+      colour: solid(outline.color),
+    };
+    drawMovingText(ctx, {
+      letters: layer.letters,
+      permille: lettersPermille,
+      text,
+      rows,
+      size,
+      centre,
+      tracked: !!tracking,
+      toBaseline: baselineBelowTop(ctx),
+      suffix: suffix && {
+        text: suffix.text,
+        x: last.x + pen.measure(last.text),
+        size: (size * suffix.sizePermille) / 1000,
+        width: suffixWidth,
+      },
+      measure: pen.measure,
+      style: (c, px, method) => {
+        setSizeOn(c, px);
+        if (method === "fillText") {
+          if (scene.fill) c.fillStyle = scene.fill(c);
+          return;
+        }
+        c.strokeStyle = captionColour(outline!.color, palette);
+        setStroke(px, c);
+        c.lineJoin = "round";
+      },
+      passes: stroke ? [stroke, fill] : [fill],
+      shadow: layer.shadow && {
+        reach: shadowReach(ctx),
+        colour: solid(layer.shadow.color),
+      },
+      group: scene.group,
+    });
+    return;
+  }
   const drawLines = (method: DrawMethod) => {
     whole.forEach((line, i) => {
       const x = byHand ? left - pen.measure(line) / 2 : left;

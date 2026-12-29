@@ -153,6 +153,7 @@ const REDRAWS = [
   "drawStartPermille",
   "maskScalePermille",
   "morphPermille",
+  "lettersPermille",
 ] as const;
 const FADES = 100;
 

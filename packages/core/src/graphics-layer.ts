@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { colorSchema, int, layerColorSchema } from "./item-fields";
+import { colorSchema, EACH_PLACEHOLDER, int, layerColorSchema } from "./item-fields";
+import { EASING_HELP, easingSpec } from "./motion";
 import { GLASS_SHARDS_MAX, liveParticleMax, PARTICLE_LIVE_MAX, SMOKE_LIVE_MAX } from "./particles";
 import {
   hasDepth,
@@ -11,6 +12,7 @@ import {
   shapeGeometrySchema,
 } from "./shape-geometry";
 import { COUNT_PLACEHOLDER } from "./text-count";
+import { findLetter } from "./text-parts";
 import { nonNegativeInt } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
 
@@ -128,6 +130,52 @@ const FONT_WIDTHS = [
   "ultra-expanded",
 ] as const;
 
+// Moves a text layer's letters or words, each in turn, while the item's lettersPermille is not at rest.
+const lettersSchema = z
+  .object({
+    move: z.enum(["rise", "wave", "scatter", "stretch"]),
+    by: z.enum(["letter", "word"]).optional(),
+    stagger: int
+      .min(0)
+      .max(1_000)
+      .describe("as drawStaggerPermille; default 300, wave 150, scatter 120")
+      .optional(),
+    amount: int.min(0).max(4_000).describe("1000 = natural").optional(),
+    easing: z.string().min(1).max(200).describe("of each part").optional(),
+    seed: int.min(0).max(2_147_483_647).describe("scatter").optional(),
+    letter: z
+      .string()
+      .min(1)
+      .max(100)
+      .describe('stretch: the letter, or text ending in it ("mo")')
+      .optional(),
+  })
+  .strict()
+  .refine((l) => l.easing === undefined || easingSpec(l.easing) !== undefined, {
+    path: ["easing"],
+    message: `Unknown easing: use one of ${EASING_HELP}`,
+  })
+  .superRefine((l, ctx) => {
+    const drop = (field: "by" | "easing" | "seed" | "letter", why: string) => {
+      if (l[field] !== undefined)
+        ctx.addIssue({ code: "custom", path: [field], message: `${why}; leave out ${field}` });
+    };
+    if (l.move === "wave") drop("easing", "A wave has its own easing");
+    if (l.move !== "scatter") drop("seed", "Only scatter is random");
+    if (l.move !== "stretch") drop("letter", "Only stretch picks a letter");
+    else {
+      drop("by", "stretch always works on one letter");
+      if (l.letter === undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["letter"],
+          message: "stretch needs letter, the one to pull out",
+        });
+    }
+  })
+  .describe("key lettersPermille 0 to 1000 = the plain line; wave: 1000 per wave");
+export type TextLetters = z.infer<typeof lettersSchema>;
+
 export const graphicsLayerSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -164,6 +212,7 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
         .strict()
         .describe("{count} in text; key countPermille")
         .optional(),
+      letters: lettersSchema.optional(),
       rotationMilliDegrees: layerRotationSchema.optional(),
       shadow: itemShadowSchema.optional(),
       texture: fillTextureSchema.optional(),
@@ -175,6 +224,20 @@ export const graphicsLayerSchema = z.discriminatedUnion("kind", [
     })
     .refine((l) => l.count === undefined || l.text.includes(COUNT_PLACEHOLDER), {
       message: `count needs ${COUNT_PLACEHOLDER} in the layer's text, where the number goes`,
+    })
+    .refine((l) => l.letters === undefined || l.count === undefined, {
+      path: ["letters"],
+      message: "A counting layer can't move its letters; put the number in its own layer",
+    })
+    .superRefine(({ letters, text }, ctx) => {
+      const letter = letters?.letter;
+      // A copy's own text is only known when it is drawn.
+      if (letter === undefined || text.includes(EACH_PLACEHOLDER)) return;
+      if (findLetter(text, letter, false)) return;
+      const message = text.includes(letter)
+        ? `"${letter}" ends in a letter joined to its neighbour; pick another letter`
+        : `"${letter}" is not in the layer's text; use a letter that is`;
+      ctx.addIssue({ code: "custom", path: ["letters", "letter"], message });
     }),
   z
     .object({

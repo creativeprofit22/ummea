@@ -1837,3 +1837,76 @@ describe("follow", () => {
     expect(issues(tail)).toEqual([{ path: at, message: circle(id(37)) }]);
   });
 });
+
+describe("moving letters", () => {
+  const with_ = (letters: Loose, layer: Loose = {}, transform: Loose = {}, value?: number) =>
+    mutate((p) => {
+      const track = p.sequences[0].tracks.find((t: Loose) => t.kind === "graphics");
+      const item = track.items[0];
+      const box = { xPermille: 0, yPermille: 0, widthPermille: 900, heightPermille: 100 };
+      item.layers = [
+        {
+          kind: "text",
+          box,
+          text: "more office",
+          color: "#ffffff",
+          fontSizePermille: 50,
+          ...layer,
+        },
+      ];
+      if (letters) item.layers[0].letters = letters;
+      if (value !== undefined) item.keyframes = [{ property: "lettersPermille", frame: 0, value }];
+      item.transform = { ...item.transform, ...transform };
+    });
+  const messages = (input: unknown) => issues(input).map((i) => i.message);
+
+  test("every move is kept as written, and its progress can be keyed", () => {
+    for (const letters of [
+      { move: "rise", by: "word", stagger: 200, amount: 500, easing: "bouncy" },
+      { move: "wave", amount: 4_000 },
+      { move: "scatter", seed: 7 },
+      { move: "stretch", letter: "mo" },
+    ]) {
+      const project = with_(letters, {}, {}, 0);
+      expect(projectSchema.parse(project)).toEqual(project as Loose);
+    }
+  });
+
+  test.each<[string, Loose, Loose, string]>([
+    ["with a count", { move: "rise" }, { text: "{count}", count: { from: 0, to: 9 } }, "own layer"],
+    ["a seed on a rise", { move: "rise", seed: 1 }, {}, "leave out seed"],
+    ["an easing on a wave", { move: "wave", easing: "linear" }, {}, "leave out easing"],
+    ["a letter on a scatter", { move: "scatter", letter: "o" }, {}, "leave out letter"],
+    ["by on a stretch", { move: "stretch", letter: "o", by: "word" }, {}, "leave out by"],
+    ["a stretch without a letter", { move: "stretch" }, {}, "stretch needs letter"],
+    [
+      "a letter not in the text",
+      { move: "stretch", letter: "z" },
+      {},
+      "is not in the layer's text",
+    ],
+    ["a letter inside a pair", { move: "stretch", letter: "of" }, {}, "joined to its neighbour"],
+    ["an unknown easing", { move: "rise", easing: "wobbly" }, {}, "Unknown easing"],
+    ["an amount past the limit", { move: "rise", amount: 4_001 }, {}, "<=4000"],
+  ])("%s", (_name, letters, layer, message) => {
+    const found = messages(with_(letters, layer));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(message);
+  });
+
+  test("a letter of repeated text is only looked for when drawn", () => {
+    const project = with_({ move: "stretch", letter: "z" }, { text: "{each}" }) as Loose;
+    const { items } = project.sequences[0].tracks.find((t: Loose) => t.kind === "graphics");
+    items[0].repeat = { count: 2, step: [0, 100], texts: ["zoo", "far"] };
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
+  test("lettersPermille without letters is an error, except at rest", () => {
+    const needs = "lettersPermille needs a text layer with letters";
+    expect(messages(with_(undefined, {}, {}, 500))).toEqual([needs]);
+    expect(messages(with_(undefined, {}, { lettersPermille: 0 }))).toEqual([needs]);
+    expect(projectSchema.safeParse(with_(undefined, {}, { lettersPermille: 1_000 })).success).toBe(
+      true,
+    );
+  });
+});

@@ -50,6 +50,7 @@ export interface LayerScene {
   morph: number;
   count: number;
   flow: number | undefined;
+  letters: number;
   drawStart: number | undefined;
   view: ShapeView | undefined;
   paint: TexturePaint | undefined;
@@ -178,7 +179,7 @@ function drawTextLayer(
   isolate: boolean,
 ): void {
   if (isolate) ctx.save();
-  drawText(ctx, layer, box, scene);
+  drawText(ctx, layer, box, { ...scene, fill: (c) => layerFill(c, layer, box, scene) });
   if (isolate) ctx.restore();
 }
 
