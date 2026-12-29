@@ -52,7 +52,8 @@ describe("the moves at their start, middle and end", () => {
     const [first, , last] = stretchGaps(stretch, 500);
     expect(first).toBeLessThan(last!);
     expect(stretchGaps(stretch, 1_000)).toEqual([0, 0, 0]);
-    expect(stretchGaps({ ...stretch, amount: 2_000 }, 0)).toHaveLength(6);
+    const copies = (amount: number) => stretchGaps({ ...stretch, amount }, 0).length;
+    expect([0, 1, 100, 166, 167, 500, 1_000, 2_000].map(copies)).toEqual([0, 1, 1, 1, 1, 2, 3, 6]);
   });
 });
 

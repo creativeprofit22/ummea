@@ -63,7 +63,9 @@ export function partMove(
 
 // The gaps still open after the stretched letter, one per copy, as shares of its width.
 export function stretchGaps(letters: TextLetters, permille: number): number[] {
-  const copies = Math.round((COPIES * (letters.amount ?? 1000)) / 1000);
+  const { amount = 1000 } = letters;
+  // A small amount still stretches by one copy.
+  const copies = amount > 0 ? Math.max(1, Math.round((COPIES * amount) / 1000)) : 0;
   return Array.from({ length: copies }, (_, n) => {
     const way = wayOf(letters, Math.max(0, permille), n, copies);
     return 1 - easeBetween(0, 1, way, easingOf(letters));
