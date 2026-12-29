@@ -314,6 +314,18 @@ describe("in a render", () => {
     expect(await drawsOf(930)).toBe(blur.samples);
   });
 
+  test("a flying swarm's tight glow streaks as evenly as the swarm", async () => {
+    const layer = form({ ...few, glow: { strengthPermille: 1_000, reachPermille: 40 } });
+    const lightWith = async (blur: MotionBlur) => {
+      const { frames } = await render(moving({}, layer), { size, blur, start: 9, light: true });
+      return frames[0]!.subarray(size[0] * size[1] * 4);
+    };
+    const blur = BLURS[1]![1];
+    const light = await lightWith(blur);
+    expect(light.some((v, i) => i % 4 !== 3 && v > 100)).toBe(true);
+    expect(same(light, await lightWith({ ...blur, samples: 24 }))).toBe(true);
+  });
+
   const bar = {
     kind: "rect",
     box: { xPermille: 0, yPermille: 450, widthPermille: 1_000, heightPermille: 100 },

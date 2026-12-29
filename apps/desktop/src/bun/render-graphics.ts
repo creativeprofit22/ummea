@@ -179,7 +179,7 @@ export function graphicsFrames({
     function* lightTimesAhead(item: OverlayItem) {
       if (usual.length === 0 || sharp(item)) return yield* timesAhead(item);
       for (let frame = drawing; frame < Math.min(endFrame, item.range.out.value); frame++)
-        yield* glowTimes(usual.map((o) => frame + o)).flat();
+        yield* glowTimes(offsetsAt(frame).map((o) => frame + o)).flat();
     }
     const paintTexture = await texturePainter(textures, height, palette);
     const shownNow = () => onScreen;
@@ -520,7 +520,7 @@ export function graphicsFrames({
     const lightAt = async (
       shown: readonly OverlayItem[],
       frame: number,
-      { at, sampleKeys }: FrameKeys,
+      { at, sampleKeys, offsets }: FrameKeys,
     ): Promise<Uint8Array> => {
       const steps = glowSteps(shown);
       if (!steps.length) return black!;
@@ -529,7 +529,8 @@ export function graphicsFrames({
       const counted = () => stats.drawMs + stats.readMs + stats.blendMs;
       const before = counted();
       const started = performance.now();
-      const out = await lit!.paint(steps, frame, sampleKeys ? usual.map((o) => frame + o) : [at]);
+      const times = sampleKeys ? offsets.map((o) => frame + o) : [at];
+      const out = await lit!.paint(steps, frame, times);
       stats.drawMs += performance.now() - started - (counted() - before);
       return out;
     };
