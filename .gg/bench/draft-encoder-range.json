@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "libx264", "command": "bash", "args": ["-c", "bun scripts/draft-range-bench.ts --range 900,930 --encoder libx264"] },
+    { "name": "nvenc", "command": "bash", "args": ["-c", "bun scripts/draft-range-bench.ts --range 900,930 --encoder h264_nvenc"] }
+  ],
+  "items": ["template-59s-1s"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

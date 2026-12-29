@@ -1,7 +1,7 @@
 // Decode bench: four overlapping H.264 clips (one full frame, three insets) over 8 s of 1920x1080,
 // decoded in software or on the NVIDIA card. --source 1080p|4k|mixed, --quality draft|export,
 // --decode software|card|card-all, --clips <n> puts n such clips end to end instead, a second each.
-// Prints BENCH renderMs=. Fixtures are built once, outside the timing.
+// --encoder auto|h264_nvenc|libx264. Prints BENCH renderMs=. Fixtures are built once, outside the timing.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -24,6 +24,7 @@ function option<T extends string>(name: string, allowed: readonly T[]): T {
 }
 const quality = option("quality", ["draft", "export"]);
 const decode = option("decode", DECODE_MODES);
+const encoder = option("encoder", ["auto", "h264_nvenc", "libx264"]);
 const source = option("source", ["mixed", "1080p", "4k"]);
 const row = process.argv.includes("--clips")
   ? Number(process.argv[process.argv.indexOf("--clips") + 1])
@@ -111,8 +112,7 @@ const project = projectSchema.parse({
 });
 
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
-if (quality === "export")
-  await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
+await chooseEncoder({ settings: settingsSchema.parse({ encoder }), toolsDir, log });
 const result = await render(project, id(10), {
   quality,
   outPath: join(dir, `out-${quality}-${source}-${decode}.mp4`),
@@ -124,4 +124,6 @@ const result = await render(project, id(10), {
 });
 // A fallback would time software under the card's name.
 if (result.decode !== decode) throw new Error(`card decoding fell back to ${result.decode}`);
+if (encoder !== "auto" && result.encoder !== encoder)
+  throw new Error(`encoder fell back to ${result.encoder}`);
 console.log(`BENCH renderMs=${result.ms}`);

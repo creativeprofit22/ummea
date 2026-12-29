@@ -274,8 +274,7 @@ const project = applyCommands(unkeyed, [
 const tools = await toolsFor(DEFAULT_BUILD, toolsDir);
 await fixtures(tools.ffmpeg);
 // The encoder probe runs once per launch; warm it so the bench times the render alone.
-if (quality === "export")
-  await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
+await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
 const aspectTag = aspect ? `-${aspect.replace(":", "x")}` : "";
 const tags = `${captions ? "-captions" : ""}${lottie ? "-lottie" : ""}${tint ? "-tint" : ""}${aspectTag}`;
 const outPath = join(dir, `out-${quality}${tags}.mp4`);

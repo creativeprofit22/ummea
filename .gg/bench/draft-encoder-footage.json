@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "libx264", "command": "bash", "args": ["-c", "bun scripts/render-decode-bench.ts --quality draft --decode card --source {item} --encoder libx264"] },
+    { "name": "nvenc", "command": "bash", "args": ["-c", "bun scripts/render-decode-bench.ts --quality draft --decode card --source {item} --encoder h264_nvenc"] }
+  ],
+  "items": ["1080p", "4k"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

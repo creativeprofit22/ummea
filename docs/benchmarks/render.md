@@ -2753,3 +2753,130 @@ above idle, the encoder included, and finished.
 
 Found on the way: an export of 60 one-second clips, half of them 4K, stalls (`no progress for 60000 ms`) in
 software too, so it is not caused by the card. The same timeline as a draft finishes.
+
+## GPU-5: encoding drafts on the graphics card (2026-12-28)
+
+**Decision: drafts encode on the card (NVENC), chosen by the owner because times are about even.** It is not a speed
+win: the full draft and footage drafts were about even, and both one-second results were unclear and leaned slower.
+
+- Timeline: the 59 s template of `scripts/draft-range-bench.ts` at 960x540, graphics only, no footage. The
+  one-second draft is frames 900 to 930.
+- libx264: today's draft settings (`-preset ultrafast -crf 23`) on FFmpeg 8.1.2.
+- NVENC: `-preset p1 -rc vbr -cq 21 -b:v 0` on FFmpeg 7.1, the only pinned build whose NVENC works with this PC's driver.
+  The encoder probe ran before the timer, as the app runs it at launch. A fallback to libx264 failed the run.
+- Quality 21 was fixed before timing. Against a `-crf 1` draft, its mean and lowest luma SSIM were above today's draft's
+  (0.99983 and 0.99896 against 0.99970 and 0.99774), and text and thin lines enlarged three times looked no worse.
+- Drafts under 160 or over 4096 pixels on a side, and `UMMEA_GPU=off`, stay on libx264; so does everything after a
+  failed card encode, until the next launch.
+
+Full draft, [`draft-encoder-full.json`](../../.gg/bench/draft-encoder-full.json), output as printed:
+
+```
+**nvenc and libx264 score the same on renderMs: any difference is under 17% (sure).**
+
+🟢 = nvenc better · ⚪ = about even · 🔴 = nvenc worse · ❔ = not sure. "67% less" means nvenc needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | nvenc | vs libx264 |
+|---|---|---|
+| All items (tested) | 8.12 s | ⚪ about even |
+| template-59s | 8.12 s | ⚪ about even (libx264 8.39 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | libx264 | nvenc |
+|---|---|---|
+| Wall time | 8.71 s | 8.87 s |
+| CPU time | 28 s | 25 s |
+| Peak memory | 837 MB | 936 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+One-second draft, [`draft-encoder-range.json`](../../.gg/bench/draft-encoder-range.json), output as printed:
+
+```
+**No clear answer: nvenc is between 75% higher and 16% lower on renderMs than libx264 (not sure).**
+
+🟢 = nvenc better · ⚪ = about even · 🔴 = nvenc worse · ❔ = not sure. "67% less" means nvenc needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | nvenc | vs libx264 |
+|---|---|---|
+| All items (tested) | 1.19 s | ❔ not sure (−75 to 16%) |
+| template-59s-1s | 1.19 s | ⚪ about even (libx264 1 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | libx264 | nvenc |
+|---|---|---|
+| Wall time | 1.28 s | 1.85 s |
+| CPU time | 2.99 s | 4.09 s |
+| Peak memory | 224 MB | 301 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+One-second draft again, with the shipped code, output as printed:
+
+```
+**No clear answer: nvenc is between 59% higher and 2.5% lower on renderMs than libx264 (not sure).**
+
+🟢 = nvenc better · ⚪ = about even · 🔴 = nvenc worse · ❔ = not sure. "67% less" means nvenc needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | nvenc | vs libx264 |
+|---|---|---|
+| All items (tested) | 1.38 s | ❔ not sure (−59 to 2.5%) |
+| template-59s-1s | 1.38 s | ⚪ about even (libx264 1.05 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | libx264 | nvenc |
+|---|---|---|
+| Wall time | 1.75 s | 2.1 s |
+| CPU time | 4.44 s | 4.56 s |
+| Peak memory | 219 MB | 300 MB |
+
+Stopped after 10 of 10 runs.
+1 run re-done because the machine was busy.
+```
+
+Footage drafts, [`draft-encoder-footage.json`](../../.gg/bench/draft-encoder-footage.json), decoded on the card, output as printed:
+
+```
+**No clear answer: nvenc is between 14% higher and 9.2% lower on renderMs than libx264 (not sure).**
+
+🟢 = nvenc better · ⚪ = about even · 🔴 = nvenc worse · ❔ = not sure. "67% less" means nvenc needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | nvenc | vs libx264 |
+|---|---|---|
+| All items (tested) | 5.84 s | ❔ not sure (−14 to 9.2%) |
+| 1080p | 3.81 s | ⚪ about even (libx264 4.09 s) |
+| 4k | 7.88 s | ⚪ about even (libx264 7.81 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | libx264 | nvenc |
+|---|---|---|
+| Wall time | 6.59 s | 6.53 s |
+| CPU time | 14 s | 13 s |
+| Peak memory | 552 MB | 586 MB |
+
+Stopped after 10 of 10 runs.
+20 runs re-done because the machine was busy.
+```
