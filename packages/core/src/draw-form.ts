@@ -10,6 +10,8 @@ type FormScene = {
   palette: Palette;
   // The item's formPermille.
   formed: number;
+  // The item's flowPermille.
+  flow: number | undefined;
   form: FormDrawer | undefined;
 };
 
@@ -33,7 +35,7 @@ function traceDot(c: Canvas2D, { x, y, r }: SwarmDot): void {
 export function drawForm(
   ctx: Canvas2D,
   layer: FormLayer,
-  { width, height, palette, formed, form }: FormScene,
+  { width, height, palette, formed, flow, form }: FormScene,
   drawEnd: (c: Canvas2D, end: FormTarget) => void,
 ): void {
   if (formed <= 0 || formed >= 1000) {
@@ -47,7 +49,7 @@ export function drawForm(
   const swirl = (layer.swirlPermille ?? 1000) / 1000;
   // One path and one fill per colour, so thousands of dots cost a few fills.
   const fills = new Map<string, SwarmDot[]>();
-  const swarm = form.dots(layer);
+  const swarm = form.dots(layer, flow);
   for (const dot of formAt(swarm, flown, swirl, colours, width, height)) {
     const [r, g, b, a] = dot.colour;
     if (a < 1) continue;

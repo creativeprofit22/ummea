@@ -96,6 +96,23 @@ function depths({ w, h, inside }: Solid): Float64Array {
   return out.map(Math.sqrt);
 }
 
+// The dots with their colours read anew from a picture of their target, each where it is.
+export function recolour(
+  points: readonly Omit<FormPoint, "colour">[],
+  { data, width, height }: FormPixels,
+): FormPoint[] {
+  // Nearly the same colours count as one, so a picture's dots draw in few fills; a plain one stays exact.
+  const colours = new Map<number, Rgba>();
+  return points.map(({ x, y, r }) => {
+    const i = (Math.floor(y * height) * width + Math.floor(x * width)) * 4;
+    const own: Rgba = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
+    const key = own.reduce((k, v) => k * 32 + (v >> 3), 0);
+    let colour = colours.get(key);
+    if (!colour) colours.set(key, (colour = own));
+    return { x, y, r, colour };
+  });
+}
+
 // Share of the target its dots should cover before they stop getting larger.
 const COVER = 0.98;
 
@@ -175,19 +192,13 @@ export function pickPoints(
     });
   }
 
-  const { data, width, height } = pixels;
-  // Nearly the same colours count as one, so a picture's dots draw in few fills; a plain one stays exact.
-  const colours = new Map<number, Rgba>();
-  return picked.map(({ p, r }) => {
-    const x = solid.x + (p % w);
-    const y = solid.y + Math.floor(p / w);
-    const i = (y * width + x) * 4;
-    const own: Rgba = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
-    const key = own.reduce((k, v) => k * 32 + (v >> 3), 0);
-    let colour = colours.get(key);
-    if (!colour) colours.set(key, (colour = own));
-    return { x: (x + 0.5) / width, y: (y + 0.5) / height, r: r / height, colour };
-  });
+  const { width, height } = pixels;
+  const places = picked.map(({ p, r }) => ({
+    x: (solid.x + (p % w) + 0.5) / width,
+    y: (solid.y + Math.floor(p / w) + 0.5) / height,
+    r: r / height,
+  }));
+  return recolour(places, pixels);
 }
 
 type FormDot = {

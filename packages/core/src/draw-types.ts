@@ -145,7 +145,7 @@ export type FocusBlur = (
 export type FadeDrawer = (ctx: Canvas2D, opacity: number, paint: (c: Canvas2D) => void) => void;
 
 // What a form's particles need of a real canvas. dots: their places, found once per render from pictures
-// of its real layers. mix: paints dots and real as a picture each and draws share (0..1) of the way from
+// of its real layers, in the colours those have at flow, the item's flowPermille. mix: paints dots and real as a picture each and draws share (0..1) of the way from
 // the first to the second, so that what both cover stays solid. Injected by the host, like LottieDrawer.
 // swarm: draws the dots alone, in ctx's own pixels before its transform; false when it can't.
 export type SwarmDot = {
@@ -156,7 +156,7 @@ export type SwarmDot = {
 };
 export type FormDrawer = {
   swarm?: (ctx: Canvas2D, layer: FormLayer, dots: readonly SwarmDot[]) => boolean;
-  dots: (layer: FormLayer) => FormDots;
+  dots: (layer: FormLayer, flow: number | undefined) => FormDots;
   mix: (
     ctx: Canvas2D,
     share: number,

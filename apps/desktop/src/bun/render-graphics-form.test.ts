@@ -191,8 +191,75 @@ describe("landing", () => {
     const dotsAt = async (width: number, height: number) =>
       (await formDotFinder([item([form()])], textures, width, height, DEFAULT_STYLE_PRESET))(
         form(),
+        undefined,
       );
     expect(await dotsAt(480, 270)).toEqual(await dotsAt(1_920, 1_080));
+  });
+});
+
+describe("a gradient that flows", () => {
+  const texture = {
+    kind: "linearGradient" as const,
+    colors: ["#ff0000", "#0000ff"],
+    angleDeg: 0,
+  };
+  const wash = { kind: "rect", box, color: "#ffffff", texture } as const satisfies End;
+  const rim = {
+    ...drop,
+    fill: undefined,
+    strokeWidthPermille: 60,
+    strokeColors: ["#ff0000", "#0000ff"],
+  } as const satisfies End;
+  const size = [480, 270] as const;
+  const at = async (layer: Layer, formPermille?: number, flowPermille?: number) => {
+    const transform = {
+      ...IDENTITY,
+      ...(formPermille !== undefined && { formPermille }),
+      ...(flowPermille !== undefined && { flowPermille }),
+    };
+    return (await render([item([layer], undefined, { transform })], { size })).frames[0]!;
+  };
+  // How far red and blue are apart on average, where both are solid.
+  const apart = (a: Uint8Array, b: Uint8Array) => {
+    let [sum, solid] = [0, 0];
+    for (let i = 0; i < a.length; i += 4) {
+      if (a[i + 3]! < 250 || b[i + 3]! < 250) continue;
+      sum += Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 2]! - b[i + 2]!);
+      solid++;
+    }
+    expect(solid).toBeGreaterThan(2_000);
+    return sum / solid / 2;
+  };
+
+  test.each([
+    ["a fill", wash],
+    ["an outline", rim],
+  ] as [string, End][])("%s: the dots alone have its colours", async (_name, end) => {
+    for (const flow of [undefined, 500]) {
+      const real = await at(end as Layer, undefined, flow);
+      expect(apart(await at(form({ from: loose, to: end }), 919, flow), real)).toBeLessThan(8);
+      expect(apart(await at(form({ from: end, to: loose }), 81, flow), real)).toBeLessThan(8);
+    }
+    const [still, moved] = [await at(end as Layer), await at(end as Layer, undefined, 500)];
+    expect(apart(still, moved)).toBeGreaterThan(60);
+  });
+
+  test("only colours change with it, once per loop, and a still one ignores it", async () => {
+    const swarm = form({ from: wash, to: logo });
+    const held = form({ to: { ...wash, texture: { ...texture, still: true } } });
+    const dots = await formDotFinder([item([swarm])], textures, ...size, DEFAULT_STYLE_PRESET);
+    const bare = (flow?: number) =>
+      dots(swarm, flow).dots.map(({ from, to, ...way }) => ({
+        ...way,
+        from: [from.x, from.y, from.r],
+        to,
+      }));
+    expect(bare(500)).toEqual(bare());
+    expect(bare(0)).toEqual(bare());
+    expect(dots(swarm, 500)).not.toEqual(dots(swarm, undefined));
+    expect(dots(swarm, 1_500)).toBe(dots(swarm, 500));
+    expect(dots(swarm, -500)).toBe(dots(swarm, 500));
+    expect(dots(held, 500)).toBe(dots(held, undefined));
   });
 });
 

@@ -93,7 +93,14 @@ export type {
 } from "./draw";
 export type { ParticlesLayer } from "./particles";
 export { type FormLayer, type FormTarget, isForm } from "./form-ends";
-export { type FormDots, formCount, formDots, pickPoints } from "./particle-form";
+export {
+  type FormDots,
+  type FormPoint,
+  formCount,
+  formDots,
+  pickPoints,
+  recolour,
+} from "./particle-form";
 export { unit } from "./particles";
 export {
   captionLookFor,

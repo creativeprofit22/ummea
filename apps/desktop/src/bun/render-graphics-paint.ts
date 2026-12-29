@@ -21,11 +21,13 @@ import {
   type FormDots,
   formDots,
   type FormDrawer,
+  type FormPoint,
   type FormTarget,
   IDENTITY_TRANSFORM,
   imageTileSize,
   type Gradient,
   gradientFill,
+  hasGradient,
   isForm,
   isGradient,
   lottieFrame,
@@ -35,6 +37,7 @@ import {
   type OverlayItem,
   pickPoints,
   type ReadonlyStylePreset,
+  recolour,
   type ShadowGroup,
   type TexturePaint,
   textureTile,
@@ -149,8 +152,11 @@ export function shadowStamp(): ShadowGroup {
 // Forms' targets are drawn this many pixels across their shorter side to find their dots, whatever the
 // output's size, so a draft's dots sit where its export's do.
 const FORM_SIDE = 1080;
+// Swarms kept in a flowing gradient's colours: enough for every blur sample of a frame's forms.
+const FLOWED_MAX = 64;
 
-// Pictures of the forms' real layers and the dots found in them, each made once per render.
+// Pictures of the forms' real layers and the dots found in them. Dots are placed once per render, with no
+// flow; as a gradient flows, only their colours are read again.
 export async function formDotFinder(
   items: readonly OverlayItem[],
   textures: Readonly<Record<string, string>>,
@@ -163,7 +169,7 @@ export async function formDotFinder(
   const formed = items.some((i) => i.kind === "graphics" && i.layers.some(isForm));
   const paint = formed ? await texturePainter(textures, h, palette) : undefined;
   let canvas: Canvas | undefined;
-  const pointsFor = (target: FormTarget, count: number, seed: number) => {
+  const pictureOf = (target: FormTarget, flowPermille?: number) => {
     canvas ??= createCanvas(w, h);
     const ctx = cleared(canvas, w, h);
     // The solid layer alone: its shadow isn't part of it.
@@ -173,7 +179,7 @@ export async function formDotFinder(
       id: "form",
       kind: "graphics",
       range: { in: at, out: { ...at, value: 1 } },
-      transform: IDENTITY_TRANSFORM,
+      transform: { ...IDENTITY_TRANSFORM, ...(flowPermille !== undefined && { flowPermille }) },
       layers: [layer as FormTarget],
     };
     drawGraphicsItems(ctx, [item], w, h, {
@@ -184,22 +190,40 @@ export async function formDotFinder(
       palette,
       ...(paint && { paint }),
     });
-    const { data } = ctx.getImageData(0, 0, w, h);
-    const points = pickPoints({ data, width: w, height: h }, count, seed);
+    return { data: ctx.getImageData(0, 0, w, h).data, width: w, height: h };
+  };
+  const placed = new Map<string, FormPoint[]>();
+  const placesOn = (target: FormTarget, count: number, seed: number) => {
+    const key = `${count}|${seed}|${JSON.stringify(target)}`;
+    const points = placed.get(key) ?? pickPoints(pictureOf(target), count, seed);
     if (!points)
       throw new Error(
         `Particles can't form a ${target.kind} that shows nothing in the frame; check its place, colour and picture`,
       );
+    placed.set(key, points);
     return points;
   };
   const known = new Map<string, FormDots>();
-  return (layer) => {
-    const key = JSON.stringify(layer);
-    let dots = known.get(key);
-    if (!dots) {
-      dots = formDots(layer, (target) => pointsFor(target, formCount(layer), layer.seed));
-      known.set(key, dots);
-    }
+  const flowed = new Map<string, FormDots>();
+  return (layer, flowPermille) => {
+    // No flow is not flow 0: a gradient's colours then stop at its ends instead of looping.
+    const flow =
+      flowPermille === undefined || !hasGradient(layer)
+        ? undefined
+        : ((flowPermille % 1000) + 1000) % 1000;
+    const kept = flow === undefined ? known : flowed;
+    const key = `${flow}|${JSON.stringify(layer)}`;
+    let dots = kept.get(key);
+    if (dots) kept.delete(key);
+    else
+      dots = formDots(layer, (target) => {
+        const points = placesOn(target, formCount(layer), layer.seed);
+        if (flow === undefined || !hasGradient(target)) return points;
+        return recolour(points, pictureOf(target, flow));
+      });
+    // The latest used last, so the first is the one to drop.
+    kept.set(key, dots);
+    if (flowed.size > FLOWED_MAX) flowed.delete(flowed.keys().next().value!);
     return dots;
   };
 }
