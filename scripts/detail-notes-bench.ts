@@ -29,9 +29,17 @@ const { openJournal } = await load<{
 const { createVideoTools } = await load<{
   createVideoTools(ctx: Record<string, unknown>): Tool[];
 }>("apps/desktop/src/bun/video-tools.ts");
+const { chooseEncoder } = await load<{
+  chooseEncoder(options: Record<string, unknown>): Promise<unknown>;
+}>("apps/desktop/src/bun/ffmpeg.ts");
+const { settingsSchema } = await load<{
+  settingsSchema: { parse(input: unknown): unknown };
+}>("packages/core/src/index.ts");
 
 requireFixture();
 const project = JSON.parse(readFileSync(join(RUN_DIR, "planted.json"), "utf8"));
+const toolsDir = resolve(import.meta.dir, "../.gg/tools");
+const log = (line: string) => console.error(line);
 const work = mkdtempSync(join(tmpdir(), "ummea-detail-notes-"));
 const journal = openJournal(":memory:");
 try {
@@ -43,14 +51,16 @@ try {
     projectId: project.id,
     runId: "detail-notes",
     appDataDir: join(work, "app"),
-    toolsDir: resolve(import.meta.dir, "../.gg/tools"),
+    toolsDir,
     cacheDir: join(work, "cache"),
     getKey: async () => null,
-    log: (line: string) => console.error(line),
+    log,
     projectFolder: work,
     maxImagesPerRun: 10,
   });
   const tool = tools.find((t) => t.name === "compare_reference")!;
+  // The app probes the encoder at launch, so it is not part of a compare's time.
+  await chooseEncoder({ settings: settingsSchema.parse({}), toolsDir, log });
   const started = performance.now();
   const out = (await tool.execute(tool.parameters.parse({ reference, elements: true }), {
     signal: new AbortController().signal,
