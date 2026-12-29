@@ -155,7 +155,8 @@ const in3d = (item: GraphicsItem, t: Transform) =>
   shapesOf(item).some((l) => hasDepth(l.geometry));
 
 // The layers that put something on screen; none for an item too faint or fully masked away. A partly
-// open mask or partly drawn stroke counts as showing, unless it has slid off its line's ends.
+// open mask or partly drawn stroke counts as showing, unless it has slid off its line's ends. Letters
+// that rise are clear at 0; the other moves show there.
 function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
   const masked = item.mask && !item.maskInvert && (t.maskScalePermille ?? 1000) <= 0;
   if (masked || t.opacityPermille < MIN_OPACITY_PERMILLE) return [];
@@ -163,6 +164,8 @@ function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
   const count = shapesOf(item).length;
   let index = 0;
   return item.layers.filter((layer) => {
+    if (layer.kind === "text" && layer.letters?.move === "rise")
+      return (t.lettersPermille ?? 1000) > 0;
     if (layer.kind !== "shape") return true;
     const own = strokeDraw(draw, index++, count, item.drawStaggerPermille);
     if (layer.fill || layer.texture) return true;

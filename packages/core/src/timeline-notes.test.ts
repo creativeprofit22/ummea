@@ -272,6 +272,28 @@ describe("timelineNotes: a part outside its changing host", () => {
     expect(timelineNotes(over(item(1, [disc], growing), inverted))).toEqual([hostNote("0-6")]);
   });
 
+  test("text waiting to rise gives none; once rising, or with another move at 0, it gives a note", () => {
+    // Its corners are 158 px from the disc's centre: outside by over a tenth up to frame 6.
+    const text = (move: "rise" | "scatter", waiting: number): GraphicsItem => ({
+      ...item(2, [], onScreen),
+      keyframes: keys("lettersPermille", [0, waiting], [12, waiting], [20, 1_000]),
+      layers: [
+        {
+          kind: "text",
+          box: { xPermille: 350, yPermille: 450, widthPermille: 300, heightPermille: 100 },
+          text: "Hello",
+          color: "#ffffff",
+          fontSizePermille: 80,
+          letters: { move },
+        },
+      ],
+    });
+    const host = item(1, [disc], growing);
+    expect(timelineNotes(over(host, text("rise", 0)))).toEqual([]);
+    expect(timelineNotes(over(host, text("rise", 1)))).toEqual([hostNote("0-6")]);
+    expect(timelineNotes(over(host, text("scatter", 0)))).toEqual([hostNote("0-6")]);
+  });
+
   test("only the layers that draw count towards a part's reach", () => {
     // Both are centred on the disc, so the whole part is tied to it.
     const line = { type: "line" as const, points: [[350, 500] as Pt, [650, 500] as Pt] };
