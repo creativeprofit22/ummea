@@ -2618,3 +2618,138 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+## GPU-4: decoding footage on the graphics card (2026-12-28)
+
+`scripts/render-decode-bench.ts`: four overlapping H.264 clips, one full frame and three insets, over 8 s of
+1920x1080, on the GTX 1080. Drafts use FFmpeg 8.1.2; exports use 7.1 and NVENC. `card` decodes every clip on
+the card. No tests ran meanwhile.
+
+[`render-decode-draft.json`](../../.gg/bench/render-decode-draft.json), output as printed:
+
+```
+**card is 17–39% lower on renderMs than software (sure).**
+
+🟢 = card better · ⚪ = about even · 🔴 = card worse · ❔ = not sure. "67% less" means card needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | card | vs software |
+|---|---|---|
+| All items (tested) | 5.74 s | 🟢 **17–39% lower** (1.2–1.6x faster) |
+| 1080p | 3.75 s | 🟢 **21% lower** (1.3x faster) (software 4.76 s) |
+| 4k | 7.73 s | 🟢 **37% lower** (1.6x faster) (software 12 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | software | card |
+|---|---|---|
+| Wall time | 8.83 s | 6.01 s |
+| CPU time | 46 s | 12 s |
+| Peak memory | 1,212 MB | 551 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+[`render-decode-export.json`](../../.gg/bench/render-decode-export.json), output as printed:
+
+```
+**No clear answer: card is between 5.4% higher and 20% lower on renderMs than software (not sure).**
+
+🟢 = card better · ⚪ = about even · 🔴 = card worse · ❔ = not sure. "67% less" means card needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | card | vs software |
+|---|---|---|
+| All items (tested) | 13 s | ❔ not sure (−5.4 to 20%) |
+| 1080p | 11 s | ⚪ about even (software 11 s) |
+| 4k | 15 s | 🟢 **19% lower** (1.2x faster) (software 18 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | software | card |
+|---|---|---|
+| Wall time | 15 s | 14 s |
+| CPU time | 74 s | 47 s |
+| Peak memory | 2,057 MB | 1,152 MB |
+
+Stopped after 10 of 10 runs.
+7 runs re-done because the machine was busy.
+```
+
+The 4K row on its own, [`render-decode-export-4k.json`](../../.gg/bench/render-decode-export-4k.json), with the
+rule that ships:
+
+```
+**card is 11–38% lower on renderMs than software (sure).**
+
+🟢 = card better · ⚪ = about even · 🔴 = card worse · ❔ = not sure. "67% less" means card needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | card | vs software |
+|---|---|---|
+| All items (tested) | 13 s | 🟢 **11–38% lower** (1.1–1.6x faster) |
+| 4k | 13 s | 🟢 **23% lower** (1.3x faster) (software 16 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | software | card |
+|---|---|---|
+| Wall time | 17 s | 13 s |
+| CPU time | 90 s | 40 s |
+| Peak memory | 2,690 MB | 1,295 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+**Decision: the card decodes a clip only when it is shown at half its size or less, and shrinks it there.**
+
+Size here means the clip fitted to the frame, before its own scale: a 1080p inset at 45% in a 1080p export stays in
+software. With this rule the 1080p export matched software exactly and took about the same time (11 s against 12 s).
+
+| Case                                           | Decoded in   | Why                                                             |
+| ---------------------------------------------- | ------------ | --------------------------------------------------------------- |
+| 1080p or 4K clips in a draft                   | Card, shrunk | 17–39% lower, tested                                            |
+| 4K clips in a 1080p export                     | Card, shrunk | 11–38% lower, tested                                            |
+| 1080p clips in a 1080p export (full size)      | Software     | About even: copying whole frames back costs what decoding saves |
+| Alpha WebM, rotated, interlaced, other formats | Software     | The card can't decode them, or FFmpeg doesn't turn frames on it |
+
+HEVC, 8-bit and 10-bit, follows the same rule. It was timed only in a trial of single clips, where shrinking on
+the card also won.
+
+### How it shrinks
+
+The card halves the picture with bilinear, once or more, and the usual software Lanczos does the rest. Luma PSNR
+against software Lanczos alone, FFmpeg 8.1.2 (7.1 is within 0.1):
+
+| 3840x2160 to 960x540       | Fine line pattern | Test footage |
+| -------------------------- | ----------------- | ------------ |
+| Lanczos in one step        | 17.3              | 38.9         |
+| Bicubic in one step        | 18.8              | 40.9         |
+| Bilinear in one step       | 21.0              | 43.2         |
+| Lanczos, halved twice      | 22.3              | 38.5         |
+| **Bilinear, halved twice** | **27.0**          | **44.9**     |
+
+`scale_cuda` doesn't widen its reach for big shrinks, so one step breaks thin lines into dashes; halving keeps
+them whole. On the moving line pattern the mean change between frames, a sign of shimmer, was 11.0 in software,
+13.2 halved and 28.4 with Lanczos in one step. Draft frames of the bench looked the same side by side.
+
+Full-size card frames match software byte for byte on both builds (`render-decode.test.ts`).
+
+### Card memory
+
+With one decoder thread a 4K H.264 clip holds about 400 MB on FFmpeg 7.1 and 240 MB on 8.1.2. FFmpeg's default
+threads took two to three times that and were no faster. All clips of a render are open at once, so they share
+2 GB in timeline order and later clips use software: five 4K H.264 clips. A 30-clip 4K export peaked at 2,157 MiB
+above idle, the encoder included, and finished.
+
+Found on the way: an export of 60 one-second clips, half of them 4K, stalls (`no progress for 60000 ms`) in
+software too, so it is not caused by the card. The same timeline as a draft finishes.

@@ -201,7 +201,17 @@ What the card can realistically shorten:
   drawing at all, the same export still takes the replay's 19720 ms.
 - **Drafts:** tilting and focus blur only, since drafts have no motion blur.
 - **Footage-led:** almost nothing in this phase's scope. Filters are the bulk; decoding is a small part, and
-  encoding already runs on the card. GPU-4 should expect a small gain on projects like this one.
+  encoding already runs on the card. GPU-4 (below) gains only where clips are shown at half size or less.
+
+## Built: decoding footage on the card (GPU-4)
+
+`packages/core/src/render-decode.ts` picks the clips; `apps/desktop/src/bun/render-decode.ts` checks the card once
+per launch and turns it off after a fault. NVIDIA only, through FFmpeg's `-hwaccel cuda`; other cards use software.
+
+- **Rule:** a clip shown at half its size or less is halved on the card, then finished in software. The rest are
+  decoded in software. Results and the shrink comparison: GPU-4 in [render.md](../benchmarks/render.md).
+- **Failure:** FFmpeg can exit 0 after decoder errors, so its error output is read too. The render is redone with
+  software decoding and the same encoder; only if that fails as well is the encoder changed.
 
 ## Feature gaps
 

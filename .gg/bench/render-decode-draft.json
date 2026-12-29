@@ -1,0 +1,28 @@
+{
+  "candidates": [
+    {
+      "name": "software",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/render-decode-bench.ts --quality draft --decode software --source {item}"
+      ]
+    },
+    {
+      "name": "card",
+      "command": "bash",
+      "args": [
+        "-c",
+        "bun scripts/render-decode-bench.ts --quality draft --decode card-all --source {item}"
+      ]
+    }
+  ],
+  "items": [
+    "1080p",
+    "4k"
+  ],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}
