@@ -47,7 +47,7 @@ export type StretchJob = {
   params: StretchParams;
 };
 
-export type ItemContext = Omit<VideoContext, "input" | "last"> & { dur: string };
+export type ItemContext = Omit<VideoContext, "input" | "last" | "source"> & { dur: string };
 
 // Sequence frames to render, out exclusive; null renders the whole sequence.
 export type FrameRange = { inFrame: number; outFrame: number };

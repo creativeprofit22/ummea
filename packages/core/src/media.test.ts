@@ -206,6 +206,30 @@ describe("parseProbe", () => {
     expect(alpha({ ...stream, tags: { alpha_mode: "1" } })).toBeUndefined();
     expect(alpha({ ...vp9, tags: { alpha_mode: "0", ALPHA_MODE: "1" } })).toBeUndefined();
   });
+
+  test("only upright progressive 4:2:0 H.264 and HEVC get a card format", () => {
+    const hd = { ...stream, width: 1920, height: 1080, color_space: "bt709" };
+    const card = (s: object) => parseProbe({ streams: [{ ...hd, ...s }] }).video?.cardFormat;
+    const hevc = { codec_name: "hevc" };
+    expect(card({})).toBe("yuv420p");
+    expect(card({ field_order: "progressive" })).toBe("yuv420p");
+    expect(card(hevc)).toBe("yuv420p");
+    expect(card({ ...hevc, pix_fmt: "yuv420p10le" })).toBe("yuv420p10le");
+    for (const refused of [
+      { pix_fmt: "yuv420p10le" },
+      { pix_fmt: "yuv422p" },
+      { pix_fmt: "yuvj420p" },
+      { ...hevc, pix_fmt: "yuv422p10le" },
+      { codec_name: "vp9", tags: { alpha_mode: "1" } },
+      { codec_name: "prores", pix_fmt: "yuv422p10le" },
+      { side_data_list: [{ rotation: -90 }] },
+      { tags: { rotate: "180" } },
+      { field_order: "tt" },
+      { width: 7680, height: 4320 },
+      { width: 160, height: 90 },
+    ])
+      expect(card(refused)).toBeUndefined();
+  });
 });
 
 describe("inputPath", () => {

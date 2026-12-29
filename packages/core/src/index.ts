@@ -104,6 +104,7 @@ export { captionColour, captionStateKey } from "./caption-style";
 export { countText } from "./text-count";
 export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } from "./render-plan";
 export { FITS } from "./render-video";
+export { DECODE_MODES, type DecodeMode } from "./render-decode";
 export { filterPath } from "./render-format";
 export {
   ASPECT_PRESETS,

@@ -20,14 +20,16 @@ import {
   renderSize,
   resolveSequence,
   sequenceEndFrame,
+  type DecodeMode,
   type FrameRange,
   type ReadonlyStylePreset,
   type Sequence,
 } from "@ummea/core";
-import { FfmpegError, type Log } from "./ffmpeg";
+import { FfmpegError, toolsFor, type Log } from "./ffmpeg";
 import { CPU, drawnWith } from "./gpu";
 import type { Snapshot } from "./journal";
 import { render } from "./render";
+import { decodeMode } from "./render-decode";
 import { usesCard } from "./render-graphics-card";
 
 interface DraftRendererDeps {
@@ -48,8 +50,14 @@ const DRAFT_RECIPE = [
   STRETCH_ENGINE_SHA256,
   STRETCH_RECIPE_VERSION,
 ] as const;
-// drawnBy: as render() reports it, so the card's pictures and the CPU's never share a draft.
-export const recipeFor = (drawnBy: string) => [...DRAFT_RECIPE, drawnBy];
+// How a draft's pictures were made, as render() reports it: the card's and the CPU's differ slightly,
+// so they never share a draft.
+type MadeWith = { drawnBy: string; decode: DecodeMode };
+export const recipeFor = (drawnBy: string, decode: DecodeMode = "software") => [
+  ...DRAFT_RECIPE,
+  drawnBy,
+  decode,
+];
 
 // Style groups a draft never reads: pacing, caption, motionFeel, shape, texture and density are
 // baked into timeline commands and items, and only exports read motion (drafts render without blur).
@@ -211,8 +219,10 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     });
   }
 
-  const drawnBy = (sequence: Sequence): string | Promise<string> =>
-    usesCard(sequence) ? drawnWith({ log: deps.log }) : CPU;
+  const madeWith = async (sequence: Sequence): Promise<MadeWith> => ({
+    drawnBy: usesCard(sequence) ? await drawnWith({ log: deps.log }) : CPU,
+    decode: await decodeMode(sequence, () => toolsFor(DEFAULT_BUILD, deps.toolsDir), deps.log),
+  });
 
   // Renders once per revision, sequence, range and render inputs; later calls reuse the file.
   async function draftOf(
@@ -220,7 +230,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     sequenceId: string | undefined,
     signal: AbortSignal,
     asked: FrameRange | null,
-    expected: string,
+    expected: MadeWith,
   ) {
     const sequence = resolveSequence(project, sequenceId);
     const style = deps.style ?? projectStyle(project);
@@ -237,8 +247,9 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         throw new Error(`Range in ${inFrame} must be below out ${outFrame}.`);
       if (inFrame === 0 && outFrame === end) range = null;
     }
-    const nameBy = (by: string) => draftName(revision, sequence.id, style, recipeFor(by), range);
-    const pathBy = (by: string) => join(dir, `${nameBy(by)}.mp4`);
+    const nameBy = ({ drawnBy, decode }: MadeWith) =>
+      draftName(revision, sequence.id, style, recipeFor(drawnBy, decode), range);
+    const pathBy = (made: MadeWith) => join(dir, `${nameBy(made)}.mp4`);
     const path = pathBy(expected);
     const size = renderSize(sequence.width, sequence.height, "draft");
     const found = { path, revision, sequence, size, range };
@@ -262,8 +273,8 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         signal: shared,
         ...(range ? { range } : {}),
       });
-      // The card can fail part-way, so the draft is named by what drew it.
-      const drawn = pathBy(result.drawnBy);
+      // The card can fail part-way, so the draft is named by what made it.
+      const drawn = pathBy(result);
       try {
         if (drawn !== path && existsSync(drawn)) rmSync(part, { force: true });
         else {
@@ -287,8 +298,8 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     asked: { range?: FrameRange | undefined } = {},
   ) => {
     const snapshot = deps.load();
-    const by = await drawnBy(resolveSequence(snapshot.project, sequenceId));
-    return draftOf(snapshot, sequenceId, signal, asked.range ?? null, by);
+    const made = await madeWith(resolveSequence(snapshot.project, sequenceId));
+    return draftOf(snapshot, sequenceId, signal, asked.range ?? null, made);
   };
 
   // The draft holding each asked frame, in the order asked. Reuses a full draft or covering range
@@ -306,9 +317,9 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     if (end === 0) throw emptyError(sequence.id);
     checkFrames(sequence, frames);
     // Read once, so the drafts looked for are the ones drawn.
-    const by = await drawnBy(sequence);
+    const made = await madeWith(sequence);
     const style = deps.style ?? projectStyle(project);
-    const base = draftName(revision, sequence.id, style, recipeFor(by));
+    const base = draftName(revision, sequence.id, style, recipeFor(made.drawnBy, made.decode));
 
     let plan: { group: readonly number[]; range: FrameRange }[] = [];
     if (!existsSync(join(dir, `${base}.mp4`))) {
@@ -326,12 +337,12 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
       }
     }
     if (plan.length === 0) {
-      const full = await draftOf(snapshot, sequence.id, signal, null, by);
+      const full = await draftOf(snapshot, sequence.id, signal, null, made);
       return frames.map(() => full);
     }
     const holding = new Map<number, Awaited<ReturnType<typeof draftOf>>>();
     for (const { group, range } of plan) {
-      const part = await draftOf(snapshot, sequence.id, signal, range, by);
+      const part = await draftOf(snapshot, sequence.id, signal, range, made);
       for (const frame of group) holding.set(frame, part);
     }
     return frames.map((frame) => holding.get(frame)!);

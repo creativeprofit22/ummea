@@ -25,6 +25,7 @@ import { probeMedia, runFfmpeg } from "./ffmpeg";
 import { CPU, drawnWith, openCard, resetCard } from "./gpu";
 import type { Snapshot } from "./journal";
 import * as renderModule from "./render";
+import * as renderDecode from "./render-decode";
 import { resolveTools } from "./toolchain";
 
 const work = mkdtempSync(join(tmpdir(), "ummea-draft-"));
@@ -48,6 +49,7 @@ function fakeRender(
       encoder: "libx264",
       graphicsDraws: 0,
       drawnBy: CPU,
+      decode: "software",
       notes: [],
     };
   });
@@ -186,6 +188,7 @@ test("with no explicit style, the project's look names the draft and styles the 
       encoder: "libx264",
       graphicsDraws: 0,
       drawnBy: CPU,
+      decode: "software",
       notes: [],
     };
   });
@@ -233,6 +236,7 @@ test("a motion blur change keeps the draft name, and the draft render uses no mo
       encoder: "libx264",
       graphicsDraws: 0,
       drawnBy: CPU,
+      decode: "software",
       notes: [],
     };
   });
@@ -387,6 +391,7 @@ test("a stretch engine or stretch recipe change gives a new draft name", () => {
     STRETCH_ENGINE_SHA256,
     STRETCH_RECIPE_VERSION,
     CPU,
+    "software",
   ];
   const name = draftName(3, "seq", DEFAULT_STYLE_PRESET);
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, recipe)).toBe(name);
@@ -396,6 +401,7 @@ test("a stretch engine or stretch recipe change gives a new draft name", () => {
     "0".repeat(64),
     STRETCH_RECIPE_VERSION,
     CPU,
+    "software",
   ];
   const version = [
     RENDER_RECIPE_VERSION,
@@ -403,6 +409,7 @@ test("a stretch engine or stretch recipe change gives a new draft name", () => {
     STRETCH_ENGINE_SHA256,
     STRETCH_RECIPE_VERSION + 1,
     CPU,
+    "software",
   ];
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, engine)).not.toBe(name);
   expect(draftName(3, "seq", DEFAULT_STYLE_PRESET, version)).not.toBe(name);
@@ -607,6 +614,47 @@ test("the card, its driver and the CPU each name their own draft", () => {
   expect(names[0]).toBe(draftName(1, "seq", DEFAULT_STYLE_PRESET));
 });
 
+test("footage decoded on the card names its own draft, by what the render ended up using", async () => {
+  const mode = spyOn(renderDecode, "decodeMode").mockResolvedValue("card");
+  let used: "card" | "software" = "card";
+  const render = spyOn(renderModule, "render").mockImplementation(async (_p, _s, options) => {
+    writeFileSync(options.outPath, "new");
+    const made = { encoder: "libx264", decode: used, drawnBy: CPU } as const;
+    return { ms: 1, width: 160, height: 90, ...made, graphicsDraws: 0, notes: [] };
+  });
+  const out = { value: 30, rateNumerator: 30, rateDenominator: 1 };
+  const tracks = [{ kind: "video", items: [{ kind: "video", range: { in: out, out } }] }];
+  const sequence = { id: "seq", width: 160, height: 90, tracks };
+  const project = { activeSequenceId: "seq", sequences: [sequence] } as unknown as Project;
+  const nameOf = (decode: "card" | "software") =>
+    `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(CPU, decode))}.mp4`;
+  expect(nameOf("card")).not.toBe(nameOf("software"));
+  const make = (projectId: string) =>
+    createDraftRenderer({
+      load: () => ({ project, revision: 1 }) as Snapshot,
+      appDataDir: work,
+      projectId,
+      toolsDir: work,
+      cacheDir: join(work, "cache"),
+      log: () => {},
+      style: DEFAULT_STYLE_PRESET,
+    });
+  const { signal } = new AbortController();
+  try {
+    const draft = make("decoded");
+    expect(basename((await draft(undefined, signal)).path)).toBe(nameOf("card"));
+    await draft(undefined, signal);
+    expect(render).toHaveBeenCalledTimes(1);
+    used = "software";
+    expect(basename((await make("fell-back-decode")(undefined, signal)).path)).toBe(
+      nameOf("software"),
+    );
+  } finally {
+    mode.mockRestore();
+    render.mockRestore();
+  }
+});
+
 // On Windows' software card; elsewhere there is none to name a draft after.
 describe.if(process.platform === "win32")("a sequence with a tilted card", () => {
   let by = "";
@@ -638,7 +686,8 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
       writeFileSync(options.outPath, "new");
       const notes = ["a note"];
       const size = { width: 160, height: 90 };
-      return { ms: 1, ...size, encoder: "libx264", graphicsDraws: 0, drawnBy: drawnBy(), notes };
+      const made = { encoder: "libx264", decode: "software" } as const;
+      return { ms: 1, ...size, ...made, graphicsDraws: 0, drawnBy: drawnBy(), notes };
     });
     const camera = scene === "soft" ? { blurPermille: 20 } : undefined;
     const sequence = { id: "seq", width: 160, height: 90, tracks, camera };

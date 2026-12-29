@@ -6,6 +6,7 @@ import {
   type ChainMember,
   type VideoContext,
 } from "./render-video";
+import { createFrameRate } from "./time";
 import type { ImageItem, Transform, VideoItem } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -57,7 +58,8 @@ describe("videoItemChains, unkeyed", () => {
   });
 
   test("an untagged HD source is named BT.709 before every branch's first scale or crop", () => {
-    const named = { ...ctx, assumeBt709: true };
+    const source = { width: 1920, height: 1080, rate: createFrameRate(30, 1) };
+    const named = { ...ctx, source: { ...source, assumeBt709: true as const } };
     const keyframes = [0, 20].map((frame, i) => ({
       frame,
       property: "scaleXPermille" as const,

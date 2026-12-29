@@ -45,7 +45,8 @@ export class FfmpegError extends Error {
     message: string,
     readonly stderr = "",
     // Only "exit" says anything about the encoder; stalls and input errors are not its fault.
-    readonly failure?: "exit" | "stalled" | "input",
+    // "decode": FFmpeg finished, but frames decoded on the card were bad.
+    readonly failure?: "exit" | "stalled" | "input" | "decode",
     cause?: unknown,
   ) {
     super(message, { cause });

@@ -14,6 +14,7 @@ import {
   projectStyle,
   RenderPlanError,
   withoutFocus,
+  type DecodeMode,
   type Encoder,
   type MediaInfo,
   type OverlayItem,
@@ -33,6 +34,7 @@ import {
   type Log,
 } from "./ffmpeg";
 import { type Card, CPU, labelOf, onCard } from "./gpu";
+import { decodeFault, decodeMode, stopCardDecoding } from "./render-decode";
 import { registerFonts } from "./render-fonts";
 import { gradeLut } from "./render-grade";
 import { grainFile } from "./render-grain";
@@ -54,6 +56,8 @@ type RenderResult = {
   graphicsDraws: number;
   // CPU, or labelOf the card that such graphics were drawn on.
   drawnBy: string;
+  // What the finished file was made with: "card" allows card decoding, even if no clip suited it.
+  decode: DecodeMode;
   // Advice only (ducking that missed its depth); never a failure.
   notes: string[];
 };
@@ -225,6 +229,8 @@ async function encodeOnce(
           ),
         )
       : null;
+  let stderr = "";
+  const cardDecoded = plan.cardInputs.length > 0;
   await runFfmpeg(tools.ffmpeg, plan.args({ measured, threads, keyGainsDb }), {
     label: `render ${options.quality}`,
     log: options.log,
@@ -233,7 +239,10 @@ async function encodeOnce(
     stallMs: STALL_MS,
     ...(source ? { input: source.frames } : {}),
     ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}),
+    ...(cardDecoded ? { onStderr: (text) => (stderr = (stderr + text).slice(0, 16_384)) } : {}),
   });
+  const fault = cardDecoded && decodeFault(stderr);
+  if (fault) throw new FfmpegError("failed", `card decoding failed: ${fault}`, stderr, "decode");
   if (source) {
     const s = source.stats();
     const f = (n: number) => Math.round(n);
@@ -278,6 +287,11 @@ export async function render(
         options.cacheDir,
         log,
       );
+    // Reassigned below, so the lookup must read the tools chosen here.
+    const chosen = tools;
+    let decode =
+      options.decode ??
+      (sequence ? await decodeMode(sequence, async () => chosen, log) : "software");
     const planWith = (enc: Encoder, stretched?: ReadonlyMap<string, string>) =>
       compileRenderPlan({
         project,
@@ -290,6 +304,7 @@ export async function render(
         grade,
         grain: grain ?? null,
         palette: style.colour.palette,
+        decode,
         ...(stretched ? { stretched } : {}),
         ...(options.frame ? { frame: options.frame } : {}),
         ...(options.range ? { range: options.range } : {}),
@@ -302,21 +317,27 @@ export async function render(
     let current = plan;
     const encode = async (card: Card | null) => {
       const drawnBy = card ? labelOf(card) : CPU;
-      try {
-        return {
-          ...(await encodeOnce(current, calibration, tools, options, style, card)),
-          drawnBy,
-        };
-      } catch (error) {
-        if (!(error instanceof FfmpegError) || error.failure !== "exit" || encoder === "libx264")
-          throw error;
-        rmSync(options.outPath, { force: true });
-        ({ encoder, tools } = await demoteEncoder(`${encoder} render failed: ${error.message}`));
-        current = planWith(encoder, stretched);
-        return {
-          ...(await encodeOnce(current, calibration, tools, options, style, card)),
-          drawnBy,
-        };
+      // Software decoding is tried first, with the same encoder: only a failure that remains can be
+      // the encoder's. Each pass takes away one of the two, so this ends.
+      for (;;) {
+        try {
+          return {
+            ...(await encodeOnce(current, calibration, tools, options, style, card)),
+            drawnBy,
+          };
+        } catch (error) {
+          if (!(error instanceof FfmpegError)) throw error;
+          const { failure } = error;
+          if (current.cardInputs.length > 0 && failure && failure !== "input") {
+            stopCardDecoding(error, current.cardInputs, log);
+            decode = "software";
+          } else if (failure === "exit" && encoder !== "libx264") {
+            const reason = `${encoder} render failed: ${error.message}`;
+            ({ encoder, tools } = await demoteEncoder(reason));
+          } else throw error;
+          rmSync(options.outPath, { force: true });
+          current = planWith(encoder, stretched);
+        }
       }
     };
     const result =
@@ -330,6 +351,7 @@ export async function render(
       encoder,
       graphicsDraws: result.draws,
       drawnBy: result.drawnBy,
+      decode,
       notes: [...notes, ...calibration.notes],
     };
     log(

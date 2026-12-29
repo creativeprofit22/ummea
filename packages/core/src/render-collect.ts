@@ -68,7 +68,7 @@ function drawVisual(
     walk.out,
     videoItemChains(item, walk.out.inputs.length, {
       ...videoCtx(walk, input),
-      assumeBt709: source?.assumeBt709,
+      source,
     }),
   );
 }
@@ -100,7 +100,6 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
     const tail = outOf ? tailFor(walk, m, outOf) : 0;
     const { path, info } = walk.assetFor(requireAssetId(m), "video", m.id);
     const sourceInUs = m.kind === "video" ? sourceStartUs(m, head) : 0;
-    const { alphaDecoder: decoder, assumeBt709 } = info.video ?? {};
     members.push({
       item: m,
       path,
@@ -108,8 +107,7 @@ function drawChain(walk: Walk, item: ItemOf<"video" | "image">): void {
       head,
       tail,
       into: into ?? null,
-      ...(decoder ? { decoder } : {}),
-      ...(assumeBt709 ? { assumeBt709 } : {}),
+      source: info.video,
     });
     walk.drawn.add(m.id);
     m = outOf ? links.items.get(outOf.toItemId) : undefined;

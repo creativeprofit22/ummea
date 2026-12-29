@@ -174,6 +174,8 @@ export type MediaInfo = {
     alphaDecoder?: "libvpx" | "libvpx-vp9";
     // HD YUV with no colour tag: nearly always BT.709, but FFmpeg would read it as BT.601.
     assumeBt709?: true;
+    // Set when an NVIDIA card can decode it: the format software decoding gives, to unpack to.
+    cardFormat?: "yuv420p" | "yuv420p10le";
   } | null;
   // index counts audio streams only, as in FFmpeg's `0:a:<index>`.
   audio: { index: number }[];
@@ -188,6 +190,7 @@ const probeSchema = z.object({
       width: z.number().optional(),
       height: z.number().optional(),
       pix_fmt: z.string().optional(),
+      field_order: z.string().optional(),
       color_space: z.string().optional(),
       avg_frame_rate: z.string().optional(),
       r_frame_rate: z.string().optional(),
@@ -237,11 +240,29 @@ function alphaDecoder(s: ProbeStream) {
   return ALPHA_DECODERS.get(s.codec_name as "vp8" | "vp9");
 }
 
+const CARD_FORMATS = new Map<string | undefined, readonly string[]>([
+  ["h264", ["yuv420p"]],
+  ["hevc", ["yuv420p", "yuv420p10le"]],
+]);
+// Sizes every card since 2014 decodes in both codecs.
+const CARD_MIN_SIDE = 144;
+const CARD_MAX_SIDE = 4096;
+// FFmpeg doesn't turn frames that are still on the card, so rotated clips are left out.
+function cardFormat(s: ProbeStream, rotation: number) {
+  const sides = [s.width ?? 0, s.height ?? 0];
+  const interlaced = !["progressive", "unknown", undefined].includes(s.field_order);
+  if (rotation || interlaced || !CARD_FORMATS.get(s.codec_name)?.includes(s.pix_fmt ?? ""))
+    return undefined;
+  if (Math.min(...sides) < CARD_MIN_SIDE || Math.max(...sides) > CARD_MAX_SIDE) return undefined;
+  return s.pix_fmt as "yuv420p" | "yuv420p10le";
+}
+
 function videoInfo(s: ProbeStream): NonNullable<MediaInfo["video"]> {
   const r = rate(s.avg_frame_rate) ?? rate(s.r_frame_rate);
   if (!s.width || !s.height || !r) throw new Error("video stream without size or frame rate");
   const rotation = displayRotation(s);
   const decoder = alphaDecoder(s);
+  const card = cardFormat(s, rotation);
   return {
     width: s.width,
     height: s.height,
@@ -249,12 +270,13 @@ function videoInfo(s: ProbeStream): NonNullable<MediaInfo["video"]> {
     ...(rotation && { rotation }),
     ...(decoder && { alphaDecoder: decoder }),
     ...(untaggedHd(s) && { assumeBt709: true }),
+    ...(card && { cardFormat: card }),
   };
 }
 
 // ffprobe -print_format json -show_format -show_streams output → what the timeline needs.
 // Part of the probe cache name: bump when MediaInfo or this parser changes.
-export const PROBE_VERSION = 4;
+export const PROBE_VERSION = 5;
 export function parseProbe(json: unknown): MediaInfo {
   const probe = probeSchema.parse(json);
   const seconds = num(probe.format?.duration);

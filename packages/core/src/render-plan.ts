@@ -17,6 +17,7 @@ import { grainCrop } from "./grain";
 import { DEFAULT_STYLE_PRESET, type Palette } from "./style-preset";
 import { compileAudio, type Duck, type LoudnessResult, type LoudnessTarget } from "./render-audio";
 import { seconds } from "./render-format";
+import { cardDecoder, cardInputsOf, type DecodeMode } from "./render-decode";
 import { lut3d, type Fit, type Focus } from "./render-video";
 import { sequenceUs } from "./time";
 import { sequenceEndFrame } from "./timeline";
@@ -28,7 +29,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 67;
+export const RENDER_RECIPE_VERSION = 68;
 
 export type RenderQuality = "draft" | "export";
 
@@ -78,6 +79,8 @@ export type RenderPlan = {
   width: number;
   height: number;
   inputs: string[][];
+  // Inputs decoded on the graphics card, by FFmpeg's input number.
+  cardInputs: { index: number; path: string }[];
   graphics: GraphicsInput | null;
   videoFilter: string;
   audio: { inputs: string[][]; filter: string } | null;
@@ -108,6 +111,8 @@ type CompileOptions = {
   frame?: DeliveryFrame | null;
   // Render only these sequence frames; audio is still mixed whole so loudness matches the full draft.
   range?: FrameRange | null;
+  // Unset decodes in software.
+  decode?: DecodeMode;
 };
 
 type GrainInput = { platePath: string; width: number; height: number; seed: number };
@@ -453,7 +458,18 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
 
   const lut = options.grade?.lutPath ?? null;
   const palette = options.palette ?? DEFAULT_STYLE_PRESET.colour.palette;
-  const ctx = { W, H, rateText, quality, us, dur, lut, palette, ...frameFit(frame) };
+  const ctx = {
+    W,
+    H,
+    rateText,
+    quality,
+    us,
+    dur,
+    lut,
+    palette,
+    ...frameFit(frame),
+    cardDecoder: cardDecoder(options.decode ?? "software"),
+  };
   const stretched = options.stretched ?? new Map<string, string>();
   const collected = collectItems(sequence, project, media, ctx, stretched, range);
   const { inputs, audioSources } = collected;
@@ -496,6 +512,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     width: W,
     height: H,
     inputs,
+    cardInputs: cardInputsOf(inputs),
     graphics,
     videoFilter,
     audio,

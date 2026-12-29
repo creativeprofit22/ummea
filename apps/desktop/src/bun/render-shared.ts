@@ -1,5 +1,6 @@
 // Options and helpers shared by the render modules.
 import type {
+  DecodeMode,
   DeliveryFrame,
   FrameRange,
   MotionBlur,
@@ -30,6 +31,8 @@ export type RenderOptions = {
   range?: FrameRange;
   // Bench and tests only: draw graphics on the plain reference path.
   graphicsReference?: boolean;
+  // Bench and tests only: how footage is decoded, without the launch check.
+  decode?: DecodeMode;
 };
 
 export const ms = (started: number) => Math.round(performance.now() - started);

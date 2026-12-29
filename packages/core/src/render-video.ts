@@ -2,7 +2,8 @@
 import { captionColour } from "./caption-style";
 import { driftMoves, IDENTITY_TRANSFORM, keyframeExpression, keyframeRuns } from "./keyframes";
 import { shiftDrift, type Drift } from "./timeline-items";
-import { sourceFilter } from "./media";
+import { sourceFilter, type MediaInfo } from "./media";
+import type { CardDecoder } from "./render-decode";
 import { between, filterPath, frameRanges, permille, quote, seconds } from "./render-format";
 import type { RenderQuality } from "./render-plan";
 import type { Palette } from "./style-preset";
@@ -251,8 +252,10 @@ export type VideoContext = {
   quality: RenderQuality;
   us: (frames: number) => number;
   input: string[];
-  // As in MediaInfo.video.assumeBt709, for `input`.
-  assumeBt709?: boolean;
+  // The probed picture of `input`; unset reads it as it comes.
+  source?: MediaInfo["video"];
+  // Unset decodes every input in software.
+  cardDecoder?: CardDecoder;
   last: string;
   // Grade LUT file applied to every branch, or null for no grade.
   lut: string | null;
@@ -357,6 +360,7 @@ function branchFilters(
   fit: VideoContext["fit"],
   fade: readonly string[],
   tint: readonly string[],
+  unpack: readonly string[],
 ): string[] {
   const { W, H, rateText } = ctx;
   const [w, h] = branch.size ?? [W, H];
@@ -368,7 +372,9 @@ function branchFilters(
   return [
     "setpts=PTS-STARTPTS",
     ...select,
-    sourceFilter(ctx.assumeBt709, fitFilters(W, H, fit, ctx.focus).join(",")),
+    // After fps: FFmpeg 7.1 loses the clip's last frame when fps comes straight after hwdownload.
+    ...unpack,
+    sourceFilter(ctx.source?.assumeBt709, fitFilters(W, H, fit, ctx.focus).join(",")),
     ...(branch.zoom ? [branch.zoom] : []),
     "format=rgba",
     ...tint,
@@ -482,6 +488,13 @@ function layerFit(t: Transform, keyedMoves: boolean, fit: VideoContext["fit"]): 
   return fit === "crop" && fullFrame ? "crop" : "pad";
 }
 
+// The size fitFilters draws the source at, as a fraction of its own.
+function shownRatio({ W, H, source }: VideoContext, fit: Fit): number {
+  if (!source) return 1;
+  const ratios = [W / source.width, H / source.height];
+  return fit === "crop" ? Math.max(...ratios) : Math.min(...ratios);
+}
+
 // A transparent canvas lasting until `endUs`.
 const blankCanvas = (ctx: VideoContext, endUs: number, label: string) =>
   `color=c=black@0:s=${ctx.W}x${ctx.H}:r=${ctx.rateText}:d=${seconds(endUs)},format=rgba[${label}]`;
@@ -526,6 +539,8 @@ export function videoItemChains(
   const tint = tintFilters(item, ctx.palette);
   const fade = fadeFilters(t, keying, length, us);
   const fit = layerFit(t, keying.keyedMoves, ctx.fit);
+  const shown = { ratio: shownRatio(ctx, fit), reads: branches.length };
+  const card = ctx.cardDecoder?.(ctx.source ?? undefined, shown);
   const at = (f: number) => halfFrame(us, start + f);
   const mode = blendOf(item);
   const base = mode ? `bk${index}` : ctx.last;
@@ -533,10 +548,10 @@ export function videoItemChains(
     branches,
     index,
     base,
-    (branch) => branchFilters(branch, tail, ctx, startUs, fit, fade, tint),
+    (branch) => branchFilters(branch, tail, ctx, startUs, fit, fade, tint, card?.filters ?? []),
     (branch) => branchWindow(branch.frames, length, at),
   );
-  const inputs = branches.map(() => ctx.input);
+  const inputs = branches.map(() => [...(card?.input ?? []), ...ctx.input]);
   if (!mode) return { inputs, ...drawn };
   const canvas = blankCanvas(ctx, us(item.range.out.value), base);
   const window = branchWindow(null, length, at);
@@ -553,10 +568,7 @@ export type ChainMember = {
   head: number;
   tail: number;
   into: Transition | null;
-  // Decoder forced before -i (libvpx for alpha WebM), as in MediaInfo.video.alphaDecoder.
-  decoder?: string;
-  // As in MediaInfo.video.assumeBt709.
-  assumeBt709?: boolean;
+  source?: MediaInfo["video"];
 };
 
 // Items joined by transitions (from supa 7de30c35 placed-video.ts, mechanics only): each is drawn
@@ -589,12 +601,12 @@ export function transitionChains(
         : {}),
       ...(item.drift ? { drift: shiftDrift(item.drift, head) } : {}),
     };
-    const input = itemInput(item.kind, m.path, m.sourceInUs, extUs, m.decoder);
+    const input = itemInput(item.kind, m.path, m.sourceInUs, extUs, m.source?.alphaDecoder);
     chains.push(blankCanvas(ctx, extUs, `tk${at}`));
     const built = videoItemChains(stretched, at, {
       ...ctx,
       input,
-      assumeBt709: m.assumeBt709,
+      source: m.source,
       last: `tk${at}`,
     });
     inputs.push(...built.inputs);
