@@ -15,6 +15,7 @@ import {
   type OverlayItem,
   type Panel,
   type PanelDrawer,
+  type RestingDots,
   type Sequence,
 } from "@ummea/core";
 import {
@@ -122,15 +123,22 @@ struct Dot {
   let at = (dot.xy + piece.origin + off) / piece.frame;
   return Dot(vec4f(2 * at.x - 1, 1 - 2 * at.y, 0, 1), off, dot.z, colour);
 }
-@fragment fn dot_fill(one: Dot) -> @location(0) vec4f {
-  // How much of the pixel it covers, from 16 spots in it.
+// How much of the pixel it covers, from 16 spots in it.
+fn cover_of(one: Dot) -> f32 {
   var inside = 0.0;
   for (var n = 0; n < 16; n++) {
     let spot = one.off + (vec2f(f32(n & 3), f32(n >> 2)) - 1.5) / 4;
     inside += step(dot(spot, spot), one.radius * one.radius);
   }
-  let cover = inside / 16;
-  return vec4f(one.colour.rgb * one.colour.a, one.colour.a) * cover * piece.opacity;
+  return inside / 16;
+}
+@fragment fn dot_fill(one: Dot) -> @location(0) vec4f {
+  return vec4f(one.colour.rgb * one.colour.a, one.colour.a) * cover_of(one) * piece.opacity;
+}
+
+// A dot at rest shows the real layer's picture, which is as large as what it is drawn onto.
+@fragment fn dot_show(one: Dot) -> @location(0) vec4f {
+  return textureLoad(picture, vec2i(one.at.xy), 0) * cover_of(one) * piece.opacity;
 }
 
 // Premultiplied whole numbers times the sample's weight, which 32 bits hold exactly.
@@ -193,16 +201,13 @@ function passesFor({ device }: Card) {
       fragment: { module, entryPoint, targets: [target] },
       primitive: { topology: blended ? "triangle-strip" : "triangle-list" },
     });
-  const stacked = { format: FORMAT, blend: { color: over, alpha: over } } as const;
-  return {
-    settings,
-    picture,
-    sum,
-    sampler: device.createSampler({ magFilter: "linear", minFilter: "linear" }),
-    place: pipeline("place", [picture], stacked, true),
-    tilt: pipeline("tilt", [picture], stacked, true),
-    dots: device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [settings] }),
+  const dots = (
+    entryPoint: string,
+    bindGroupLayouts: GPUBindGroupLayout[],
+    target: GPUColorTargetState,
+  ) =>
+    device.createRenderPipeline({
+      layout: device.createPipelineLayout({ bindGroupLayouts }),
       vertex: {
         module,
         entryPoint: "dot_corner",
@@ -217,8 +222,23 @@ function passesFor({ device }: Card) {
           },
         ],
       },
-      fragment: { module, entryPoint: "dot_fill", targets: [stacked] },
+      fragment: { module, entryPoint, targets: [target] },
       primitive: { topology: "triangle-strip" },
+    });
+  const strongest = { operation: "max", srcFactor: "one", dstFactor: "one" } as const;
+  const stacked = { format: FORMAT, blend: { color: over, alpha: over } } as const;
+  return {
+    settings,
+    picture,
+    sum,
+    sampler: device.createSampler({ magFilter: "linear", minFilter: "linear" }),
+    place: pipeline("place", [picture], stacked, true),
+    tilt: pipeline("tilt", [picture], stacked, true),
+    dots: dots("dot_fill", [settings], stacked),
+    // The strongest wins, so dots that overlap don't thicken a soft edge.
+    resting: dots("dot_show", [settings, picture], {
+      format: FORMAT,
+      blend: { color: strongest, alpha: strongest },
     }),
     add: pipeline("add", [picture, sum], { format: SUM_FORMAT }),
     finish: pipeline("finish", [sum], { format: FORMAT }),
@@ -259,10 +279,19 @@ export const around = (boxes: readonly Rect[]): Rect | null => {
 };
 
 export type Held = { texture: GPUTexture; bind: GPUBindGroup };
-type Picture = Held & { flat: Flat; bytes: number };
+type Kept = Held & { bytes: number };
+type Picture = Kept & { flat: Flat };
 // back is set for a tilted picture; any other sits with its corner at the box's.
 type Piece = { on: Held; box: Rect; opacity: number; back?: number[] };
-type Swarm = { dots: GPUBuffer; count: number; box: Rect; opacity: number };
+// on: the picture its dots show, at rest; without it each has its colour.
+type Swarm = {
+  dots: GPUBuffer;
+  first: number;
+  count: number;
+  box: Rect;
+  opacity: number;
+  on?: Held;
+};
 type Part = Piece | Swarm;
 type Group = { group: Part[]; box: Rect; opacity: number };
 type Step = Part | Group;
@@ -272,7 +301,7 @@ type Block = {
   steps: Step[];
   sheets: Held[];
   swarms: GPUBuffer[];
-  pictures: Set<Picture>;
+  pictures: Set<Kept>;
 };
 // own: a tilted or softened item by itself.
 type Run = { slot: string; from: number; to: number; own: boolean; changing: boolean };
@@ -407,12 +436,15 @@ export function cardStacker(
   const { passesHere, hold, set, send, begin } = draw;
   const focus = cardFocus(card, draw, width, height, whole.margin);
   const blocks = new Map<string, Block>();
-  const kept = new Map<string, Picture | null>();
+  const kept = new Map<string, Kept | null>();
   let sheet: Canvas | null = null;
   let roomSheet: Canvas | null = null;
   let smallSheet: Canvas | null = null;
+  let restSheet: Canvas | null = null;
   let target: Held | null = null;
   let grouped: Held | null = null;
+  // Dots at rest, by the size of what they are laid on.
+  const rested = new Map<string, Held>();
   // Two that take turns, as a 32-bit picture can't be added to in place.
   const sums: [Held | null, Held | null] = [null, null];
   // What was drawn since the last tidy().
@@ -430,21 +462,36 @@ export function cardStacker(
     return held;
   };
 
-  const pictureFor = (panel: Parameters<PanelDrawer>[1]): Picture | null => {
-    const key = pictures.keyOf(panel);
-    let picture = kept.get(key);
-    if (picture === undefined) {
-      const painted = pictures.paint(panel);
-      if (painted) {
-        const { canvas, ...flat } = painted;
-        const { width: w, height: h } = flat;
-        picture = { ...upload(canvas, { x: 0, y: 0, w, h }), flat, bytes: w * h * 4 };
-      } else picture = null;
-    }
+  const keep = <T extends Kept | null>(key: string, make: () => T): T => {
+    let picture = kept.get(key) as T | undefined;
+    if (picture === undefined) picture = make();
     // Moved to the end: the longest unused go first.
     kept.delete(key);
     kept.set(key, picture);
     return picture;
+  };
+  const pictureFor = (panel: Parameters<PanelDrawer>[1]): Picture | null =>
+    keep(pictures.keyOf(panel), () => {
+      const painted = pictures.paint(panel);
+      if (!painted) return null;
+      const { canvas, ...flat } = painted;
+      const { width: w, height: h } = flat;
+      return { ...upload(canvas, { x: 0, y: 0, w, h }), flat, bytes: w * h * 4 };
+    });
+  // What dots at rest show: their real layer, where ctx would draw it.
+  const endPicture = (ctx: SKRSContext2D, { key, paint }: RestingDots): Kept => {
+    const m = ctx.getTransform();
+    const { width: w, height: h } = ctx.canvas;
+    const at = [w, h, m.a, m.b, m.c, m.d, m.e, m.f].join();
+    return keep(`end|${at}|${key}`, () => {
+      const canvas = (restSheet ??= createCanvas(w, h));
+      const ectx = cleared(canvas, w, h);
+      ectx.save();
+      ectx.setTransform(m);
+      paint(ectx);
+      ectx.restore();
+      return { ...upload(canvas, { x: 0, y: 0, w, h }), bytes: w * h * 4 };
+    });
   };
   const forgetPictures = () => {
     let bytes = 0;
@@ -573,21 +620,20 @@ export function cardStacker(
       const drawn = box && inside(moved(box, margin), w, h);
       if (!drawn) return;
       const encoder = device.createCommandEncoder();
-      const pass = begin(encoder, focus.room().texture);
-      for (const piece of pieces) put(pass, piece, room);
-      pass.end();
+      layParts(encoder, focus.room().texture, pieces, room).end();
       const made = focus.soften(encoder, drawn, line);
       send(encoder);
       if (!made) return;
       block.sheets.push(made.on);
       into.push({ ...made, opacity: faded?.opacity ?? 1 });
     };
-    const swarm: NonNullable<FormDrawer["swarm"]> = (c, layer, dots) => {
+    const swarm: NonNullable<FormDrawer["swarm"]> = (c, layer, resting, flying) => {
       // The card has no clip shape.
       if (item.mask) return false;
       const m = c.getTransform!();
       // Only round dots.
       if (Math.abs(m.a - m.d) > 1e-6 || Math.abs(m.b + m.c) > 1e-6) return false;
+      const dots = [...resting.flatMap((r) => r.dots), ...flying];
       if (c.globalAlpha === 0 || dots.length === 0) return true;
       const index = item.layers.indexOf(layer);
       endSheetBefore(index);
@@ -595,22 +641,34 @@ export function cardStacker(
       const size = Math.hypot(m.a, m.b);
       const data = new ArrayBuffer(dots.length * DOT_BYTES);
       const [places, colours] = [new Float32Array(data), new Uint8Array(data)];
-      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
       dots.forEach((dot, n) => {
         const x = m.a * dot.x + m.c * dot.y + m.e - room.margin;
         const y = m.b * dot.x + m.d * dot.y + m.f - room.margin;
-        const r = dot.r * size;
-        places.set([x, y, r], n * 4);
+        places.set([x, y, dot.r * size], n * 4);
         colours.set(dot.colour, n * DOT_BYTES + 12);
-        [x0, y0] = [Math.min(x0, x - r), Math.min(y0, y - r)];
-        [x1, y1] = [Math.max(x1, x + r), Math.max(y1, y + r)];
       });
       const buffer = card.buffer({ size: data.byteLength, usage: BUFFER.VERTEX | BUFFER.COPY_DST });
       device.queue.writeBuffer(buffer, 0, data);
       block.swarms.push(buffer);
-      const [x, y] = [Math.floor(x0) - 1, Math.floor(y0) - 1];
-      const box = { x, y, w: Math.ceil(x1) + 1 - x, h: Math.ceil(y1) + 1 - y };
-      into.push({ dots: buffer, count: dots.length, box, opacity: c.globalAlpha });
+      const swarmOf = (first: number, count: number, opacity: number): Swarm => {
+        let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+        for (let n = first; n < first + count; n++) {
+          const [x, y, r] = [places[n * 4]!, places[n * 4 + 1]!, places[n * 4 + 2]!];
+          [x0, y0] = [Math.min(x0, x - r), Math.min(y0, y - r)];
+          [x1, y1] = [Math.max(x1, x + r), Math.max(y1, y + r)];
+        }
+        const [x, y] = [Math.floor(x0) - 1, Math.floor(y0) - 1];
+        const box = { x, y, w: Math.ceil(x1) + 1 - x, h: Math.ceil(y1) + 1 - y };
+        return { dots: buffer, first, count, box, opacity };
+      };
+      let first = 0;
+      for (const rest of resting) {
+        const on = endPicture(c as SKRSContext2D, rest);
+        block.pictures.add(on);
+        into.push({ ...swarmOf(first, rest.dots.length, c.globalAlpha), on });
+        first += rest.dots.length;
+      }
+      if (flying.length) into.push(swarmOf(first, flying.length, c.globalAlpha));
       return true;
     };
     drawItems(ctx, items, at, frame, {
@@ -629,12 +687,13 @@ export function cardStacker(
     { w, h, margin }: Room = whole,
     from?: readonly [number, number],
   ) => {
-    const { place, tilt, dots } = passesHere();
+    const { place, tilt, dots, resting } = passesHere();
     if ("dots" in part) {
-      pass.setPipeline(dots);
+      pass.setPipeline(part.on ? resting : dots);
       set(pass, [0, 0, 0, 0, w, h, margin, margin, ...columnsOf(), part.opacity]);
       pass.setVertexBuffer(0, part.dots);
-      pass.draw(4, part.count);
+      if (part.on) pass.setBindGroup(1, part.on.bind);
+      pass.draw(4, part.count, 0, part.first);
       return;
     }
     const { on, box, opacity, back } = part;
@@ -650,20 +709,49 @@ export function cardStacker(
     pass.draw(3);
   };
 
+  // Lays parts on a picture as large as the room, bottom first, and leaves the pass open. Dots at rest are
+  // stacked by themselves first, then laid on as one.
+  const layParts = (
+    encoder: GPUCommandEncoder,
+    texture: GPUTexture,
+    parts: readonly Part[],
+    room: Room = whole,
+    loadOp: GPULoadOp = "clear",
+  ) => {
+    let pass = begin(encoder, texture, loadOp);
+    for (const part of parts) {
+      if (!("dots" in part && part.on)) {
+        put(pass, part, room);
+        continue;
+      }
+      pass.end();
+      const size = `${room.w}x${room.h}`;
+      const alone = rested.get(size) ?? hold(room.w, room.h, TEXTURE.TARGET);
+      rested.set(size, alone);
+      const inner = begin(encoder, alone.texture);
+      put(inner, { ...part, opacity: 1 }, room);
+      inner.end();
+      pass = begin(encoder, texture, "load");
+      put(pass, { on: alone, box: part.box, opacity: part.opacity }, room, [0, 0]);
+    }
+    return pass;
+  };
+
   // Stacks the steps, bottom first, into the target.
   const stack = (encoder: GPUCommandEncoder, steps: readonly Step[]) => {
     target ??= hold(whole.w, whole.h, TEXTURE.TARGET);
     let pass = begin(encoder, target.texture);
     for (const step of steps) {
       if (!("group" in step)) {
-        put(pass, step);
+        if ("dots" in step && step.on) {
+          pass.end();
+          pass = layParts(encoder, target.texture, [step], whole, "load");
+        } else put(pass, step);
         continue;
       }
       pass.end();
       grouped ??= hold(whole.w, whole.h, TEXTURE.TARGET);
-      const inner = begin(encoder, grouped.texture);
-      for (const piece of step.group) put(inner, piece);
-      inner.end();
+      layParts(encoder, grouped.texture, step.group).end();
       pass = begin(encoder, target.texture, "load");
       put(pass, { on: grouped, box: step.box, opacity: step.opacity }, whole, [0, 0]);
     }

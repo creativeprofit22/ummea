@@ -144,8 +144,9 @@ describe("landing", () => {
     const size = [1_920, 1_080] as const;
     const real = await still(to as Layer, undefined, { size });
     const dots = await still(form({ from: loose, to }), 920, { size });
-    let [solid, covered, past] = [0, 0, 0];
+    let [solid, covered, past, off] = [0, 0, 0, 0];
     for (let i = 3; i < real.length; i += 4) {
+      if (Math.abs(real[i]! - dots[i]!) > 16) off++;
       if (real[i]! >= 128) {
         solid++;
         if (dots[i]! >= 128) covered++;
@@ -158,6 +159,8 @@ describe("landing", () => {
     expect(solid).toBeGreaterThan(20_000);
     expect(covered / solid).toBeGreaterThanOrEqual(0.95);
     expect(past).toBe(0);
+    // With its own soft edge, and no specks.
+    expect(off / solid).toBeLessThan(0.0005);
   });
 
   test.each(ends)("at rest %s is the plain layer, byte for byte", async (_name, end) => {
@@ -187,6 +190,22 @@ describe("landing", () => {
     expect(same(frames[8]!, last)).toBe(true);
   });
 
+  test("a solid word isn't taken for a see-through one by a soft pixel where its strokes meet", async () => {
+    const wide = { xPermille: 100, yPermille: 350, widthPermille: 800, heightPermille: 300 };
+    const seeThrough = async (color: string) => {
+      const layer = form({
+        seed: 7,
+        from: { ...word, box: wide, fontSizePermille: 220, color },
+        to: { ...word, text: "Velora", box: wide, fontSizePermille: 220 },
+      });
+      const items = [item([layer])];
+      const dots = await formDotFinder(items, textures, 1_920, 1_080, DEFAULT_STYLE_PRESET);
+      return dots(layer, undefined).seeThrough;
+    };
+    expect(await seeThrough("#ffffff")).toBe(false);
+    expect(await seeThrough("#ffffff80")).toBe(true);
+  });
+
   test("a draft's dots are its export's", async () => {
     const dotsAt = async (width: number, height: number) =>
       (await formDotFinder([item([form()])], textures, width, height, DEFAULT_STYLE_PRESET))(
@@ -203,7 +222,9 @@ describe("a gradient that flows", () => {
     colors: ["#ff0000", "#0000ff"],
     angleDeg: 0,
   };
-  const wash = { kind: "rect", box, color: "#ffffff", texture } as const satisfies End;
+  // Small, as finding dots takes as long as their target is large.
+  const patch = { xPermille: 350, yPermille: 400, widthPermille: 300, heightPermille: 200 };
+  const wash = { kind: "rect", box: patch, color: "#ffffff", texture } as const satisfies End;
   const rim = {
     ...drop,
     fill: undefined,
@@ -277,6 +298,20 @@ describe("in a render", () => {
     expect(same(alone.frames[0]!, inOrder.frames[1]!)).toBe(true);
     const other = await render(moving({}, form({ ...few, seed: 5 })), { size, blur, start: 9 });
     expect(same(alone.frames[0]!, other.frames[0]!)).toBe(false);
+  });
+
+  test("a flying swarm is blurred over enough moments to streak, the swap over the usual", async () => {
+    const blur = BLURS[1]![1];
+    const drawsOf = async (value: number) => {
+      const keyframes = [
+        { property: "formPermille", frame: 4, value, easing: "linear" },
+        { property: "formPermille", frame: 14, value: value + 60 },
+      ] as const;
+      const items = [item([form(few)], undefined, { keyframes: [...keyframes] })];
+      return (await render(items, { size, blur, start: 9 })).draws;
+    };
+    expect(await drawsOf(500)).toBe(24);
+    expect(await drawsOf(930)).toBe(blur.samples);
   });
 
   const bar = {

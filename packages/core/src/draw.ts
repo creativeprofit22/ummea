@@ -52,6 +52,8 @@ export type {
   FadeDrawer,
   FocusBlur,
   FormDrawer,
+  RestingDots,
+  SwarmDot,
   LottieDrawer,
   LottieLayer,
   OverlayItem,

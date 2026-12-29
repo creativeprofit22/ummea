@@ -576,13 +576,13 @@ describe.if(process.platform === "win32")("on the software card", () => {
     ],
   ];
   test.each(SWARMS)("a swarm %s is as the canvas draws it", async (_, items) => {
-    const options = { start: 3, end: 7, width: 640, height: 360, blur: BLURS[1]![1] };
+    const options = { start: 4, end: 6, width: 640, height: 360, blur: BLURS[1]![1] };
     const buffers = spyOn(on, "buffer");
     const mine = await draw(items, on, options);
     const swarms = buffers.mock.calls.filter(([{ usage }]) => usage & BUFFER.VERTEX);
     buffers.mockRestore();
-    // One for each of 4 frames' samples.
-    expect(swarms).toHaveLength(4 * BLURS[1]![1].samples);
+    // One for each of 2 frames' samples, of which a flying swarm gets more.
+    expect(swarms).toHaveLength(2 * 24);
     const today = await draw(items, null, options);
     for (const [n, px] of mine.entries()) {
       expect(px.some((v) => v !== 0)).toBe(true);
@@ -590,8 +590,8 @@ describe.if(process.platform === "win32")("on the software card", () => {
     }
   });
 
-  const swarmsDrawn = async (items: OverlayItem[]) => {
-    const options = { start: 3, end: 7, width: 640, height: 360, blur: BLURS[1]![1] };
+  const swarmsDrawn = async (items: OverlayItem[], end = 6) => {
+    const options = { start: 4, end, width: 640, height: 360, blur: BLURS[1]![1] };
     const buffers = spyOn(on, "buffer");
     const mine = await draw(items, on, options);
     const count = buffers.mock.calls.filter(([{ usage }]) => usage & BUFFER.VERTEX).length;
@@ -612,15 +612,18 @@ describe.if(process.platform === "win32")("on the software card", () => {
       expect(apart(px, today[n]!)).toBeLessThanOrEqual(TOLERANCE);
   });
 
+  const camera = { focusPermille: 0, blurPermille: 40 };
+  const filmed = (extra: object) => {
+    const soft = item(1, [swarm()], {}, { ...flying, depthPermille: 300, ...extra });
+    return [leaderAttacher([soft], camera)(soft) as OverlayItem];
+  };
+  test("the card draws a swarm softened by the camera's focus", async () => {
+    expect((await swarmsDrawn(filmed({}), 5)).count).toBeGreaterThan(0);
+  });
+
   test("a moving mask cuts a swarm softened by the camera's focus", async () => {
     const mask = { type: "ellipse", centre: [500, 500], rx: 200, ry: 200 };
-    const camera = { focusPermille: 0, blurPermille: 40 };
-    const filmed = (extra: object) => {
-      const soft = item(1, [swarm()], {}, { ...flying, depthPermille: 300, ...extra });
-      return [leaderAttacher([soft], camera)(soft) as OverlayItem];
-    };
-    expect((await swarmsDrawn(filmed({}))).count).toBeGreaterThan(0);
-    const { mine, today, count } = await swarmsDrawn(filmed({ mask }));
+    const { mine, today, count } = await swarmsDrawn(filmed({ mask }), 5);
     expect(count).toBe(0);
     // Far outside the mask, with room for the blur.
     for (const [n, px] of mine.entries()) {

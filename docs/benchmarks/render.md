@@ -2947,3 +2947,23 @@ Only the first row is a tested answer; the item rows compare medians and are inf
 
 Stopped after 10 of 10 runs.
 ```
+
+### Crisp dots (2026-12-29)
+
+Dots at rest now show the real layer, and flying ones get 24 blur samples instead of 8. One soft pixel where a
+letter's strokes meet no longer sends a whole word to the canvas, which is where the time is won back; a word that
+was already on the card takes longer than before. `--form 3000` before and after, on the GTX 1080:
+
+```
+**after is 56–59% lower on renderMs than before (sure).**
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 6.84 s | 🟢 **56–59% lower** (2.3–2.4x faster) |
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 17 s | 7.54 s |
+| CPU time | 19 s | 9.36 s |
+| Peak memory | 1,417 MB | 1,330 MB |
+```

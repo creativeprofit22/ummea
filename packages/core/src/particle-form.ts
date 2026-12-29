@@ -5,8 +5,9 @@ import { hash32, PARTICLE_LIVE_MAX, unit } from "./particles";
 
 // Red, green, blue and alpha, 0 to 255.
 type Rgba = readonly [number, number, number, number];
-// A dot resting on a target: x and y of the frame's width and height, r of its height.
-export type FormPoint = { x: number; y: number; r: number; colour: Rgba };
+// A dot resting on a target: x and y of the frame's width and height, r of its height. At rest it shows the
+// target within restR, so that the dots together show all of it.
+export type FormPoint = { x: number; y: number; r: number; restR: number; colour: Rgba };
 export type FormPixels = {
   // Straight alpha, four bytes a pixel.
   data: ArrayLike<number>;
@@ -103,14 +104,46 @@ export function recolour(
 ): FormPoint[] {
   // Nearly the same colours count as one, so a picture's dots draw in few fills; a plain one stays exact.
   const colours = new Map<number, Rgba>();
-  return points.map(({ x, y, r }) => {
+  return points.map(({ x, y, r, restR }) => {
     const i = (Math.floor(y * height) * width + Math.floor(x * width)) * 4;
     const own: Rgba = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
     const key = own.reduce((k, v) => k * 32 + (v >> 3), 0);
     let colour = colours.get(key);
     if (!colour) colours.set(key, (colour = own));
-    return { x, y, r, colour };
+    return { x, y, r, restR, colour };
   });
+}
+
+// How far past its own edge a dot at rest shows its target, in pixels: over the outline's soft edge.
+const REST_ROOM = 1.5;
+
+// How large each dot must be at rest for none of the target to be missed. owners holds each pixel's dot, from 1,
+// and 0 where there is none: dots spread from pixel to pixel over those, and grow to what they reach first,
+// though by no more than `most`, so too few dots to cover it stay dots.
+function restSizes(
+  picked: readonly { p: number; r: number }[],
+  { w, h, inside }: Solid,
+  owners: Uint16Array,
+  most: number,
+): number[] {
+  const sizes = picked.map(({ r }) => r);
+  const queue = new Int32Array(w * h);
+  let end = 0;
+  for (let q = 0; q < owners.length; q++) if (owners[q]) queue[end++] = q;
+  for (let k = 0; k < end; k++) {
+    const q = queue[k]!;
+    const x = q % w;
+    for (const next of [x > 0 ? q - 1 : -1, x < w - 1 ? q + 1 : -1, q - w, q + w]) {
+      if (next < 0 || next >= owners.length || owners[next]) continue;
+      const n = (owners[next] = owners[q]!) - 1;
+      queue[end++] = next;
+      if (!inside[next]) continue;
+      const { p, r } = picked[n]!;
+      const far = Math.hypot((next % w) - (p % w), Math.floor(next / w) - Math.floor(p / w));
+      sizes[n] = Math.max(sizes[n]!, Math.min(far, r + most));
+    }
+  }
+  return sizes.map((r) => r + REST_ROOM);
 }
 
 // Share of the target its dots should cover before they stop getting larger.
@@ -154,25 +187,25 @@ export function pickPoints(
     return order;
   };
   const coverWith = (cap: number) => {
-    const covered = new Uint8Array(inside.length);
+    const owners = new Uint16Array(inside.length);
     const picked: { p: number; r: number }[] = [];
     let left = area;
     for (const p of orderFor(cap)) {
       if (picked.length === count) break;
-      if (covered[p]) continue;
+      if (owners[p]) continue;
       const r = Math.min(cap, roomAt(p));
       picked.push({ p, r });
       const reach = Math.floor(r);
       for (let dy = -reach; dy <= reach; dy++) {
         const half = Math.floor(Math.sqrt(r * r - dy * dy));
         for (let q = p + dy * w - half; q <= p + dy * w + half; q++)
-          if (inside[q] && !covered[q]) {
-            covered[q] = 1;
+          if (inside[q] && !owners[q]) {
+            owners[q] = picked.length;
             left--;
           }
       }
     }
-    return { picked, share: 1 - left / area };
+    return { picked, owners, share: 1 - left / area };
   };
   // Dots this large just about cover it when scattered evenly; an outline with much edge needs larger ones.
   let cap = Math.max(0.5, Math.min(deepest, Math.sqrt((0.6 * area) / count)));
@@ -182,7 +215,8 @@ export function pickPoints(
     const next = coverWith(cap);
     if (next.share > best.share) best = next;
   }
-  const { picked } = best;
+  const { picked, owners } = best;
+  const rest = restSizes(picked, solid, owners, cap);
   // A small target is full before all have landed: the rest land on top of those.
   for (let n = picked.length; n < count; n++) {
     const p = shuffled[Math.floor(unit(seed, n, SALT.spareAt) * area)]!;
@@ -193,10 +227,12 @@ export function pickPoints(
   }
 
   const { width, height } = pixels;
-  const places = picked.map(({ p, r }) => ({
+  const places = picked.map(({ p, r }, n) => ({
     x: (solid.x + (p % w) + 0.5) / width,
     y: (solid.y + Math.floor(p / w) + 0.5) / height,
     r: r / height,
+    // Those that landed on top of others have nothing to add.
+    restR: (rest[n] ?? r) / height,
   }));
   return recolour(places, pixels);
 }
@@ -224,10 +260,13 @@ export type FormDots = {
   seeThrough: boolean;
 };
 
-// A solid end's outline is see-through too, but only the smallest dots sit on it.
+// A solid end's outline is see-through too, but only the smallest dots sit on it, and a stray larger one
+// where parts of a letter meet.
 const EDGE_DOT = 0.001;
+const STRAY_SHARE = 0.01;
 const isSeeThrough = (points: readonly FormPoint[]): boolean =>
-  points.every((p) => p.colour[3] < 255) || points.some((p) => p.r > EDGE_DOT && p.colour[3] < 255);
+  points.every((p) => p.colour[3] < 255) ||
+  points.filter((p) => p.r > EDGE_DOT && p.colour[3] < 255).length > STRAY_SHARE * points.length;
 
 export const formCount = (layer: FormLayer): number => layer.count ?? PARTICLE_LIVE_MAX;
 
@@ -324,6 +363,7 @@ const COLOUR_STEPS = 16;
 const FADE_STEPS = 32;
 
 // Every dot in pixels once the swarm has flown this far, 0 to 1. colours replace the dots' own midway.
+// rests: the real end it has not left yet, or has landed on, which it then shows.
 export function formAt(
   { dots, looseFrom, looseTo }: FormDots,
   flown: number,
@@ -331,7 +371,7 @@ export function formAt(
   colours: readonly Rgba[] | undefined,
   width: number,
   height: number,
-): { x: number; y: number; r: number; colour: Rgba }[] {
+): { x: number; y: number; r: number; colour: Rgba; rests?: "from" | "to" }[] {
   return dots.map(({ from, to, delay, span, reach, angle, turn, midSize, flight }) => {
     const u = clamp((flown - delay) / span);
     const e = smooth(u);
@@ -348,10 +388,15 @@ export function formAt(
       const between = lerp(from.colour[n], to.colour[n], blend);
       return Math.round(mid ? lerp(between, mid[n], own) : between);
     };
+    const rests = u === 0 && !looseFrom ? "from" : u === 1 && !looseTo ? "to" : undefined;
     return {
+      ...(rests && { rests }),
       x: lerp(from.x, to.x, e) * width + LOOP.x * out * Math.cos(a),
       y: lerp(from.y, to.y, e) * height + LOOP.y * out * Math.sin(a),
-      r: lerp(lerp(from.r, to.r, e), midSize, away) * height,
+      r:
+        (rests
+          ? (rests === "from" ? from : to).restR
+          : lerp(lerp(from.r, to.r, e), midSize, away)) * height,
       colour: [at(0), at(1), at(2), at(3) * (Math.round(fade * FADE_STEPS) / FADE_STEPS)],
     };
   });

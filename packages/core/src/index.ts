@@ -83,6 +83,8 @@ export type {
   FadeDrawer,
   FocusBlur,
   FormDrawer,
+  RestingDots,
+  SwarmDot,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -98,6 +100,7 @@ export {
   type FormPoint,
   formCount,
   formDots,
+  formStage,
   pickPoints,
   recolour,
 } from "./particle-form";

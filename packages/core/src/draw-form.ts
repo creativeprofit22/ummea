@@ -1,5 +1,5 @@
 // Draws a form: one of its real layers at rest, its dots in between.
-import type { Canvas2D, FormDrawer, Palette, SwarmDot } from "./draw-types";
+import type { Canvas2D, FormDrawer, Palette, RestingDots, SwarmDot } from "./draw-types";
 import { type FormLayer, type FormTarget, isTarget } from "./form-ends";
 import { formAt, formStage } from "./particle-form";
 import { parseColour } from "./texture";
@@ -12,6 +12,9 @@ type FormScene = {
   formed: number;
   // The item's flowPermille.
   flow: number | undefined;
+  // What else changes how its real layers look.
+  count: number;
+  letters: number;
   form: FormDrawer | undefined;
 };
 
@@ -35,7 +38,7 @@ function traceDot(c: Canvas2D, { x, y, r }: SwarmDot): void {
 export function drawForm(
   ctx: Canvas2D,
   layer: FormLayer,
-  { width, height, palette, formed, flow, form }: FormScene,
+  { width, height, palette, formed, flow, count, letters, form }: FormScene,
   drawEnd: (c: Canvas2D, end: FormTarget) => void,
 ): void {
   if (formed <= 0 || formed >= 1000) {
@@ -49,8 +52,13 @@ export function drawForm(
   const swirl = (layer.swirlPermille ?? 1000) / 1000;
   // One path and one fill per colour, so thousands of dots cost a few fills.
   const fills = new Map<string, SwarmDot[]>();
+  const resting = { from: [] as SwarmDot[], to: [] as SwarmDot[] };
   const swarm = form.dots(layer, flow);
   for (const dot of formAt(swarm, flown, swirl, colours, width, height)) {
+    if (dot.rests) {
+      resting[dot.rests].push(dot);
+      continue;
+    }
     const [r, g, b, a] = dot.colour;
     if (a < 1) continue;
     const key = `rgba(${r},${g},${b},${a / 255})`;
@@ -58,15 +66,26 @@ export function drawForm(
     if (list) list.push(dot);
     else fills.set(key, [dot]);
   }
+  const rests = (["from", "to"] as const).flatMap((side): RestingDots[] => {
+    const dots = resting[side];
+    const end = layer[side];
+    if (!dots.length || !isTarget(end)) return [];
+    // As when its dots were found: its shadow comes with the real layer.
+    const { shadow: _shadow, ...bare } = end;
+    const key = `${flow}|${count}|${letters}|${JSON.stringify(bare)}`;
+    return [{ key, dots, paint: (c) => drawEnd(c, bare as FormTarget) }];
+  });
   const seeThrough = swarm.seeThrough || colours?.some(([, , , a]) => a < 255);
-  if (!real && !seeThrough && form.swarm?.(ctx, layer, [...fills.values()].flat())) return;
+  if (!real && !seeThrough && form.swarm?.(ctx, layer, rests, [...fills.values()].flat())) return;
   const drawDots = (c: Canvas2D) => {
-    for (const [colour, list] of fills) {
-      c.fillStyle = colour;
+    const fill = (style: unknown, dots: readonly SwarmDot[]) => {
+      c.fillStyle = style;
       c.beginPath();
-      for (const dot of list) traceDot(c, dot);
+      for (const dot of dots) traceDot(c, dot);
       c.fill();
-    }
+    };
+    for (const { key, paint, dots } of rests) fill(form.picture(c, key, paint), dots);
+    for (const [colour, list] of fills) fill(colour, list);
   };
   if (!real || !isTarget(real.end)) return drawDots(ctx);
   const { end, share } = real;

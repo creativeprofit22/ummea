@@ -24,6 +24,14 @@ export function blurOffsets(blur: MotionBlur): number[] {
   );
 }
 
+// A form's dots cross tens of pixels while the shutter is open: with fewer moments each leaves a row of
+// beads, not a streak.
+const FORM_SAMPLES = 24;
+export const formBlur = (blur: MotionBlur): MotionBlur => ({
+  ...blur,
+  samples: Math.max(blur.samples, FORM_SAMPLES),
+});
+
 // Sample groups: runs of equal keys draw once, weighted by the run length.
 export const sampleGroups = (subKeys: readonly string[]) => {
   const out: { s: number; weight: number }[] = [];

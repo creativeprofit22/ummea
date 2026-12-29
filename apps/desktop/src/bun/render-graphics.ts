@@ -11,11 +11,14 @@ import {
   glowSteps,
   glowTimes,
   inDepthOrder,
+  formStage,
+  isForm,
   type MotionBlur,
   type OverlayItem,
   type PanelDrawer,
   type ReadonlyStylePreset,
   type TexturePaint,
+  transformAt,
 } from "@ummea/core";
 import type { Card } from "./gpu";
 import { DEFAULT_FONT } from "./render-fonts";
@@ -23,6 +26,7 @@ import {
   blurAverage,
   blurOffsets,
   drawnBox,
+  formBlur,
   type Rect,
   sampleGroups,
 } from "./render-graphics-blur";
@@ -33,6 +37,7 @@ import {
   fadePainter,
   formDotFinder,
   formMixer,
+  formPictures,
   lottiePlayer,
   shadowStamp,
   texturePainter,
@@ -59,7 +64,12 @@ export type FrameSource = {
 };
 // A frame's item keys at the drawn time `at`; sampleKeys holds per-sample keys when the items
 // move inside the shutter.
-type FrameKeys = { itemKeys: string[]; at: number; sampleKeys: string[][] | null };
+type FrameKeys = {
+  itemKeys: string[];
+  at: number;
+  sampleKeys: string[][] | null;
+  offsets: number[];
+};
 
 type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade" | "focus"> & {
   swarm?: FormDrawer["swarm"];
@@ -122,10 +132,30 @@ export function graphicsFrames({
   const palette = style.colour.palette;
   let draws = 0;
   const stats: GraphicsStats = { draws: 0, itemDraws: 0, drawMs: 0, readMs: 0, blendMs: 0 };
-  const offsets = blur.samples > 1 ? blurOffsets(blur) : [];
+  const usual = blur.samples > 1 ? blurOffsets(blur) : [];
+  const dense = blur.samples > 1 ? blurOffsets(formBlur(blur)) : [];
   // Sharp items draw and key at the output frame in every sample, so they never smear.
   const sharp = (i: OverlayItem) =>
     (i.kind === "graphics" ? (i.motionBlur ?? blurByDefault) : blurByDefault) === false;
+  const forms = usual.length
+    ? items
+        .filter((i) => i.kind === "graphics" && i.layers.some(isForm) && !sharp(i))
+        .flatMap(copiesOf)
+    : [];
+  // The frame's blur moments: more of them while a form's dots fly, but not as they swap with a real end.
+  const offsetsAt = (frame: number) => {
+    const flown = (i: OverlayItem, o: number) => {
+      const { formPermille = 1000 } = transformAt(i, frame + o);
+      return i.kind === "graphics"
+        ? i.layers.map((l) => (isForm(l) ? formStage(l, formPermille).flown : 0)).join()
+        : "";
+    };
+    const flies = (i: OverlayItem) =>
+      i.range.in.value <= frame &&
+      frame < i.range.out.value &&
+      flown(i, usual[0]!) !== flown(i, usual.at(-1)!);
+    return forms.some(flies) ? dense : usual;
+  };
   const timeOf = (i: OverlayItem, at: number, frame: number) => (sharp(i) ? frame : at);
   async function* frames() {
     const canvas = createCanvas(width, height);
@@ -136,19 +166,20 @@ export function graphicsFrames({
     const form = {
       dots: await formDotFinder(items, textures, width, height, style),
       mix: formMixer(),
+      picture: formPictures(),
     };
     let drawing = startFrame;
     let onScreen: readonly OverlayItem[] = [];
     function* timesAhead(item: OverlayItem) {
       for (let frame = drawing; frame < Math.min(endFrame, item.range.out.value); frame++) {
-        if (offsets.length === 0 || sharp(item)) yield frame;
-        else for (const o of offsets) yield frame + o;
+        if (usual.length === 0 || sharp(item)) yield frame;
+        else for (const o of offsetsAt(frame)) yield frame + o;
       }
     }
     function* lightTimesAhead(item: OverlayItem) {
-      if (offsets.length === 0 || sharp(item)) return yield* timesAhead(item);
+      if (usual.length === 0 || sharp(item)) return yield* timesAhead(item);
       for (let frame = drawing; frame < Math.min(endFrame, item.range.out.value); frame++)
-        yield* glowTimes(offsets.map((o) => frame + o)).flat();
+        yield* glowTimes(usual.map((o) => frame + o)).flat();
     }
     const paintTexture = await texturePainter(textures, height, palette);
     const shownNow = () => onScreen;
@@ -312,7 +343,12 @@ export function graphicsFrames({
       if ((cache.size + 1) * pixels.length > CACHE_BYTES) cache.delete(cache.keys().next().value!);
       cache.set(key, pixels);
     };
-    const averagePlain = (shown: readonly OverlayItem[], frame: number, subKeys: string[]) => {
+    const averagePlain = (
+      shown: readonly OverlayItem[],
+      frame: number,
+      subKeys: string[],
+      offsets: readonly number[],
+    ) => {
       const out = new Uint8Array(width * height * 4);
       const samples = sampleGroups(subKeys).map(({ s, weight }) => ({
         px: drawPlain(shown, frame + offsets[s]!, frame),
@@ -331,13 +367,14 @@ export function graphicsFrames({
 
     // Keys at the output frame, or per blur sample when keyed values change inside the shutter.
     const frameKeys = (shown: readonly OverlayItem[], frame: number): FrameKeys => {
-      const plain = { itemKeys: keysAt(shown, frame, frame), at: frame, sampleKeys: null };
+      const offsets = offsetsAt(frame);
+      const plain = { itemKeys: keysAt(shown, frame, frame), at: frame, sampleKeys: null, offsets };
       if (offsets.length === 0 || !shown.some((i) => moving(i) && !sharp(i))) return plain;
       const perSample = offsets.map((o) => keysAt(shown, frame + o, frame));
       const joined = perSample.map((k) => k.join(","));
       if (joined.some((k) => k !== joined[0])) return { ...plain, sampleKeys: perSample };
       // Still across the shutter: one plain draw, sharing the cache with unblurred frames.
-      return { itemKeys: perSample[0]!, at: frame + offsets[0]!, sampleKeys: null };
+      return { ...plain, itemKeys: perSample[0]!, at: frame + offsets[0]! };
     };
 
     // How many bottom items hold still: same key at every sample and as last frame.
@@ -355,6 +392,7 @@ export function graphicsFrames({
       frame: number,
       itemKeys: readonly string[],
       sampleKeys: string[][],
+      offsets: readonly number[],
       still: number,
     ) => {
       const subKeys = sampleKeys.map((k) => k.join(","));
@@ -383,7 +421,8 @@ export function graphicsFrames({
 
     const drawFast = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
       const still = stillCount(shown, keys);
-      if (keys.sampleKeys) return drawBlurred(shown, frame, keys.itemKeys, keys.sampleKeys, still);
+      if (keys.sampleKeys)
+        return drawBlurred(shown, frame, keys.itemKeys, keys.sampleKeys, keys.offsets, still);
       paint(shown, keys.at, frame, keys.itemKeys, still);
       return read(full);
     };
@@ -394,6 +433,7 @@ export function graphicsFrames({
             shown,
             frame,
             keys.sampleKeys.map((k) => k.join(",")),
+            keys.offsets,
           )
         : drawPlain(shown, keys.at, frame);
 
@@ -421,7 +461,7 @@ export function graphicsFrames({
       );
     const paintOnCard = stacker && cardPainter(card!, width, height, stacker, readCard!, stats);
     const drawOnCard = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
-      const { itemKeys, at, sampleKeys } = keys;
+      const { itemKeys, at, sampleKeys, offsets } = keys;
       const samples = sampleKeys
         ? sampleGroups(sampleKeys.map((k) => k.join(","))).map(({ s, weight }) => ({
             at: frame + offsets[s]!,
@@ -489,7 +529,7 @@ export function graphicsFrames({
       const counted = () => stats.drawMs + stats.readMs + stats.blendMs;
       const before = counted();
       const started = performance.now();
-      const out = await lit!.paint(steps, frame, sampleKeys ? offsets.map((o) => frame + o) : [at]);
+      const out = await lit!.paint(steps, frame, sampleKeys ? usual.map((o) => frame + o) : [at]);
       stats.drawMs += performance.now() - started - (counted() - before);
       return out;
     };

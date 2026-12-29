@@ -228,6 +228,35 @@ export async function formDotFinder(
   };
 }
 
+// Pictures of forms' real ends, for the dots at rest on them.
+const REST_PICTURES_MAX = 4;
+export function formPictures(): FormDrawer["picture"] {
+  const kept = new Map<string, CanvasPattern>();
+  const picture = createCanvas(1, 1);
+  return (c, name, paint) => {
+    const ctx = c as SKRSContext2D;
+    const m = ctx.getTransform();
+    const { width, height } = ctx.canvas;
+    const at = [m.a, m.b, m.c, m.d, m.e, m.f];
+    const key = `${width}x${height}|${at.join()}|${name}`;
+    let pattern = kept.get(key);
+    if (pattern) kept.delete(key);
+    else {
+      const pctx = cleared(picture, width, height);
+      pctx.save();
+      pctx.setTransform(m);
+      paint(pctx);
+      pctx.restore();
+      pattern = ctx.createPattern(picture, "no-repeat")!;
+      if (!pattern) throw new Error("Form picture failed");
+      pattern.setTransform(new DOMMatrix(at).inverse());
+    }
+    kept.set(key, pattern);
+    if (kept.size > REST_PICTURES_MAX) kept.delete(kept.keys().next().value!);
+    return pattern;
+  };
+}
+
 export function formMixer(): FormDrawer["mix"] {
   const mixed = createCanvas(1, 1);
   const real = createCanvas(1, 1);
