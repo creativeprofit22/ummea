@@ -73,6 +73,7 @@ const mixSchema = z
 const motionSchema = z
   .object({
     // Sub-frame draws averaged per output frame; 1 turns motion blur off.
+    // Frames where a form's dots fly use at least 24, unless this is 1.
     blurSamples: z.int().min(1).max(64),
     // Fraction of a frame the shutter stays open: 0.5 is a 180 degree shutter.
     blurShutter: z.number().positive().max(1),
