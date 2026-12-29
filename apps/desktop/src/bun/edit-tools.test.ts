@@ -215,6 +215,28 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("the craft doc's soft lights are taken as written", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const doc = resolve(import.meta.dir, "../../../../docs/craft/motion-and-graphics.md");
+    const written = [...readFileSync(doc, "utf8").matchAll(/`(\{"layers".*?\})`/g)].map(
+      (m) => JSON.parse(m[1]!) as Record<string, unknown>,
+    );
+    expect(written.map((w) => Object.keys(w))).toEqual([["layers", "mask"], ["layers"]]);
+    for (const light of written) {
+      const commands = Object.entries(light).map(([key, value]) => ({
+        type: "setProperty",
+        target: "item",
+        id: id(30),
+        key,
+        value,
+      }));
+      expect((await call("editTimeline", { commands })).content).toStartWith("Done.");
+      expect(item(id(30))).toMatchObject(light);
+    }
+    journal.close();
+  });
+
   test("one edit of a repeat's lists updates every copy, and one undo restores them", async () => {
     const { call, item, journal } = setup();
     await call("editTimeline", { commands: items });
