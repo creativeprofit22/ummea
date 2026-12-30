@@ -391,3 +391,216 @@ Mechanics only; nothing copied. MIT unless noted.
   [After Effects repeater](https://helpx.adobe.com/after-effects/using/shape-attributes-paint-operations-path.html).
 - Forms: [openreel crossfade morph](https://github.com/Augani/openreel-video/blob/a245e661f4a674e490667861df5f06419abb5d37/packages/core/src/motion/motion-morph.ts);
   our own `shape-morph.ts` already does each step.
+
+## ICON-R1 (2026-12-29): where icons come from
+
+Read at a21b0a4. `/steroids` on the existing corpus (no repo added), then `/research2` decision mode.
+Scripts, frames and packages: git-ignored `.gg/runs/icon-r1/`. Nothing in the app was changed.
+
+**Decision: bundle Lucide's line icons as one data file and turn each icon into our own shape layers.
+Add Phosphor's filled icons as a second file for solid looks. The user's own file always wins.**
+
+Order for the agent:
+
+1. The user's file, if there is one.
+2. Lucide for lines, Phosphor for solid shapes. One family per shot.
+3. A generated picture, placed as a picture, for glossy or illustrated icons no set has.
+4. Shapes drawn by hand, for a symbol no set has.
+
+Brand marks follow their own rule below. Tracing a generated icon is not a route until it keeps holes.
+
+### Sizes in clip 21
+
+Measured on 1920x1080 frames, visible part only, in px (width x height).
+
+| Where    | Time   | Size                                                                     |
+| -------- | ------ | ------------------------------------------------------------------------ |
+| Chat bar | 20.2 s | microphone 10x14, picture 14x14                                          |
+| Sidebar  | 20.2 s | menu 13x8, settings 16x16, history 14x13; menu close up at 17.3 s: 51x34 |
+| Cards    | 20.2 s | compass 19x19, bulb 14x18, pencil 16x17; compass tilted at 18.8 s: 31x41 |
+| Orbit    | 21.7 s | 82 to 158 wide, 88 to 130 high                                           |
+
+Our own TASTE-10 export is no longer on disk, so our icon sizes could not be measured again; the
+owner's notes in [taste.md](taste.md) stand. The trials drew each icon in a square box of 19 (chat
+bar, sidebar), 23 (cards), 68 (close up), 130 (orbit) and 600 px (large).
+
+### The routes compared
+
+Same eight icons: menu, send, microphone, document, map, play, search, settings. All drawn by our own
+renderer, on light and dark, and looked at in frames of true size. "Read" counts the icons I could
+name at 19 px on a shuffled sheet without labels. I knew the list, so it is a weak test.
+
+| Route                             | Read at 19 px | At 600 px                                      | Styles                                      | Licence                   | Install size | Motion                                |
+| --------------------------------- | ------------- | ---------------------------------------------- | ------------------------------------------- | ------------------------- | ------------ | ------------------------------------- |
+| **Set: Lucide lines**             | 8 of 8        | Clean                                          | Any line width, two-tone on closed outlines | ISC, part MIT             | 0.67 MB      | Best: everything but a keyed width    |
+| **Set: Phosphor filled**          | 6 of 8        | Clean, holes see-through                       | Solid; the set also has 5 other styles      | MIT                       | 0.62 MB      | Turns and tilts; no draw-on, no width |
+| **User's PNG** (Tabler stood in)  | 8 of 8        | Clean from 1024 px                             | Whatever the file is                        | The user's                | 0            | Turns and tilts; colour is baked in   |
+| **Generated lines, traced today** | 3 of 8        | Holes filled in, curves show flat edges        | One flat colour                             | The image service's terms | 0            | As filled                             |
+| **Generated solid, traced today** | 5 of 8        | Same faults, fewer holes to lose               | One flat colour                             | Same                      | 0            | As filled                             |
+| **Generated picture, not traced** | 8 of 8        | Rich but a little soft (about 300 px each)     | Any                                         | Same                      | 0            | Turns and tilts; nothing inside moves |
+| **Drawn from shapes** (by me)     | 8 of 8        | Good; stub at the plane's tip, nubs on the map | Any, but each one is new work               | Ours                      | 0            | As Lucide                             |
+
+Verdict per icon:
+
+| Icon       | What happened                                                                                                   |
+| ---------- | --------------------------------------------------------------------------------------------------------------- |
+| Menu       | Fine everywhere, but Phosphor's filled one is a box with lines and reads as a list. Use its bold or regular one |
+| Send       | Traced lines lose the fold and become a location arrow                                                          |
+| Microphone | Fine everywhere                                                                                                 |
+| Document   | Both traces lose the text lines: a blank sheet                                                                  |
+| Map        | Traced lines lose the folds and become a flag. The generated picture is the busiest at 19 px                    |
+| Play       | Fine everywhere                                                                                                 |
+| Search     | Both traces fill the lens: a table-tennis bat. Phosphor's filled one looks like a target                        |
+| Settings   | Both traces fill the hole: a splat. The sets and the drawn one stay clear                                       |
+
+What this means:
+
+- **The shapes were never the limit.** Eight good icons came out of ordinary shape layers. The in-app
+  agent left mostly circles in TASTE-10, so it needs ready icons, not new drawing powers.
+- **Tracing fails on holes.** `trace_shape` lost holes in 7 of 8 line icons and 3 of 8 solid ones
+  (overlap with the source as low as 0.368). It also rounds curves to flat pieces that show at 600 px.
+  Keeping the holes in a trial copy made all eight readable, but the flat pieces stayed.
+- **Thin lines fade.** Lucide at width 1 and Phosphor thin are faint at 19 px. Width 2 is the default;
+  use 1 to 1.5 only from about 60 px up.
+- **A dark PNG vanishes on a dark ground,** and `tint` keeps brightness, so it can't rescue it.
+- **One set can't do every look.** Filling Lucide's own outlines worked for some of twelve icons and
+  failed on others, bell and heart included, whose outline is not marked as closed. Hence the second file.
+
+**Cost:** three draft sheets of eight icons, 15 credits, $0.075, through GG Coder's image tool with the
+app's own draft model (`gpt-image-2-6/economy-text-to-image`). kie.ai is not reachable from this session's
+network, so the app's own request code was not run. The final-quality model was not tried. SVG output is
+listed for it, but the service refused the request at no charge.
+
+### Turning an icon file into our layers
+
+A throwaway converter read every icon in four sets: Lucide, Phosphor (regular, fill, two-tone), Tabler
+and Simple Icons, 17,722 files with aliases.
+
+- **UI sets work.** No read errors, and nothing in those files the converter had to skip. Three Tabler icons
+  broke a limit of our shape layers. Median overlap with the canvas library's own drawing was 0.997 or
+  better; the measure forgives edge pixels.
+- **Real holes work today.** Joining a hole to its outline by a cut of no width makes one polygon with a
+  see-through hole. No seam showed at any size, still or turning. It does show while morphing.
+- **Keep fractions.** `trace_shape` rounds to whole permille, almost 2 px across a 1920 frame. Shape
+  points accept fractions, so an icon must not be rounded.
+- **Brand files are harder.** 111 of 3,480 Simple Icons go over 1,000 points in one outline, and 38 fell
+  below 0.97 overlap, the worst at 0.48. Place a brand mark as a picture instead.
+- **Not carried over:** gradients, patterns, masks, clips, filters, text, class styles, `transform`, linked
+  or embedded pictures. A user's file with any of these should become a picture, and the agent should say so.
+
+**A user's SVG is refused today.** The real import code answers "video stream without size or frame
+rate", which tells nobody what to do. PNG imports fine. `@napi-rs/canvas`, already installed, can draw
+an SVG to a PNG: that is how the test PNGs were made. A user's SVG is untrusted: read shapes only, never
+scripts or links.
+
+### How an icon stays editable
+
+Each line was rendered and its frames looked at. "Lines" is Lucide, "filled" is Phosphor.
+
+| Change                       | Lines                                                                                     | Filled                                                    | Picture               |
+| ---------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------- |
+| Set the colour               | Works                                                                                     | Works                                                     | No                    |
+| Colour over time             | Workaround: fade in a copy in the new colour. Looks clean                                 | Same                                                      | No                    |
+| Set the line width           | Works                                                                                     | Missing: pick another weight                              | No                    |
+| Line width over time         | **Missing.** Fading between two widths shows a ghost halo                                 | Morphing thin to bold works, but a notch opens at the cut | No                    |
+| Drawing on                   | Works, part after part with `drawStaggerPermille`                                         | **Missing:** a fill is never trimmed, so nothing happens  | Mask only (not tried) |
+| Morph, similar parts         | Works: menu to close, with the middle line shrinking to a point                           | Works without holes                                       | No                    |
+| Morph, other part counts     | Workaround: start from two copies of play to reach pause's two bars. Lines overlap midway | **Bad with holes:** the cut tears open                    | No                    |
+| Tilt                         | Works                                                                                     | Works                                                     | Works                 |
+| Turn on its axis in an orbit | Works: `path` for the ring, `rotationYMilliDegrees` for the turn, both keyed              | Works, holes stay open                                    | Works                 |
+
+**Turning rule.** A full turn makes a flat icon vanish twice a lap; in the orbit test one icon was
+a hairline or gone in each of the six frames checked. Default to a swing of about 35 to 40 degrees each way, out of step
+between icons, with a little tilt. That is close to what clip 21 shows.
+For a full turn, stack about nine copies at small depths with darker middles: a large gear looked solid.
+With only five copies on small icons, flat sides broke into separate lines edge-on, so a proper version
+needs real side walls. Never turn an icon that means a direction past edge-on: send and play point backwards.
+
+### Brand marks
+
+Practical guidance, not legal advice.
+
+1. **When:** only if the brief is about that brand or names it. Never as decoration, and never to suggest
+   that the brand made or backs the video.
+2. **Source, in order:** the user's file; the brand's own press or brand page; then a known collection such
+   as Simple Icons, after opening its source link. Record where the file came from.
+3. **The user's choice wins.** Mention a brand's rule once, as advice, and do what the user asks.
+4. **No proper source:** use a plain icon or the name in text, and say so.
+5. **Never draw, trace or generate a lookalike and present it as real.** No made-up marks for real brands.
+6. **Motion and colour:** keep the mark's own colours and shape unless the user says otherwise. Move it as a whole.
+
+Why:
+
+- Simple Icons' [disclaimer](https://github.com/simple-icons/simple-icons/blob/bdb4f106/DISCLAIMER.md) (read
+  in the package) says its CC0 licence does not make every icon CC0, and asks users to get the right permission.
+- It is one colour per mark, so a four-colour mark needs the brand's own file. Of 3,480 marks, 849 link to
+  brand rules. Ten names checked: Slack, LinkedIn, OpenAI, Microsoft, Adobe and Canva are not in it.
+- [YouTube's brand page](https://www.youtube.com/howyoutubeworks/resources/brand-resources/) says not to
+  rotate, tilt or recolour its icon, and asks for approval in film and TV. Clip 21 tilts it, but Google owns it.
+- [US Ninth Circuit guidance](https://www.ce9.uscourts.gov/jury-instructions/civil/chapter-15/15-26-defenses-nominative-fair-use/)
+  allows naming a brand when needed, using no more of the mark than needed and suggesting no backing.
+  [EU law](https://legislation.gov.uk/eudr/2015/2436/article/14/data.pdf) has a similar limit tied to honest practice.
+
+The last two points come from search results: this session's network blocks those pages, so they were not opened.
+
+### What to bundle
+
+No new package at run time. A script reads one pinned file and writes ours, as
+[gg-framework does](https://github.com/KenKaiii/gg-framework/blob/80ce0f7e/gg-app/scripts/gen-icons.mjs#L109-L152).
+Sizes are the icon data alone; npm packages were checked against the registry's checksum.
+
+| File                | Taken from                                                    | Licence (file read)                           | Size, and zipped     | Why it earns its place                                                             |
+| ------------------- | ------------------------------------------------------------- | --------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------- |
+| Line icons, first   | `@iconify-json/lucide` 1.2.170, 2,306 entries (2,212 visible) | ISC; the icons that came from Feather are MIT | 665,096 B, 106,812 B | Fixes the owner's complaint; true lines keep width, drawing on and morphing        |
+| Solid icons, second | `@iconify-json/ph` 1.2.2, `-fill` only                        | MIT                                           | 615,621 B, 160,047 B | Clip 21's orbit is solid shapes, and filling Lucide's outlines is not reliable     |
+| Search words        | `lucide-static` 1.96.0, `tags.json`                           | As Lucide                                     | 419,463 B, 71,930 B  | Optional: finds "gear" when the icon is called `settings`. Trim it, or try without |
+
+Both licence texts must ship with the app, and the files need a `build.copy` line in `electrobun.config.ts`.
+The whole Lucide set costs less than choosing: 200 icons are 58,961 B, but a missing one sends the agent
+back to drawing circles.
+
+Left out:
+
+- **Tabler** 3.64.0, MIT, 2.27 MB: as clear as Lucide at over three times the size.
+- **Phosphor, all six styles:** 4.37 MB. Its line styles are filled outlines, so they lose drawing on and width.
+- **Simple Icons** 16.42.0, 16.1 MB: looked up when a brief names a brand, never bundled.
+
+### Where good projects disagree
+
+| Question        | One side                                                                                                                                                                                                                                                                                     | Other side                                                                                                                                                                                                                                                                            | Here                                                                 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Fetch or bundle | [Motion Canvas L69-74](https://github.com/motion-canvas/motion-canvas/blob/7b91435c/packages/2d/src/lib/components/Icon.ts#L69-L74) and [OpenPencil L10-42](https://github.com/open-pencil/open-pencil/blob/3ffd51a9/packages/core/src/icons/api.ts#L10-L42) fetch from Iconify: huge choice | [anarlog L36-40](https://github.com/fastrepl/anarlog/blob/d75abd8c/eslint.config.js#L36-L40) bans that; [n8n L85-94](https://github.com/n8n-io/n8n/blob/ca25871c/packages/cli/src/modules/agents/integrations/platforms/teams/teams-app-icons.ts#L85-L94) loads Lucide from a package | Bundle: same video every time, works offline                         |
+| Unequal parts   | [morphicons L254-308](https://github.com/guillermolg00/morphicons/blob/8c3e3c7c/src/core/plan.ts#L254-L308) duplicates parts, so none appears from nowhere                                                                                                                                   | [Motion Canvas L54-99](https://github.com/motion-canvas/motion-canvas/blob/7b91435c/packages/2d/src/lib/utils/diff.ts#L54-L99) pairs parts by id, copies the last one when a pair is short, and adds or removes the rest                                                              | Duplicate, or shrink to a point: both work with today's `morphTo`    |
+| Unknown name    | n8n quietly uses a default icon                                                                                                                                                                                                                                                              | gg-framework stops and names the missing icon                                                                                                                                                                                                                                         | Stop and offer the nearest names: a wrong icon is what we are fixing |
+
+### Build phases (listed, not drafted)
+
+1. **Icon file and placing tool.** The script, Lucide's file, licences and `build.copy`; one small tool that
+   takes a name or search words, size, colour and width, and writes ordinary shape layers. It must return a
+   short line, not the points: the eight icons are 21,924 characters as layers. The tool list has a
+   48,500-character limit, so its size must be measured. Craft docs then say to use it before drawing.
+2. **Solid icons.** Phosphor's filled file, same tool.
+3. **A user's SVG.** Simple ones become layers, the rest a picture; a clear message either way.
+4. **Tracing with holes.** `trace_shape` keeps holes with the same cut, and unrounded, smoother points.
+5. **Motion gaps, only if a video needs them:** keyed line width, keyed colour, icon-to-icon morph that
+   pairs parts by itself, and real thickness for a full turn.
+
+Brand marks need no tool: the rule goes in the craft docs with phase 1.
+
+### Limits
+
+- One person's eye, one sheet per generated style, still frames rather than playback.
+- The drawn icons are mine, not the in-app agent's: they show what shapes can do, not what it would draw.
+- The user's file was tested with Tabler icons, not a real customer's file.
+- The converter is a throwaway; the build needs its own, with tests.
+
+### Sources
+
+Mechanics only; no code copied. Files were read unless noted.
+
+- Turning icon parts into curves, and fitting them to one grid:
+  [morphicons `normalize.ts` L259-356](https://github.com/guillermolg00/morphicons/blob/8c3e3c7c/src/core/normalize.ts#L259-L356) (MIT).
+- Checking brand source links:
+  [Simple Icons `ourlint.js` L195-248](https://github.com/simple-icons/simple-icons/blob/bdb4f106/scripts/lint/ourlint.js#L195-L248).
+- Motion Canvas is MIT (recorded in GFX-R2). Licences of OpenPencil, anarlog, n8n and gg-framework: unverified, ideas only.
+- Licence files read in the downloaded packages: Lucide, Phosphor, Tabler, Simple Icons.
