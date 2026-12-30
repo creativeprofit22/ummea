@@ -438,6 +438,35 @@ function fillShape(
   ctx.fill();
 }
 
+// How ctx stretches one way more than another: `even` undoes that, keeping its size and turn off the
+// line, and `most` is how much further than its mean stretch it goes. Undefined when it is even.
+function unevenScale(ctx: Canvas2D) {
+  const m = ctx.getTransform?.();
+  if (!m || !ctx.setTransform) return undefined;
+  const size = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+  const off = Math.min(
+    Math.hypot(m.a - m.d, m.b + m.c),
+    Math.hypot(m.a + m.d, m.b - m.c), // mirrored
+  );
+  if (size === 0 || off <= 1e-4 * size) return undefined;
+  const sum = m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d;
+  const largest = Math.sqrt((sum + Math.sqrt(Math.max(0, sum * sum - 4 * size ** 4))) / 2);
+  return {
+    most: largest / size,
+    // Moves outline points to where they show once ctx only enlarges by `size`. A path already traced stays.
+    even: () => {
+      ctx.setTransform!(size, 0, 0, size, m.e, m.f);
+      return ([x, y]: Pt): Pt => [(m.a * x + m.c * y) / size, (m.b * x + m.d * y) / size];
+    },
+  };
+}
+
+// The layer with its line as thick as it can get in item pixels, for bounds that must hold all of it.
+export function widestStroke(ctx: Canvas2D, layer: ShapeLayer): ShapeLayer {
+  const most = layer.strokeFixed ? unevenScale(ctx)?.most : undefined;
+  return most ? { ...layer, strokeWidthPermille: layer.strokeWidthPermille * most } : layer;
+}
+
 function strokeShape(
   ctx: Canvas2D,
   layer: ShapeLayer,
@@ -455,7 +484,12 @@ function strokeShape(
   const fade = edgeFade(layer.strokeFade);
   const edge = (layer.strokeColors || fade) && paint?.edge;
   const cuts = start !== undefined || fade !== undefined;
-  const along = edge || cuts ? path() : undefined;
+  const even = layer.strokeFixed ? unevenScale(ctx)?.even() : undefined;
+  const traced = () => {
+    const own = path();
+    return even ? { ...own, points: own.points.map(even) } : own;
+  };
+  const along = edge || cuts ? traced() : undefined;
   // A whole loop has no start to move, unless dashes or a fade show it.
   const whole = !fade && draw >= 1000 && (along?.loop ? !layer.dashPermille : start === 0);
   const part = cuts && !whole ? drawnPart(along!, (start ?? 0) / 1000, draw / 1000) : undefined;
@@ -483,7 +517,7 @@ function strokeShape(
     ctx.beginPath();
     trace(ctx, part.points);
   }
-  const total = part || draw >= 1000 ? 0 : length();
+  const total = part || draw >= 1000 ? 0 : even ? pathLength(traced().points, false) : length();
   if (total > 0) ctx.setLineDash(trimDash((total * draw) / 1000, total, dash));
   else if (dash) ctx.setLineDash(dash);
   ctx.stroke();

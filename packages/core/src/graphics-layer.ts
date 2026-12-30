@@ -263,6 +263,8 @@ const shapeLayerSchema = z
     strokeColors: textureRamp.describe("along the outline; key flowPermille").optional(),
     strokeWidthPermille: z.number().positive().max(200),
     strokeFade: strokeFadeSchema.optional(),
+    // The line keeps its width however much its item is scaled.
+    strokeFixed: z.boolean().optional(),
     dashPermille: z.tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)]).optional(),
     cap: z.enum(["butt", "round", "square"]).optional(),
     join: z.enum(["miter", "round", "bevel"]).optional(),
@@ -367,6 +369,7 @@ const FORM_REFUSED = {
   letters: "leave out letters",
   count: "write the final number in text and leave out count",
   morphTo: "use the shape it ends as and leave out morphTo",
+  strokeFixed: "leave out strokeFixed",
 } as const;
 // Where a swarm starts or ends: a real layer, which it swaps with exactly, or a loose spread of dots.
 const formEndSchema = z.discriminatedUnion("kind", [

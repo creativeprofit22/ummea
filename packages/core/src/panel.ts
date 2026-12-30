@@ -122,7 +122,7 @@ function multiply(a: readonly number[], b: readonly number[]): number[] {
   return out;
 }
 
-const stretchOf = (p: Placement) => Math.sqrt(Math.abs(p.scaleX * p.scaleY));
+export const stretchOf = (p: Placement) => Math.sqrt(Math.abs(p.scaleX * p.scaleY));
 
 // prettier-ignore
 function placed(p: Placement, width: number, height: number): number[] {

@@ -34,6 +34,7 @@ import {
   panelPoints,
   panelView,
   projectPanel,
+  stretchOf,
   throughPanel,
   viewOf,
   type PanelMatrix,
@@ -285,22 +286,27 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
     if (run.length && visible) drawRun(run);
     run = [];
   };
-  forEachLayer(item, t, (layer, draw) => {
-    if (isFlat(layer)) {
-      run.push(layer);
-      return;
-    }
-    endRun();
-    if (layer.kind === "particles") {
-      if (!underCamera(item)) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
-      else if (faceEye(ctx, layer, placements(item, t, frame, width, height), matrix, host)) {
-        drawPlaced(() => drawLayer(ctx, layer, scene, draw));
-        ctx.restore();
+  forEachLayer(
+    item,
+    t,
+    () => matrix.stretch,
+    (layer, draw) => {
+      if (isFlat(layer)) {
+        run.push(layer);
+        return;
       }
-    } else if (!visible) return;
-    else if (own) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
-    else drawLayer(ctx, layer, scene, draw);
-  });
+      endRun();
+      if (layer.kind === "particles") {
+        if (!underCamera(item)) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+        else if (faceEye(ctx, layer, placements(item, t, frame, width, height), matrix, host)) {
+          drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+          ctx.restore();
+        }
+      } else if (!visible) return;
+      else if (own) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+      else drawLayer(ctx, layer, scene, draw);
+    },
+  );
   endRun();
 }
 
@@ -337,13 +343,27 @@ function placeItem(ctx: Canvas2D, item: OverlayItem, t: Transform, host: ItemHos
 function drawLayers(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
   const scene = layerScene(item, t, host);
   const view = itemView(item, t, host.width, host.height, scene.morph);
-  forEachLayer(item, t, (layer, draw) => drawLayer(ctx, layer, { ...scene, view }, draw));
+  const stretch = () =>
+    placements(item, t, host.frame, host.width, host.height).reduce(
+      (by, p) => by * stretchOf(p),
+      1,
+    );
+  forEachLayer(item, t, stretch, (layer, draw) => drawLayer(ctx, layer, { ...scene, view }, draw));
 }
 
-// Each layer of its part with its own stroke progress, 0..1000, as in the whole item.
+// A line of fixed width as thick before its item is enlarged `stretch` times as it is thin after.
+function withFixedStroke(layer: GraphicsLayer, stretch: () => number): GraphicsLayer {
+  if (layer.kind !== "shape" || !layer.strokeFixed) return layer;
+  const by = stretch();
+  return by > 0 ? { ...layer, strokeWidthPermille: layer.strokeWidthPermille / by } : layer;
+}
+
+// Each layer of its part with its own stroke progress, 0..1000, as in the whole item, which is drawn
+// `stretch` times its size.
 function forEachLayer(
   item: Extract<OverlayItem, { kind: "graphics" }>,
   t: Transform,
+  stretch: () => number,
   visit: (layer: GraphicsLayer, draw: number) => void,
 ): void {
   const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
@@ -355,7 +375,7 @@ function forEachLayer(
       layer.kind === "shape"
         ? strokeDraw(draw, shapeIndex++, shapeCount, item.drawStaggerPermille)
         : draw;
-    if (n >= from && n < to) visit(layer, own);
+    if (n >= from && n < to) visit(withFixedStroke(layer, stretch), own);
   }
 }
 

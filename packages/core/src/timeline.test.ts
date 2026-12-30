@@ -1826,6 +1826,12 @@ describe("particles that form a layer", () => {
       "morphTo does nothing in a form's to; use the shape it ends as and leave out morphTo",
     ],
     [
+      "a line of fixed width inside",
+      { to: { ...drop, strokeFixed: true } },
+      ["to", "strokeFixed"],
+      "strokeFixed does nothing in a form's to; leave out strokeFixed",
+    ],
+    [
       "a copy's text inside",
       { to: { ...word, text: "{each}" } },
       ["to", "text"],

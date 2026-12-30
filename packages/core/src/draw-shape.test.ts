@@ -792,3 +792,108 @@ describe("smooth shapes", () => {
     expect(ink({ ...filled, smooth: false }, turned)(...swell)[3]).toBe(0);
   });
 });
+
+describe("a ring growing under a line of fixed width", () => {
+  const [W, H] = [640, 360];
+  const WIDTH = 8;
+  const grow = (["scaleXPermille", "scaleYPermille"] as const).flatMap((property) => [
+    { property, frame: 0, value: 500, easing: "linear" as const },
+    { property, frame: 10, value: 2_000 },
+  ]);
+  const ring = (strokeFixed: boolean, extra: Partial<GraphicsItem> = {}): GraphicsItem => ({
+    ...item,
+    layers: [
+      {
+        kind: "shape",
+        geometry: { type: "ellipse", centre: [500, 500], rx: 200, ry: 200 },
+        stroke: "#ffffff",
+        strokeWidthPermille: (WIDTH * 1_000) / H,
+        strokeFixed,
+      },
+    ],
+    keyframes: grow,
+    ...extra,
+  });
+  // The line's width and its middle's distance from the centre, along the row through it to the right.
+  const lineOf = (one: GraphicsItem, frame: number) => {
+    const data = renderAt([one], frame, W, H);
+    let [ink, reach] = [0, 0];
+    for (let x = W / 2; x < W; x++) {
+      const solid = pixel(data, x, H / 2, W)[3]! / 255;
+      ink += solid;
+      reach += solid * (x + 0.5 - W / 2);
+    }
+    return { width: ink, radius: reach / ink };
+  };
+
+  for (const [frame, scale] of [
+    [0, 0.5],
+    [5, 1.25],
+    [10, 2],
+  ] as const)
+    test(`keeps its line and stays a true circle at ${scale} times its size`, () => {
+      const fixed = lineOf(ring(true), frame);
+      expect(Math.abs(fixed.width - WIDTH)).toBeLessThan(0.5);
+      expect(Math.abs(fixed.radius - 72 * scale)).toBeLessThan(0.5);
+      expect(Math.abs(lineOf(ring(false), frame).width - WIDTH * scale)).toBeLessThan(0.5);
+      const turned = ring(true, {
+        keyframes: [...grow, { property: "rotationZMilliDegrees", frame: 0, value: 30_000 }],
+      });
+      expect(Math.abs(lineOf(turned, frame).width - WIDTH)).toBeLessThan(0.5);
+    });
+
+  // The line's width where the ring's own axes cross it: level (x) and upright (y), before any turn.
+  const widthsOf = (extra: Partial<GraphicsItem["transform"]>, layer: object = {}) => {
+    const one = ring(true, {
+      keyframes: [],
+      transform: { ...item.transform, scaleXPermille: 2_000, scaleYPermille: 500, ...extra },
+    });
+    const data = renderAt(
+      [{ ...one, layers: [{ ...one.layers[0]!, ...layer } as never] }],
+      0,
+      W,
+      H,
+    );
+    let [x, y] = [0, 0];
+    for (let i = W / 2; i < W; i++) x += pixel(data, i, H / 2, W)[3]! / 255;
+    for (let i = H / 2; i < H; i++) y += pixel(data, W / 2, i, W)[3]! / 255;
+    return { x, y };
+  };
+
+  test("keeps its line all round when stretched more one way than the other", () => {
+    for (const [extra, layer] of [
+      [{}, {}],
+      [{ rotationMilliDegrees: 90_000 }, {}],
+      [{ scaleXPermille: -2_000 }, {}],
+      [{}, { rotationMilliDegrees: 90_000 }],
+    ] as const) {
+      const { x, y } = widthsOf(extra, layer);
+      expect(Math.abs(x - WIDTH)).toBeLessThan(0.5);
+      expect(Math.abs(y - WIDTH)).toBeLessThan(0.5);
+    }
+  });
+
+  test("draws on by the same share when stretched unevenly", () => {
+    // Clockwise from the top: right and bottom are drawn at 60%, and at 40% only the right.
+    const most = widthsOf({ drawPermille: 600 });
+    expect(Math.abs(most.x - WIDTH)).toBeLessThan(0.5);
+    expect(Math.abs(most.y - WIDTH)).toBeLessThan(0.5);
+    const less = widthsOf({ drawPermille: 400 });
+    expect(Math.abs(less.x - WIDTH)).toBeLessThan(0.5);
+    expect(less.y).toBe(0);
+  });
+
+  test("its shadow's bounds hold the whole line when squashed almost flat", () => {
+    let tall = 0;
+    const group: ShadowGroup = (_ctx, bounds) => void (tall = bounds.height);
+    const one = ring(true, {
+      transform: { ...item.transform, scaleXPermille: 1_000, scaleYPermille: 1 },
+      keyframes: [],
+    });
+    const shadow = { color: "#000000", blurPermille: 0, offsetXPermille: 0, offsetYPermille: 0 };
+    const ctx = createCanvas(W, H).getContext("2d");
+    const layers = [{ ...one.layers[0]!, shadow } as never];
+    drawGraphicsFrame(ctx as never, [{ ...one, layers }], W, H, { group });
+    expect(tall / 1_000).toBeGreaterThan(WIDTH);
+  });
+});

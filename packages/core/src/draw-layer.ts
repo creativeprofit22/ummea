@@ -14,6 +14,7 @@ import {
 import {
   drawShape,
   layerBox,
+  widestStroke,
   type Box,
   type BoxLayer,
   type ShapeLayer,
@@ -107,7 +108,12 @@ function drawShadowedShape(
   if (!group) throw new Error("Shape shadows need a shadow group");
   ctx.save();
   applyShadow(ctx, shadow, height * shadowScale, palette);
-  group(ctx, shadowedBounds(layer, width, height, morph), shadowReach(ctx), paint);
+  group(
+    ctx,
+    shadowedBounds(widestStroke(ctx, layer), width, height, morph),
+    shadowReach(ctx),
+    paint,
+  );
   ctx.restore();
 }
 
