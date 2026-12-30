@@ -1,6 +1,7 @@
 // Reference-video bench: a 60 s 1920x1080 30 fps libx264 clip with uneven cuts (built once into
 // .gg/tmp/reference-bench/), timed through measureReference uncached (one FFmpeg decode with cut
-// detection and small frames, then Lab k-means, grade hints and energy), or with --ffmpeg the
+// detection, small frames and every frame as an 80x45 grey picture, then the look-alike cut search over
+// those pictures (reference-cuts.ts), Lab k-means, grade hints and energy), or with --ffmpeg the
 // FFmpeg pass alone. Prints BENCH referenceMs=. --decode auto (default) takes the app's path (cuda on
 // Windows, cpu retry on failure); cpu, cuda-shrink and cuda-exact force one path (CUDA_FRAMES in
 // reference.ts picks the app's); cuda-full decodes with NVDEC and downloads every full frame; --compare
@@ -10,7 +11,8 @@
 // --source <path> times that file instead of the built clip.
 // --draft times only what compare_reference elements: true adds: the draft-side elements pass, the notes and
 // four strips, with the source standing in for the draft (every shape noted as missing, so all strips run).
-// --video times the measure tool's video pass (analyseVideo: scdet plus gradual boundaries) instead;
+// --video times the measure tool's video pass (analyseVideo: scdet, every-frame grey pictures with the
+// look-alike cut search (reference-cuts.ts), and gradual boundaries) instead;
 // --video-scdet the same pass without a duration, so scdet alone (the pass before gradual cuts).
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
