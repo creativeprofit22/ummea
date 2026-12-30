@@ -102,8 +102,11 @@ describe("style preset", () => {
     expect(() => resolveStylePreset({ motion: { blurShutter: 0 } })).toThrow();
     expect(() => resolveStylePreset({ motion: { blurShutter: 1.5 } })).toThrow();
     expect(() => resolveStylePreset({ motion: { blurSamples: 0 } })).toThrow();
-    expect(() => resolveStylePreset({ motion: { blurSamples: 2.5 } })).toThrow();
-    expect(() => resolveStylePreset({ motion: { blurSamples: 65 } })).toThrow();
+    expect(() => resolveStylePreset({ motion: { blurSamples: 65 } })).toThrow("<=64");
+    for (const blurSamples of [2.5, "fast" as unknown as "auto"])
+      expect(() => resolveStylePreset({ motion: { blurSamples } })).toThrow(
+        /expected \\?"auto\\?" or a whole number from 1 to 64/,
+      );
   });
 
   test("entrance and exit default to pop and none, and any preset can be picked", () => {
