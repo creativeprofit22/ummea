@@ -179,3 +179,7 @@ Save with /unbox2 learn.
 - Ruled out: yuv420 chroma subsampling, sub-pixel positions, a scale filter (graphics are drawn by Skia at output size, overlaid at 0,0) and x264 all stay within 2 px; they measured 0 px here.
 - Not a bug: no render change, no recipe bump. Hard-edged wipes set the project style `motion.blurSamples` to 1 (see `docs/craft/motion-and-graphics.md`).
 - Per-item switch built (RENDER-6): a graphics item's `motionBlur` false draws and keys it at the output frame in every blur sample, so it stays crisp while others blur; true blurs it (default sample count) when the preset sets `blurSamples: 1`. `render-frame.test.ts` "per-item motion blur": a fast circle wipe with `motionBlur: false` measures 0 px beside a 12 px blurred slide (22 px without the flag).
+
+## GRAIN-1: film grain shortened the file
+
+- Cause, found 2026-12-29: grain's `setpts=N` (not `blend=shortest=1`) drops the frame rate and the last frame's duration, so FFmpeg 7.1 (not 8.1.2) wrote an MP4 one frame short; grain renders now pass `-r`, as range renders do (recipe 77).

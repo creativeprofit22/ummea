@@ -29,7 +29,7 @@ export { audioStretchJob } from "./render-sound";
 export { RenderPlanError, type FrameRange, type StretchJob } from "./render-walk";
 
 // Part of the draft cache key: bump whenever a change here or in draw.ts alters rendered output.
-export const RENDER_RECIPE_VERSION = 76;
+export const RENDER_RECIPE_VERSION = 77;
 
 export type RenderQuality = "draft" | "export";
 
@@ -286,6 +286,7 @@ type PlanParts = {
   dur: string;
   rateText: string;
   range: FrameRange | null;
+  grain: boolean;
   inputs: string[][];
   videoFilter: string;
   audioSources: AudioSources;
@@ -325,9 +326,9 @@ function renderArgs(p: PlanParts, { measured, threads, keyGainsDb }: ArgsOptions
       : encoderCodecArgs(p.encoder)),
     "-threads",
     String(ENCODER_THREADS),
-    // The range's setpts loses the rate and last frame's duration, so players would skip that frame.
+    // The setpts of a range or grain loses the rate and last frame's duration, so players would skip that frame.
     // An fps filter there drops a frame when the range ends with the sequence.
-    ...(range ? ["-r", p.rateText] : []),
+    ...(range || p.grain ? ["-r", p.rateText] : []),
     "-t",
     range ? seconds(us(range.outFrame) - us(range.inFrame)) : p.dur,
     "-movflags",
@@ -508,6 +509,7 @@ export function compileRenderPlan(options: CompileOptions): RenderPlan {
     dur,
     rateText,
     range,
+    grain: !!options.grain,
     inputs,
     videoFilter,
     audioSources,

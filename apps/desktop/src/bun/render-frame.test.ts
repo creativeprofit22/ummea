@@ -10,6 +10,7 @@ import {
   DEFAULT_STYLE_PRESET,
   applyCube,
   gradeToCube,
+  OLDER_NVENC_BUILD,
   parseCube,
   projectSchema,
   resolveStylePreset,
@@ -654,6 +655,19 @@ describe("film grain", () => {
   const style = resolveStylePreset({ grain: { amount: 0.6 } });
   let root: string;
   let bands: string;
+  // Luma planes only, one per frame.
+  const lumaFrames = async (path: string) => {
+    const luma = await decodeRaw(
+      ["-v", "error", "-i", path, "-vf", "extractplanes=y", "-f", "rawvideo"].concat([
+        "-pix_fmt",
+        "gray",
+        "-",
+      ]),
+    );
+    return Array.from({ length: luma.length / (160 * 90) }, (_, n) =>
+      luma.subarray(n * 160 * 90, (n + 1) * 160 * 90),
+    );
+  };
   const run = async (name: string, s = style, span?: { inFrame: number; outFrame: number }) => {
     const p = project([clipTrack(10)]);
     const outPath = join(root, name);
@@ -670,17 +684,7 @@ describe("film grain", () => {
         ...(span ? { range: span } : {}),
       },
     );
-    // Luma planes only, one per frame.
-    const luma = await decodeRaw(
-      ["-v", "error", "-i", outPath, "-vf", "extractplanes=y", "-f", "rawvideo"].concat([
-        "-pix_fmt",
-        "gray",
-        "-",
-      ]),
-    );
-    return Array.from({ length: luma.length / (160 * 90) }, (_, n) =>
-      luma.subarray(n * 160 * 90, (n + 1) * 160 * 90),
-    );
+    return lumaFrames(outPath);
   };
   const apart = (a: Uint8Array, b: Uint8Array) =>
     a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
@@ -740,4 +744,63 @@ describe("film grain", () => {
     expect(apart(part[0]!, first[4]!)).toBeLessThan(apart(part[0]!, first[3]!) / 3);
     expect(apart(part[0]!, first[4]!)).toBeLessThan(apart(part[0]!, first[5]!) / 3);
   }, 60_000);
+
+  for (const [numerator, denominator] of [
+    [30_000, 1_001],
+    [30, 1],
+  ] as const)
+    test(`grain keeps the reported length at ${numerator}/${denominator}`, async () => {
+      const at = (value: number) => ({
+        value,
+        rateNumerator: numerator,
+        rateDenominator: denominator,
+      });
+      const box = { xPermille: 0, yPermille: 0, widthPermille: 1_000, heightPermille: 1_000 };
+      const grey = {
+        ...rect(31, 0, 10, "#808080"),
+        range: { in: at(0), out: at(10) },
+        layers: [{ kind: "rect", box, color: "#808080" }],
+      } as Track["items"][number];
+      const p = project([{ id: id(21), kind: "graphics", items: [grey] }]);
+      p.sequences[0]!.rate = { numerator, denominator };
+      // Only this build hides the last frame when the output rate is missing; 8.1.2 doesn't.
+      const older = await resolveTools(OLDER_NVENC_BUILD, toolsDir);
+      const choose = spyOn(ffmpeg, "chooseEncoder").mockResolvedValue({
+        encoder: "libx264",
+        build: OLDER_NVENC_BUILD,
+        tools: older,
+        results: [],
+      });
+      try {
+        const make = async (
+          name: string,
+          s = style,
+          span?: { inFrame: number; outFrame: number },
+        ) => {
+          const outPath = join(root, `${name}-${numerator}.mp4`);
+          await render(p, SEQ, {
+            quality: "export",
+            outPath,
+            toolsDir,
+            log,
+            style: s,
+            cacheDir: join(root, "cache"),
+            ...(span ? { range: span } : {}),
+          });
+          const { durationUs } = await probeMedia(tools.ffprobe, outPath);
+          return { frames: await lumaFrames(outPath), durationUs: durationUs! };
+        };
+        const bare = await make("length-plain", DEFAULT_STYLE_PRESET);
+        const grained = await make("length-grain");
+        const part = await make("length-range", style, { inFrame: 4, outFrame: 7 });
+        const frameUs = (1e6 * denominator) / numerator;
+        expect([bare, grained, part].map((v) => v.frames.length)).toEqual([10, 10, 3]);
+        expect(Math.abs(bare.durationUs - 10 * frameUs)).toBeLessThanOrEqual(1_000);
+        expect(grained.durationUs).toBe(bare.durationUs);
+        expect(Math.abs(part.durationUs - 3 * frameUs)).toBeLessThanOrEqual(1_000);
+        expect(apart(grained.frames[9]!, bare.frames[9]!)).toBeGreaterThan(4);
+      } finally {
+        choose.mockRestore();
+      }
+    }, 60_000);
 });

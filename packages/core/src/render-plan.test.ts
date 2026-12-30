@@ -1461,6 +1461,13 @@ describe("film grain", () => {
     );
   });
 
+  test("a full render states its output rate only with grain", () => {
+    const outputRate = (p: ReturnType<typeof compile>) =>
+      p.args().join(" ").includes("-r 30/1 -t ");
+    expect(outputRate(compile({ grain }))).toBe(true);
+    expect(outputRate(compile())).toBe(false);
+  });
+
   test("an nv12 encoder blends in yuv420p and repacks", () => {
     const plan = compile({ grain, encoder: "h264_mf" });
     expect(plan.videoFilter).toContain("blend=c0_mode=overlay:shortest=1,format=nv12[vout]");
