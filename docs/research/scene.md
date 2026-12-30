@@ -241,3 +241,190 @@ Read at the pinned commits; ideas only, no code copied.
   (Apache-2.0): stable far-to-near sort on rounded depth.
 - [Skia Skottie `Camera.cpp`](https://github.com/google/skia/blob/7e22e1c0d07148643bd3436f0c5d798a71606f76/modules/skottie/src/Camera.cpp#L25-L56)
   (BSD-3-Clause): how the camera and zoom are built.
+
+# Bending text, cards and pictures round a surface (BEND-R1)
+
+Decision research, 29 December 2026, at `4944da6`. `/steroids`, then `/research2` decision mode. No engine code
+changed. Scripts, frames, bench configs and a throwaway copy of the app with the bend added: git-ignored
+`.gg/runs/bend-r1/`. "Design" marks what was reasoned but not built there.
+
+## Bend decision
+
+| Question                  | Choice                                                                                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How to draw a bend        | Paint the flat picture as today, then work out for each pixel where its line of sight meets the drum. The same maths on the card and on the processor |
+| One item or a whole wall  | The item the others follow carries the bend. Its followers and repeat copies lie on that one drum, and sliding or scaling them moves them round it    |
+| Outside or inside         | The sign of the radius: plus turns the sides away, minus brings them nearer                                                                           |
+| The far side              | Only the face the viewer is on is shown. What passes the drum's edge is hidden                                                                        |
+| New fields                | One: `bendPermille` on a graphics item                                                                                                                |
+| Ball, wave, page curl     | Not now                                                                                                                                               |
+| Playing video on the bend | Not now. The card can take a new picture every frame cheaply, but footage is not drawn there                                                          |
+
+## What the clip does (20.7 to 21.5 s)
+
+- **It is the outside of a drum, not the inside,** though the review and the Roadmap say inside. The sides are
+  smaller and further away. Fitted to the last frame, an outside drum is 2.5 to 3.1 px off (rms), an inside one 9.7 to 33 px.
+- **The drum stands still. The words slide and grow on it,** and every second row slides at its own speed. A first
+  model with the camera pulling back followed the black word well, but its outer rows came out too flat.
+- One still drum, radius 2,050 px at 1080 lines (`bendPermille` 1898), fits the black word in 21 frames and the slope of
+  the outer rows in two to 2.6 px rms, at the app's normal eye distance. Radius and eye distance trade off, so the
+  radius is not exact.
+- **Side by side:** the wall was built from ordinary items (a clear leader with the bend, two clear sliders, words
+  that follow them) and set beside all 24 frames showing it (20.75 to 21.52 s). Place, slope and softness match. The
+  colours are our own, and the first two frames blur a little differently.
+
+## Ways to draw it
+
+Tried on a wall of words, a row of cards with small text and a picture with straight lines, against a slow reference
+of 64 rays a pixel. Mean error in levels of 255; frames and 4x crops were looked at. For scale, the
+reference method fed the same 2x picture scores 0.974, 0.296 and 0.123; a way can land slightly below that.
+
+| Way                               | Wall, r 1990 | Cards inside, r -900 | Picture tilted, r 450 | Seen                                                         |
+| --------------------------------- | -----------: | -------------------: | --------------------: | ------------------------------------------------------------ |
+| **Card, exact per pixel**         |        0.900 |                0.265 |                 0.113 | As the reference: sharp text, straight uprights, clean edges |
+| Card, always 4 readings a pixel   |        0.938 |                0.265 |                 0.249 | Dotty where the drum turns away                              |
+| Card, mesh of 64                  |        1.142 |                0.295 |                 0.935 | Close, but dotty at the turning edge                         |
+| Card, 64 flat strips              |        1.817 |                1.909 |                 2.481 | Fine seams                                                   |
+| **Processor, exact per pixel**    |        0.899 |                0.265 |                 0.113 | As the reference                                             |
+| Processor, thin columns           |        1.244 |                    - |                26.175 | Fails once tilted                                            |
+| Processor, 48 Skottie strips      |            - |                    - |                 1.134 | Seams, and 313 to 596 ms to load                             |
+| Each letter flat, placed on curve |        1.856 |                    - |                     - | Close, but cannot do pictures                                |
+| Each word flat, placed on curve   |       82.482 |                    - |                     - | Visibly out of place                                         |
+
+- **See-through:** an even half-clear sheet (128) stays 128 everywhere when exact; strips run from 88 to 144.
+- **Slow slide, quarter pixel a frame:** the change from step to step is uneven by 0.3% when exact, 2.7% with strips.
+- **Readings per pixel:** 2 by 2 as today, up to 8 each way where the picture is squeezed. This keeps the edge clean.
+- **One picture for the whole wall** would pass the 4,096 px limit, so each item keeps its own.
+
+The recipe, for the build:
+
+1. The item's matrix as today, with its column for depth kept. The eye and each pixel's line come from its inverse.
+2. With `k` = 1 / radius, `s` its sign and the drum touching the item's plane at `x0`, solve
+   `k(X² + Z²) - 2sZ = 0` along the line. Use the form of the quadratic that does not lose digits when `k` is tiny.
+3. Distance along the item is `atan2(kX, 1 - skZ) / k`; height is unchanged. Use our own arctangent on the card, since
+   its built-in one may differ between cards.
+4. Take the first crossing if the viewer is on the outer face at `x0`, else the last.
+5. Unwrap the distance about the item's own middle, or words are cut where the drum closes.
+6. A follower adds only its flat move, turn and scale on the drum's unrolled plane.
+
+## With everything else
+
+All drawn in the copy, on the card and the processor. The card's pictures were looked at and the processor's compared
+with them by number, except the last row, seen on the card only. Morphing shapes, Lottie and moving letters were not tried.
+
+| With                 | Result                                                                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Tilt, shared camera  | Works. The drum tilts and is seen from the camera like a flat item                                                                     |
+| Focus blur           | **Changes:** softness follows the distance to the curve at each pixel, not a straight ramp, so the middle is sharp and both sides soft |
+| Motion blur          | Works, alone and with focus blur                                                                                                       |
+| Glow, shadow         | Work. Both are part of the flat picture, so they bend with it; a shadow does not fall from one card on the next                        |
+| Flat shapes, draw-on | **Changes:** painted into the flat picture, so long lines curve                                                                        |
+| Shape mask           | Works; the edge bends too                                                                                                              |
+| See-through items    | Works; no ghost of the far side                                                                                                        |
+| Follower             | Lies on the curve                                                                                                                      |
+| Upright follower     | Stays flat and full size, at its point on the curve                                                                                    |
+| Repeat               | Every copy lies on the same drum                                                                                                       |
+| Bend up and down     | Works with no field: turn a clear leader a quarter, and its followers back                                                             |
+
+**Refused for new edits,** each with an error that names the fix (design, except the 3D turn, which the copy refuses when drawing):
+
+- a follower on a bent item that turns in 3D itself, or has its own `bendPermille`;
+- shapes with real depth, or particles, on a bent item or following one. They float in front today, unbent;
+- a radius under 50 or over 100,000 permille, or 0. Leave the field out for flat.
+
+**Limits:**
+
+- A strongly bent item jumps once as it turns past edge-on (seen between 88° and 92°), as the other face takes over.
+  Slide the followers round instead.
+- No drum shows its back through the front. Add a switch if a see-through ring is ever asked for.
+- An item longer than one lap would overlap itself; only one lap shows (design, not tried).
+
+## Same input, same frame
+
+- Six scenes: same bytes twice, with a middle frame drawn first, and in a new process (the two with motion blur on the
+  card only).
+- Card against processor, 16 scenes: 7 levels of 255 at most, but 16 on 0.0002% of pixels in one picture. The limit in
+  [gpu.md](gpu.md) is 0.5% of pixels over 8. Only this machine's card was tried, not the software one.
+- A bend too slight to see differs from today's flat tilt on 0.10% (picture) and 0.22% (cards) of pixels, inside the
+  same limit. At the largest radius allowed a slight real curve is left.
+
+## Bend speed
+
+`bench run` on `bench-card.json`, `bench-cpu.json` and `bench-video.json`, 1920x1080, second go timed, as printed.
+24 frames on the card, 4 on the processor.
+
+> Card: **No clear answer: bent is between 42% higher and 35% lower on drawMs than flat (not sure).**
+> Processor: **No clear answer: bent is between 312% higher and 53% lower on drawMs than flat (not sure).**
+
+| Item                         | Card, bent | vs flat                  | Processor, bent | vs flat                   |
+| ---------------------------- | ---------- | ------------------------ | --------------- | ------------------------- |
+| Wall of words, moving        | 3.7 s      | about even (flat 4.27 s) | 4.49 s          | 90% higher (flat 2.36 s)  |
+| Wall of words, still         | 762 ms     | 50% higher (flat 510 ms) | 1.3 s           | 20% lower (flat 1.63 s)   |
+| Cards, moving                | 412 ms     | about even (flat 401 ms) | 2.3 s           | 151% higher (flat 917 ms) |
+| Cards, 8 motion blur moments | 894 ms     | 26% lower (flat 1.21 s)  | not timed       |                           |
+| Picture, turning             | 231 ms     | about even (flat 229 ms) | 1.83 s          | 379% higher (flat 382 ms) |
+
+Peak memory was 1,126 MB against 1,021 MB on the card. Only the quoted lines are tested answers; the rows compare
+medians. The processor is slow but draws the same picture, so it stays as the fallback. Why the still wall is slower on the card
+was not looked into.
+
+**Playing video:** a bent 1920x1080 picture sent anew for each of 24 frames took 172 ms, against 93 ms sent once
+("28–149% higher (sure)"). So the card is not the obstacle. What is missing: decoded footage never reaches
+the graphics drawing, as FFmpeg places it. That is a phase of its own.
+
+## Field and saved projects
+
+| Field          | Where         | Meaning                                                                                       | Agent route              | Tool list |
+| -------------- | ------------- | --------------------------------------------------------------------------------------------- | ------------------------ | --------: |
+| `bendPermille` | graphics item | Drum radius in permille of frame height; + outside, - inside; whole, 50 to 100,000 either way | `addItem`, `setProperty` |   18 more |
+
+- The tool list goes from 47,624 to 47,642 of 48,500, using the shapeless schema `depthPermille` has.
+- No key for the bend and no direction field: the clip needs neither, and a drum turned on its side covers the second. Bending
+  open over time would need a key; add it when a video asks for it.
+- **Saved projects:** the field is optional, so no migration. `journal-v1.json` opens, undoes and redoes. Setting,
+  changing, undoing and redoing a bend restores the project exactly.
+- **Same pixels without the field:** 134 comparisons between the untouched copy and the changed one were
+  byte-identical (12 random scenes with three kinds of blur, and the scenes above unbent; card and processor). The
+  1,749 core and graphics tests passed in the copy. So `RENDER_RECIPE_VERSION` need not change while that holds.
+
+## Other surfaces
+
+Judged on paper against the clip and the owner's notes; none was drawn.
+
+- **Ball:** the same method would work, but text pinches at the top and bottom, and nothing in the clip needs it.
+- **Wave, page curl:** a line can cross them many times, so they need a search or a mesh. Page curl also needs a
+  back and a shadow. Wait for a reference that uses one.
+- If a second surface comes, add a new field for it. `bendPermille` keeps its meaning.
+
+## Bend build phases
+
+Listed only, not drafted in the Roadmap.
+
+1. **BEND-1, the bend:** the field, the matrix, both drawing ways, followers and repeat, one face, the refusals. Tests: unbent
+   scenes byte-identical, card against processor, half-clear sheet, near-flat against today's tilt. Must handle:
+   - frame reuse (`itemKey`, `leaderKey`) and the followers' keys when the leader's bend changes;
+   - picture size (`panelMagnification`), since sides bent inwards come nearer;
+   - screen area (`boxOf`): the middle of an edge can stick out past its corners;
+   - masks, glow, and depth order, which stays by the item's middle.
+2. **BEND-2, focus and notes:** focus blur along the curve; `timeline-notes.ts` must treat what lies on a drum as in 3D,
+   not measure it flat (not tested here). Bench before and after.
+3. **BEND-3, the agent:** a short craft note (clear leader, sliders, rows, focus) and the clip's wall made by the agent,
+   for the owner to review.
+4. **Later, if wanted:** footage as a picture on the card, which would also let it tilt.
+
+## Bend sources
+
+Ideas only, no code copied. Read at the pinned commits. No new project was indexed.
+
+- [troika `TextDerivedMaterial.js`](https://github.com/protectwise/troika/blob/60c5e93ae5068f153240c5cfa1a109c01e4a4f51/packages/troika-three-text/src/TextDerivedMaterial.js#L47-L52)
+  (MIT): text bent by one radius, angle = distance / radius, 0 = flat.
+- [smoothui `drum-renderer.ts`](https://github.com/educlopez/smoothui/blob/38dd434fd6a4950e2ca8421b6af2a8ace0b058ed/packages/smoothui/components/print-drum/drum-renderer.ts#L16-L64)
+  (MIT): pictures on one shared drum, as a mesh of 32 pieces.
+- [Graphite `effects.rs`](https://github.com/GraphiteEditor/Graphite/blob/1342bbb40f99d75a515cfeffd44033b4402d10ef/node-graph/libraries/graphic-types/src/effects.rs#L1262-L1268)
+  (Apache-2.0): one ball effect with a drum switch.
+- [ShareX `CylinderWrapImageEffect.cs`](https://github.com/ShareX/ShareX/blob/ff9c4de6f659a13d44f15ed365f78c2f61328b77/ShareX.ImageEditor/Core/ImageEffects/Manipulations/CylinderWrapImageEffect.cs#L58-L113)
+  (GPL-3.0, ideas only): backwards from each pixel, without perspective.
+- [ShaderGlass](https://github.com/mausimus/ShaderGlass), its copy of the cathode-retro screen shader (comments skimmed; its licence could not be found in the code library, so nothing here rests on it):
+  a line per pixel against a ball, with a warning about the flat case.
+- They disagree on mesh (troika, smoothui) or per pixel (ShareX, cathode-retro); our own trials settled it. That WebXR's cylinder layer and
+  After Effects' CC Cylinder also use a radius comes from search results only, not their documentation.
