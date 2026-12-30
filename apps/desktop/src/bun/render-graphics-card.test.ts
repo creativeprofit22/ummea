@@ -611,6 +611,25 @@ describe.if(process.platform === "win32")("on the software card", () => {
       ],
     ],
   ];
+  const outline = { strokeFixed: true, strokeWidthPermille: 20 };
+  SWARMS.push([
+    "to a line of fixed width, shrinking",
+    [
+      backdrop,
+      item(
+        1,
+        [swarm({ to: shape(DOT, outline) })],
+        {},
+        {
+          keyframes: [
+            ...flying.keyframes,
+            ...keys("scaleXPermille", 1_500, 500, 11),
+            ...keys("scaleYPermille", 1_500, 500, 11),
+          ],
+        },
+      ),
+    ],
+  ]);
   test.each(SWARMS)("a swarm %s is as the canvas draws it", async (_, items) => {
     const options = { start: 4, end: 6, width: 640, height: 360, blur: BLURS[1]![1] };
     const buffers = spyOn(on, "buffer");

@@ -163,6 +163,44 @@ describe("landing", () => {
     expect(off / solid).toBeLessThan(0.0005);
   });
 
+  test.each([
+    ["enlarged", 2_000, 2_000],
+    ["shrunk", 400, 400],
+    ["squashed", 1_400, 400],
+  ])("the dots alone cover a line of fixed width, %s", async (_name, scaleX, scaleY) => {
+    const size = [1_920, 1_080] as const;
+    const transform = { ...IDENTITY, scaleXPermille: scaleX, scaleYPermille: scaleY };
+    const outlines: Extract<Layer, { kind: "shape" }>["geometry"][] = [
+      { type: "ellipse", centre: [500, 500], rx: 220, ry: 200 },
+      { type: "regularPolygon", centre: [500, 500], radius: 220, sides: 3 },
+    ];
+    for (const geometry of outlines) {
+      const line = {
+        kind: "shape",
+        geometry,
+        stroke: "#36c5ff",
+        strokeWidthPermille: 20,
+        strokeFixed: true,
+      } as const satisfies End;
+      const shown = async (layer: Layer, formPermille?: number) => {
+        const one = item([layer], undefined, {
+          transform: { ...transform, ...(formPermille !== undefined && { formPermille }) },
+        });
+        return (await render([one], { size })).frames[0]!;
+      };
+      const real = await shown(line);
+      expect(same(await shown(form({ from: loose, to: line }), 1_000), real)).toBe(true);
+      const dots = await shown(form({ from: loose, to: line }), 920);
+      let [solid, off] = [0, 0];
+      for (let i = 3; i < real.length; i += 4) {
+        if (real[i]! >= 128) solid++;
+        if (Math.abs(real[i]! - dots[i]!) > 16) off++;
+      }
+      expect(solid).toBeGreaterThan(5_000);
+      expect(off / solid).toBeLessThan(0.0005);
+    }
+  });
+
   test.each(ends)("at rest %s is the plain layer, byte for byte", async (_name, end) => {
     const real = await still(end as Layer);
     expect(same(await still(form({ from: loose, to: end }), 1_000), real)).toBe(true);

@@ -125,6 +125,28 @@ function miterReach(p: Pt, q: Pt, r: Pt): number {
   return reach <= MITER_LIMIT ? reach : 1;
 }
 
+// How many half widths a mitred outline's corner at i reaches past it; 1 at a loose end.
+function cornerReach(points: readonly Pt[], loop: boolean, i: number): number {
+  const last = points.length - 1;
+  if (last < 1 || (!loop && (i === 0 || i === last))) return 1;
+  return miterReach(
+    points[i === 0 ? last - 1 : i - 1]!,
+    points[i]!,
+    points[i === last ? 1 : i + 1]!,
+  );
+}
+
+// How many half widths the outline's line reaches past it at most.
+export const lineReach = (
+  { points, loop }: Pick<EdgePath, "points" | "loop">,
+  join: EdgeStroke["join"],
+  cap: EdgeStroke["cap"],
+): number =>
+  points.reduce(
+    (most, _, i) => (join === "miter" ? Math.max(most, cornerReach(points, loop, i)) : most),
+    cap === "square" ? Math.SQRT2 : 1,
+  );
+
 // The box of canvas pixels a stroke can touch, with how far it reaches past its points and corners;
 // undefined when none of it is on the canvas.
 function strokeBox(
@@ -138,12 +160,9 @@ function strokeBox(
   const shown = points.map(([x, y]): Pt => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
   const half = (width / 2) * Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
   const reach = half * (cap === "square" ? Math.SQRT2 : 1) + RIM;
-  const last = points.length - 1;
-  const corners = points.map((q, i) => {
-    if (join !== "miter" || last < 1 || (!loop && (i === 0 || i === last))) return reach;
-    const [p, r] = [points[i === 0 ? last - 1 : i - 1]!, points[i === last ? 1 : i + 1]!];
-    return Math.max(reach, half * miterReach(p, q, r) + RIM);
-  });
+  const corners = points.map((_, i) =>
+    join === "miter" ? Math.max(reach, half * cornerReach(points, loop, i) + RIM) : reach,
+  );
   const most = corners.reduce((a, b) => Math.max(a, b), reach);
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
   shown.forEach(([x, y], i) => {

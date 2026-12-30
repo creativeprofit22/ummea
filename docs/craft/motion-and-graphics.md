@@ -106,7 +106,7 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - `morphMatch: "points"` moves point 1 to point 1 and covers every step, so every form needs the same kind and point count.
 - Use `"points"` only when the forms list matching corners in the same order around the outline; otherwise leave it out. A step that would fold through itself matches nearest points instead when that doesn't fold. If `edit_timeline` notes a step that still folds on screen, with or without `"points"`, reorder its corners or add an in-between form.
 - `motion_preset` `morph` plays every form, `seconds` each.
-- **Growing a ring or outline:** scale the item when all of it should grow, line included. For a line that stays thin, scale the item and set `strokeFixed: true` on the shape layer: the line keeps `strokeWidthPermille` at every size, and a title that follows it still grows. Morph to a larger form only when the shape itself changes, or for a slow growth: a fast morph's blur can show stepped copies.
+- **Growing a ring or outline:** scale the item when all of it should grow, line included. For a line that stays thin, scale the item and set `strokeFixed: true` on the shape layer: the line keeps `strokeWidthPermille` at every size, also as a form's `from` or `to`, and a title that follows it still grows. Morph to a larger form only when the shape itself changes, or for a slow growth: a fast morph's blur can show stepped copies.
 - **Limits:** a springy easing into a middle form shows a little of the next one, so keep `bouncy` for the last step. Without `morphMatch`, a half-drawn stroke can jump its start point on each form; use `"points"` there.
 
 ## Looks

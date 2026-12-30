@@ -2,7 +2,7 @@
 import type { CaptionLook } from "./caption-style";
 import { drawCaption } from "./draw-caption";
 import { drawLayer, type LayerScene } from "./draw-layer";
-import { clipToMask, layerBounds, strokeDraw } from "./draw-shape";
+import { clipToMask, layerBounds, strokeDraw, withFixedStroke } from "./draw-shape";
 import type {
   Canvas2D,
   FadeDrawer,
@@ -207,7 +207,16 @@ export function drawGraphicsItems(
 // What every item in a frame is drawn with.
 interface ItemHost extends Omit<
   LayerScene,
-  "relFrame" | "seconds" | "morph" | "count" | "flow" | "letters" | "formed" | "drawStart" | "view"
+  | "relFrame"
+  | "seconds"
+  | "morph"
+  | "count"
+  | "flow"
+  | "letters"
+  | "formed"
+  | "drawStart"
+  | "view"
+  | "stretch"
 > {
   frame: number | undefined;
   focusFrame: number | undefined;
@@ -260,7 +269,7 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
   const matrix = panelMatrix(item, t, frame, width, height);
   if (!item.maskStill && !clipToMask(ctx, item, t, width, height, matrix)) return;
   ctx.globalAlpha = t.opacityPermille / 1000;
-  const flat = layerScene(item, t, host);
+  const flat = layerScene(item, t, host, () => matrix.stretch);
   const own = liesOnPlane(item) ? undefined : panelView(item, t, width, height);
   const scene = { ...flat, view: own ?? matrix };
   const points = panelPoints(item.layers, width, height, flat.morph);
@@ -286,27 +295,22 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
     if (run.length && visible) drawRun(run);
     run = [];
   };
-  forEachLayer(
-    item,
-    t,
-    () => matrix.stretch,
-    (layer, draw) => {
-      if (isFlat(layer)) {
-        run.push(layer);
-        return;
+  forEachLayer(item, t, flat.stretch, (layer, draw) => {
+    if (isFlat(layer)) {
+      run.push(layer);
+      return;
+    }
+    endRun();
+    if (layer.kind === "particles") {
+      if (!underCamera(item)) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+      else if (faceEye(ctx, layer, placements(item, t, frame, width, height), matrix, host)) {
+        drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+        ctx.restore();
       }
-      endRun();
-      if (layer.kind === "particles") {
-        if (!underCamera(item)) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
-        else if (faceEye(ctx, layer, placements(item, t, frame, width, height), matrix, host)) {
-          drawPlaced(() => drawLayer(ctx, layer, scene, draw));
-          ctx.restore();
-        }
-      } else if (!visible) return;
-      else if (own) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
-      else drawLayer(ctx, layer, scene, draw);
-    },
-  );
+    } else if (!visible) return;
+    else if (own) drawPlaced(() => drawLayer(ctx, layer, scene, draw));
+    else drawLayer(ctx, layer, scene, draw);
+  });
   endRun();
 }
 
@@ -341,21 +345,14 @@ function placeItem(ctx: Canvas2D, item: OverlayItem, t: Transform, host: ItemHos
 }
 
 function drawLayers(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
-  const scene = layerScene(item, t, host);
-  const view = itemView(item, t, host.width, host.height, scene.morph);
   const stretch = () =>
     placements(item, t, host.frame, host.width, host.height).reduce(
       (by, p) => by * stretchOf(p),
       1,
     );
+  const scene = layerScene(item, t, host, stretch);
+  const view = itemView(item, t, host.width, host.height, scene.morph);
   forEachLayer(item, t, stretch, (layer, draw) => drawLayer(ctx, layer, { ...scene, view }, draw));
-}
-
-// A line of fixed width as thick before its item is enlarged `stretch` times as it is thin after.
-function withFixedStroke(layer: GraphicsLayer, stretch: () => number): GraphicsLayer {
-  if (layer.kind !== "shape" || !layer.strokeFixed) return layer;
-  const by = stretch();
-  return by > 0 ? { ...layer, strokeWidthPermille: layer.strokeWidthPermille / by } : layer;
 }
 
 // Each layer of its part with its own stroke progress, 0..1000, as in the whole item, which is drawn
@@ -379,7 +376,12 @@ function forEachLayer(
   }
 }
 
-function layerScene(item: GraphicsItem, t: Transform, host: ItemHost): LayerScene {
+function layerScene(
+  item: GraphicsItem,
+  t: Transform,
+  host: ItemHost,
+  stretch: () => number,
+): LayerScene {
   const start = item.range.in;
   const relFrame = host.frame === undefined ? 0 : host.frame - start.value;
   const morph = Math.min(MORPH_FORMS_MAX * 1000, Math.max(0, t.morphPermille ?? 0));
@@ -394,5 +396,6 @@ function layerScene(item: GraphicsItem, t: Transform, host: ItemHost): LayerScen
     formed: t.formPermille ?? 1000,
     drawStart: t.drawStartPermille,
     view: undefined,
+    stretch,
   };
 }

@@ -369,7 +369,6 @@ const FORM_REFUSED = {
   letters: "leave out letters",
   count: "write the final number in text and leave out count",
   morphTo: "use the shape it ends as and leave out morphTo",
-  strokeFixed: "leave out strokeFixed",
 } as const;
 // Where a swarm starts or ends: a real layer, which it swaps with exactly, or a loose spread of dots.
 const formEndSchema = z.discriminatedUnion("kind", [

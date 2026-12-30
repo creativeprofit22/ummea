@@ -15,6 +15,7 @@ import {
   drawShape,
   layerBox,
   widestStroke,
+  withFixedStroke,
   type Box,
   type BoxLayer,
   type ShapeLayer,
@@ -63,6 +64,8 @@ export interface LayerScene {
   group: ShadowGroup | undefined;
   // Canvas shadows ignore the transform, so a picture drawn larger than the frame enlarges them itself.
   shadowScale: number;
+  // How many times its size the item is drawn.
+  stretch: () => number;
 }
 
 // draw is the layer's own stroke progress, 0..1000.
@@ -86,7 +89,11 @@ export function drawLayer(
   if (isForm(layer)) {
     // Its layers rest as they are, whatever the item's keys do to other layers.
     const resting = { ...scene, morph: 0, drawStart: undefined, view: undefined };
-    drawForm(ctx, layer, scene, (c, end) => drawLayer(c, end, resting, 1000));
+    const drawn = {
+      from: withFixedStroke(layer.from, scene.stretch),
+      to: withFixedStroke(layer.to, scene.stretch),
+    };
+    drawForm(ctx, layer, drawn, scene, (c, end) => drawLayer(c, end, resting, 1000));
     return;
   }
   if (layer.kind === "particles") {

@@ -1,5 +1,6 @@
 // Draws a form: one of its real layers at rest, its dots in between.
 import type { Canvas2D, FormDrawer, Palette, RestingDots, SwarmDot } from "./draw-types";
+import { strokeSpill } from "./draw-shape";
 import { type FormLayer, type FormTarget, isTarget } from "./form-ends";
 import { formAt, formStage } from "./particle-form";
 import { parseColour } from "./texture";
@@ -35,19 +36,22 @@ function traceDot(c: Canvas2D, { x, y, r }: SwarmDot): void {
   c.closePath();
 }
 
+// drawn: its ends as they show now. Its dots are found on the layer as set, so they hold still while a
+// line of fixed width gets thinner or thicker under them.
 export function drawForm(
   ctx: Canvas2D,
   layer: FormLayer,
+  drawn: Pick<FormLayer, "from" | "to">,
   { width, height, palette, formed, flow, count, letters, form }: FormScene,
   drawEnd: (c: Canvas2D, end: FormTarget) => void,
 ): void {
   if (formed <= 0 || formed >= 1000) {
-    const end = formed <= 0 ? layer.from : layer.to;
+    const end = formed <= 0 ? drawn.from : drawn.to;
     if (isTarget(end)) drawEnd(ctx, end);
     return;
   }
   if (!form) throw new Error("Particles that form a layer need a form drawer");
-  const { flown, real } = formStage(layer, formed);
+  const { flown, real } = formStage({ ...layer, ...drawn }, formed);
   const colours = layer.colors?.map((c) => parseColour(c, palette));
   const swirl = (layer.swirlPermille ?? 1000) / 1000;
   // One path and one fill per colour, so thousands of dots cost a few fills.
@@ -67,9 +71,11 @@ export function drawForm(
     else fills.set(key, [dot]);
   }
   const rests = (["from", "to"] as const).flatMap((side): RestingDots[] => {
-    const dots = resting[side];
-    const end = layer[side];
-    if (!dots.length || !isTarget(end)) return [];
+    const [set, end] = [layer[side], drawn[side]];
+    if (!resting[side].length || !isTarget(end)) return [];
+    const spill =
+      set.kind === "shape" && end.kind === "shape" ? strokeSpill(ctx, set, end, width, height) : 0;
+    const dots = spill ? resting[side].map((dot) => ({ ...dot, r: dot.r + spill })) : resting[side];
     // As when its dots were found: its shadow comes with the real layer.
     const { shadow: _shadow, ...bare } = end;
     const key = `${flow}|${count}|${letters}|${JSON.stringify(bare)}`;

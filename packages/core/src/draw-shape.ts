@@ -2,7 +2,7 @@
 import { captionColour } from "./caption-style";
 import type { Canvas2D, TexturePaint } from "./draw-types";
 import { edgeFade } from "./edge-fade";
-import { drawnPart, edgePath, type EdgePath } from "./edge-light";
+import { drawnPart, edgePath, lineReach, type EdgePath } from "./edge-light";
 import { outlineOnScreen, projectPanel, type PanelMatrix } from "./panel";
 import { isForm, isTarget } from "./form-ends";
 import { particleSourceBounds } from "./particles";
@@ -459,6 +459,28 @@ function unevenScale(ctx: Canvas2D) {
       return ([x, y]: Pt): Pt => [(m.a * x + m.c * y) / size, (m.b * x + m.d * y) / size];
     },
   };
+}
+
+// A line of fixed width as thick before its item is enlarged `stretch` times as it is thin after.
+export function withFixedStroke<L extends { kind: string }>(layer: L, stretch: () => number): L;
+export function withFixedStroke(layer: GraphicsLayer, stretch: () => number): GraphicsLayer {
+  if (layer.kind !== "shape" || !layer.strokeFixed) return layer;
+  const by = stretch();
+  return by > 0 ? { ...layer, strokeWidthPermille: layer.strokeWidthPermille / by } : layer;
+}
+
+// How far, in item pixels, a layer's line of fixed width reaches past the line as it was set.
+export function strokeSpill(
+  ctx: Canvas2D,
+  set: ShapeLayer,
+  drawn: ShapeLayer,
+  width: number,
+  height: number,
+): number {
+  const wider = widestStroke(ctx, drawn).strokeWidthPermille - set.strokeWidthPermille;
+  if (!set.strokeFixed || wider <= 0) return 0;
+  const path = strokePath(set, width, height, 0);
+  return ((wider * height) / 2000) * lineReach(path, set.join ?? "miter", set.cap ?? "butt");
 }
 
 // The layer with its line as thick as it can get in item pixels, for bounds that must hold all of it.

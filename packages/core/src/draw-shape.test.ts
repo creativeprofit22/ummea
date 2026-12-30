@@ -842,6 +842,44 @@ describe("a ring growing under a line of fixed width", () => {
       expect(Math.abs(lineOf(turned, frame).width - WIDTH)).toBeLessThan(0.5);
     });
 
+  test.each([0, 1_000])("keeps its line as a form's end, at rest at %d", (formPermille) => {
+    for (const [scale, strokeFixed, width] of [
+      [2_000, true, WIDTH],
+      [500, true, WIDTH],
+      [2_000, false, 2 * WIDTH],
+    ] as const) {
+      const end = ring(strokeFixed).layers[0] as ShapeLayer;
+      const one = ring(true, {
+        layers: [{ kind: "particles", shape: "form", seed: 1, from: end, to: end }],
+        keyframes: [],
+        transform: {
+          ...item.transform,
+          scaleXPermille: scale,
+          scaleYPermille: scale,
+          formPermille,
+        },
+      });
+      expect(Math.abs(lineOf(one, 0).width - width)).toBeLessThan(0.5);
+    }
+  });
+
+  test("a form's dots are found on the layer as set, whatever its size", () => {
+    const end = ring(true).layers[0] as ShapeLayer;
+    const layer = { kind: "particles", shape: "form", seed: 1, from: end, to: end } as const;
+    const found: unknown[] = [];
+    const form = {
+      dots: (asked: unknown) => {
+        found.push(asked);
+        return { dots: [], looseFrom: false, looseTo: false, seeThrough: false };
+      },
+    } as never;
+    const one = ring(true, { layers: [layer] });
+    one.transform = { ...one.transform, formPermille: 500 };
+    const ctx = createCanvas(W, H).getContext("2d");
+    for (const frame of [0, 5, 10]) drawGraphicsFrame(ctx, [one], W, H, { frame, form });
+    expect(found).toEqual([layer, layer, layer]);
+  });
+
   // The line's width where the ring's own axes cross it: level (x) and upright (y), before any turn.
   const widthsOf = (extra: Partial<GraphicsItem["transform"]>, layer: object = {}) => {
     const one = ring(true, {

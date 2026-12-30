@@ -1784,7 +1784,13 @@ describe("particles that form a layer", () => {
   test("every kind of end is kept as written, and the flight can be keyed", () => {
     for (const over of [
       {},
-      { from: line, to: drop, count: 3_000, swirlPermille: 0, colors: ["accent", "each"] },
+      {
+        from: line,
+        to: { ...drop, strokeFixed: true },
+        count: 3_000,
+        swirlPermille: 0,
+        colors: ["accent", "each"],
+      },
       { from: word, to: area, glow: { strengthPermille: 1_000, reachPermille: 40 } },
     ]) {
       const project = with_(over) as Loose;
@@ -1824,12 +1830,6 @@ describe("particles that form a layer", () => {
       { to: { ...drop, morphTo: { ...drop.geometry, rx: 50 } } },
       ["to", "morphTo"],
       "morphTo does nothing in a form's to; use the shape it ends as and leave out morphTo",
-    ],
-    [
-      "a line of fixed width inside",
-      { to: { ...drop, strokeFixed: true } },
-      ["to", "strokeFixed"],
-      "strokeFixed does nothing in a form's to; leave out strokeFixed",
     ],
     [
       "a copy's text inside",
