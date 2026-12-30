@@ -115,13 +115,14 @@ export function pickFrames(
 // Wording follows uimaxxxing methodology/11-microcopy.md "Agent-facing text".
 const INSTRUCTIONS = `Before this video goes to the user, check it once and fix what is clearly broken.
 
-Below are render_draft's result, with its notes from code and its sheet, then single frames at full size, as the export draws them. Look closely at each one. view_frames now returns full-size pictures too, up to 20.
+Below are render_draft's result, with its notes from code and its sheet, then single frames at full size, as the export draws them. Look closely at each one. view_frames now returns full-size pictures too, up to 20. Both include motion blur; the draft and its sheet don't. render_draft with blur: true shows the same blur on a short range, smaller.
 
 Look for:
 - a curve or outline that should be smooth but shows corners
 - a gap or overlap between parts, or a part sticking out of the shape it belongs to
 - a stray, cut-off or missing part, or a blank frame
 - a sudden jump in place, size or tone, or motion that stalls or stops dead
+- separate stacked copies in a fast move, instead of one smooth smear: raise the project style's motion.blurSamples (up to 64); don't turn blur off
 - text that is wrong or hard to read
 - a line of the brief that was not followed
 

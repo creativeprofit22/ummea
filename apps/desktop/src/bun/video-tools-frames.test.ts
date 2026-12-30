@@ -528,7 +528,8 @@ describe("video tools: frames and drafts", () => {
   }, 30_000);
 
   test("render_draft says when an export will add motion blur, and only then", async () => {
-    const line = "Drafts show no motion blur; exports do.";
+    const line =
+      "Drafts show no motion blur; exports do. To see it, pass blur: true with a short range.";
     const off = {
       ...DEFAULT_STYLE_PRESET,
       motion: { ...DEFAULT_STYLE_PRESET.motion, blurSamples: 1 },
@@ -554,6 +555,34 @@ describe("video tools: frames and drafts", () => {
     expect(await reply({})).not.toContain(line);
     expect(await reply({ ...slide, motionBlur: false })).not.toContain(line);
     expect(await reply(slide, off)).not.toContain(line);
+  }, 30_000);
+
+  test("render_draft with blur: true says so and sends its own, larger sheet", async () => {
+    const { call, journal } = setup();
+    const keyframes = [
+      { property: "positionXPermille", frame: 0, value: 0 },
+      { property: "positionXPermille", frame: 2, value: 200 },
+    ];
+    await call("edit_timeline", {
+      commands: [fills(1, { range: { in: t(0), out: t(3) }, keyframes })],
+    });
+    const sizeOf = async ({ images }: Awaited<ReturnType<typeof call>>) => {
+      const { data } = images![0] as { data: string };
+      const { width, height } = await loadImage(Buffer.from(data, "base64"));
+      return { width, height };
+    };
+    const plain = await call("render_draft", {});
+    const blurred = await call("render_draft", { blur: true });
+    expect(blurred.content).toContain(" ms, with export motion blur. Sheet, ");
+    expect(blurred.content).not.toContain("Drafts show no motion blur");
+    // Four cells across, then two by two.
+    expect(await sizeOf(plain)).toEqual({ width: 1568, height: 220 });
+    expect(await sizeOf(blurred)).toEqual({ width: 1568, height: 884 });
+    const again = await call("render_draft", { blur: true });
+    expect(again.content).toEndWith(
+      "reused, with export motion blur. Sheet already sent for this draft.",
+    );
+    journal.close();
   }, 30_000);
 
   test("sheetFrames spreads distinct frames and keeps both ends", () => {

@@ -58,7 +58,7 @@ old code, byte for byte. The canvas still draws all text, shapes and Lottie:
 - **Old path:** `cardTilts` is the one list. Masked items and items with nothing flat to tilt are drawn by the
   canvas, and the card only stacks them. GPU-3 below adds focus blur.
 - **Choice:** `render()` opens the card for a sequence `usesCard` accepts (and, since GPU-3, for an export with
-  motion blur), and returns `drawnBy`, which is part of the draft's name. `UMMEA_GPU=off` draws graphics,
+  motion blur; since BLUR-2 a blurred draft too), and returns `drawnBy`, which is part of the draft's name. `UMMEA_GPU=off` draws graphics,
   decodes footage and encodes drafts on the CPU; tests set it. Exports may still encode on the card, and
   reference videos may still decode on it.
 
@@ -201,7 +201,7 @@ What the card can realistically shorten:
 
 - **Graphics-led:** averaging, reading back and tilting. Drawing shapes and text stays on the CPU. With no
   drawing at all, the same export still takes the replay's 19720 ms.
-- **Drafts:** tilting and focus blur only, since drafts have no motion blur.
+- **Drafts:** tilting and focus blur only, since drafts have no motion blur (unless asked for with `blur: true`, BLUR-2).
 - **Footage-led:** almost nothing in this phase's scope. Filters are the bulk; decoding is a small part, and
   encoding already runs on the card. GPU-4 (below) gains only where clips are shown at half size or less.
 

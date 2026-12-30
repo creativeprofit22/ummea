@@ -22,6 +22,8 @@ export type RenderOptions = {
   onSpawn?: (pid: number) => void;
   // Unset: drafts get none, exports get the style's blur.
   motionBlur?: MotionBlur;
+  // A draft with the blur its export will have.
+  exportBlur?: boolean;
   // Caches in <cacheDir>: grade LUTs (luts/), film grain plates (grain/), stretched sound (stretch/);
   // required for a non-neutral grade, grain above 0, or pitch-shifted or time-stretched items.
   cacheDir?: string;

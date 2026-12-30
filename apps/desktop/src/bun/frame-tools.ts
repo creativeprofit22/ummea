@@ -61,15 +61,17 @@ export function sheetFrames(count: number): number[] {
   return Array.from({ length: n }, (_, i) => Math.round((i * (count - 1)) / Math.max(1, n - 1)));
 }
 
-// One JPEG grid of a draft at exact frame offsets (drafts have a constant frame rate).
+// One JPEG grid of a draft at exact frame offsets (drafts have a constant frame rate). `large`
+// fits up to four frames in the same space at twice the size.
 export async function draftSheet(
   ctx: VideoToolsContext,
   path: string,
   offsets: readonly number[],
   signal: AbortSignal,
+  large = false,
 ): Promise<ToolImage> {
   const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
-  const { cols, rows } = SHEET_GRID;
+  const { cols, rows } = large && offsets.length <= 4 ? { cols: 2, rows: 2 } : SHEET_GRID;
   const cell = `${Math.floor(1568 / cols)}:${Math.floor(1568 / rows)}`;
   const filter = [
     `select='${offsets.map((n) => `eq(n,${n})`).join("+")}'`,

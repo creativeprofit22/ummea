@@ -127,27 +127,29 @@ async function probeAll(
   return media;
 }
 
-// Only exports read style.motion; drafts skip blur, which is why motion is in NOT_IN_DRAFTS.
-export function motionBlurFor(
-  options: Pick<RenderOptions, "motionBlur" | "quality">,
-  style: ReadonlyStylePreset,
-) {
+type BlurOptions = Pick<RenderOptions, "motionBlur" | "exportBlur" | "quality">;
+
+const blursAsExport = (options: BlurOptions) =>
+  options.quality === "export" || options.exportBlur === true;
+
+// Only exports and exportBlur drafts read style.motion; other drafts skip blur, which is why motion
+// is in NOT_IN_DRAFTS.
+export function motionBlurFor(options: BlurOptions, style: ReadonlyStylePreset) {
   return (
-    options.motionBlur ??
-    (options.quality === "export" ? motionBlurFrom(style.motion) : NO_MOTION_BLUR)
+    options.motionBlur ?? (blursAsExport(options) ? motionBlurFrom(style.motion) : NO_MOTION_BLUR)
   );
 }
 
 // An export whose preset turns blur off still blurs items that opt in, at the default "auto" sample
 // count, with every other item drawn sharp. An explicit options.motionBlur always wins.
 export function graphicsBlurFor(
-  options: Pick<RenderOptions, "motionBlur" | "quality">,
+  options: BlurOptions,
   style: ReadonlyStylePreset,
   items: readonly OverlayItem[],
 ) {
   const blur = motionBlurFor(options, style);
   const optIn =
-    options.quality === "export" &&
+    blursAsExport(options) &&
     options.motionBlur === undefined &&
     blur.samples <= 1 &&
     items.some((i) => i.kind === "graphics" && i.motionBlur === true);
@@ -175,7 +177,7 @@ export async function draftEncoder(
 // Whether anything of these kinds moves while the shutter is open, so its frames are averaged.
 function blursInMotion(
   sequence: Sequence,
-  options: Pick<RenderOptions, "motionBlur" | "quality">,
+  options: BlurOptions,
   style: ReadonlyStylePreset,
   kinds: readonly OverlayItem["kind"][],
 ): boolean {
@@ -201,11 +203,11 @@ function blursInMotion(
 export const exportBlursGraphics = (sequence: Sequence, style: ReadonlyStylePreset): boolean =>
   blursInMotion(sequence, { quality: "export" }, style, ["graphics"]);
 
-// Whether any of its frames are put together on the graphics card. For a draft it is usesCard alone,
-// which names the draft.
+// Whether any of its frames are put together on the graphics card. For a draft without
+// exportBlur it is usesCard alone. Names the draft.
 export const rendersOnCard = (
   sequence: Sequence,
-  options: Pick<RenderOptions, "motionBlur" | "quality">,
+  options: BlurOptions,
   style: ReadonlyStylePreset,
 ): boolean =>
   usesCard(sequence) || blursInMotion(sequence, options, style, ["graphics", "caption"]);

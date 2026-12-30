@@ -188,6 +188,8 @@ describe("runSelfCheck", () => {
     const run = fake.runs[0]!;
     expect(run.options).toMatchObject({ resume: BUILD, maxTurns: 15 });
     expect(run.prompt).toContain("Draft r1. Notes: code notes.");
+    expect(run.prompt).toContain("render_draft with blur: true");
+    expect(run.prompt).toContain("raise the project style's motion.blurSamples");
     const named = [...run.prompt.matchAll(/^Frame (\d+), full size:$/gm)].map((m) => m[1]);
     expect(named).toHaveLength(16);
     expect(named).toContain("98");

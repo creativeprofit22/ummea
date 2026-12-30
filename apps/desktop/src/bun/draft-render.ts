@@ -29,9 +29,8 @@ import {
 import { FfmpegError, toolsFor, type Log } from "./ffmpeg";
 import { CPU, drawnWith } from "./gpu";
 import type { Snapshot } from "./journal";
-import { draftEncoder, render } from "./render";
+import { draftEncoder, render, rendersOnCard } from "./render";
 import { decodeMode } from "./render-decode";
-import { usesCard } from "./render-graphics-card";
 
 interface DraftRendererDeps {
   readonly load: () => Snapshot;
@@ -65,7 +64,7 @@ export const recipeFor = (made: Partial<MadeWith> = {}) => {
 };
 
 // Style groups a draft never reads: pacing, caption, motionFeel, shape, texture and density are
-// baked into timeline commands and items, and only exports read motion (drafts render without blur).
+// baked into timeline commands and items, and only exports and blurred drafts read motion.
 // Every other group, including new ones, is keyed.
 export const NOT_IN_DRAFTS: readonly string[] = [
   "pacing",
@@ -90,8 +89,11 @@ export function draftName(
   style: ReadonlyStylePreset,
   recipe: readonly unknown[] = recipeFor(),
   range: FrameRange | null = null,
+  blur = false,
 ) {
-  const read = Object.entries(style).filter(([group]) => !NOT_IN_DRAFTS.includes(group));
+  const read = Object.entries(style).filter(
+    ([group]) => !NOT_IN_DRAFTS.includes(group) || (blur && group === "motion"),
+  );
   const key = JSON.stringify([...recipe, Object.fromEntries(read)], canonical);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
   const span = range ? `-f${range.inFrame}-${range.outFrame}` : "";
@@ -227,13 +229,20 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     });
   }
 
-  const madeWith = async (sequence: Sequence, revision: number): Promise<MadeWith> => {
+  const madeWith = async (
+    { project, revision }: Snapshot,
+    sequence: Sequence,
+    blur: boolean,
+  ): Promise<MadeWith> => {
+    const style = deps.style ?? projectStyle(project);
     const size = renderSize(sequence.width, sequence.height, "draft");
     const { encoder, build } = await draftEncoder(size, deps);
     return {
       encoder,
       build,
-      drawnBy: usesCard(sequence) ? await drawnWith({ log: deps.log }) : CPU,
+      drawnBy: rendersOnCard(sequence, { quality: "draft", exportBlur: blur }, style)
+        ? await drawnWith({ log: deps.log })
+        : CPU,
       decode: fellBack.has(`${revision} ${sequence.id}`)
         ? "software"
         : await decodeMode(sequence, () => toolsFor(build, deps.toolsDir), deps.log),
@@ -247,6 +256,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     signal: AbortSignal,
     asked: FrameRange | null,
     expected: MadeWith,
+    blur = false,
   ) {
     const sequence = resolveSequence(project, sequenceId);
     const style = deps.style ?? projectStyle(project);
@@ -264,7 +274,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
       if (inFrame === 0 && outFrame === end) range = null;
     }
     const nameBy = (made: MadeWith) =>
-      draftName(revision, sequence.id, style, recipeFor(made), range);
+      draftName(revision, sequence.id, style, recipeFor(made), range, blur);
     const pathBy = (made: MadeWith) => join(dir, `${nameBy(made)}.mp4`);
     const path = pathBy(expected);
     const size = renderSize(sequence.width, sequence.height, "draft");
@@ -288,6 +298,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
         style,
         signal: shared,
         ...(range ? { range } : {}),
+        ...(blur ? { exportBlur: true } : {}),
         ...(fellBack.has(`${revision} ${sequence.id}`) ? { decode: "software" as const } : {}),
       });
       if (expected.decode !== "software" && result.decode === "software")
@@ -314,11 +325,11 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
   const draft = async (
     sequenceId: string | undefined,
     signal: AbortSignal,
-    asked: { range?: FrameRange | undefined } = {},
+    { range = null, blur = false }: { range?: FrameRange | null; blur?: boolean } = {},
   ) => {
     const snapshot = deps.load();
-    const made = await madeWith(resolveSequence(snapshot.project, sequenceId), snapshot.revision);
-    return draftOf(snapshot, sequenceId, signal, asked.range ?? null, made);
+    const made = await madeWith(snapshot, resolveSequence(snapshot.project, sequenceId), blur);
+    return draftOf(snapshot, sequenceId, signal, range, made, blur);
   };
 
   // The draft holding each asked frame, in the order asked. Reuses a full draft or covering range
@@ -336,7 +347,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     if (end === 0) throw emptyError(sequence.id);
     checkFrames(sequence, frames);
     // Read once, so the drafts looked for are the ones drawn.
-    const made = await madeWith(sequence, revision);
+    const made = await madeWith(snapshot, sequence, false);
     const style = deps.style ?? projectStyle(project);
     const base = draftName(revision, sequence.id, style, recipeFor(made));
 

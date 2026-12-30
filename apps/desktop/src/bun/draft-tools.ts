@@ -123,13 +123,14 @@ export function createDraftTools(
     path: string,
     { inFrame, outFrame }: { inFrame: number; outFrame: number },
     signal: AbortSignal,
+    blur: boolean,
   ): Promise<{ note: string; images?: ToolImage[] }> {
     if (sheetsShown.has(path)) return { note: "Sheet already sent for this draft." };
     // Marked before awaiting so concurrent calls send one sheet.
     sheetsShown.add(path);
     const offsets = sheetFrames(outFrame - inFrame);
     try {
-      const images = [await draftSheet(ctx, path, offsets, signal)];
+      const images = [await draftSheet(ctx, path, offsets, signal, blur)];
       const frames = offsets.map((n) => inFrame + n).join(", ");
       return { note: `Sheet, left to right, top to bottom: frames ${frames}.`, images };
     } catch (error) {
@@ -143,17 +144,18 @@ export function createDraftTools(
   const renderDraft = defineTool({
     name: "render_draft",
     description:
-      "Render a draft MP4 of the active (or given) sequence, loudness-normalised. Reused until the next edit. range (out exclusive): only those frames. Returns a contact sheet once per draft, outside the image limit.",
+      "Render a draft MP4 of the active (or given) sequence, loudness-normalised. Reused until the next edit. range (out exclusive): only those frames. blur: true adds the export's motion blur (slower; use a short range). Returns a contact sheet once per draft, outside the image limit.",
     parameters: z.object({
       sequenceId: uuid.optional(),
       range: z.object({ inFrame: z.int().nonnegative(), outFrame: z.int().positive() }).optional(),
+      blur: z.boolean().optional(),
     }),
     effect: "read",
     tier: "auto",
     timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
-    execute: ({ sequenceId, range }, { signal }) =>
+    execute: ({ sequenceId, range, blur = false }, { signal }) =>
       guarded(async () => {
-        const d = await draft(sequenceId, signal, { range });
+        const d = await draft(sequenceId, signal, { ...(range && { range }), blur });
         const end = sequenceEndFrame(d.sequence);
         const r = d.range ?? { inFrame: 0, outFrame: end };
         const frames = r.outFrame - r.inFrame;
@@ -161,12 +163,13 @@ export function createDraftTools(
         const took = d.ms === null ? "reused" : `rendered in ${d.ms} ms`;
         const advice = [...d.notes, ...timelineNotes(d.sequence, r)];
         const notes = advice.length ? ` Notes: ${advice.join(" ")}` : "";
-        const blur = exportBlursGraphics(d.sequence, styleOf(load().project))
-          ? " Drafts show no motion blur; exports do."
-          : "";
-        const { note, images } = await sheetOnce(d.path, r, signal);
+        const sharp =
+          !blur && exportBlursGraphics(d.sequence, styleOf(load().project))
+            ? " Drafts show no motion blur; exports do. To see it, pass blur: true with a short range."
+            : "";
+        const { note, images } = await sheetOnce(d.path, r, signal, blur);
         return {
-          content: `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${span} (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}.${notes}${blur} ${note}`,
+          content: `Draft r${d.revision}: ${d.path}, ${d.size.width}x${d.size.height}, ${span} (${round2(framesToSeconds(frames, d.sequence.rate))} s), ${took}${blur ? ", with export motion blur" : ""}.${notes}${sharp} ${note}`,
           ...(images ? { images } : {}),
         };
       }),

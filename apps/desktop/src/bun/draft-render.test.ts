@@ -279,6 +279,12 @@ test("an item's motionBlur true opts in to export blur when the preset turns it 
     blur: renderModule.motionBlurFor(exp, off),
     blurByDefault: true,
   });
+  const asExport = { quality: "draft", exportBlur: true } as const;
+  for (const style of [DEFAULT_STYLE_PRESET, off])
+    for (const items of [[item()], [item(), item(true)], [item(false)]])
+      expect(renderModule.graphicsBlurFor(asExport, style, items)).toEqual(
+        renderModule.graphicsBlurFor(exp, style, items),
+      );
   expect(renderModule.graphicsBlurFor({ quality: "draft" }, off, [item(true)])).toEqual({
     blur: NO_MOTION_BLUR,
     blurByDefault: true,
@@ -512,6 +518,128 @@ test("asked frames reuse a full or range draft holding them, else render short r
   expect(rendered()).toEqual([]);
 });
 
+test("a blurred draft never shares a file with the plain one of its range", async () => {
+  const draft = fakeRender("blur-names");
+  const signal = new AbortController().signal;
+  const range = { inFrame: 3, outFrame: 9 };
+  const plain = await draft(undefined, signal, { range });
+  const blurred = await draft(undefined, signal, { range, blur: true });
+  expect(blurred.path).not.toBe(plain.path);
+  expect(renderModule.render).toHaveBeenCalledTimes(2);
+  expect(await draft(undefined, signal, { range })).toMatchObject({ path: plain.path, ms: null });
+  expect(await draft(undefined, signal, { range, blur: true })).toMatchObject({
+    path: blurred.path,
+    ms: null,
+  });
+  const [held] = await draft.forFrames(undefined, signal, [5]);
+  expect(held!.path).toBe(plain.path);
+  expect(renderModule.render).toHaveBeenCalledTimes(2);
+  // A blurred draft alone is never handed out as a plain one.
+  await draft(undefined, signal, { range: { inFrame: 20, outFrame: 24 }, blur: true });
+  const [sharp] = await draft.forFrames(undefined, signal, [22]);
+  expect(basename(sharp!.path)).toBe(
+    `${draftName(1, "seq", DEFAULT_STYLE_PRESET, recipeFor(), { inFrame: 22, outFrame: 24 })}.mp4`,
+  );
+
+  const more = resolveStylePreset({ motion: { blurSamples: 32 } });
+  const name = (style: ReadonlyStylePreset, blur: boolean) =>
+    draftName(1, "seq", style, recipeFor(), range, blur);
+  expect(name(more, false)).toBe(name(DEFAULT_STYLE_PRESET, false));
+  expect(name(more, true)).not.toBe(name(DEFAULT_STYLE_PRESET, true));
+});
+
+test("a blurred draft shows the blur of an export of the same frames", async () => {
+  const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
+  const { ffmpeg } = await resolveTools(DEFAULT_BUILD, toolsDir);
+  const at = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
+  const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+  const item = {
+    id: id(30),
+    kind: "graphics",
+    range: { in: at(0), out: at(9) },
+    transform: {
+      positionXPermille: 0,
+      positionYPermille: 0,
+      scaleXPermille: 1_000,
+      scaleYPermille: 1_000,
+      rotationMilliDegrees: 0,
+      opacityPermille: 1_000,
+    },
+    keyframes: [
+      { property: "positionXPermille", frame: 0, value: -200 },
+      { property: "positionXPermille", frame: 8, value: 200 },
+    ],
+    layers: [
+      {
+        kind: "rect",
+        box: { xPermille: 475, yPermille: 450, widthPermille: 50, heightPermille: 100 },
+        color: "#ffffff",
+      },
+    ],
+  };
+  const project = projectSchema.parse({
+    id: id(99),
+    name: "P",
+    assets: [],
+    sequences: [
+      {
+        id: id(10),
+        name: "S",
+        rate: { numerator: 30, denominator: 1 },
+        width: 1920,
+        height: 1080,
+        audioSampleRate: 48_000,
+        tracks: [{ id: id(20), kind: "graphics", items: [item] }],
+      },
+    ],
+    activeSequenceId: id(10),
+  });
+  const cacheDir = join(work, "cache");
+  const log = () => {};
+  const range = { inFrame: 3, outFrame: 6 };
+  const signal = new AbortController().signal;
+  const draft = createDraftRenderer({
+    load: () => ({ project, revision: 1 }) as Snapshot,
+    appDataDir: work,
+    projectId: "same-blur",
+    toolsDir,
+    cacheDir,
+    log,
+  });
+  const outPath = join(work, "same-blur.mp4");
+  await renderModule.render(project, id(10), {
+    quality: "export",
+    outPath,
+    toolsDir,
+    cacheDir,
+    log,
+    range,
+  });
+  const pixels = async (path: string) => {
+    const raw = `${path}.gray`;
+    await runFfmpeg(
+      ffmpeg,
+      ["-i", path, "-vf", "scale=960:540:flags=area,format=gray", "-f", "rawvideo", "-y", raw],
+      { label: "read back" },
+    );
+    return fs.readFileSync(raw);
+  };
+  const exported = await pixels(outPath);
+  const blurred = await pixels((await draft(undefined, signal, { range, blur: true })).path);
+  const plain = await pixels((await draft(undefined, signal, { range })).path);
+  expect(exported).toHaveLength(960 * 540 * 3);
+  // Mean difference over the frame, 0 to 255.
+  const apart = (a: Uint8Array, b: Uint8Array) => {
+    expect(a.length).toBe(b.length);
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) sum += Math.abs(a[i]! - b[i]!);
+    return sum / a.length;
+  };
+  expect(apart(blurred, exported)).toBeLessThan(0.05);
+  expect(apart(plain, exported)).toBeGreaterThan(0.4);
+  expect(apart(plain, blurred)).toBeGreaterThan(0.4);
+}, 30_000);
+
 test("a range starting after the clip audio has ended renders", async () => {
   const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
   const tools = await resolveTools(DEFAULT_BUILD, toolsDir);
@@ -607,6 +735,12 @@ test("an export with something moving inside the shutter is put together on the 
   const off = resolveStylePreset({ motion: { blurSamples: 1 } });
   expect(onCard(slide, { quality: "export" }, off)).toBe(false);
   expect(onCard({ ...slide, motionBlur: true }, { quality: "export" }, off)).toBe(true);
+  const asExport = { quality: "draft", exportBlur: true } as const;
+  expect(onCard({}, asExport)).toBe(false);
+  expect(onCard(slide, asExport)).toBe(true);
+  expect(onCard({ ...slide, motionBlur: false }, asExport)).toBe(false);
+  expect(onCard(slide, asExport, off)).toBe(false);
+  expect(onCard({ ...slide, motionBlur: true }, asExport, off)).toBe(true);
   // The camera's focus blur is drawn on it in drafts too.
   const deep = { depthPermille: 900 };
   expect(onCard(deep, { quality: "draft" }, DEFAULT_STYLE_PRESET, { blurPermille: 20 })).toBe(true);
