@@ -16,7 +16,7 @@ export type RenderOptions = {
   outPath: string;
   toolsDir: string;
   log: Log;
-  // Loudness and export blur come from it; unset uses the default preset.
+  // The look: loudness, grade, palette, grain and export blur. Unset uses the project's own.
   style?: ReadonlyStylePreset;
   signal?: AbortSignal;
   onSpawn?: (pid: number) => void;
