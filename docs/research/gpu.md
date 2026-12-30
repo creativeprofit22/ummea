@@ -250,7 +250,7 @@ only at the end, for FFmpeg.
    answers. Elsewhere, test the CPU path. Keep blur tests small: software blur is slow.
 4. **Allowed difference:**
    - Same passes, card against software: 2/255 per channel (measured at most 1.8).
-   - Averaging against `blurAverage`: 2/255 (measured 1.5).
+   - Averaging against `blurSummer`: 2/255 (measured 1.5).
    - Wide blur against today's: 6/255 (measured 4.2; alpha 5).
    - Tilting against today's: no maximum works, since edges are sampled differently (86/255 at worst). On the
      shared test card, at most 0.5% of pixels over 8/255 (measured 0.235%), and look at it enlarged.

@@ -11,7 +11,7 @@ This file is the dated decision record. The code is current: `apps/desktop/src/b
 - Drafts are cached per whole sequence as `r<revision>-<sequenceId>-<hash>` (`draftName` in `apps/desktop/src/bun/draft-render.ts`), not as per-scene segments.
 - No `-hwaccel d3d11va`: sources are decoded in software.
 - The log line is `render export done in N ms, WxH, encoder X, N graphics draws`.
-- Motion blur is built: on by default for export (8 samples, 180° centred shutter, from the style preset's `motion`), off for drafts.
+- Motion blur is built: on by default for export ("auto": 8 to 64 samples per item, more the further it moves in a frame; 180° centred shutter, from the style preset's `motion`), off for drafts.
 - Not built yet (deferred): the WebCodecs `VideoDecoder` + mp4box.js live preview, and WebGPU passes. Those follow [gpu.md](gpu.md): with no usable card the render runs on today's CPU code and logs the reason.
 - The encoder ladder is `encoderLadder` in `media.ts` (NVENC, then 7.1 NVENC, then `h264_mf` on Windows, then libx264), not h264_mf → libx264.
 - Superseded by [gpu.md](gpu.md) (2026-12-28): the "Shaders and 3D" row, GPU fallback rule 6 (shader layers now fall back to the CPU), "GPU vs CPU compositing", and the "Electrobun WebGPU" (now rejected) and "webgpu (dawn.node)" (now chosen for the app) verdicts in the repo table. Drawing stays on CPU Skia; tilting, blur, averaging and glow move to WebGPU.
@@ -173,7 +173,7 @@ Save with /unbox2 learn.
 
 ## RENDER-4: soft edges on moved and scaled graphics
 
-- Cause: the export motion blur, on by default. `DEFAULT_STYLE_PRESET.motion` is `blurSamples: 8`, `blurShutter: 0.5`, `blurStart: "centred"` (a 180° shutter), applied to `quality: "export"` only; drafts never blur, so stills and drafts look crisp.
+- Cause: the export motion blur, on by default. `DEFAULT_STYLE_PRESET.motion` is `blurSamples: 8` (now "auto", BLUR-1), `blurShutter: 0.5`, `blurStart: "centred"` (a 180° shutter), applied to `quality: "export"` only; drafts never blur, so stills and drafts look crisp.
 - A 180° shutter smears a moving edge by about half its travel per frame. A push wipe across 1920 px in 12 eased frames peaks well over 200 px/frame, so a 100+ px soft edge; a scaled-up ● glyph's edge grows the same way through its scale keys.
 - Measured (`render-frame.test.ts`, "plate edges": 320x180 libx264 export, red plate sliding over navy at 32 px/frame; width = pixels between 10% and 90% of the step): held edge 0 px, moving edge with `blurSamples: 1` 0 px, moving edge with the default blur 12 px.
 - Ruled out: yuv420 chroma subsampling, sub-pixel positions, a scale filter (graphics are drawn by Skia at output size, overlaid at 0,0) and x264 all stay within 2 px; they measured 0 px here.
