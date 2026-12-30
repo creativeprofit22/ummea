@@ -5,7 +5,6 @@ import os from "node:os";
 import {
   compileRenderPlan,
   DEFAULT_BUILD,
-  DEFAULT_STYLE_PRESET,
   fitsNvenc,
   itemAssetId,
   leaderAttacher,
@@ -139,7 +138,7 @@ export function motionBlurFor(
   );
 }
 
-// An export whose preset turns blur off still blurs items that opt in, at the default sample
+// An export whose preset turns blur off still blurs items that opt in, at the default "auto" sample
 // count, with every other item drawn sharp. An explicit options.motionBlur always wins.
 export function graphicsBlurFor(
   options: Pick<RenderOptions, "motionBlur" | "quality">,
@@ -154,7 +153,7 @@ export function graphicsBlurFor(
     items.some((i) => i.kind === "graphics" && i.motionBlur === true);
   return optIn
     ? {
-        blur: { ...blur, samples: DEFAULT_STYLE_PRESET.motion.blurSamples },
+        blur: motionBlurFrom({ ...style.motion, blurSamples: "auto" }),
         blurByDefault: false,
       }
     : { blur, blurByDefault: true };

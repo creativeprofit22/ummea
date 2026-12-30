@@ -504,7 +504,7 @@ describe("plate edges", () => {
       results: [],
     });
     try {
-      const exportWith = async (name: string, blurSamples: number) => {
+      const exportWith = async (name: string, blurSamples: "auto" | number) => {
         const out = join(dir, `${name}.mp4`);
         const style = resolveStylePreset({ motion: { blurSamples } });
         await render(p, SEQ, { quality: "export", outPath: out, toolsDir, log, style });
@@ -619,7 +619,7 @@ describe("per-item motion blur", () => {
       results: [],
     });
     try {
-      const exportWith = async (name: string, p: Project, blurSamples: number) => {
+      const exportWith = async (name: string, p: Project, blurSamples: "auto" | number) => {
         const out = join(dir, `${name}.mp4`);
         const style = resolveStylePreset({ motion: { blurSamples } });
         await render(p, SEQ, { quality: "export", outPath: out, toolsDir, log, style });

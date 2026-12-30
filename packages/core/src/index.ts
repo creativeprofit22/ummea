@@ -35,6 +35,7 @@ export {
   softLimit,
   toLinear,
 } from "./glow";
+export { blurNeed } from "./blur-moments";
 export { foldingMorphSteps, type MorphFold } from "./shape-morph";
 export type { Point } from "./trace";
 export { maskScore, toPermillePoints, traceField } from "./trace";

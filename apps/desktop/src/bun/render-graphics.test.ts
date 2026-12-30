@@ -21,9 +21,10 @@ import {
 type GraphicsLayer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
 type TextTexture = Extract<GraphicsLayer, { kind: "text" }>["texture"];
 import { registerFonts } from "./render-fonts";
-import { blurAverage, type BlurSample, graphicsFrames } from "./render-graphics";
+import { blurSummer, type BlurSample, graphicsFrames } from "./render-graphics";
 import { itemKey, withHeldAt } from "./render-graphics-items";
 import {
+  AUTO_BLUR,
   BLURS,
   IDENTITY,
   SIZES,
@@ -43,6 +44,139 @@ for (const [name, blur] of BLURS)
     fastEqualsReference(size, blur));
 test(`fast frames equal reference frames at ${size.width}x${size.height}, blur off by default`, () =>
   fastEqualsReference(size, BLURS[1]![1], false));
+
+test(`fast frames equal reference frames at ${size.width}x${size.height}, automatic blur`, () =>
+  fastEqualsReference({ ...size, seeds: [1] }, AUTO_BLUR));
+
+describe("automatic blur", () => {
+  type Item = Extract<OverlayItem, { kind: "graphics" }>;
+  const EIGHT = BLURS[1]![1];
+  // Thousandths of the width a frame, evenly.
+  const sliding = (n: number, by: number, layer: object, from = 0): Item => ({
+    id: id(n),
+    kind: "graphics",
+    range: { in: t(0), out: t(8) },
+    transform: IDENTITY,
+    layers: [layer as GraphicsLayer],
+    keyframes: [
+      { property: "positionXPermille", frame: 0, value: from, easing: "linear" },
+      { property: "positionXPermille", frame: 8, value: from + 8 * by },
+    ],
+  });
+  const letter = (yPermille: number, fontSizePermille: number) => ({
+    kind: "text",
+    box: { xPermille: 100, yPermille, widthPermille: 200, heightPermille: 100 },
+    text: "l",
+    color: "#ffffff",
+    fontSizePermille,
+  });
+  const frameOf = async (
+    items: OverlayItem[],
+    blur: typeof EIGHT,
+    [width, height]: readonly [number, number],
+    reference = false,
+  ) => {
+    const source = graphicsFrames({
+      items,
+      startFrame: 3,
+      endFrame: 4,
+      width,
+      height,
+      blur,
+      style: DEFAULT_STYLE_PRESET,
+      lottie: { [id(9)]: join(import.meta.dir, "fixtures/lottie-square.json") },
+      fps: 30,
+      reference,
+    });
+    const [px] = await Array.fromAsync(source.frames, (one) => one.slice());
+    return { px: px!, draws: source.draws() };
+  };
+
+  // Pixels between the middles of neighbouring copies along the row that is most drawn on. Two are apart where
+  // it falls by half between them; letters sit on quarter pixels, so an even streak ripples by less.
+  const copyGaps = (px: Uint8Array, width: number, height: number) => {
+    const rowAt = (y: number) =>
+      Array.from({ length: width }, (_, x) => px[(y * width + x) * 4 + 3]!);
+    const total = (row: number[]) => row.reduce((a, b) => a + b, 0);
+    let row = rowAt(0);
+    for (let y = 1; y < height; y++) if (total(rowAt(y)) > total(row)) row = rowAt(y);
+    const dip = Math.max(...row) / 2;
+    const middles: number[] = [];
+    let [low, high, top] = [0, 0, -1];
+    row.forEach((v, x) => {
+      if (top < 0) {
+        low = Math.min(low, v);
+        if (v > low + dip) [high, top] = [v, x];
+      } else if (v > high) [high, top] = [v, x];
+      else if (v < high - dip) {
+        middles.push(top);
+        [low, top] = [v, -1];
+      }
+    });
+    return middles.slice(1).map((x, n) => x - middles[n]!);
+  };
+
+  test("a thin fast letter shows no separate copies, where 8 leave them pixels apart", async () => {
+    // 100 pixels while the shutter is open, at full height.
+    const size = [1_000, 1_080] as const;
+    const fast = [sliding(1, 200, letter(450, 20), -200)];
+    const gaps = async (blur: typeof EIGHT) =>
+      copyGaps((await frameOf(fast, blur, size)).px, ...size);
+    const apart = await gaps(EIGHT);
+    expect(apart.length).toBeGreaterThanOrEqual(6);
+    for (const gap of apart) expect(gap).toBeGreaterThan(10);
+    expect(Math.max(0, ...(await gaps(AUTO_BLUR)))).toBeLessThanOrEqual(2);
+  });
+
+  test("a slow move is as with 8, drawn no more often", async () => {
+    const size = [320, 180] as const;
+    const slow = [sliding(1, 4, letter(400, 200))];
+    const [mine, eight] = [await frameOf(slow, AUTO_BLUR, size), await frameOf(slow, EIGHT, size)];
+    expect(Buffer.compare(mine.px, eight.px)).toBe(0);
+    expect(mine.draws).toBe(eight.draws);
+    expect(mine.draws).toBeLessThanOrEqual(8);
+  });
+
+  test("a slow item beside a fast one keeps its own moments", async () => {
+    const size = [320, 180] as const;
+    const slow = sliding(1, 4, letter(100, 200));
+    const fast = sliding(2, 200, letter(700, 200), -200);
+    const upper = (px: Uint8Array) => px.subarray(0, 320 * 90 * 4);
+    const alone = await frameOf([slow], EIGHT, size);
+    for (const reference of [false, true]) {
+      const both = await frameOf([slow, fast], AUTO_BLUR, size, reference);
+      expect(both.draws).toBeGreaterThan(8);
+      expect(Buffer.compare(upper(both.px), upper(alone.px))).toBe(0);
+    }
+  });
+
+  test("a set number is every item's, however fast", async () => {
+    const size = [320, 180] as const;
+    const fast = [sliding(1, 200, letter(400, 200), -200)];
+    expect((await frameOf(fast, EIGHT, size)).draws).toBe(8);
+    expect((await frameOf(fast, AUTO_BLUR, size)).draws).toBeGreaterThan(8);
+  });
+
+  test("a tilted Lottie beside a fast item: as alone, and fast frames equal reference frames", async () => {
+    const size = [160, 90] as const;
+    const box = { xPermille: 300, yPermille: 50, widthPermille: 300, heightPermille: 350 };
+    const lottie = { kind: "lottie", assetId: id(9), box, loop: true };
+    const tilted = {
+      ...sliding(1, 0, lottie),
+      transform: { ...IDENTITY, rotationYMilliDegrees: 30_000 },
+    };
+    const fast = sliding(2, 200, letter(750, 150), -200);
+    const [both, reference, alone] = [
+      await frameOf([tilted, fast], AUTO_BLUR, size),
+      await frameOf([tilted, fast], AUTO_BLUR, size, true),
+      await frameOf([tilted], EIGHT, size),
+    ];
+    expect(Buffer.compare(both.px, reference.px)).toBe(0);
+    const upper = (px: Uint8Array) => px.subarray(0, 160 * 45 * 4);
+    expect(upper(alone.px).some((v) => v !== 0)).toBe(true);
+    expect(Buffer.compare(upper(both.px), upper(alone.px))).toBe(0);
+  });
+});
 
 test("frames with nothing shown are transparent, and an aborted render stops", async () => {
   const items = fixture(3, 8, 1).map((i) => ({ ...i, range: { in: t(4), out: t(6) } }));
@@ -1018,13 +1152,14 @@ describe("texture fills", () => {
   });
 });
 
-// Both render paths average with blurAverage, so fast-equals-reference cannot catch a bug in it.
-test("blurAverage equals the plain premultiplied average on seeded samples", () => {
+// Both render paths average with blurSummer, so fast-equals-reference cannot catch a bug in it.
+test("blurSummer equals the plain premultiplied average on seeded samples", () => {
   let seed = 7;
   const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   const width = 23;
   const height = 17;
   const region = { x: 3, y: 2, w: 17, h: 13 };
+  const blurSum = blurSummer();
   for (let run = 0; run < 40; run++) {
     const weights = Array.from({ length: 2 + random(4) }, () => 1 + random(3));
     const n = weights.reduce((sum, w) => sum + w, 0);
@@ -1063,7 +1198,9 @@ test("blurAverage equals the plain premultiplied average on seeded samples", () 
         if (a !== 0) pixel.push(Math.round(a / n));
         expected.set(pixel, at0 + (y * width + x) * 4);
       }
-    blurAverage(frame, width, region, samples, n);
+    const sum = blurSum(region);
+    for (const s of samples) sum.add(s);
+    sum.finish(frame, width);
     expect(frame).toEqual(expected);
   }
 });

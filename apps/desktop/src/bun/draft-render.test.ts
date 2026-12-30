@@ -224,7 +224,7 @@ test("with no explicit style, the project's look names the draft and styles the 
 
 test("a motion blur change keeps the draft name, and the draft render uses no motion blur", async () => {
   const blurred = resolveStylePreset({
-    motion: { blurSamples: DEFAULT_STYLE_PRESET.motion.blurSamples + 7 },
+    motion: { blurSamples: 15 },
   });
   expect(draftName(1, "seq", blurred)).toBe(draftName(1, "seq", DEFAULT_STYLE_PRESET));
   const blurs: MotionBlur[] = [];
@@ -273,7 +273,8 @@ test("an item's motionBlur true opts in to export blur when the preset turns it 
   const exp = { quality: "export" } as const;
   const optIn = renderModule.graphicsBlurFor(exp, off, [item(), item(true)]);
   expect(optIn.blurByDefault).toBe(false);
-  expect(optIn.blur.samples).toBe(DEFAULT_STYLE_PRESET.motion.blurSamples);
+  expect(optIn.blur).toEqual(renderModule.motionBlurFor(exp, DEFAULT_STYLE_PRESET));
+  expect(optIn.blur.most).toBe(64);
   expect(renderModule.graphicsBlurFor(exp, off, [item(), item(false)])).toEqual({
     blur: renderModule.motionBlurFor(exp, off),
     blurByDefault: true,

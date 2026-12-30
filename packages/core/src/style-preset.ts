@@ -72,9 +72,10 @@ const mixSchema = z
 
 const motionSchema = z
   .object({
-    // Sub-frame draws averaged per output frame; 1 turns motion blur off.
+    // Sub-frame draws averaged per output frame; 1 turns motion blur off. "auto" gives each item 8, or up to
+    // 64 the further it moves on screen in that frame (blur-moments.ts).
     // Frames where a form's dots fly use at least 24, unless this is 1.
-    blurSamples: z.int().min(1).max(64),
+    blurSamples: z.union([z.literal("auto"), z.int().min(1).max(64)]),
     // Fraction of a frame the shutter stays open: 0.5 is a 180 degree shutter.
     blurShutter: z.number().positive().max(1),
     // "frame" opens the shutter at the frame, so a hit landing on it has no in-air samples.
@@ -292,7 +293,7 @@ export const DEFAULT_STYLE_PRESET: ReadonlyStylePreset = Object.freeze({
     sfxHeadroomExcitedDb: 6,
   }),
   motion: Object.freeze({
-    blurSamples: 8,
+    blurSamples: "auto",
     blurShutter: 0.5,
     blurStart: "centred",
     entrance: "pop",
@@ -454,7 +455,14 @@ export function projectStyle(project: {
     : resolveStylePreset([project.style as StylePresetOverrides], base);
 }
 
-export type MotionBlur = { samples: number; shutter: number; start: "centred" | "frame" };
+// With `most`, an item that moves far in a frame gets more samples, up to that many.
+export type MotionBlur = {
+  samples: number;
+  most?: number;
+  shutter: number;
+  start: "centred" | "frame";
+};
+const AUTO_SAMPLES = { samples: 8, most: 64 };
 
 export const NO_MOTION_BLUR: MotionBlur = Object.freeze({
   samples: 1,
@@ -463,5 +471,10 @@ export const NO_MOTION_BLUR: MotionBlur = Object.freeze({
 });
 
 export function motionBlurFrom(motion: Readonly<StylePreset["motion"]>): MotionBlur {
-  return { samples: motion.blurSamples, shutter: motion.blurShutter, start: motion.blurStart };
+  const { blurSamples, blurShutter: shutter, blurStart: start } = motion;
+  return {
+    ...(blurSamples === "auto" ? AUTO_SAMPLES : { samples: blurSamples }),
+    shutter,
+    start,
+  };
 }

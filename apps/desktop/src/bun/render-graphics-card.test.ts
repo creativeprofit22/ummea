@@ -14,7 +14,16 @@ import { BUFFER, type Card, onCard, openCard, resetCard } from "./gpu";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
 import { cardTilts } from "./render-graphics-card";
-import { BLURS, fixture, framesOf, id, IDENTITY, SIZES, t } from "./render-graphics-fuzz";
+import {
+  AUTO_BLUR,
+  BLURS,
+  fixture,
+  framesOf,
+  id,
+  IDENTITY,
+  SIZES,
+  t,
+} from "./render-graphics-fuzz";
 
 type Item = Extract<OverlayItem, { kind: "graphics" }>;
 type Layer = Item["layers"][number];
@@ -380,6 +389,26 @@ describe.if(process.platform === "win32")("on the software card", () => {
       const [mine, today] = [await draw(items, on, options), await draw(items, null, options)];
       expect(furthest(mine, today)).toBeLessThanOrEqual(AVERAGED);
     });
+
+  test("automatic blur averages as today's: slow, fast, tilted and turning items together", async () => {
+    const slide = (from: number, to: number) => ({
+      keyframes: keys("positionXPermille", from, to),
+    });
+    const items = [
+      item(1, [card("#ffd400", { box: box(300, 100, 100, 300) })], {}, slide(-10, 10)),
+      item(2, [card("#36c5ff", { box: box(200, 500, 40, 300) })], {}, slide(-600, 900)),
+      item(3, [text("Slow", box(100, 400, 500, 200))], {}, slide(0, 12)),
+      caption,
+    ];
+    const options = { start: 2, end: 5, blur: AUTO_BLUR };
+    const [mine, today] = [await draw(items, on, options), await draw(items, null, options)];
+    expect(furthest(mine, today)).toBeLessThanOrEqual(AVERAGED);
+    // As a slow item is beside set samples, whatever moves next to it.
+    const slow = await draw([items[0]!], on, { ...options, blur: BLURS[1]![1] });
+    const top = (px: Uint8Array) => px.subarray(0, W * Math.floor(H * 0.35) * 4);
+    expect(furthest(mine.map(top), slow.map(top))).toBeLessThanOrEqual(AVERAGED);
+    await expectClose([backdrop, item(5, [card("#ffffff")], {}, turning), ...items], options);
+  });
 
   describe("focus blur", () => {
     const CAMERA = { xPermille: 200, focusPermille: 0, blurPermille: 40 };

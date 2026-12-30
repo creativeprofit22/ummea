@@ -2,6 +2,7 @@
 // card, frames with tilted, softened or motion-blurred items are put together there (render-graphics-card.ts).
 import { type Canvas, createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
+  blurNeed,
   copiesOf,
   drawGraphicsItems,
   type DrawOptions,
@@ -10,6 +11,7 @@ import {
   glowRoom,
   glowSteps,
   glowTimes,
+  hasGlow,
   inDepthOrder,
   formStage,
   isForm,
@@ -23,10 +25,12 @@ import {
 import type { Card } from "./gpu";
 import { DEFAULT_FONT } from "./render-fonts";
 import {
-  blurAverage,
-  blurOffsets,
+  blurSummer,
   drawnBox,
   formBlur,
+  type FrameMoments,
+  frameMoments,
+  heldTime,
   type Rect,
   sampleGroups,
 } from "./render-graphics-blur";
@@ -46,7 +50,7 @@ import { focusPainter } from "./render-graphics-focus";
 import { blackFrame, type KeyOf, lightPainter, type SourceTimes } from "./render-graphics-light";
 import { panelPainter, panelPictures } from "./render-graphics-panel";
 
-export { blurAverage, type BlurSample } from "./render-graphics-blur";
+export { blurSummer, type BlurSample } from "./render-graphics-blur";
 
 const CACHE_BYTES = 256 * 1024 * 1024;
 
@@ -68,7 +72,7 @@ type FrameKeys = {
   itemKeys: string[];
   at: number;
   sampleKeys: string[][] | null;
-  offsets: number[];
+  times: readonly number[];
 };
 
 type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade" | "focus"> & {
@@ -132,31 +136,52 @@ export function graphicsFrames({
   const palette = style.colour.palette;
   let draws = 0;
   const stats: GraphicsStats = { draws: 0, itemDraws: 0, drawMs: 0, readMs: 0, blendMs: 0 };
-  const usual = blur.samples > 1 ? blurOffsets(blur) : [];
-  const dense = blur.samples > 1 ? blurOffsets(formBlur(blur)) : [];
+  const blurs = blur.samples > 1;
   // Sharp items draw and key at the output frame in every sample, so they never smear.
   const sharp = (i: OverlayItem) =>
     (i.kind === "graphics" ? (i.motionBlur ?? blurByDefault) : blurByDefault) === false;
-  const forms = usual.length
-    ? items
-        .filter((i) => i.kind === "graphics" && i.layers.some(isForm) && !sharp(i))
-        .flatMap(copiesOf)
-    : [];
-  // The frame's blur moments: more of them while a form's dots fly, but not as they swap with a real end.
-  const offsetsAt = (frame: number) => {
-    const flown = (i: OverlayItem, o: number) => {
-      const { formPermille = 1000 } = transformAt(i, frame + o);
-      return i.kind === "graphics"
-        ? i.layers.map((l) => (isForm(l) ? formStage(l, formPermille).flown : 0)).join()
-        : "";
+  // Copies start at their own times but all show for as long as their item does.
+  const drawn = items.map((i) => ({ range: i.range, copies: copiesOf(i) }));
+  const showsAt = ({ range }: Pick<OverlayItem, "range">, frame: number) =>
+    range.in.value <= frame && frame < range.out.value;
+  // Whether a form's dots fly in these times, but not as they swap with a real end.
+  const flies = (i: OverlayItem, times: readonly number[]) => {
+    if (i.kind !== "graphics" || !i.layers.some(isForm)) return false;
+    const flown = (at: number) => {
+      const { formPermille = 1000 } = transformAt(i, at);
+      return i.layers.map((l) => (isForm(l) ? formStage(l, formPermille).flown : 0)).join();
     };
-    const flies = (i: OverlayItem) =>
-      i.range.in.value <= frame &&
-      frame < i.range.out.value &&
-      flown(i, usual[0]!) !== flown(i, usual.at(-1)!);
-    return forms.some(flies) ? dense : usual;
+    return flown(times[0]!) !== flown(times.at(-1)!);
   };
-  const timeOf = (i: OverlayItem, at: number, frame: number) => (sharp(i) ? frame : at);
+  const momentsOfFrame = (frame: number): FrameMoments => {
+    const usual = frameMoments(blur, frame, new Map()).times;
+    const counts = new Map<string, number>();
+    for (const one of drawn) {
+      if (!showsAt(one, frame) || sharp(one.copies[0]!)) continue;
+      const needs = one.copies.map((i) =>
+        Math.max(
+          flies(i, usual) ? formBlur(blur).samples : blur.samples,
+          blur.most && moving(i) ? blurNeed(i, usual, blur.most, { width, height }, style) : 0,
+        ),
+      );
+      // Copies that glow can share one light, so they share their moments.
+      const shared = hasGlow(one.copies[0]!) ? Math.max(...needs) : 0;
+      one.copies.forEach((i, n) => counts.set(i.id, Math.max(needs[n]!, shared)));
+    }
+    return frameMoments(blur, frame, counts);
+  };
+  const kept = new Map<number, FrameMoments>();
+  const momentsAt = (frame: number): FrameMoments => {
+    let moments = kept.get(frame);
+    if (!moments) kept.set(frame, (moments = momentsOfFrame(frame)));
+    return moments;
+  };
+  const timeOf = (i: OverlayItem, at: number, frame: number) => {
+    if (sharp(i)) return frame;
+    if (at === frame || !blurs) return at;
+    const { times, ownOf } = momentsAt(frame);
+    return heldTime(times, ownOf(i.id), at);
+  };
   async function* frames() {
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext("2d");
@@ -172,14 +197,14 @@ export function graphicsFrames({
     let onScreen: readonly OverlayItem[] = [];
     function* timesAhead(item: OverlayItem) {
       for (let frame = drawing; frame < Math.min(endFrame, item.range.out.value); frame++) {
-        if (usual.length === 0 || sharp(item)) yield frame;
-        else for (const o of offsetsAt(frame)) yield frame + o;
+        if (!blurs || sharp(item)) yield frame;
+        else yield* momentsAt(frame).ownOf(item.id);
       }
     }
     function* lightTimesAhead(item: OverlayItem) {
-      if (usual.length === 0 || sharp(item)) return yield* timesAhead(item);
+      if (!blurs || sharp(item)) return yield* timesAhead(item);
       for (let frame = drawing; frame < Math.min(endFrame, item.range.out.value); frame++)
-        yield* glowTimes(offsetsAt(frame).map((o) => frame + o)).flat();
+        yield* glowTimes(momentsAt(frame).ownOf(item.id)).flat();
     }
     const paintTexture = await texturePainter(textures, height, palette);
     const shownNow = () => onScreen;
@@ -242,7 +267,7 @@ export function graphicsFrames({
       own?: OwnDrawers,
       ...sized: [size?: { width: number; height: number }, painters?: Painters]
     ) => {
-      if (at === frame || !shown.some(sharp)) return drawAt(c, shown, at, frame, own, ...sized);
+      if (at === frame) return drawAt(c, shown, at, frame, own, ...sized);
       for (let a = 0; a < shown.length;) {
         const time = timeOf(shown[a]!, at, frame);
         let b = a + 1;
@@ -343,20 +368,20 @@ export function graphicsFrames({
       if ((cache.size + 1) * pixels.length > CACHE_BYTES) cache.delete(cache.keys().next().value!);
       cache.set(key, pixels);
     };
+    const blurSum = blurSummer();
     const averagePlain = (
       shown: readonly OverlayItem[],
       frame: number,
       subKeys: string[],
-      offsets: readonly number[],
+      times: readonly number[],
     ) => {
       const out = new Uint8Array(width * height * 4);
-      const samples = sampleGroups(subKeys).map(({ s, weight }) => ({
-        px: drawPlain(shown, frame + offsets[s]!, frame),
-        at: 0,
-        stride: width * 4,
-        weight,
-      }));
-      timed("blendMs", () => blurAverage(out, width, full, samples, subKeys.length));
+      const sum = blurSum(full);
+      for (const { s, weight } of sampleGroups(subKeys)) {
+        const px = drawPlain(shown, times[s]!, frame);
+        timed("blendMs", () => sum.add({ px, at: 0, stride: width * 4, weight }));
+      }
+      timed("blendMs", () => sum.finish(out, width));
       return out;
     };
 
@@ -367,14 +392,14 @@ export function graphicsFrames({
 
     // Keys at the output frame, or per blur sample when keyed values change inside the shutter.
     const frameKeys = (shown: readonly OverlayItem[], frame: number): FrameKeys => {
-      const offsets = offsetsAt(frame);
-      const plain = { itemKeys: keysAt(shown, frame, frame), at: frame, sampleKeys: null, offsets };
-      if (offsets.length === 0 || !shown.some((i) => moving(i) && !sharp(i))) return plain;
-      const perSample = offsets.map((o) => keysAt(shown, frame + o, frame));
+      const times = blurs ? momentsAt(frame).times : [];
+      const plain = { itemKeys: keysAt(shown, frame, frame), at: frame, sampleKeys: null, times };
+      if (!blurs || !shown.some((i) => moving(i) && !sharp(i))) return plain;
+      const perSample = times.map((at) => keysAt(shown, at, frame));
       const joined = perSample.map((k) => k.join(","));
       if (joined.some((k) => k !== joined[0])) return { ...plain, sampleKeys: perSample };
       // Still across the shutter: one plain draw, sharing the cache with unblurred frames.
-      return { ...plain, itemKeys: perSample[0]!, at: frame + offsets[0]! };
+      return { ...plain, itemKeys: perSample[0]!, at: times[0]! };
     };
 
     // How many bottom items hold still: same key at every sample and as last frame.
@@ -392,7 +417,7 @@ export function graphicsFrames({
       frame: number,
       itemKeys: readonly string[],
       sampleKeys: string[][],
-      offsets: readonly number[],
+      times: readonly number[],
       still: number,
     ) => {
       const subKeys = sampleKeys.map((k) => k.join(","));
@@ -402,27 +427,30 @@ export function graphicsFrames({
       const r = movers.some(costlyToCover)
         ? full
         : coverage(
-            runs.map(({ s }) => ({ items: movers, at: frame + offsets[s]! })),
+            runs.map(({ s }) => ({ items: movers, at: times[s]! })),
             frame,
           );
-      paint(shown, frame + offsets[0]!, frame, sampleKeys[0]!, still);
+      paint(shown, times[0]!, frame, sampleKeys[0]!, still);
       const pixels = read(full);
       if (!r) return pixels;
-      const samples = [
-        { px: pixels, at: (r.y * width + r.x) * 4, stride: width * 4, weight: runs[0]!.weight },
-      ];
+      const sum = blurSum(r);
+      const at = (r.y * width + r.x) * 4;
+      timed("blendMs", () =>
+        sum.add({ px: pixels, at, stride: width * 4, weight: runs[0]!.weight }),
+      );
       for (const { s, weight } of runs.slice(1)) {
-        paint(shown, frame + offsets[s]!, frame, sampleKeys[s]!, still);
-        samples.push({ px: read(r), at: 0, stride: r.w * 4, weight });
+        paint(shown, times[s]!, frame, sampleKeys[s]!, still);
+        const px = read(r);
+        timed("blendMs", () => sum.add({ px, at: 0, stride: r.w * 4, weight }));
       }
-      timed("blendMs", () => blurAverage(pixels, width, r, samples, subKeys.length));
+      timed("blendMs", () => sum.finish(pixels, width));
       return pixels;
     };
 
     const drawFast = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
       const still = stillCount(shown, keys);
       if (keys.sampleKeys)
-        return drawBlurred(shown, frame, keys.itemKeys, keys.sampleKeys, keys.offsets, still);
+        return drawBlurred(shown, frame, keys.itemKeys, keys.sampleKeys, keys.times, still);
       paint(shown, keys.at, frame, keys.itemKeys, still);
       return read(full);
     };
@@ -433,7 +461,7 @@ export function graphicsFrames({
             shown,
             frame,
             keys.sampleKeys.map((k) => k.join(",")),
-            keys.offsets,
+            keys.times,
           )
         : drawPlain(shown, keys.at, frame);
 
@@ -461,10 +489,10 @@ export function graphicsFrames({
       );
     const paintOnCard = stacker && cardPainter(card!, width, height, stacker, readCard!, stats);
     const drawOnCard = (shown: readonly OverlayItem[], frame: number, keys: FrameKeys) => {
-      const { itemKeys, at, sampleKeys, offsets } = keys;
+      const { itemKeys, at, sampleKeys, times } = keys;
       const samples = sampleKeys
         ? sampleGroups(sampleKeys.map((k) => k.join(","))).map(({ s, weight }) => ({
-            at: frame + offsets[s]!,
+            at: times[s]!,
             keys: sampleKeys[s]!,
             weight,
           }))
@@ -491,8 +519,10 @@ export function graphicsFrames({
       ) => drawItems(c, shown, at, frame, own, room, painters);
       const keyOf: KeyOf = (i, at, frame) =>
         itemKey(i, timeOf(i, at, frame), frame, captionLook, lottieAt);
-      const sourceTimes: SourceTimes = (step, times) =>
-        everyMoment ? times : glowMoments(step, times, room);
+      const sourceTimes: SourceTimes = (step, times) => {
+        const own = times.length > 1 ? momentsAt(drawing).ownOf(step.source[0]!.id) : times;
+        return everyMoment ? own : glowMoments(step, own, room);
+      };
       if (!stacker)
         return {
           paint: lightPainter(width, height, room, drawInRoom, drawItems, keyOf, sourceTimes),
@@ -520,7 +550,7 @@ export function graphicsFrames({
     const lightAt = async (
       shown: readonly OverlayItem[],
       frame: number,
-      { at, sampleKeys, offsets }: FrameKeys,
+      { at, sampleKeys, times }: FrameKeys,
     ): Promise<Uint8Array> => {
       const steps = glowSteps(shown);
       if (!steps.length) return black!;
@@ -529,8 +559,7 @@ export function graphicsFrames({
       const counted = () => stats.drawMs + stats.readMs + stats.blendMs;
       const before = counted();
       const started = performance.now();
-      const times = sampleKeys ? offsets.map((o) => frame + o) : [at];
-      const out = await lit!.paint(steps, frame, times);
+      const out = await lit!.paint(steps, frame, sampleKeys ? times : [at]);
       stats.drawMs += performance.now() - started - (counted() - before);
       return out;
     };
@@ -557,13 +586,11 @@ export function graphicsFrames({
     };
 
     const nothing = black ? joined([empty, black]) : empty;
-    // Copies start at their own times but all show for as long as their item does.
-    const drawn = items.map((i) => ({ range: i.range, copies: copiesOf(i) }));
     for (let frame = startFrame; frame < endFrame; frame++) {
       if (signal?.aborted) return;
       drawing = frame;
       const visible = drawn
-        .filter(({ range }) => range.in.value <= frame && frame < range.out.value)
+        .filter((one) => showsAt(one, frame))
         .flatMap(({ copies }) => copies.map((i) => withHeldAt(i, frame)));
       const shown = inDepthOrder(visible, frame, width, height);
       onScreen = shown;

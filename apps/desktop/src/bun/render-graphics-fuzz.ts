@@ -3,6 +3,7 @@
 import { resolve } from "node:path";
 import {
   DEFAULT_STYLE_PRESET,
+  motionBlurFrom,
   NO_MOTION_BLUR,
   type Keyframe,
   type MotionBlur,
@@ -380,6 +381,8 @@ export const BLURS: [string, MotionBlur][] = [
   ["centred blur", { samples: 8, shutter: 0.5, start: "centred" }],
   ["frame blur", { samples: 5, shutter: 0.9, start: "frame" }],
 ];
+// The default: more samples for what moves far.
+export const AUTO_BLUR = motionBlurFrom(DEFAULT_STYLE_PRESET.motion);
 export const SIZES = [
   { width: 64, height: 36, frames: 16, count: 12, seeds: [1, 2] },
   { width: 480, height: 270, frames: 8, count: 10, seeds: [7, 8] },

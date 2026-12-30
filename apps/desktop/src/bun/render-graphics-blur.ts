@@ -32,6 +32,49 @@ export const formBlur = (blur: MotionBlur): MotionBlur => ({
   samples: Math.max(blur.samples, FORM_SAMPLES),
 });
 
+// The moments of a frame. `times` are as many as its fastest item needs. An item that needs fewer keeps its
+// own, each held across several of those, so what moves beside it doesn't change it.
+export type FrameMoments = {
+  times: readonly number[];
+  // A glowing layer drawn alone has its item's.
+  ownOf: (id: string) => readonly number[];
+};
+
+// counts: the moments each item needs, by id.
+export function frameMoments(
+  blur: MotionBlur,
+  frame: number,
+  counts: ReadonlyMap<string, number>,
+): FrameMoments {
+  const most = Math.max(blur.samples, ...counts.values());
+  const made = new Map<number, readonly number[]>();
+  const timesFor = (samples: number) => {
+    let times = made.get(samples);
+    if (!times)
+      made.set(samples, (times = blurOffsets({ ...blur, samples }).map((o) => frame + o)));
+    return times;
+  };
+  const times = timesFor(most);
+  // A set number is every item's.
+  if (blur.most === undefined) return { times, ownOf: () => times };
+  const own = new Map<string, readonly number[]>();
+  for (const [id, count] of counts) {
+    let fits = count;
+    while (most % fits) fits++;
+    own.set(id, timesFor(fits));
+  }
+  return {
+    times,
+    ownOf: (id) => own.get(id) ?? own.get(id.slice(0, id.lastIndexOf("/"))) ?? times,
+  };
+}
+
+// When an item with these moments of its own is drawn for one of the frame's; any other time is kept.
+export function heldTime(times: readonly number[], own: readonly number[], at: number): number {
+  const s = own === times ? -1 : times.indexOf(at);
+  return s < 0 ? at : own[Math.floor((s * own.length) / times.length)]!;
+}
+
 // Sample groups: runs of equal keys draw once, weighted by the run length.
 export const sampleGroups = (subKeys: readonly string[]) => {
   const out: { s: number; weight: number }[] = [];
@@ -89,52 +132,79 @@ const words = (px: Uint8Array) =>
     ? new Uint32Array(px.buffer, px.byteOffset, px.byteLength >>> 2)
     : new Uint32Array(px.slice().buffer);
 
-// Premultiplied integer average over r, written into out (a 4-byte aligned frame `width` pixels
-// wide), so transparent samples add no dark fringe. n is the sum of the weights. Pixels equal in
-// every sample, most of them, are copied without the arithmetic, which would return them exactly.
-export function blurAverage(
-  out: Uint8Array,
-  width: number,
-  r: Rect,
-  samples: readonly BlurSample[],
-  n: number,
-): void {
-  const to = new Uint32Array(out.buffer, out.byteOffset, out.byteLength >>> 2);
-  const count = samples.length;
-  const px = samples.map((s) => words(s.px));
-  const rows = new Int32Array(count);
-  const first = px[0]!;
-  for (let y = 0; y < r.h; y++) {
-    for (let k = 0; k < count; k++) rows[k] = (samples[k]!.at + y * samples[k]!.stride) >>> 2;
-    const row = (r.y + y) * width + r.x;
-    for (let x = 0; x < r.w; x++) {
-      const word = first[rows[0]! + x]!;
-      let k = 1;
-      while (k < count && px[k]![rows[k]! + x] === word) k++;
-      if (k === count) {
-        to[row + x] = word >>> 24 === 0 ? 0 : word;
+// Adds up samples of r one at a time, so no more than one need be held however many there are, then writes
+// their premultiplied average into out (a 4-byte aligned frame `width` pixels wide), so transparent
+// samples add no dark fringe. Pixels equal in every sample, most of them, are copied without the
+// arithmetic, which would return them exactly. Its memory is used again by the next sum.
+export function blurSummer() {
+  let first = new Uint32Array(0);
+  let differs = new Uint8Array(0);
+  // Colour times alpha, and alpha, times weight: 32 bits hold thousands of samples exactly.
+  let sums = new Uint32Array(0);
+  return (r: Rect) => {
+    const size = r.w * r.h;
+    if (first.length < size) {
+      first = new Uint32Array(size);
+      differs = new Uint8Array(size);
+      sums = new Uint32Array(size * 4);
+    } else differs.fill(0, 0, size);
+    return sumOver(r, first, differs, sums);
+  };
+}
+
+function sumOver(r: Rect, first: Uint32Array, differs: Uint8Array, sums: Uint32Array) {
+  let n = 0;
+  const add = ({ px, at, stride, weight }: BlurSample) => {
+    const from = words(px);
+    for (let y = 0, i = 0; y < r.h; y++) {
+      const row = (at + y * stride) >>> 2;
+      if (n === 0) {
+        first.set(from.subarray(row, row + r.w), y * r.w);
         continue;
       }
-      let a = 0;
-      let red = 0;
-      let green = 0;
-      let blue = 0;
-      for (k = 0; k < count; k++) {
-        const w = px[k]![rows[k]! + x]!;
-        const wa = (w >>> 24) * samples[k]!.weight;
-        a += wa;
-        red += (w & 255) * wa;
-        green += ((w >>> 8) & 255) * wa;
-        blue += ((w >>> 16) & 255) * wa;
+      for (let x = 0; x < r.w; x++, i++) {
+        const w = from[row + x]!;
+        if (differs[i] === 0) {
+          if (w === first[i]) continue;
+          differs[i] = 1;
+          sums[i * 4] = sums[i * 4 + 1] = sums[i * 4 + 2] = sums[i * 4 + 3] = 0;
+          put(sums, i * 4, first[i]!, n);
+        }
+        put(sums, i * 4, w, weight);
       }
-      to[row + x] =
-        a === 0
-          ? 0
-          : (Math.round(red / a) |
-              (Math.round(green / a) << 8) |
-              (Math.round(blue / a) << 16) |
-              (Math.round(a / n) << 24)) >>>
-            0;
     }
-  }
+    n += weight;
+  };
+  const finish = (out: Uint8Array, width: number) => {
+    const to = new Uint32Array(out.buffer, out.byteOffset, out.byteLength >>> 2);
+    for (let y = 0, i = 0; y < r.h; y++) {
+      const row = (r.y + y) * width + r.x;
+      for (let x = 0; x < r.w; x++, i++) {
+        if (differs[i] === 0) {
+          const word = first[i]!;
+          to[row + x] = word >>> 24 === 0 ? 0 : word;
+          continue;
+        }
+        const k = i * 4;
+        const a = sums[k + 3]!;
+        to[row + x] =
+          a === 0
+            ? 0
+            : (Math.round(sums[k]! / a) |
+                (Math.round(sums[k + 1]! / a) << 8) |
+                (Math.round(sums[k + 2]! / a) << 16) |
+                (Math.round(a / n) << 24)) >>>
+              0;
+      }
+    }
+  };
+  return { add, finish };
+}
+
+function put(sums: Uint32Array, k: number, word: number, weight: number) {
+  const a = (word >>> 24) * weight;
+  sums[k]! += (word & 255) * a;
+  sums[k + 1]! += ((word >>> 8) & 255) * a;
+  sums[k + 2]! += ((word >>> 16) & 255) * a;
+  sums[k + 3]! += a;
 }

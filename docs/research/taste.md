@@ -673,7 +673,7 @@ Checked with the saved projects and small test exports (`tests/`, `sheets/test-*
 
 **Tools:**
 
-1. **Too few blur copies by default.** Fast text shows as eight stacked copies (`screen` first build, f8 and f132). With `blurSamples` 32 the same project is smooth; 64 looks the same. It is slow: `214233 ms` against `50594 ms`. The revision set 32, but its self-check still saw stacked copies and turned blur off on every item but the drifting ground.
+1. **Too few blur copies by default.** Fast text shows as eight stacked copies (`screen` first build, f8 and f132). With `blurSamples` 32 the same project is smooth; 64 looks the same. It is slow: `214233 ms` against `50594 ms`. The revision set 32, but its self-check still saw stacked copies and turned blur off on every item but the drifting ground. Fixed 2026-12-29 (BLUR-1, [render.md](../benchmarks/render.md)): the default now follows how far each item moves in a frame.
 2. **Cuts between similar scenes are missed.** The cuts at `screen` f103 and f127 and `ring` f53 score about 4.9, 1.1 and 2.7; the finder needs 6. `draft_look` and `compare_reference` therefore gave wrong or no cuts, and both first builds cut 2 to 3 frames early.
 3. **Grain shortens the file.** `logo` has all 69 frames but reports 2.2689 s, one frame short. Without grain the same project reports 2.3023 s.
 4. **Drafts have no motion blur.** The agent cannot see fault 1 on a draft. Only the self-check's full-size frames show it.

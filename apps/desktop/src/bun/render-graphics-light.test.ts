@@ -11,7 +11,7 @@ import {
 import { type Card, openCard, resetCard } from "./gpu";
 import { registerFonts } from "./render-fonts";
 import { graphicsFrames } from "./render-graphics";
-import { BLURS, id, IDENTITY, t } from "./render-graphics-fuzz";
+import { AUTO_BLUR, BLURS, id, IDENTITY, t } from "./render-graphics-fuzz";
 
 type Item = Extract<OverlayItem, { kind: "graphics" }>;
 type Layer = Item["layers"][number];
@@ -379,6 +379,22 @@ describe("light drawn at fewer blur moments than the picture", () => {
     });
 });
 
+test("a slow glow beside a fast item is lit as it is alone", async () => {
+  const slow = item(2, [small], {}, { keyframes: keys("positionXPermille", -20, 20) });
+  const fast = item(
+    1,
+    [rect(500, 900, 20, 100)],
+    {},
+    { keyframes: keys("positionXPermille", -800, 800) },
+  );
+  const lit = async (items: Item[], blurred: MotionBlur) =>
+    (await light(items, { start: 4, blur: blurred }))[0]!;
+  const alone = await lit([slow], blur);
+  expect(total(alone)).toBeGreaterThan(10_000);
+  expect(Buffer.compare(await lit([slow], AUTO_BLUR), alone)).toBe(0);
+  expect(Buffer.compare(await lit([fast, slow], AUTO_BLUR), alone)).toBe(0);
+});
+
 test("the same frame twice gives the same bytes, and a frame without light is black", async () => {
   const items = [
     item(1, [rect(500, 500, 100, 200, { glow })], {}, { range: { in: t(0), out: t(2) } }),
@@ -415,6 +431,11 @@ describe.if(process.platform === "win32")("on the software card", () => {
         opacityPermille: 600,
       }),
       NO_MOTION_BLUR,
+    ],
+    [
+      "fast, with automatic blur",
+      item(1, [small], {}, { keyframes: keys("positionXPermille", -700, 700) }),
+      AUTO_BLUR,
     ],
     ["words, swelling", item(1, [words], {}, { keyframes: keys("glowPermille", 0, 2_000) }), blur],
     ["past the frame's edge", item(1, [rect(-30, 500, 40, 600, { glow })]), NO_MOTION_BLUR],

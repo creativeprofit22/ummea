@@ -3033,3 +3033,23 @@ vs ffmpeg-pass: Stopped after 10 of 10 runs.
 vs reference: Stopped after 10 of 10 runs.
 5 runs re-done because the machine was busy.
 ```
+
+## BLUR-1: blur copies that follow the speed (2026-12-29)
+
+The default `blurSamples` is now "auto": each item gets 8 copies, or 16, 32 or 64 so that they lie at most 2 pixels
+apart at 1080 lines. The first TASTE-10 `screen` build is gone, so this is a similar project: 141 frames at 1920x1080,
+words that shoot in at frame 8 and zoom and turn in at frame 132, and slow cards and a drifting wall of words between.
+Single exports, not `/bench` runs, on the GTX 1080:
+
+- 8 copies: `render export done in 16274 ms`, 1122 graphics draws. Stacked copies at frames 8 and 132.
+- 32 copies: `render export done in 42970 ms`, 4482 draws.
+- Automatic: `render export done in 22887 ms`, 2314 draws. Smooth at both frames, looked at at full size.
+
+For reference only, `screen` itself took 50594 ms with 8 and 214233 ms with 32; its times can't be compared with these.
+A limit of 3 pixels took 22211 ms and 4 took 19089 ms. 2 stays, as thin letters come apart at about 3.
+
+Without the card (`UMMEA_GPU=off`): 15711 ms with 8, 27721 ms on automatic. The processor now adds copies up as they are
+drawn instead of keeping them all; the decoded videos are the same, byte for byte.
+
+`render-graphics.json` and `render-glow.json` were not run: the owner stopped the first, as too long for this change,
+after one `--reference` run of the old code (`BENCH renderMs=429694`).

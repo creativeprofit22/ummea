@@ -80,12 +80,21 @@ describe("style preset", () => {
     ).toBe(17);
   });
 
-  test("motion blur defaults to 8 samples over a 180 degree centred shutter", () => {
-    expect(motionBlurFrom(resolveStylePreset().motion)).toEqual({
-      samples: 8,
-      shutter: 0.5,
-      start: "centred",
-    });
+  test("motion blur defaults to 8 samples, up to 64 where fast, over a 180 degree centred shutter", () => {
+    const usual = { samples: 8, most: 64, shutter: 0.5, start: "centred" as const };
+    expect(motionBlurFrom(resolveStylePreset().motion)).toEqual(usual);
+    expect(motionBlurFrom(resolveStylePreset({ motion: { blurSamples: "auto" } }).motion)).toEqual(
+      usual,
+    );
+  });
+
+  test("a set number of samples is kept as it is", () => {
+    for (const blurSamples of [1, 8, 32, 64])
+      expect(motionBlurFrom(resolveStylePreset({ motion: { blurSamples } }).motion)).toEqual({
+        samples: blurSamples,
+        shutter: 0.5,
+        start: "centred",
+      });
     expect(resolveStylePreset({ motion: { blurStart: "frame" } }).motion.blurStart).toBe("frame");
   });
 
@@ -94,6 +103,7 @@ describe("style preset", () => {
     expect(() => resolveStylePreset({ motion: { blurShutter: 1.5 } })).toThrow();
     expect(() => resolveStylePreset({ motion: { blurSamples: 0 } })).toThrow();
     expect(() => resolveStylePreset({ motion: { blurSamples: 2.5 } })).toThrow();
+    expect(() => resolveStylePreset({ motion: { blurSamples: 65 } })).toThrow();
   });
 
   test("entrance and exit default to pop and none, and any preset can be picked", () => {
@@ -315,7 +325,9 @@ describe("looks", () => {
       // Groups added since the pins must be at their default, so the pins stay.
       const { grain, ...style } = lookPreset(name);
       expect(grain).toEqual(DEFAULT_STYLE_PRESET.grain);
-      const json = JSON.stringify(style);
+      // The default blur was 8 samples when these were pinned.
+      expect(style.motion.blurSamples).toBe("auto");
+      const json = JSON.stringify({ ...style, motion: { ...style.motion, blurSamples: 8 } });
       expect({ name, hash: createHash("sha256").update(json).digest("hex").slice(0, 16) }).toEqual({
         name,
         hash,
