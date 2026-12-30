@@ -11,7 +11,7 @@ import type { Pt } from "./shape-morph";
 import type { ReadonlyStylePreset } from "./style-preset";
 
 // The furthest apart neighbouring copies may lie, in pixels of a frame 1080 lines high.
-export const BLUR_GAP = 2;
+const BLUR_GAP = 2;
 const GAP_LINES = 1080;
 // A box is followed along this many lines each way, as its edges may be far outside the frame.
 const SIDE = 5;
