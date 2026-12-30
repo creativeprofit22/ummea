@@ -13,6 +13,7 @@ import {
 } from "@ummea/core";
 import { createDraftRenderer, draftName, recipeFor } from "./draft-render";
 import * as ffmpeg from "./ffmpeg";
+import { exportFrame } from "./frame-tools";
 import type { Snapshot } from "./journal";
 import { draftEncoder, render } from "./render";
 import { resolveTools, type Tools } from "./toolchain";
@@ -33,7 +34,6 @@ afterAll(() => {
 });
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
-const at = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const [W, H] = [640, 360];
 const box = (
   xPermille: number,
@@ -48,7 +48,8 @@ const box = (
 });
 
 // Full-colour blocks, small text and a thin line, sliding across the frame.
-function scene(frames: number) {
+function scene(frames: number, fps = 30) {
+  const at = (value: number) => ({ value, rateNumerator: fps, rateDenominator: 1 });
   const item = {
     id: id(30),
     kind: "graphics",
@@ -86,7 +87,7 @@ function scene(frames: number) {
       {
         id: id(10),
         name: "S",
-        rate: { numerator: 30, denominator: 1 },
+        rate: { numerator: fps, denominator: 1 },
         width: W,
         height: H,
         audioSampleRate: 48_000,
@@ -281,6 +282,31 @@ describe.if(hasNvidia())("drafts from the real card", () => {
     expect(db).toBeGreaterThan(42);
     expect(old).toBeGreaterThan(42);
   }, 60_000);
+
+  for (const fps of [25, 30])
+    test(`every frame of a short range is read back at ${fps} fps`, async () => {
+      const short = scene(10, fps);
+      const outPath = join(work, `short-${fps}.mp4`);
+      const options = { toolsDir, log: () => {}, style: DEFAULT_STYLE_PRESET, outPath };
+      const wrong: string[] = [];
+      for (const quality of ["draft", "export"] as const)
+        for (const length of [2, 3, 4, 5, 7]) {
+          // Drafts end with the sequence, where an fps filter would lose a frame; exports stop short.
+          const inFrame = quality === "draft" ? 10 - length : 0;
+          const range = { inFrame, outFrame: inFrame + length };
+          const made = await render(short, id(10), { ...options, quality, range });
+          expect(made.encoder).toBe("h264_nvenc");
+          const count = pixels(outPath).length / made.width / made.height / 3;
+          if (count !== length) wrong.push(`${quality} ${inFrame}+${length}: ${count}`);
+        }
+      expect(wrong).toEqual([]);
+    }, 30_000);
+
+  test("the last frame of a 25 fps sequence can be shown full size", async () => {
+    const ctx = { toolsDir, cacheDir: join(work, "cache"), log: () => {} };
+    const image = await exportFrame(ctx, scene(10, 25), 9, { signal });
+    expect(image.data.length).toBeGreaterThan(0);
+  }, 30_000);
 
   // Last: it turns the card's encoder off.
   test("a real choice that then fails is demoted with one log line", async () => {

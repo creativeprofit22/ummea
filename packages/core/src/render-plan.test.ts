@@ -1155,7 +1155,7 @@ describe("frame range", () => {
     );
     const args = argv.join(" ");
     expect(args).toContain("-map [arange]");
-    expect(args).toContain("-t 1.000000");
+    expect(args).toContain("-r 30/1 -t 1.000000");
     expect(p.measureArgs()).toEqual(ranged(null).measureArgs());
   });
 
