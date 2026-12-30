@@ -220,7 +220,7 @@ async function measureOnce(
     const cam = side.value;
     const rgb = new Uint8Array(readFileSync(frames));
     const rate = sampleRate(durationS);
-    const matched = readMatchedCuts(frames, durationS, log);
+    const matched = await readMatchedCuts(frames, durationS, log, signal);
     const hard = mergeCuts([...parseMetadataCuts(stderr), ...matched], durationS);
     const cutsS = mergeCuts([...hard, ...findGradual(rgb, rate, hard)], durationS);
     const shotsS = shotLengths(cutsS, round(durationS, 3));

@@ -217,10 +217,32 @@ function isFlash(frames: GreyFrames, times: number[], f: number): boolean {
   return false;
 }
 
+// After this long the search lets timers, window requests and Stop have a turn, between two frames.
+const TURN_MS = 20;
+
+// Call between steps of a long search: hands over the thread once a turn is used up, then stops if cancelled.
+function turnTaker(signal?: AbortSignal): () => Promise<void> | undefined {
+  let started = performance.now();
+  const handOver = async () => {
+    // A resolved promise would not do: abort events and requests need a real turn of the event loop.
+    await new Promise<void>((done) => setImmediate(done));
+    signal?.throwIfAborted();
+    started = performance.now();
+  };
+  return () => (performance.now() - started >= TURN_MS ? handOver() : undefined);
+}
+
 // Seconds of each hard cut (its first new frame) in every-frame CUT_FRAME grey pictures shown at `times`.
-export function findMatchedCuts(frames: GreyFrames, times: number[]): number[] {
+export async function findMatchedCuts(
+  frames: GreyFrames,
+  times: number[],
+  signal?: AbortSignal,
+): Promise<number[]> {
+  signal?.throwIfAborted();
+  const takeTurn = turnTaker(signal);
   const jumps: Jump[] = [];
   for (let f = 1; f < frames.count; f++) {
+    await takeTurn();
     const jump = judge(frames, times, f);
     if (jump) jumps.push(jump);
   }
@@ -231,11 +253,14 @@ export function findMatchedCuts(frames: GreyFrames, times: number[]): number[] {
   const isHeld = (f: number) =>
     nearby(f, HELD_FOUND) >= HELD_JUMPS &&
     layoutLikeness(frames.at(f - 1), frames.at(f)) >= HELD_LAYOUT;
-  return jumps
-    .filter((j) =>
-      j.cut === "clear" ? !isHeld(j.frame) : j.cut === "likely" && !nearby(j.frame, JUMP_FOUND),
-    )
-    .map((j) => times[j.frame]!);
+  const cuts: number[] = [];
+  for (const j of jumps) {
+    if (!j.cut) continue;
+    await takeTurn();
+    if (j.cut === "clear" ? !isHeld(j.frame) : !nearby(j.frame, JUMP_FOUND))
+      cuts.push(times[j.frame]!);
+  }
+  return cuts;
 }
 
 // Sources longer than this skip the finder: its every-frame pictures would fill hundreds of MB on disk.
@@ -250,7 +275,13 @@ export const parseFrameTimes = (text: string) =>
   [...text.matchAll(/pts_time:\s*(-?[\d.]+)/g)].map((m) => Number(m[1]));
 
 // findMatchedCuts over the files a decode left; only the few pictures just used stay in memory.
-export function readMatchedCuts(frames: string, durationS: number, log?: Log): number[] {
+export async function readMatchedCuts(
+  frames: string,
+  durationS: number,
+  log?: Log,
+  signal?: AbortSignal,
+): Promise<number[]> {
+  signal?.throwIfAborted();
   if (!findsMatchedCuts(durationS)) {
     log?.(`matched cuts skipped: source is over ${MAX_CUT_SOURCE_S / 60} minutes`);
     return [];
@@ -270,7 +301,8 @@ export function readMatchedCuts(frames: string, durationS: number, log?: Log): n
       if (recent.size > 4) recent.delete(recent.keys().next().value!);
       return frame;
     };
-    return findMatchedCuts({ count: times.length, at }, times);
+    // Awaited here so the file stays open until the search ends.
+    return await findMatchedCuts({ count: times.length, at }, times, signal);
   } finally {
     closeSync(file);
   }

@@ -237,7 +237,7 @@ export async function analyseVideo(
     ]);
     const cuts = withMatchedCuts(
       parseSceneCuts(sink.text()),
-      readMatchedCuts(frames, durationS, log),
+      await readMatchedCuts(frames, durationS, log, signal),
     );
     const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
     const rgb = new Uint8Array(readFileSync(frames));
