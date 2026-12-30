@@ -37,13 +37,25 @@ export type Mat3 = ReturnType<typeof planeOf>;
 const SUPERSAMPLE = 2;
 // Clear border, so Skottie's own sampling softens the picture's edge.
 const BORDER = 4;
-const MAX_SIDE = 4096;
+// The longest side every graphics card takes, and the most pixels: a wide title gets more of its length.
+const MAX_SIDE = 8192;
+const MAX_PIXELS = 4096 * 4096;
 const PROBE_SIDE = 1024;
 export const PICTURE_BYTES = 256 * 1024 * 1024;
 // Poses are fixed when Skottie loads a picture, so this many are loaded with it: a load costs 50 ms or
 // more however few it holds.
 const POSES_AHEAD = 2_000;
 const TILTED_BYTES = 64 * 1024 * 1024;
+
+// The largest scale at which a picture of this area, border included, keeps within both limits.
+function largestScale(width: number, height: number): number {
+  // Its sides are rounded up to whole pixels.
+  const border = 2 * BORDER + 1;
+  const sides = border * (width + height);
+  const spare = MAX_PIXELS - border * border;
+  const byPixels = (2 * spare) / (sides + Math.sqrt(sides * sides + 4 * width * height * spare));
+  return Math.min((MAX_SIDE - border) / Math.max(width, height), byPixels);
+}
 
 type Area = { x: number; y: number; width: number; height: number };
 // The size of a painted picture and what it shows of the item, in item pixels.
@@ -280,8 +292,7 @@ export function panelPictures(
   const paint = (panel: Panel): (Flat & { canvas: Canvas }) | null => {
     const area = areaOf(panel);
     if (!area) return null;
-    const fit = (MAX_SIDE - 2 * BORDER) / Math.max(area.width, area.height);
-    const scale = Math.min(scaleFor(panel.item), fit);
+    const scale = Math.min(scaleFor(panel.item), largestScale(area.width, area.height));
     const w = Math.max(1, Math.ceil(area.width * scale - 1e-6)) + 2 * BORDER;
     const h = Math.max(1, Math.ceil(area.height * scale - 1e-6)) + 2 * BORDER;
     const ctx = cleared(flat, w, h);

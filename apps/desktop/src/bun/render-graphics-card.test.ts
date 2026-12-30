@@ -19,6 +19,7 @@ import {
   BLURS,
   fixture,
   framesOf,
+  GROWN_CASES,
   id,
   IDENTITY,
   SIZES,
@@ -308,6 +309,12 @@ describe.if(process.platform === "win32")("on the software card", () => {
   ];
   for (const [name, items] of SCENES)
     test(`${name}: as today's, within the tolerance`, async () => void (await expectClose(items)));
+
+  for (const { name, widths } of GROWN_CASES)
+    test(`${name}, enlarged, is as sharp as drawn at that size`, async () => {
+      const { grown, atSize } = await widths(on);
+      expect(Math.abs(grown - atSize)).toBeLessThan(0.25);
+    });
 
   test("items below, between and above tilted cards, and shapes between flat layers, keep their order", async () => {
     const flat = (n: number, color: string, at: ReturnType<typeof box>) =>

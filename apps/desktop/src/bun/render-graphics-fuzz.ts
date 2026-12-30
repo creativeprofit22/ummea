@@ -408,3 +408,115 @@ export async function fastEqualsReference(
     }
   }
 }
+
+// How many pixels the upright edges of white layers take from a tenth to nine tenths solid, on average
+// along rows. Edges nearer level are left out, as a row crosses those at a slant.
+function edgeWidth(px: Uint8Array, width: number, height: number): number {
+  const [low, high] = [25.5, 229.5];
+  const widths: number[] = [];
+  for (let y = 2; y < height - 2; y++) {
+    const at = (x: number, row = y) => px[(row * width + x) * 4 + 3]!;
+    const upright = (x: number) =>
+      2 * Math.abs(at(x, y + 2) - at(x, y - 2)) < Math.abs(at(x + 1) - at(x - 1));
+    let from: number | undefined;
+    for (let x = 1; x < width; x++) {
+      const [a, b] = [at(x - 1), at(x)];
+      const reaches = (level: number) => x - 1 + (level - a) / (b - a);
+      if (a < low && b >= low) from = reaches(low);
+      else if (b < a) from = undefined;
+      if (from !== undefined && b >= high) {
+        const middle = Math.round((from + reaches(high)) / 2);
+        if (upright(middle)) widths.push(reaches(high) - from);
+        from = undefined;
+      }
+    }
+  }
+  if (!widths.length) throw new Error("no whole edge in the frame");
+  return widths.reduce((sum, w) => sum + w, 0) / widths.length;
+}
+
+const ZOOM = 16;
+type Layer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
+// White layers `k` times their size about the frame's middle.
+const GROWN: [string, (k: number) => Layer][] = [
+  [
+    "a shape",
+    (k) => ({
+      kind: "shape",
+      geometry: { type: "ellipse", centre: [500, 500], rx: 25 * k, ry: 25 * k },
+      stroke: "#ffffff",
+      strokeWidthPermille: k,
+      fill: "#ffffff",
+    }),
+  ],
+  [
+    "a thin line",
+    (k) => ({
+      kind: "shape",
+      geometry: { type: "ellipse", centre: [500, 500], rx: 25 * k, ry: 25 * k },
+      stroke: "#ffffff",
+      strokeWidthPermille: 4 * k,
+    }),
+  ],
+  [
+    "a wide title",
+    (k) => ({
+      kind: "text",
+      box: {
+        xPermille: 500 - 500 * k,
+        yPermille: 500 - 60 * k,
+        widthPermille: 1_000 * k,
+        heightPermille: 200 * k,
+      },
+      text: "HILTI HILTI HILTI HILTI HILTI",
+      color: "#ffffff",
+      fontSizePermille: 100 * k,
+      weight: 700,
+      align: "centre",
+    }),
+  ],
+];
+
+// Each layer enlarged by its item, flat and in an item that turns in 3D later on, against the same layer
+// drawn at that size.
+export const GROWN_CASES = GROWN.flatMap(([name, layerAt]) =>
+  [false, true].map((turns) => ({
+    name: turns ? `${name} in an item that turns` : name,
+    widths: async (card: Card | null) => {
+      const [width, height] = [320, 180];
+      const widthOf = async (k: number, scale: number, turning: boolean) => {
+        const item: OverlayItem = {
+          id: id(1),
+          kind: "graphics",
+          range: { in: t(0), out: t(8) },
+          transform: {
+            ...IDENTITY,
+            scaleXPermille: 1_000 * scale,
+            scaleYPermille: 1_000 * scale,
+            // Off the pixel grid, so rows cross the edge at every part of a pixel.
+            rotationMilliDegrees: 2_000,
+          },
+          layers: [layerAt(k)],
+          ...(turning && {
+            keyframes: [
+              { property: "rotationYMilliDegrees", frame: 4, value: 0, easing: "linear" },
+              { property: "rotationYMilliDegrees", frame: 7, value: 5_000 },
+            ],
+          }),
+        };
+        const { frames } = graphicsFrames({
+          items: [item],
+          endFrame: 1,
+          width,
+          height,
+          blur: NO_MOTION_BLUR,
+          style: DEFAULT_STYLE_PRESET,
+          card,
+        });
+        const [px] = await Array.fromAsync(frames);
+        return edgeWidth(px!, width, height);
+      };
+      return { grown: await widthOf(1, ZOOM, turns), atSize: await widthOf(ZOOM, 1, false) };
+    },
+  })),
+);

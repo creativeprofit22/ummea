@@ -685,7 +685,7 @@ Checked with the saved projects and small test exports (`tests/`, `sheets/test-*
 - **Clumped echoes:** each copy fades at the same age, so the visible ones always sit at the same angles.
 - **Early finish of the name, the empty f102, the late last line, the small curved words:** its own keys and sizes.
 
-**Unclear:** the ring's thick line. Scaling an item scales its line too; changing the ellipse itself with `morphTo` might keep it thin, but was not tried.
+**The ring's thick line:** answered 2026-12-30 (SHARP-1, below). Scaling thickens it and motion blur widens it further; `strokeFixed` now keeps it thin.
 
 **Did it find the new abilities alone?** Mostly. Without being told, the first builds used forming particles, tilted perspective, letters arriving in turn and coloured glowing lines. The camera's focus blur was used only after a revision brief described it.
 
@@ -757,7 +757,7 @@ The owner watched each rebuilt moment beside the clip. Times are seconds in each
 | 0.63 | The clip's white letters vary in tone, as if lit                                          | Corrected | Only while turning: tinted pink and blue, then nearly pure white once still (about 252 of 255). Ours is 241                                                     |
 | 0.93 | A fast light runs round the whole border; ours lacks it                                   | Confirmed | At f28 the clip's brightest part is about 2.2 times its dimmest (162 against 75). Ours is 1.1 times (183 against 161), so our moving colours hardly show        |
 | 1.63 | The light loops, which is nice                                                            | Confirmed | It keeps going round after the circle has closed                                                                                                                |
-| 1.63 | As our circle grows, it and the white letters lose sharpness; ensure fidelity everywhere  | Open      | The loss shows, but the cause is not known. Enlarging, glow and motion blur all act at that moment                                                              |
+| 1.63 | As our circle grows, it and the white letters lose sharpness; ensure fidelity everywhere  | Confirmed | Answered 2026-12-30 (SHARP-1, below): motion blur on both, plus glow on the ring. Not enlarging or encoding                                                     |
 | 2.10 | **Very important, high leverage:** the clip's subtle gradient moves; ours looks static    | Confirmed | Change over f54 to f65, on blurred frames: 7.5 in the clip, 3.3 in ours. Ours slides and slows down; its colours do not move                                    |
 
 #### Agent's TASTE-10 findings
@@ -773,7 +773,7 @@ These stay as written above, under "What matches and what looks worse" and "Tool
 **Seen by both, but differently:**
 
 - `ring` running colours: the agent counted them as a match; the owner saw a gap (0.93), and the numbers back the owner.
-- `ring` in the zoom: the agent saw a thick line, the owner lost sharpness (1.63). Both causes are still open.
+- `ring` in the zoom: the agent saw a thick line, the owner lost sharpness (1.63). Both answered in SHARP-1, below.
 - `ring` last background: the agent saw the wrong shape, a spot instead of a haze; the owner saw too little motion (2.10).
 
 **Agent only:**
@@ -835,3 +835,27 @@ These stay as written above, under "What matches and what looks worse" and "Tool
 - The work must serve other use cases, not this film alone. Pacing and every other craft area are wider than what was discussed here.
 - Sound design and music will join along the way.
 - Useful outside code, in any language, is converted to TypeScript where possible, then improved into our own version.
+
+## SHARP-1: why the growing ring went soft (2026-12-30)
+
+**Short answer: motion blur softened the ring and its title, and glow softened the ring's edge further. Those are settings. Enlarging and encoding were not to blame. A separate engine limit, which softened only very wide titles that turn in 3D, was found and raised.**
+
+**Method.** The saved `ring` project is gone, so this is a **rebuild** from the notes above: a glowing coloured ring (radius 324 px, line 8.6 px) and a white title that turns upright, both scaled 1 to 2.4 over f45 to f52 at 1920x1080, 30000/1001. It shows how the engine behaves, not the lost project's exact settings. One thing was changed at a time. Widths are pixels from 10% to 90% of the edge's brightness, along the row through the middle; "stem" is the left edge of the title's first letter. Scripts: git-ignored `.gg/runs/sharp-1/`.
+
+Exported frames, read by their brightest channel:
+
+| Version       | Outer edge f45 / f49 / f52 | Inner edge         | Line width         | Stem              |
+| ------------- | -------------------------- | ------------------ | ------------------ | ----------------- |
+| Blur and glow | 16.7 / 28.8 / 51.2         | 19.9 / 29.0 / 50.0 | 11.2 / 46.9 / 43.1 | 1.5 / 14.3 / 10.9 |
+| Blur, no glow | 1.9 / 11.3 / 15.1          | 1.7 / 10.0 / 22.4  | 8.4 / 37.6 / 21.6  | 1.6 / 14.4 / 10.9 |
+| Glow, no blur | 16.6 / 29.7 / 46.1         | 19.8 / 24.9 / 41.1 | 10.8 / 17.6 / 27.4 | 1.5 / 0.9 / 1.2   |
+| Neither       | 1.6 / 0.8 / 0.8            | 1.7 / 1.9 / 2.1    | 8.3 / 13.6 / 20.7  | 1.5 / 0.9 / 1.2   |
+
+- **Enlarging:** without blur or glow, before encoding, the zoomed ring's edges equal those of the same ring drawn at that size (0.82 and 1.58 at f49). The title's are within 0.25 px.
+- **Encoding:** a lossless copy of each version measures nearly the same (stem 14.2 against 14.3 at f49).
+- **Blur copies:** 8 or automatic hardly changes the width (10.3 against 11.1 at f49), only how smooth the smear is.
+- **Card and processor** agree within 0.2 px.
+
+**Engine limit, fixed.** Text that ever turns in 3D is painted once as a picture, at most 4,096 px a side. Zoomed until the title is about 3,600 px wide on screen, its edges were 1.92 px against 1.27 drawn at that size. The picture may now be 8,192 px long, with no more pixels in all: 1.36 px. Past about 5,000 px on screen it still softens (1.57 against 1.17 at 5,400).
+
+**Growing a ring without thickening its line.** `morphTo` to a larger circle keeps the line within 0.3 px of its width and the circle within 0.3 px, but at this shot's speed the default 8 blur copies show as separate lines, as morphs don't raise the number of copies. A shape's new `strokeFixed` keeps the line at its width (8.4 to 8.8 px for 8.64) while the item scales, and its blur is smooth.

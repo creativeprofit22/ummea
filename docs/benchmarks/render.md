@@ -3053,3 +3053,30 @@ drawn instead of keeping them all; the decoded videos are the same, byte for byt
 
 `render-graphics.json` and `render-glow.json` were not run: the owner stopped the first, as too long for this change,
 after one `--reference` run of the old code (`BENCH renderMs=429694`).
+
+## SHARP-1: larger pictures for wide titles that turn in 3D (2026-12-30)
+
+A picture may be 8,192 px long, with no more pixels than before. Before is a `git archive` copy of `162f84b`. The tilted
+scene (`render-graphics-bench.ts --panels tilted`), as printed by `bench run`:
+
+```
+**after and before score the same on renderMs: any difference is under 21% (sure).**
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 9.02 s | ⚪ about even |
+| --panels tilted | 9.02 s | ⚪ about even (before 8.74 s) |
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 9.44 s | 9.66 s |
+| CPU time | 12 s | 12 s |
+| Peak memory | 1,416 MB | 1,350 MB |
+
+Stopped after 10 of 10 runs.
+4 runs re-done because the machine was busy.
+```
+
+The full `render-graphics.json` was not run, as it takes hours and only compares this tree's fast and plain paths. Its
+60 s scene was exported twice each way instead, not a `/bench` run: after `renderMs=246148` and `230526`, before `247280`
+and `246308`.

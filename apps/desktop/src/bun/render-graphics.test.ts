@@ -32,6 +32,7 @@ import {
   fastEqualsReference,
   fixture,
   framesOf,
+  GROWN_CASES,
   id,
   t,
 } from "./render-graphics-fuzz";
@@ -2001,4 +2002,12 @@ describe("flat layers turned in 3D", () => {
       expect(n).toBe(6);
     });
   });
+});
+
+describe("enlarged layers are as sharp as those drawn at that size", () => {
+  for (const { name, widths } of GROWN_CASES)
+    test(name, async () => {
+      const { grown, atSize } = await widths(null);
+      expect(Math.abs(grown - atSize)).toBeLessThan(0.25);
+    });
 });
