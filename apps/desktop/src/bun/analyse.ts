@@ -5,7 +5,15 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { inputPath, sourceFilter } from "@ummea/core";
 import { runFfmpeg, type Log, type RunOptions } from "./ffmpeg";
-import { findGradual, framesFilter, mergeCuts, sampleRate } from "./reference";
+import {
+  cutFramesFilter,
+  cutFramesOutput,
+  findGradual,
+  framesFilter,
+  mergeCuts,
+  sampleRate,
+} from "./reference";
+import { findsMatchedCuts, readMatchedCuts } from "./reference-cuts";
 
 export type Runner = (exe: string, args: string[], options: RunOptions) => Promise<void>;
 type PassOptions = { run?: Runner; signal?: AbortSignal; log?: Log };
@@ -21,6 +29,7 @@ export type Loudness = {
   shortTerm: { t: number; lufs: number | null }[];
 };
 // gradual: a wipe, slide or dissolve found the way references find them (reference.ts findGradual); score 0.
+// hard with score 0: a cut between look-alike scenes that scdet missed (reference-cuts.ts).
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" | "gradual" };
 
 // Scale options: JPEG readers assume BT.601, but HD video would keep BT.709 and its colours shift.
@@ -29,6 +38,8 @@ export const JPEG_COLOUR = "out_color_matrix=bt601:flags=bicubic+accurate_rnd";
 
 const HARD_CUT_SCORE = 10;
 const SOFT_CUT_SCORE = 6;
+// Two finders' times this close are the same cut, give or take one frame.
+const SAME_CUT_S = 0.05;
 const SILENT_LUFS = -70;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const lines = (text: string) => text.split(/\r?\n/);
@@ -111,6 +122,20 @@ export function parseSceneCuts(stderr: string): SceneCut[] {
   return out;
 }
 
+// Cuts from readMatchedCuts joined to scdet's: a soft cut at the same moment becomes hard, a new one is added.
+export function withMatchedCuts(cuts: SceneCut[], matched: number[]): SceneCut[] {
+  const near = (a: number, b: number) => Math.abs(a - b) <= SAME_CUT_S;
+  const hard = cuts.filter((c) => c.kind === "hard");
+  const found = matched
+    .filter((t) => !hard.some((c) => near(c.t, t)))
+    .map((t): SceneCut => {
+      const soft = cuts.find((c) => c.kind === "soft" && near(c.t, t));
+      return { t: round3(t), score: soft?.score ?? 0, kind: "hard" };
+    });
+  const kept = cuts.filter((c) => c.kind !== "soft" || !found.some((n) => near(c.t, n.t)));
+  return [...kept, ...found].sort((a, b) => a.t - b.t);
+}
+
 // Streams stderr line by line through keepLine, so long sources never hold the full frame log.
 function stderrSink() {
   let pending = "";
@@ -165,7 +190,7 @@ export function shotCuts(cuts: SceneCut[], durationS: number): number[] {
   );
 }
 
-// Without a duration and a scratch folder only scdet runs (hard and soft cuts, no gradual ones).
+// Without a duration and a scratch folder only scdet runs: no look-alike or gradual cuts.
 export async function analyseVideo(
   ffmpeg: string,
   source: string,
@@ -189,7 +214,8 @@ export async function analyseVideo(
   const work = mkdtempSync(join(tmpDir, "video-"));
   try {
     const frames = join(work, "frames.rgb");
-    const filter = `[0:V:0]split=2[a][b];[a]${scdet}[c];[b]${framesFilter(durationS, { assumeBt709 })}[d]`;
+    const matched = findsMatchedCuts(durationS);
+    const filter = `[0:V:0]split=2[a][b];[a]${scdet}${matched ? `,split=2[c][e];[e]${cutFramesFilter(frames)}[g]` : "[c]"};[b]${framesFilter(durationS, { assumeBt709 })}[d]`;
     await pass([
       "-i",
       inputPath(source),
@@ -201,6 +227,7 @@ export async function analyseVideo(
       "-f",
       "null",
       "-",
+      ...(matched ? cutFramesOutput("[g]", frames) : []),
       "-map",
       "[d]",
       "-f",
@@ -208,7 +235,10 @@ export async function analyseVideo(
       "-y",
       frames,
     ]);
-    const cuts = parseSceneCuts(sink.text());
+    const cuts = withMatchedCuts(
+      parseSceneCuts(sink.text()),
+      readMatchedCuts(frames, durationS, log),
+    );
     const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
     const rgb = new Uint8Array(readFileSync(frames));
     const gradual = findGradual(rgb, sampleRate(durationS), hard).map((t): SceneCut => ({

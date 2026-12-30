@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Runner } from "./analyse";
 import { FfmpegError, runFfmpeg, type Log } from "./ffmpeg";
 import { cameraMoves, fitSimilarity, parseTrf, type ShotCamera } from "./reference-camera";
+import { readMatchedCuts } from "./reference-cuts";
 import { CUDA_FRAMES, referenceArgs, sampleRate, type Decode } from "./reference-decode";
 import { edgeWindows, type FastEdges } from "./reference-edges";
 import { EDGE_RATE, measureEdges } from "./reference-edges-pass";
@@ -61,6 +62,8 @@ export {
 } from "./reference-colour";
 export {
   CUDA_FRAMES,
+  cutFramesFilter,
+  cutFramesOutput,
   framesFilter,
   referenceArgs,
   sampleRate,
@@ -89,7 +92,7 @@ export {
 
 // Part of the reference cache name: bump when the filter, sampling or any maths changes here, in a reference-*.ts
 // file imported above, or in the files those are built from (such as reference-shading.ts).
-export const REFERENCE_VERSION = 19;
+export const REFERENCE_VERSION = 20;
 // A cuda run with no progress for this long is treated as failed and retried on the CPU.
 const CUDA_STALL_MS = 15_000;
 
@@ -217,7 +220,8 @@ async function measureOnce(
     const cam = side.value;
     const rgb = new Uint8Array(readFileSync(frames));
     const rate = sampleRate(durationS);
-    const hard = mergeCuts(parseMetadataCuts(stderr), durationS);
+    const matched = readMatchedCuts(frames, durationS, log);
+    const hard = mergeCuts([...parseMetadataCuts(stderr), ...matched], durationS);
     const cutsS = mergeCuts([...hard, ...findGradual(rgb, rate, hard)], durationS);
     const shotsS = shotLengths(cutsS, round(durationS, 3));
     const beatsS = findBeats(rgb, rate, cutsS);

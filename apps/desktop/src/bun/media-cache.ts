@@ -213,8 +213,13 @@ export const CACHE_INPUTS = {
   transcript: TRANSCRIPT_VERSION,
   // Hashes of the code itself: hand-bumped versions here kept missing filter, parser and maths changes.
   analyse: sourceHash("analyse.ts"),
-  // Gradual cuts come from the reference maths (filter in reference-decode.ts), so they also name the scene-cut cache.
-  gradual: sourceHash("reference-decode.ts", "reference-motion.ts", "reference-colour.ts"),
+  // Gradual and look-alike cuts come from the reference maths (filters in reference-decode.ts), so they also name the scene-cut cache.
+  gradual: sourceHash(
+    "reference-decode.ts",
+    "reference-cuts.ts",
+    "reference-motion.ts",
+    "reference-colour.ts",
+  ),
   music: `${TONE_ANALYZER_VERSION}-${ONSET_DETECTOR_VERSION}-${SECTIONS_VERSION}-${MUSIC_PIPELINE_VERSION}`,
   // Device stays out of the key: CPU and CUDA give the same beats (supa's parity runs).
   beats: `${BEAT_RUNTIME.version}-${BEAT_RUNTIME.exe.sha256.slice(0, 8)}`,

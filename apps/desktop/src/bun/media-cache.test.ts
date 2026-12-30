@@ -19,6 +19,7 @@ import {
   type Part,
 } from "./media-cache";
 import { REFERENCE_VERSION, resetReferenceDecode } from "./reference";
+import { cutFiles } from "./reference-cuts";
 import { TranscriptError } from "./transcribe";
 
 const KEY = "fake-key-77e1c0d2";
@@ -40,6 +41,13 @@ let source: string;
 const runs: string[] = [];
 let fetches = 0;
 
+// The every-frame pictures and times a real decode leaves beside its frames; none, so no look-alike cuts.
+const noCutFrames = (frames: string) => {
+  const files = cutFiles(frames);
+  writeFileSync(files.grey, "");
+  writeFileSync(files.times, "");
+};
+
 // Plays recorded stderr and writes the files each pass would produce.
 const run: Runner = async (_exe, args, options) => {
   runs.push(options.label);
@@ -49,7 +57,10 @@ const run: Runner = async (_exe, args, options) => {
   else if (options.label === "analyse video") {
     emit(await fixture("ffmpeg", "video-pass.txt"));
     // No frames: the gradual-cut finder sees nothing, so only the recorded scdet cuts come back.
-    if (out !== "-") writeFileSync(out, "");
+    if (out !== "-") {
+      writeFileSync(out, "");
+      noCutFrames(out);
+    }
   } else if (options.label === "contact sheet" || options.label === "extract flac")
     writeFileSync(out, "jpg-or-flac");
   else if (options.label === "analyse music") {
@@ -272,6 +283,14 @@ test("each part is cached under its versioned file name", async () => {
     expect(existsSync(join(cache, file))).toBe(false);
 });
 
+// Regression: cuts read before the look-alike finder must not be served again.
+test("scene cuts and references cached before the look-alike cut finder are read again", () => {
+  const old = cacheFiles({ ...CACHE_INPUTS, gradual: "0000000000", reference: 19 });
+  expect(REFERENCE_VERSION).toBeGreaterThan(19);
+  for (const part of ["video", "reference", "referenceCuda", "referenceElements"] as const)
+    expect(CACHE_FILES[part]).not.toBe(old[part]);
+});
+
 test("aborting during the probe throws a neutral cancellation, not a transcript error", async () => {
   const abort = new AbortController();
   let reached!: () => void;
@@ -355,7 +374,7 @@ test("analysis cache names follow the analyse.ts and reference maths source", ()
   };
   expect(CACHE_INPUTS.analyse).toBe(hash("analyse.ts"));
   expect(CACHE_INPUTS.gradual).toBe(
-    hash("reference-decode.ts", "reference-motion.ts", "reference-colour.ts"),
+    hash("reference-decode.ts", "reference-cuts.ts", "reference-motion.ts", "reference-colour.ts"),
   );
   for (const part of ["audio", "video", "contactSheet"] as const)
     expect(CACHE_FILES[part]).toContain(CACHE_INPUTS.analyse);
@@ -369,6 +388,7 @@ test("readReference measures once per source; the second call reads the cache", 
   const reference: Runner = async (_exe, args, options) => {
     runs.push(options.label);
     writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+    noCutFrames(args.at(-1)!);
     options.onStderr?.("[Parsed_metadata_4 @ 0] frame:0 pts:50 pts_time:2\n");
   };
   const lines: string[] = [];
@@ -415,6 +435,7 @@ test("readReference takes the cuda file first when both are cached, and only cpu
     run: (async (_exe, args) => {
       runs.push(args.includes("-hwaccel") ? "cuda" : "cpu");
       writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+      noCutFrames(args.at(-1)!);
     }) satisfies Runner,
     probe: async () => info,
     log: (l: string) => lines.push(l),
@@ -438,6 +459,7 @@ test("a cuda reference run that falls back is cached and logged as cpu", async (
     if (args.includes("-hwaccel"))
       throw new FfmpegError("failed", "ffmpeg reference failed (exit 1): no CUDA", "", "exit");
     writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+    noCutFrames(args.at(-1)!);
   };
   const lines: string[] = [];
   const opts = {
@@ -486,6 +508,7 @@ test("readReference with elements measures them once, caches them apart and leav
       args.at(-1)!,
       new Uint8Array(elements ? 3 * 480 * 270 * 3 : 64 * 64 * 3).fill(128),
     );
+    noCutFrames(args.at(-1)!);
   };
   const opts = {
     tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },

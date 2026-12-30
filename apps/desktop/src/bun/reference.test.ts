@@ -34,6 +34,7 @@ import {
   type Swatch,
 } from "./reference";
 import { cameraMoves, fitSimilarity, parseTrf, type Step } from "./reference-camera";
+import { cutFiles } from "./reference-cuts";
 import { beatShotTiming, gradualMidpoint, gradualWindow, isBeatStep } from "./reference-motion";
 import {
   busiestStretch,
@@ -48,6 +49,13 @@ import {
 } from "./reference-elements";
 import { readReference } from "./media-cache";
 import { resolveTools, type Tools } from "./toolchain";
+
+// What a stand-in decode must leave beside its frames: no every-frame pictures, so no look-alike cuts.
+const noCutFrames = (frames: string) => {
+  const files = cutFiles(frames);
+  writeFileSync(files.grey, "");
+  writeFileSync(files.times, "");
+};
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 
@@ -736,6 +744,7 @@ test("a failed cuda run retries once on the cpu and cuda stays off for the launc
     if (args.includes("-hwaccel"))
       throw new FfmpegError("failed", "ffmpeg reference failed (exit 1): no CUDA", "", "exit");
     writeFileSync(args.at(-1)!, new Uint8Array(64 * 64 * 3).fill(128));
+    noCutFrames(args.at(-1)!);
     options.onStderr?.("[Parsed_metadata_4 @ 0] frame:0 pts:0 pts_time:0\n");
   };
   const lines: string[] = [];
@@ -1757,6 +1766,7 @@ describe("camera pass fallbacks", () => {
       }
       const big = args.includes("rawvideo") && joined.includes("480");
       writeFileSync(args.at(-1)!, new Uint8Array(big ? 480 * 270 * 3 : 64 * 64 * 3).fill(128));
+      noCutFrames(args.at(-1)!);
     };
   const measureWith = async (mode: "old" | "none") => {
     const dir = mkdtempSync(join(tmpdir(), "ummea-camera-fallback-"));
@@ -2018,6 +2028,7 @@ describe("faint shapes", () => {
         if (args.join(" ").includes("vidstabdetect"))
           throw new FfmpegError("failed", "failed", "No such filter: 'vidstabdetect'", "exit");
         writeFileSync(args.at(-1)!, args.join(" ").includes("480") ? Buffer.concat(big) : small);
+        noCutFrames(args.at(-1)!);
       };
       try {
         const { measure } = await measureReference("ffmpeg", join(dir, "x.mp4"), {

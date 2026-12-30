@@ -346,7 +346,7 @@ describe("thread cap", () => {
     ]);
   });
 
-  test("two outputs each get a cap", () => {
+  test("every output gets a cap", () => {
     const capped = withThreadCap(referenceArgs("/in.mp4", 10, "frames.rgb"), 2);
     const filter = capped[capped.indexOf("-filter_complex") + 1]!;
     expect(capped).toEqual([
@@ -364,6 +364,16 @@ describe("thread cap", () => {
       "-f",
       "null",
       "-",
+      "-threads",
+      "2",
+      "-map",
+      "[g]",
+      "-fps_mode",
+      "passthrough",
+      "-f",
+      "rawvideo",
+      "-y",
+      "frames.rgb.grey",
       "-threads",
       "2",
       "-map",
