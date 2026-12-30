@@ -1,8 +1,9 @@
 import { IDENTITY_TRANSFORM, type Key } from "./keyframes";
 import { EASING_HELP, easingSpec } from "./motion";
 import { isForm, solidLayers } from "./form-ends";
-import { marksColour, marksText } from "./repeat";
+import { filledText, marksColour, marksText } from "./repeat";
 import { cameraFields } from "./scene-camera";
+import { bendProblem } from "./text-parts";
 import { hasGradient } from "./texture";
 import type { Sequence, Track } from "./timeline";
 import {
@@ -153,6 +154,7 @@ function checkUnused(
     | "drawStartPermille"
     | "glowPermille"
     | "lettersPermille"
+    | "textPathPermille"
     | "formPermille",
   needs: string,
   itemPath: Path,
@@ -209,6 +211,17 @@ function checkRepeatMarks(item: GraphicsItem, itemPath: Path, issue: Report): vo
   }
 }
 
+// Text along a path has rules a copy's own words can break.
+function checkBentTexts({ layers, repeat }: GraphicsItem, itemPath: Path, issue: Report): void {
+  for (const layer of layers) {
+    if (layer.kind !== "text" || !layer.onPath || !marksText(layer)) continue;
+    repeat?.texts?.forEach((own, i) => {
+      const problem = bendProblem(filledText(layer.text, own));
+      if (problem) issue(problem, [...itemPath, "repeat", "texts", i]);
+    });
+  }
+}
+
 // Spacing that contradicts itself, and marks or lists that would do nothing, silently.
 function checkRepeat(item: GraphicsItem, itemPath: Path, issue: Report): void {
   if (item.repeat) {
@@ -216,6 +229,7 @@ function checkRepeat(item: GraphicsItem, itemPath: Path, issue: Report): void {
     checkSpacing(item.repeat, [...itemPath, "repeat"], issue);
   }
   checkRepeatMarks(item, itemPath, issue);
+  checkBentTexts(item, itemPath, issue);
 }
 
 function checkMidi(item: MidiItem, itemPath: Path, issue: ItemContext["issue"]): void {
@@ -279,6 +293,8 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
         checkUnused(item, "glowPermille", "a layer with glow", itemPath, ctx.issue);
       if (!item.layers.some((l) => l.kind === "text" && l.letters))
         checkUnused(item, "lettersPermille", "a text layer with letters", itemPath, ctx.issue);
+      if (!item.layers.some((l) => l.kind === "text" && l.onPath))
+        checkUnused(item, "textPathPermille", "a text layer with onPath", itemPath, ctx.issue);
       if (!item.layers.some(isForm))
         checkUnused(
           item,

@@ -67,6 +67,18 @@ export const shapeGeometrySchema = z.discriminatedUnion("type", [
   ellipseGeometry,
   arcGeometry,
 ]);
+function pathLengthProblem(g: z.infer<typeof shapeGeometrySchema>): string | undefined {
+  if (g.type === "arc" && g.startDeg === g.endDeg)
+    return "The path has no length: startDeg and endDeg must differ";
+  if ("points" in g && g.points.every(([x, y]) => x === g.points[0]![0] && y === g.points[0]![1]))
+    return "The path has no length: give at least two different points";
+  return undefined;
+}
+// A geometry that something can travel along.
+export const pathGeometrySchema = shapeGeometrySchema.superRefine((g, ctx) => {
+  const message = pathLengthProblem(g);
+  if (message) ctx.addIssue({ code: "custom", message });
+});
 // Shapes a shape layer can morph into: any geometry but an arc.
 const morphGeometrySchema = z.discriminatedUnion(
   "type",

@@ -107,6 +107,7 @@ describe("sliceItem", () => {
     "drawStartPermille",
     "glowPermille",
     "lettersPermille",
+    "textPathPermille",
     "formPermille",
   ] as const) {
     test.each(easings)(`a cut inside a ${property} segment eased %p moves nothing`, (easing) => {

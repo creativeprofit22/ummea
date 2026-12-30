@@ -15,6 +15,20 @@ export const readsFromRight = (line: string): boolean => RTL.test(line) && ONLY_
 // Letters of these scripts change shape with their neighbours.
 const CURSIVE =
   /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Nko}\p{Script=Adlam}]/u;
+// Letters of these hang from one bar, which a bend would break.
+const BARRED = /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}]/u;
+const mixesDirections = (line: string) => RTL.test(line) && !ONLY_RTL.test(line);
+
+// Why a text can't be set letter by letter along a path, and what to do instead.
+export function bendProblem(text: string): string | undefined {
+  if (/[\r\n]/.test(text)) return "Text on a path is one line; give each line its own layer";
+  if (CURSIVE.test(text) || BARRED.test(text))
+    return "This script's letters join up, so they can't bend along a path; use a straight text layer with a box";
+  if (mixesDirections(text))
+    return "Right-to-left letters mixed with other characters can't follow a path; split them into layers, or use a straight text layer with a box";
+  return undefined;
+}
+
 // Measured on the bundled fonts: symbols that merge with each other, and those that sit higher beside a
 // capital or digit.
 const SYMBOL = /^[-<>=!|/:.;*+&#~_?(){}[\]%@$–—•→]$/u;
@@ -33,7 +47,7 @@ function joined(a: string, b: string, tracked: boolean): boolean {
 // The parts in reading order, without the spaces between them. A line mixing directions is one part, as
 // its letters are not drawn in the order they are written.
 export function splitLine(line: string, by: SplitBy, tracked: boolean): TextPart[] {
-  if (RTL.test(line) && !ONLY_RTL.test(line)) {
+  if (mixesDirections(line)) {
     const from = line.length - line.trimStart().length;
     return [{ from, to: line.trimEnd().length }];
   }

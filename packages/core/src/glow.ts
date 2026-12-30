@@ -161,6 +161,7 @@ const REDRAWS = [
   "maskScalePermille",
   "morphPermille",
   "lettersPermille",
+  "textPathPermille",
   "formPermille",
 ] as const;
 const FADES = 100;

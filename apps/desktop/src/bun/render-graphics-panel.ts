@@ -251,12 +251,13 @@ export function panelPictures(
   };
   // Past the frame, for the camera's blur to carry in.
   const marginFor = (item: PanelItem) => outside + (everBlurs(item) ? focusMargin(height) : 0);
-  const keyOf = ({ item, layers, count, flow, letters, relFrame }: Panel) => {
+  const keyOf = ({ item, layers, count, flow, letters, travel, relFrame }: Panel) => {
     let key = `${scaleFor(item)}+${marginFor(item)}`;
     for (const layer of layers) {
       key += textOf(layer);
       if (layer.kind === "text" && layer.count) key += `%${countText(layer.count, count)}`;
       if (layer.kind === "text" && layer.letters) key += `^${letters}`;
+      if (layer.kind === "text" && layer.onPath) key += `@${travel}`;
       if (hasGradient(layer)) key += `&${flow}`;
       if (layer.kind === "lottie") key += `~${lottieAt(layer, relFrame)}`;
     }

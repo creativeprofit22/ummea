@@ -2011,3 +2011,69 @@ describe("moving letters", () => {
     );
   });
 });
+
+describe("text along a path", () => {
+  const circle = { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 };
+  const box = { xPermille: 0, yPermille: 0, widthPermille: 900, heightPermille: 100 };
+  const with_ = (layer: Loose = {}, item: Loose = {}, transform: Loose = {}) =>
+    mutate((p) => {
+      const one = p.sequences[0].tracks.find((t: Loose) => t.kind === "graphics").items[0];
+      const text = { kind: "text", text: "Wimmi", color: "#ffffff", fontSizePermille: 50 };
+      one.layers = [{ ...text, onPath: { along: circle }, ...layer }];
+      Object.assign(one, item);
+      one.transform = { ...one.transform, ...transform };
+    });
+  const messages = (input: unknown) => issues(input).map((i) => i.message);
+
+  test("every setting is kept as written, and the travel can be keyed", () => {
+    const onPath = { along: circle, reverse: true, side: "under", startPermille: 500 };
+    const keyframes = [{ property: "textPathPermille", frame: 0, value: -2_000 }];
+    const points = [
+      [100, 500],
+      [500, 300],
+      [900, 500],
+    ];
+    const wave = { along: { type: "line", points }, smooth: true, gapPermille: -4.5 };
+    for (const project of [with_({ onPath }, { keyframes }), with_({ onPath: wave })])
+      expect(projectSchema.parse(project)).toEqual(project as Loose);
+  });
+
+  test.each<[string, Loose, string]>([
+    ["a box too", { box }, "exactly one of box and onPath"],
+    ["neither", { onPath: undefined }, "exactly one of box and onPath"],
+    ["a count", { text: "{count}", count: { from: 0, to: 9 } }, "put the number in its own layer"],
+    ["two lines", { text: "a\nb" }, "give each line its own layer"],
+    ["Arabic", { text: "سلام" }, "use a straight text layer"],
+    ["mixed directions", { text: "abc שלום" }, "split them"],
+    ["an Arabic suffix", { suffix: { text: "كم", sizePermille: 500 } }, "use a straight"],
+    ["an unknown side", { onPath: { along: circle, side: "over" } }, "under"],
+    [
+      "no length",
+      { onPath: { along: { type: "arc", centre: [1, 1], radius: 9, startDeg: 5, endDeg: 5 } } },
+      "The path has no length",
+    ],
+  ])("%s is refused", (_name, layer, message) => {
+    const found = messages(with_(layer));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(message);
+  });
+
+  test("the words of a repeat are checked once filled in", () => {
+    const repeat = (texts: string[]) => ({ repeat: { count: 2, step: [0, 100], texts } });
+    const [plain, hebrew] = [{ text: "{each}" }, { text: "{each} עולם" }];
+    for (const fine of [with_(plain, repeat(["one", "שלום"])), with_(hebrew, repeat(["שלום"]))])
+      expect(projectSchema.safeParse(fine).success).toBe(true);
+    const found = issues(with_(plain, repeat(["one", "سلام"])));
+    expect(found).toMatchObject([{ message: expect.stringContaining("straight text layer") }]);
+    expect(found[0]!.path.slice(-3)).toEqual(["repeat", "texts", 1]);
+    expect(messages(with_(hebrew, repeat(["two"])))[0]).toContain("split them");
+  });
+
+  test("textPathPermille without onPath is an error, except at rest", () => {
+    const straight = { onPath: undefined, box };
+    const needs = ["textPathPermille needs a text layer with onPath"];
+    expect(messages(with_(straight, {}, { textPathPermille: 5 }))).toEqual(needs);
+    const rest = with_(straight, {}, { textPathPermille: 0 });
+    expect(projectSchema.safeParse(rest).success).toBe(true);
+  });
+});

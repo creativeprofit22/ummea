@@ -4,7 +4,7 @@ import { strokeDraw } from "./draw-shape";
 import type { TextLetters } from "./graphics-layer";
 import { easeBetween } from "./motion";
 import { unit } from "./particles";
-import { findLetter, readsFromRight, splitLine } from "./text-parts";
+import { findLetter, readsFromRight, splitLine, type SplitBy } from "./text-parts";
 
 // A wave spans about seven letters, and scattered ones travel several at a time.
 const DEFAULT_STAGGER = { rise: 300, wave: 150, scatter: 120, stretch: 300 } as const;
@@ -95,10 +95,10 @@ export type MovingText = {
   shadow: { reach: number; colour: string } | undefined;
   group: ShadowGroup | undefined;
 };
-type Method = "strokeText" | "fillText";
-type Pass = { method: Method; seeThrough: boolean; colour: string };
+export type Method = "strokeText" | "fillText";
+export type Pass = { method: Method; seeThrough: boolean; colour: string };
 
-type Part = {
+export type Part = {
   text: string;
   x: number;
   y: number;
@@ -115,15 +115,18 @@ type Part = {
   alpha: number;
 };
 
-const lettersIn = (text: string) => text.replace(/\s+/gu, "").length;
+export const lettersIn = (text: string) => text.replace(/\s+/gu, "").length;
 
-function partsOf(t: MovingText): Part[] {
+// The letters or words of its rows, then its suffix, in reading order and at rest.
+export function partsOf(
+  t: Pick<MovingText, "rows" | "size" | "tracked" | "toBaseline" | "suffix" | "measure">,
+  by: SplitBy,
+): Part[] {
   const parts: Part[] = [];
   const still = { dx: 0, dy: 0, turn: 0, alpha: 1 };
   let before = 0;
   t.rows.forEach(({ text, x, y }, row) => {
     const fromRight = readsFromRight(text) ? t.measure(text) : undefined;
-    const by = t.letters.move === "stretch" ? "letter" : (t.letters.by ?? "letter");
     for (const { from, to } of splitLine(text, by, t.tracked)) {
       const own = text.slice(from, to);
       const width = t.measure(own);
@@ -159,7 +162,10 @@ function partsOf(t: MovingText): Part[] {
   return parts;
 }
 
-function stretched(t: MovingText, parts: Part[]): Part[] {
+export function stretched(
+  t: Pick<MovingText, "letters" | "permille" | "text" | "rows" | "tracked" | "centre">,
+  parts: Part[],
+): Part[] {
   const found = findLetter(t.text, t.letters.letter!, t.tracked);
   const end = found && lettersIn(t.text.slice(0, found.to));
   const at = parts.findIndex((p) => p.end === end);
@@ -188,7 +194,7 @@ function stretched(t: MovingText, parts: Part[]): Part[] {
 }
 
 function movedParts(t: MovingText): Part[] {
-  const parts = partsOf(t);
+  const parts = partsOf(t, t.letters.move === "stretch" ? "letter" : (t.letters.by ?? "letter"));
   if (t.letters.move === "stretch") return stretched(t, parts);
   return parts.map((part, n) => {
     const { x, y, turn, alpha } = partMove(t.letters, t.permille, n, parts.length);
@@ -198,8 +204,8 @@ function movedParts(t: MovingText): Part[] {
 
 // The canvas puts upright text of up to this many pixels on whole pixels vertically, and sharpens its
 // edges to fit. The least turn (radians) stops both.
-const SNAPS_TO = 256;
-const LEAST_TURN = 1e-3;
+export const SNAPS_TO = 256;
+export const LEAST_TURN = 1e-3;
 
 type Snap = (part: Part) => { dy: number; turn: number };
 // How a part is placed so that it moves smoothly and still lands where the plain line's snapped text is.

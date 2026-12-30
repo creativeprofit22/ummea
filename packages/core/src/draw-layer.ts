@@ -56,6 +56,7 @@ export interface LayerScene {
   count: number;
   flow: number | undefined;
   letters: number;
+  travel: number;
   formed: number;
   form: FormDrawer | undefined;
   drawStart: number | undefined;
@@ -88,7 +89,7 @@ export function drawLayer(
   }
   if (isForm(layer)) {
     // Its layers rest as they are, whatever the item's keys do to other layers.
-    const resting = { ...scene, morph: 0, drawStart: undefined, view: undefined };
+    const resting = { ...scene, morph: 0, travel: 0, drawStart: undefined, view: undefined };
     const drawn = {
       from: withFixedStroke(layer.from, scene.stretch),
       to: withFixedStroke(layer.to, scene.stretch),

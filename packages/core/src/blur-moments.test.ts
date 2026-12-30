@@ -72,6 +72,22 @@ describe("how many blur moments an item needs", () => {
     expect(need(shown(extra))).toBeGreaterThan(8);
   });
 
+  test("words travelling along a path count, and more the faster they go", () => {
+    const words = {
+      kind: "text",
+      onPath: { along: { type: "ellipse", centre: [500, 500], rx: 300, ry: 300 } },
+      text: "round and round",
+      color: "#ffffff",
+      fontSizePermille: 60,
+    } as GraphicsLayer;
+    const spin = (by: number) =>
+      need(shown({ layers: [words], keyframes: keyed("textPathPermille", by) }));
+    expect(spin(1)).toBe(8);
+    expect(spin(20)).toBeGreaterThan(8);
+    expect(spin(80)).toBeGreaterThan(spin(20));
+    expect(need(shown({ keyframes: keyed("textPathPermille", 80) }))).toBe(8);
+  });
+
   test("a caption counts too", () => {
     const caption = (by: number) =>
       ({

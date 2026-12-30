@@ -338,8 +338,8 @@ describe("layers drawn on the screen", () => {
       ShapeLayer,
     ];
     expect(words.fontSizePermille).toBe(77);
-    expect((words.box.xPermille * 1_920) / 1_000).toBeCloseTo(screen.x + 0.1 * screen.w, 1);
-    expect((words.box.yPermille * 1_080) / 1_000).toBeCloseTo(screen.y + 0.25 * screen.h, 1);
+    expect((words.box!.xPermille * 1_920) / 1_000).toBeCloseTo(screen.x + 0.1 * screen.w, 1);
+    expect((words.box!.yPermille * 1_080) / 1_000).toBeCloseTo(screen.y + 0.25 * screen.h, 1);
     expect(stepped).toMatchObject({ role: "display" });
     expect(stepped.step).toBeUndefined();
     expect(stepped.fontSizePermille).toBe(
@@ -403,6 +403,24 @@ describe("layers drawn on the screen", () => {
       expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(0.1 * h, 0);
       expect(graphicsLayerSchema.safeParse(cut).error).toBeUndefined();
     }
+  });
+
+  test("text along a path is sized and placed with the screen", () => {
+    const onPath = {
+      along: { type: "ellipse" as const, centre: [500, 500] as [number, number], rx: 100, ry: 100 },
+      gapPermille: 10,
+      reverse: true,
+    };
+    const words = { kind: "text" as const, onPath, text: "Hi", color: "ink", fontSizePermille: 50 };
+    const [bent] = own(words) as [typeof words];
+    const ring = { kind: "shape" as const, geometry: onPath.along, stroke: "ink" };
+    const [drawn] = own({ ...ring, strokeWidthPermille: 10 }) as [ShapeLayer];
+    expect(bent.onPath).toMatchObject({ along: drawn.geometry, reverse: true });
+    expect(bent.onPath.gapPermille / 10).toBeCloseTo(bent.fontSizePermille / 50, 1);
+    expect(graphicsLayerSchema.safeParse(bent).error).toBeUndefined();
+    const phone = deviceScreen({ kind: "phone" }, WIDE);
+    const wide = { ...words, onPath: { ...onPath, along: { ...onPath.along, rx: 400 } } };
+    expect(pastScreen([words, wide], phone)).toEqual([1]);
   });
 
   test("particles fly between layers fitted to the screen", () => {

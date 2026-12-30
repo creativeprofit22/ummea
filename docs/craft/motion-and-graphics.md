@@ -143,6 +143,18 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - Set `letters` on the text layer and key the item's `lettersPermille` 0 to 1000, `linear`, over 15–40 frames, then hold it to be read: `"letters":{"move":"stretch","letter":"mo"}` pulls "more" out to "moooore". `scatter` keyed 1000 to 0 breaks a line up. Leave room beside a stretch; it isn't shrunk to fit.
 - **Default** save dots that form a word or logo for the one key change in a video, such as an old name becoming the new logo: a `particles` layer with `shape: "form"`, a `from` and a `to`. Key `formPermille` 0 to 1000, `linear`, over 60–90 frames, then hold the result to be read. It draws the real word or logo at both ends, so don't add them again. Exports blur its flight with at least 24 samples whatever `motion.blurSamples` says, unless blur is off.
 
+### Words along a curve
+
+- **Default** for a badge, a round seal, a curved title or a road name: give the text layer `onPath: { along }` (a line, arc, ellipse or polygon) instead of `box`. Letters take their real widths and kerning. Never build a curved word from one copy per letter.
+- Keep it to a few words on a gentle curve, the radius at least 4 times the letter height. Where letters crowd on the inside of a bend, use a larger curve or smaller text.
+- `align` left starts at the path's start. Centre sits on the middle of an open path, or at the start of a closed one (12 o'clock on an ellipse). `startPermille` shifts it, 1000 = the whole length.
+- Letters stand on the path; `side: "under"` hangs them below it, `reverse` runs it backwards, `gapPermille` lifts them off it.
+- **A badge:** the top words `"onPath":{"along":{"type":"ellipse","centre":[500,500],"rx":300,"ry":300}}`, `align` centre; the lower words the same with `"reverse":true,"startPermille":500`, upright inside the ring. Add `"side":"under"` to put them outside it.
+- To make words travel, key the item's `textPathPermille`, 1000 = one length or lap, `linear`, slowly enough to read. They slide off an open path's ends.
+- Text too long shrinks in 5% steps down to label size. Still too long, it runs straight on past an open path's end; on a closed path the letters that would start a second lap are left out. Shorten it or enlarge the path.
+- One line per layer. Arabic, Devanagari and other joined scripts, and right-to-left mixed with other letters, need a straight layer.
+- **Override when** the words are for reading, longer than about five words, or must sit still under others: a straight `box`.
+
 ## Not a slideshow
 
 - A run of still cards with little motion reads as a slideshow. Supa flagged it when fast motion filled under ~3.5–6% of a graphics span.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findLetter, readsFromRight, splitLine, type SplitBy } from "./text-parts";
+import { bendProblem, findLetter, readsFromRight, splitLine, type SplitBy } from "./text-parts";
 
 const split = (line: string, by: SplitBy = "letter", tracked = false) =>
   splitLine(line, by, tracked).map(({ from, to }) => line.slice(from, to));
@@ -41,4 +41,28 @@ test("a letter is found alone, by the text before it, and not inside a pair", ()
   expect(findLetter("moor", "oo", false)).toEqual({ from: 2, to: 3 });
   expect(findLetter("moor", "x", false)).toBeUndefined();
   expect(findLetter("fin", "i", false)).toBeUndefined();
+});
+
+describe("text that can bend along a path", () => {
+  test.each(["Wimmi", "cafe\u0301 – 24/7 → 👨‍👩‍👧", "Ωμέγα Привет", "東京タワー", "שלום עולם", "ދިވެހި"])(
+    "%s",
+    (text) => expect(bendProblem(text)).toBeUndefined(),
+  );
+
+  test.each<[string, string, string]>([
+    ["a line break", "one\ntwo", "its own layer"],
+    ["Arabic", "سلام", "use a straight text layer"],
+    ["Syriac", "ܫܠܡܐ", "use a straight text layer"],
+    ["Mongolian", "ᠮᠣᠩᠭᠣᠯ", "use a straight text layer"],
+    ["N'Ko", "ߒߞߏ", "use a straight text layer"],
+    ["Adlam", "𞤀𞤣𞤤𞤢𞤥", "use a straight text layer"],
+    ["Devanagari", "नमस्ते", "use a straight text layer"],
+    ["Bengali", "বাংলা", "use a straight text layer"],
+    ["Gurmukhi", "ਪੰਜਾਬੀ", "use a straight text layer"],
+    ["Arabic inside Latin", "say سلام", "use a straight text layer"],
+    ["Hebrew with Latin", "abc שלום", "split them"],
+    ["Hebrew with digits", "שלום 24", "split them"],
+  ])("%s is refused with what to do instead", (_name, text, message) => {
+    expect(bendProblem(text)).toContain(message);
+  });
 });

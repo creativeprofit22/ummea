@@ -2,7 +2,7 @@ import { z } from "zod";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { colorSchema, int, itemBase } from "./item-fields";
 import { driftField, keyframesField, transformSchema } from "./item-transform";
-import { maskGeometrySchema, shapeGeometrySchema } from "./shape-geometry";
+import { maskGeometrySchema, pathGeometrySchema } from "./shape-geometry";
 import { nonNegativeInt } from "./time-schema";
 
 // Draws the item as one more layer inside another item (follow.ts).
@@ -14,21 +14,10 @@ const followSchema = z
   .strict();
 export type Follow = z.infer<typeof followSchema>;
 
-function pathLengthProblem(g: z.infer<typeof shapeGeometrySchema>): string | undefined {
-  if (g.type === "arc" && g.startDeg === g.endDeg)
-    return "The path has no length: startDeg and endDeg must differ";
-  if ("points" in g && g.points.every(([x, y]) => x === g.points[0]![0] && y === g.points[0]![1]))
-    return "The path has no length: give at least two different points";
-  return undefined;
-}
-
 // Carries the item along a shape as pathPermille runs (path-travel.ts).
 const pathSchema = z
   .object({
-    along: shapeGeometrySchema.superRefine((g, ctx) => {
-      const message = pathLengthProblem(g);
-      if (message) ctx.addIssue({ code: "custom", message });
-    }),
+    along: pathGeometrySchema,
     smooth: z.boolean().optional().describe("curve through the points"),
     face: z.boolean().optional().describe("turn to its heading"),
   })

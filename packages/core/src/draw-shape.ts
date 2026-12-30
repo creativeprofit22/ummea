@@ -20,23 +20,71 @@ import {
   type Outline,
   type Pt,
 } from "./shape-morph";
-import type { ReadonlyStylePreset } from "./style-preset";
+import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import { isGradient, textureFallback } from "./texture";
 import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
 import { morphForms, type FillTexture } from "./timeline-items";
+import { typeSize } from "./type-scale";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 export type Box = { x: number; y: number; w: number; h: number };
 type Bounds = { x: number; y: number; width: number; height: number };
 export type ShapeLayer = Extract<GraphicsLayer, { kind: "shape" }>;
-export type BoxLayer = Extract<GraphicsLayer, { box: object }>;
+type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
+export type PathTextLayer = TextLayer & { onPath: NonNullable<TextLayer["onPath"]> };
+export const followsPath = (layer: GraphicsLayer): layer is PathTextLayer =>
+  layer.kind === "text" && layer.onPath !== undefined;
+export type BoxLayer = Extract<GraphicsLayer, { kind: "text" | "rect" | "lottie" }>;
 
+// Left, top, right and bottom of a shape's outline; an arc counts its full circle.
+function extentOf(
+  g: ShapeLayer["geometry"],
+  smooth: boolean | undefined,
+  width: number,
+  height: number,
+): [number, number, number, number] {
+  if (g.type === "ellipse" || g.type === "arc") {
+    const cx = (g.centre[0] * width) / 1000;
+    const cy = (g.centre[1] * height) / 1000;
+    const rx = ((g.type === "ellipse" ? g.rx : g.radius) * height) / 1000;
+    const ry = ((g.type === "ellipse" ? g.ry : g.radius) * height) / 1000;
+    return [cx - rx, cy - ry, cx + rx, cy + ry];
+  }
+  return pointsExtent(outline(g, width, height, smooth).points);
+}
+
+function pointsExtent(points: readonly Pt[]): [number, number, number, number] {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+// How far, in pixels, letters along a path reach from it, before any shrinking. A step is read on the
+// default scale, as bounds don't know the style.
+export function pathReach(layer: PathTextLayer, width: number, height: number): number {
+  const { step, fontSizePermille = 0, onPath } = layer;
+  const size =
+    step === undefined
+      ? (fontSizePermille * height) / 1000
+      : typeSize(step, DEFAULT_STYLE_PRESET.type, width, height);
+  return size + ((onPath.gapPermille ?? 0) * height) / 1000;
+}
+
+// A layer's box in pixels. Text along a path has the path's extent, grown evenly, so it turns about the
+// same middle as the path drawn as a shape.
 export function layerBox(layer: BoxLayer, width: number, height: number): Box {
+  if (followsPath(layer)) {
+    const [l, t, r, b] = extentOf(layer.onPath.along, layer.onPath.smooth, width, height);
+    const by = Math.max(0, pathReach(layer, width, height));
+    return { x: l - by, y: t - by, w: r - l + 2 * by, h: b - t + 2 * by };
+  }
+  // Text without a path always has one.
+  const box = layer.box!;
   return {
-    x: (layer.box.xPermille * width) / 1000,
-    y: (layer.box.yPermille * height) / 1000,
-    w: (layer.box.widthPermille * width) / 1000,
-    h: (layer.box.heightPermille * height) / 1000,
+    x: (box.xPermille * width) / 1000,
+    y: (box.yPermille * height) / 1000,
+    w: (box.widthPermille * width) / 1000,
+    h: (box.heightPermille * height) / 1000,
   };
 }
 
@@ -593,7 +641,7 @@ function pointBounds(points: readonly [number, number][], half: number): Bounds 
   };
 }
 
-// A layer's pixel bounds: its box, or a shape's extent plus half its stroke (arcs count their full circle).
+// A layer's pixel bounds: its box, the extent of the path its text follows, or a shape's extent plus half its stroke (arcs count their full circle).
 export function layerBounds(
   layer: GraphicsLayer,
   width: number,
@@ -627,23 +675,8 @@ export function layerBounds(
   const g = shownGeometry(layer, morph);
   const between = morphOutline(layer, morph, width, height);
   const half = (layer.strokeWidthPermille * height) / 2000;
-  let l: number, t: number, r: number, b: number;
-  if (between) {
-    const xs = between.points.map((p) => p[0]);
-    const ys = between.points.map((p) => p[1]);
-    [l, t, r, b] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  } else if (g.type === "ellipse" || g.type === "arc") {
-    const cx = (g.centre[0] * width) / 1000;
-    const cy = (g.centre[1] * height) / 1000;
-    const rx = ((g.type === "ellipse" ? g.rx : g.radius) * height) / 1000;
-    const ry = ((g.type === "ellipse" ? g.ry : g.radius) * height) / 1000;
-    [l, t, r, b] = [cx - rx, cy - ry, cx + rx, cy + ry];
-  } else {
-    const { points } = outline(g, width, height, layer.smooth);
-    l = Math.min(...points.map((p) => p[0]));
-    t = Math.min(...points.map((p) => p[1]));
-    r = Math.max(...points.map((p) => p[0]));
-    b = Math.max(...points.map((p) => p[1]));
-  }
+  const [l, t, r, b] = between
+    ? pointsExtent(between.points)
+    : extentOf(g, layer.smooth, width, height);
   return { x: l - half, y: t - half, width: r - l + 2 * half, height: b - t + 2 * half };
 }

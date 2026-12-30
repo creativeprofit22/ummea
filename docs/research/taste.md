@@ -698,6 +698,8 @@ Checked with the saved projects and small test exports (`tests/`, `sheets/test-*
 | 17.9–19.3 s | A soft halo in several moving colours round a card on a light ground                          | A one-colour shadow; `glow` cannot show on a light ground          |
 | 64.8–65.1 s | Text set along a curve with its natural letter spacing                                        | One copy per letter at even gaps, so wide and narrow letters clash |
 
+Text along a curve: closed 2026-12-30 (TYPE-2): a text layer's `onPath` sets letters by their real widths and kerning, with gradients and glow.
+
 ### Patterns worth reusing
 
 - **One drifting ground.** The same soft clouds move slowly behind every light scene, so cuts feel like one place.

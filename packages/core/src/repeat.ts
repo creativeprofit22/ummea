@@ -39,6 +39,9 @@ export const marksColour = (layer: GraphicsLayer): boolean => recoloured(layer, 
 export const marksText = (layer: GraphicsLayer): boolean =>
   layer.kind === "text" && layer.text.includes(EACH_PLACEHOLDER);
 
+export const filledText = (text: string, own: string): string =>
+  text.replaceAll(EACH_PLACEHOLDER, () => own);
+
 const cycled = <T>(list: readonly T[] | undefined, i: number): T | undefined =>
   list?.[i % list.length];
 
@@ -49,7 +52,7 @@ function layerFor(
 ): GraphicsLayer {
   const out = colour === undefined ? layer : recoloured(layer, colour);
   if (text === undefined || out.kind !== "text" || !marksText(out)) return out;
-  return { ...out, text: out.text.replaceAll(EACH_PLACEHOLDER, () => text) };
+  return { ...out, text: filledText(out.text, text) };
 }
 
 function copyOf({ repeat, path }: GraphicsItem, i: number): Copy {

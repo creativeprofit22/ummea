@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pathPose } from "./path-travel";
+import { pathPose, pathRun } from "./path-travel";
 import type { PathTravel } from "./timeline-items";
 
 const [W, H] = [1_000, 500];
@@ -155,6 +155,127 @@ describe("heading", () => {
         most = Math.max(most, Math.min(turn, 360 - turn));
       }
       expect(most).toBeLessThan(1);
+    }
+  });
+});
+
+describe("measured beside the path", () => {
+  const TAU = 2 * Math.PI;
+  const circle = (extra = {}) => ({
+    along: { type: "ellipse" as const, centre: [500, 500] as [number, number], rx: 400, ry: 400 },
+    ...extra,
+  });
+  const arc = (startDeg: number, endDeg: number) => ({
+    along: {
+      type: "arc" as const,
+      centre: [500, 500] as [number, number],
+      radius: 400,
+      startDeg,
+      endDeg,
+    },
+  });
+  const run = (path: Parameters<typeof pathRun>[0], offset = 0) =>
+    pathRun(path, [offset, offset], W, H);
+
+  test("a circle of 200 px is as long as one of 230 outside it and 170 inside it", () => {
+    for (const [offset, radius] of [
+      [0, 200],
+      [30, 230],
+      [-30, 170],
+    ] as const) {
+      expect(run(circle(), offset).length / (TAU * radius)).toBeCloseTo(1, 3);
+      expect(run(arc(0, 90), offset).length / ((TAU * radius) / 4)).toBeCloseTo(1, 3);
+      // The other way round, left of the path is inside.
+      expect(run(circle({ reverse: true }), -offset).length / (TAU * radius)).toBeCloseTo(1, 3);
+    }
+  });
+
+  test("a band is as long as its shorter edge, whichever way the path bends", () => {
+    const length = (path: Parameters<typeof pathRun>[0]) => pathRun(path, [10, 60], W, H).length;
+    expect(length(circle()) / (TAU * 210)).toBeCloseTo(1, 3);
+    expect(length(circle({ reverse: true })) / (TAU * 140)).toBeCloseTo(1, 3);
+  });
+
+  test("even steps beside a circle are even turns round it", () => {
+    const outside = run(circle(), 30);
+    for (const share of [0.1, 0.25, 0.6]) {
+      const { x, y, radians } = outside.at(share * outside.length);
+      expect(x).toBeCloseTo(500 + 200 * Math.sin(share * TAU), 0);
+      expect(y).toBeCloseTo(250 - 200 * Math.cos(share * TAU), 0);
+      expect(radians).toBeCloseTo(share * TAU, 3);
+    }
+  });
+
+  test("a straight line is as long on both sides, and corners count plainly", () => {
+    const flat = line([
+      [100, 200],
+      [700, 200],
+    ]);
+    for (const offset of [0, 40, -40]) {
+      expect(run(flat, offset).length).toBeCloseTo(600, 9);
+      expect(run(square, offset).length).toBeCloseTo(800, 9);
+    }
+  });
+
+  test("a share of the path stays at the same place, whatever the offset", () => {
+    for (const path of [circle(), arc(-60, 130), line(wave, { smooth: true })])
+      for (const permille of [0, 130, 500, 870])
+        for (const offset of [0, 12, -12]) {
+          const beside = run(path, offset);
+          const [got, want] = [beside.at(beside.from(permille)), pathPose(path, permille, W, H)];
+          expect(Math.hypot(got.x - want.x, got.y - want.y)).toBeLessThan(1e-6);
+        }
+  });
+
+  test("reverse starts a line at its end and a circle at its top, facing back", () => {
+    const back = run({
+      ...line([
+        [100, 200],
+        [700, 200],
+      ]),
+      reverse: true,
+    });
+    expect(back.at(0)).toMatchObject({ x: 700, y: 100 });
+    expect(Math.cos(back.at(10).radians)).toBeCloseTo(-1, 9);
+    const round = run(circle({ reverse: true }));
+    const [top, quarter] = [round.at(0), round.at(round.length / 4)];
+    expect([top.x, top.y]).toEqual([500, 50]);
+    expect([quarter.x, quarter.y].map(Math.round)).toEqual([300, 250]);
+    // Half-way round it runs left to right along the bottom.
+    expect(Math.cos(round.at(round.length / 2).radians)).toBeCloseTo(1, 6);
+  });
+
+  test("open ends run straight on, closed ones go round again", () => {
+    const quarter = run(arc(0, 90), 20);
+    // Level at the top, straight down at the right.
+    expect(quarter.at(-50).x).toBeCloseTo(450, 4);
+    expect(quarter.at(-50).y).toBeCloseTo(50, 4);
+    const past = quarter.at(quarter.length + 50);
+    expect([past.x, past.y].map((n) => Math.round(n * 100) / 100)).toEqual([700, 300]);
+    expect(quarter.at(quarter.from(-100)).x).toBeCloseTo(500 - (0.1 * TAU * 200) / 4, 1);
+    const round = run(circle(), 20);
+    const [once, again] = [round.at(100), round.at(round.from(2_000) + 100)];
+    expect(again.x).toBeCloseTo(once.x, 6);
+    expect(again.y).toBeCloseTo(once.y, 6);
+    expect(round.at(-1).x).toBeLessThan(500);
+  });
+
+  test("inside a bend tighter than the letters it still runs forwards", () => {
+    const tight = line(
+      [
+        [400, 200],
+        [500, 800],
+        [600, 200],
+      ],
+      { smooth: true },
+    );
+    for (const offset of [150, -150]) {
+      const beside = run(tight, offset);
+      let before = -1;
+      for (let p = 0; p <= 1_000; p += 5) {
+        expect(beside.from(p)).toBeGreaterThan(before);
+        before = beside.from(p);
+      }
     }
   });
 });

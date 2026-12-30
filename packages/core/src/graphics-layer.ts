@@ -7,12 +7,13 @@ import {
   morphForms,
   morphMatchProblem,
   morphToSchema,
+  pathGeometrySchema,
   pointSchema,
   roundsCorners,
   shapeGeometrySchema,
 } from "./shape-geometry";
 import { COUNT_PLACEHOLDER } from "./text-count";
-import { findLetter } from "./text-parts";
+import { bendProblem, findLetter } from "./text-parts";
 import { nonNegativeInt } from "./time-schema";
 import { TYPE_ROLES } from "./type-scale";
 
@@ -176,10 +177,28 @@ const lettersSchema = z
   .describe("key lettersPermille 0 to 1000 = the plain line; wave: 1000 per wave");
 export type TextLetters = z.infer<typeof lettersSchema>;
 
+// Sets a text layer's letters along a shape (text-on-path.ts).
+const onPathSchema = z
+  .object({
+    along: pathGeometrySchema,
+    smooth: z.boolean().optional(),
+    reverse: z.boolean().describe("run it backwards").optional(),
+    side: z.literal("under").describe("hang below it").optional(),
+    startPermille: int.min(-1_000_000).max(1_000_000).describe("shift along it").optional(),
+    // Permille of frame height, as every length.
+    gapPermille: z.number().min(-1_000).max(1_000).describe("space off it").optional(),
+  })
+  .strict()
+  .describe(
+    "instead of box: one line of text along a shape; key textPathPermille, 1000 = its length",
+  );
+export type TextOnPath = z.infer<typeof onPathSchema>;
+
 const textLayerSchema = z
   .object({
     kind: z.literal("text"),
-    box: boxSchema,
+    box: boxSchema.optional(),
+    onPath: onPathSchema.optional(),
     text: z.string().min(1).max(10_000),
     color: layerColorSchema,
     fontSizePermille: int.positive().max(1_000).optional(),
@@ -227,6 +246,21 @@ const textLayerSchema = z
   .refine((l) => l.letters === undefined || l.count === undefined, {
     path: ["letters"],
     message: "A counting layer can't move its letters; put the number in its own layer",
+  })
+  .refine((l) => (l.box === undefined) !== (l.onPath === undefined), {
+    message: "text layer needs exactly one of box and onPath",
+  })
+  .refine((l) => l.onPath === undefined || l.count === undefined, {
+    path: ["onPath"],
+    message: "A counting layer can't follow a path; put the number in its own layer with a box",
+  })
+  .superRefine(({ onPath, text, suffix }, ctx) => {
+    if (!onPath) return;
+    // A copy's own text is checked with its repeat.
+    const line = text.includes(EACH_PLACEHOLDER) ? undefined : bendProblem(text);
+    if (line) ctx.addIssue({ code: "custom", path: ["text"], message: line });
+    const unit = suffix && bendProblem(suffix.text);
+    if (unit) ctx.addIssue({ code: "custom", path: ["suffix", "text"], message: unit });
   })
   .superRefine(({ letters, text }, ctx) => {
     const letter = letters?.letter;

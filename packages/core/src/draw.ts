@@ -213,6 +213,7 @@ interface ItemHost extends Omit<
   | "count"
   | "flow"
   | "letters"
+  | "travel"
   | "formed"
   | "drawStart"
   | "view"
@@ -283,12 +284,12 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
   };
   const drawRun = (layers: GraphicsLayer[]) => {
     if (!host.panel) throw new Error("Turning text, rects or Lottie in 3D needs a panel drawer");
-    const { relFrame, count, flow, letters } = flat;
+    const { relFrame, count, flow, letters, travel } = flat;
     const paint = (c: Canvas2D, scale: number, fill?: TexturePaint) => {
       const enlarged = { ...flat, paint: fill, shadowScale: scale };
       for (const layer of layers) drawLayer(c, layer, enlarged, 1000);
     };
-    host.panel(ctx, { item, layers, matrix, relFrame, count, flow, letters, paint });
+    host.panel(ctx, { item, layers, matrix, relFrame, count, flow, letters, travel, paint });
   };
   let run: GraphicsLayer[] = [];
   const endRun = () => {
@@ -393,6 +394,7 @@ function layerScene(
     count: t.countPermille ?? 1000,
     flow: t.flowPermille,
     letters: t.lettersPermille ?? 1000,
+    travel: t.textPathPermille ?? 0,
     formed: t.formPermille ?? 1000,
     drawStart: t.drawStartPermille,
     view: undefined,

@@ -168,6 +168,7 @@ export async function formDotFinder(
   const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
   const formed = items.some((i) => i.kind === "graphics" && i.layers.some(isForm));
   const paint = formed ? await texturePainter(textures, h, palette) : undefined;
+  const group = shadowStamp();
   let canvas: Canvas | undefined;
   const pictureOf = (target: FormTarget, flowPermille?: number) => {
     canvas ??= createCanvas(w, h);
@@ -188,6 +189,7 @@ export async function formDotFinder(
       layout,
       captionLook,
       palette,
+      group,
       ...(paint && { paint }),
     });
     return { data: ctx.getImageData(0, 0, w, h).data, width: w, height: h };

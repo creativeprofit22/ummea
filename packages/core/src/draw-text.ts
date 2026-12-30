@@ -8,7 +8,8 @@ import type { ReadonlyStylePreset } from "./style-preset";
 import type { GraphicsLayer } from "./timeline";
 import { COUNT_PLACEHOLDER, countText, type TextCount } from "./text-count";
 import { parseColour } from "./texture";
-import { typeSize } from "./type-scale";
+import { drawTextOnPath } from "./text-on-path";
+import { fitSize, typeSize } from "./type-scale";
 
 const LINE_HEIGHT = 1.2;
 type Palette = ReadonlyStylePreset["colour"]["palette"];
@@ -120,8 +121,6 @@ function wrap(
   return lines;
 }
 
-const FIT_STEPS = 20;
-
 interface FitInput {
   text: string;
   start: number;
@@ -131,8 +130,8 @@ interface FitInput {
   suffix: TextLayer["suffix"];
 }
 
-// Shrinks in fixed 5% steps (no float search, so every run picks the same size) until the
-// text fits, stopping at floor; at the floor long words break by character instead.
+// Shrinks step by step until the text fits, stopping at floor; at the floor long words break by
+// character instead.
 function fitText(
   ctx: Canvas2D,
   measure: LinePen["measure"],
@@ -140,7 +139,7 @@ function fitText(
   { text, start, floor, box, lineHeight, suffix }: FitInput,
 ): { size: number; lines: string[]; suffixWidth: number } {
   for (let k = 0; ; k++) {
-    const size = Math.max(floor, start * (1 - k / FIT_STEPS));
+    const size = fitSize(start, floor, k);
     let suffixWidth = 0;
     if (suffix) {
       setSize((size * suffix.sizePermille) / 1000);
@@ -159,7 +158,7 @@ function fitText(
 }
 
 // In permille, so float rounding never tips an in-frame box over the edge.
-const crossesFrame = ({ box }: BoxLayer) =>
+const crossesFrame = (box: NonNullable<BoxLayer["box"]>) =>
   box.xPermille < 0 ||
   box.yPermille < 0 ||
   box.xPermille + box.widthPermille > 1000 ||
@@ -223,7 +222,7 @@ function baselineBelowTop(ctx: Canvas2D): number {
 }
 
 // What a text layer is drawn with; count is how far the layer's count has run, 0..1000, and letters how far
-// its letters have moved. fill makes the layer's fill for another canvas.
+// its letters have moved; travel is how far its words are along their path. fill makes the layer's fill for another canvas.
 interface TextScene {
   width: number;
   height: number;
@@ -233,6 +232,7 @@ interface TextScene {
   palette: Palette;
   count?: number;
   letters?: number;
+  travel?: number;
   fill?: (c: Canvas2D) => unknown;
   paint?: TexturePaint | undefined;
   group?: ShadowGroup | undefined;
@@ -245,8 +245,6 @@ const seeThroughFill = (layer: TextLayer, { paint, palette }: TextScene): boolea
 
 export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextScene): void {
   const { width, height, font, type, layout, palette, count: countPermille = 1000 } = scene;
-  const crosses = crossesFrame(layer);
-  const fit = fitArea(box, width, height, layout, crosses);
   const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
   const start = textStartSize(layer, type, width, height);
   // Text already below the label step keeps its size.
@@ -262,6 +260,69 @@ export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextS
     if (tracking !== undefined) c.letterSpacing = `${(px * tracking) / 100}px`;
   };
   const setSize = (px: number) => setSizeOn(ctx, px);
+  const outline = layer.outline;
+  const setStroke = (px: number, c = ctx) => {
+    if (outline) c.lineWidth = (2 * outline.widthPermille * px) / 1000;
+  };
+  const solid = (ref: string) => captionColour(ref, palette).slice(0, 7);
+  // How letters placed one by one are painted.
+  const styleLetters = (c: Canvas2D, px: number, method: DrawMethod) => {
+    setSizeOn(c, px);
+    if (method === "fillText") {
+      if (scene.fill) c.fillStyle = scene.fill(c);
+      return;
+    }
+    c.strokeStyle = captionColour(outline!.color, palette);
+    setStroke(px, c);
+    c.lineJoin = "round";
+  };
+  const letterPasses = () => {
+    const fill = {
+      method: "fillText" as const,
+      seeThrough: seeThroughFill(layer, scene),
+      textured: layer.texture !== undefined,
+      colour: layer.texture ? "#808080" : solid(layer.color),
+    };
+    if (!outline) return [fill];
+    const seeThrough = parseColour(outline.color, palette)[3] < 255;
+    return [{ method: "strokeText" as const, seeThrough, colour: solid(outline.color) }, fill];
+  };
+  const { letters: lettersPermille = 1000 } = scene;
+  if (layer.onPath) {
+    ctx.save();
+    drawTextOnPath(
+      ctx,
+      {
+        onPath: layer.onPath,
+        travel: scene.travel ?? 0,
+        // One line, its words a space apart, as in a box.
+        text: layer.text.split(/\s+/).filter(Boolean).join(" "),
+        suffix: layer.suffix,
+        start,
+        floor,
+        centre,
+        tracked: !!tracking,
+        letters: layer.letters,
+        permille: lettersPermille,
+        setSize,
+        measure: plainPen(ctx).measure,
+        style: styleLetters,
+        paint: (c, method) =>
+          method === "strokeText"
+            ? captionColour(outline!.color, palette)
+            : (scene.fill?.(c) ?? captionColour(layer.color, palette)),
+        passes: letterPasses(),
+        shadow: layer.shadow && shadowReach(ctx),
+        group: scene.group,
+      },
+      width,
+      height,
+    );
+    ctx.restore();
+    return;
+  }
+  const crosses = crossesFrame(layer.box!);
+  const fit = fitArea(box, width, height, layout, crosses);
   const { count, suffix: unit } = layer;
   const pen = count ? countPen(ctx, count, countPermille) : plainPen(ctx);
   const text = count ? layer.text.replaceAll(COUNT_PLACEHOLDER, SLOT) : layer.text;
@@ -288,11 +349,6 @@ export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextS
   // The suffix goes with the last line, also when that line is dropped.
   const suffix = shown.length === lines.length ? unit : undefined;
   const whole = suffix ? shown.slice(0, -1) : shown;
-  const outline = layer.outline;
-  const setStroke = (px: number, c = ctx) => {
-    if (outline) c.lineWidth = (2 * outline.widthPermille * px) / 1000;
-  };
-  const { letters: lettersPermille = 1000 } = scene;
   if (layer.letters && !lettersAtRest(layer.letters, lettersPermille)) {
     const rows = shown.map((line, i) => {
       const lineWidth = pen.measure(line) + (i === whole.length ? suffixWidth : 0);
@@ -303,17 +359,6 @@ export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextS
       };
     });
     const last = rows.at(-1)!;
-    const solid = (ref: string) => captionColour(ref, palette).slice(0, 7);
-    const fill = {
-      method: "fillText" as const,
-      seeThrough: seeThroughFill(layer, scene),
-      colour: layer.texture ? "#808080" : solid(layer.color),
-    };
-    const stroke = outline && {
-      method: "strokeText" as const,
-      seeThrough: parseColour(outline.color, palette)[3] < 255,
-      colour: solid(outline.color),
-    };
     drawMovingText(ctx, {
       letters: layer.letters,
       permille: lettersPermille,
@@ -330,17 +375,8 @@ export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextS
         width: suffixWidth,
       },
       measure: pen.measure,
-      style: (c, px, method) => {
-        setSizeOn(c, px);
-        if (method === "fillText") {
-          if (scene.fill) c.fillStyle = scene.fill(c);
-          return;
-        }
-        c.strokeStyle = captionColour(outline!.color, palette);
-        setStroke(px, c);
-        c.lineJoin = "round";
-      },
-      passes: stroke ? [stroke, fill] : [fill],
+      style: styleLetters,
+      passes: letterPasses(),
       shadow: layer.shadow && {
         reach: shadowReach(ctx),
         colour: solid(layer.shadow.color),

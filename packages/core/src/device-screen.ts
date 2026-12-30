@@ -1,11 +1,12 @@
 // Fits layers drawn in thousandths of a device's screen onto that screen, in the frame.
 import { roundedOutline, type Rect } from "./device-outline";
-import { layerBounds, shapePoints3d } from "./draw-shape";
+import { followsPath, layerBounds, shapePoints3d } from "./draw-shape";
 import { type FormEnd, isForm, solidLayers } from "./form-ends";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { boxCorners } from "./panel";
 import type { GraphicsLayer } from "./timeline";
 import { morphForms, type FillTexture } from "./timeline-items";
+import { wordPathPoints } from "./text-on-path";
 import { typeSize, type TypeScale } from "./type-scale";
 
 // The screen in permille of the frame's height, measured from the frame's middle.
@@ -45,6 +46,8 @@ const canCut = (l: RectLayer) => !l.rotationMilliDegrees && !l.shadow && !isPict
 
 // Under a pixel or so, too little to see, in thousandths of the screen's height.
 const SLACK = 1;
+// Text along a path is checked at this many places on it.
+const PATH_PLACES = 48;
 
 // Which layers run past the screen and are drawn that way, by index. Measured on the screen alone, as
 // a canvas 1000 high.
@@ -84,6 +87,10 @@ export function pastScreen(layers: readonly GraphicsLayer[], screen: Screen): nu
     if (isForm(l)) return solidLayers(l).every(({ layer }) => layerFits(layer));
     if (l.kind === "particles") return true;
     if (l.kind === "shape") return shapeFits(l);
+    if (followsPath(l))
+      return (["path", "letters"] as const).every((edge) =>
+        fits(wordPathPoints(l, 0, edge, PATH_PLACES, width, height), 0, 0),
+      );
     const b = layerBounds(l, width, height);
     // Text and Lottie rarely fill their box, so only its straight edges count.
     if (l.kind !== "rect") return fits(boxCorners(l, b), 0, 0);
@@ -221,7 +228,10 @@ export function onScreen(
             ? l.fontSizePermille!
             : (typeSize(step, type, width, height) / height) * 1000;
         const fontSizePermille = Math.max(1, Math.round(own * size));
-        return [{ ...text, fontSizePermille, box: boxInFrame(frame, area(l.box)) }];
+        if (l.box) return [{ ...text, fontSizePermille, box: boxInFrame(frame, area(l.box)) }];
+        const { along, gapPermille, ...path } = l.onPath!;
+        const gap = gapPermille !== undefined && { gapPermille: length(gapPermille) };
+        return [{ ...text, fontSizePermille, onPath: { ...path, along: form(along), ...gap } }];
       }
       case "lottie":
         return [{ ...l, box: boxInFrame(frame, area(l.box)) }];

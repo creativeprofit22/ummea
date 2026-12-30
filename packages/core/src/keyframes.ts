@@ -25,6 +25,7 @@ export const IDENTITY_TRANSFORM: Required<Transform> = {
   flowPermille: 0,
   glowPermille: 1000,
   lettersPermille: 1000,
+  textPathPermille: 0,
   formPermille: 1000,
 };
 
