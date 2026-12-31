@@ -38,6 +38,8 @@ export type MediaImported = {
   added: (Asset & { width?: number; height?: number })[];
   reused: Asset[];
   failed: { path: string; reason: string }[];
+  /** For the user: what became of each SVG. */
+  notes: string[];
 };
 
 /** One part of a run; costMicroUsd is an estimate at API list prices. */

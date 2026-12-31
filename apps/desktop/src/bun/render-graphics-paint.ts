@@ -5,7 +5,6 @@ import {
   createCanvas,
   DOMMatrix,
   type Image,
-  loadImage,
   LottieAnimation,
   type SKRSContext2D,
 } from "@napi-rs/canvas";
@@ -45,6 +44,7 @@ import {
 } from "@ummea/core";
 import { DEFAULT_FONT } from "./render-fonts";
 import type { LottieAt } from "./render-graphics-items";
+import { loadPicture } from "./svg-import";
 
 type ImageTexture = Extract<FillTexture, { kind: "image" }>;
 type Bounds = Parameters<TexturePaint>[2];
@@ -423,7 +423,7 @@ export async function texturePainter(
 ): Promise<TexturePaint> {
   const images = new Map<string, Image>();
   for (const [assetId, path] of Object.entries(textures))
-    images.set(assetId, await loadImage(path));
+    images.set(assetId, await loadPicture(path));
   const imageFor = (assetId: string) => {
     const image = images.get(assetId);
     if (!image) throw new Error(`No texture image for asset ${assetId}`);

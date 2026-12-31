@@ -6,6 +6,7 @@ import { inputPath, type AssetSource, type MediaInfo, type Project } from "@umme
 import type { Log } from "./ffmpeg";
 import type { MediaImported, ProjectSummary } from "../shared/rpc-schema";
 import type { Actor, Journal, Snapshot } from "./journal";
+import { isSvg, prepareSvg, type PreparedSvg } from "./svg-import";
 
 type Asset = Project["assets"][number];
 type ImportedAsset = MediaImported["added"][number];
@@ -25,6 +26,8 @@ export interface ImportOptions {
   baseRevision?: number;
   // Stock credit, set on newly added assets only.
   source?: AssetSource;
+  // Where an SVG's picture is written; without it SVGs are refused.
+  mediaDir?: string;
   log: Log;
 }
 
@@ -55,9 +58,34 @@ function lottieAsset(path: string): ImportedAsset {
   return asset;
 }
 
-async function probeOne(path: string, probe: Probe): Promise<ImportedAsset> {
+function checkFile(path: string) {
   inputPath(path);
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error("file not found");
+}
+
+const reasonOf = (error: unknown) => {
+  const why = error instanceof Error ? error.message : String(error);
+  return why.split("\n")[0]?.slice(0, 200) || "unreadable";
+};
+
+// Each SVG by its given path; one that can't be used goes to `failed`.
+async function preparedSvgs(options: ImportOptions, failed: MediaImported["failed"]) {
+  const made = new Map<string, PreparedSvg>();
+  // One at a time: each is drawn at full size in memory.
+  for (const path of new Set(options.paths.filter(isSvg))) {
+    try {
+      checkFile(path);
+      if (!options.mediaDir) throw new Error("an SVG can't be added this way; use a PNG");
+      made.set(path, await prepareSvg(path, options.mediaDir, options.log));
+    } catch (error) {
+      failed.push({ path, reason: reasonOf(error) });
+    }
+  }
+  return made;
+}
+
+async function probeOne(path: string, probe: Probe): Promise<ImportedAsset> {
+  checkFile(path);
   if (extname(path).toLowerCase() === ".json") return lottieAsset(path);
   const info = await probe(path);
   const media: Asset["media"] = IMAGE_EXTENSIONS.has(extname(path).toLowerCase())
@@ -84,11 +112,16 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   const { journal, projectId } = options;
   // One load: the apply below is based on it, so a change during probing fails as stale instead of duplicating.
   const { project, revision: loadedRevision } = journal.load(projectId);
+  const failed: MediaImported["failed"] = [];
+  const svgs = await preparedSvgs(options, failed);
+  const names = new Map([...svgs.values()].map((svg) => [svg.path, svg.name]));
   const known = new Map(project.assets.map((a) => [samePath(a.path), a]));
   const reused: Asset[] = [];
   const fresh: string[] = [];
   const seen = new Set<string>();
-  for (const path of options.paths) {
+  for (const given of options.paths) {
+    if (failed.some((f) => f.path === given)) continue;
+    const path = svgs.get(given)?.path ?? given;
     let key: string;
     try {
       key = samePath(path);
@@ -103,16 +136,12 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   }
   const probed = await Promise.allSettled(fresh.map((path) => probeOne(path, options.probe)));
   const added: ImportedAsset[] = [];
-  const failed: MediaImported["failed"] = [];
   probed.forEach((result, i) => {
     if (result.status === "fulfilled") {
       if (options.source) result.value.source = { ...options.source };
+      result.value.name = names.get(result.value.path) ?? result.value.name;
       added.push(result.value);
-    } else {
-      const why = result.reason instanceof Error ? result.reason.message : String(result.reason);
-      const reason = why.split("\n")[0]?.slice(0, 200);
-      failed.push({ path: fresh[i]!, reason: reason || "unreadable" });
-    }
+    } else failed.push({ path: fresh[i]!, reason: reasonOf(result.reason) });
   });
   let revision: number;
   if (added.length === 0) revision = journal.load(projectId).revision;
@@ -129,7 +158,7 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   options.log(
     `import done in ${Math.round(performance.now() - started)} ms (added ${added.length}, reused ${reused.length}, failed ${failed.length})`,
   );
-  return { revision, added, reused, failed };
+  return { revision, added, reused, failed, notes: [...svgs.values()].map((svg) => svg.note) };
 }
 
 export interface ProjectStore {
@@ -221,6 +250,7 @@ export function createProjectStore(options: ProjectStoreOptions): ProjectStore {
         projectId,
         paths,
         probe: options.probe,
+        mediaDir: join(journal.folder(projectId) ?? options.projectsDir, "media"),
         actor: "user",
         ...(baseRevision === undefined ? {} : { baseRevision }),
         log,

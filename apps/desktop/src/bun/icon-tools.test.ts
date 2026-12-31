@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "@ummea/core";
 import { iconSet } from "./icon-tools";
-import { SEQ, PROJECT, id, setup, useClip } from "./video-tools-fixtures";
+import { SEQ, PROJECT, clip, id, setup, useClip } from "./video-tools-fixtures";
 
 useClip();
 
@@ -146,6 +146,109 @@ test("says what a new item is missing, and refuses a track or item of another ki
   expect(await refused({ ...place, trackId: id(77) })).toBe(
     `No track ${id(77)}. Check the ids in read_project.`,
   );
+});
+
+describe("the user's own file", () => {
+  const NS = 'xmlns="http://www.w3.org/2000/svg"';
+  const TWO = `<svg ${NS} viewBox="0 0 48 24"><path fill="#c22" d="M0 0h20v24h-20zM5 5v9h9v-9z"/><circle cx="36" cy="12" r="8" fill="none" stroke="#225" stroke-width="2"/></svg>`;
+  const FADED = `<svg ${NS} viewBox="0 0 10 20"><linearGradient id="g"><stop/></linearGradient><path fill="url(#g)" d="M0 0h10v20h-10z"/></svg>`;
+
+  async function imported(text: string, name = "logo.svg") {
+    const made = start();
+    const path = join(clip, "..", name);
+    writeFileSync(path, text);
+    const reply = await made.call("import_media", { paths: [path] });
+    const assetId = made.project().assets.find((a) => a.name === name)!.id;
+    const place = (input: object = {}) =>
+      made.call("place_icon", { ...PLACE, sizePermille: 700, assetId, ...input });
+    return { ...made, reply, assetId, place };
+  }
+  const PLACE = { itemId: ICON, trackId: TRACK, startFrame: 0, endFrame: 30 };
+
+  test("a simple SVG is placed as shapes in its own colours, and undo takes them away", async () => {
+    const { reply, place, icon, project, call } = await imported(TWO);
+    expect(reply.content).toContain("logo.svg: simple drawing, 2 shapes. place_icon with assetId");
+    const placed = await place();
+    expect(placed.content).toMatch(
+      /^Done\. Revision \d+\.\nPlaced logo\.svg \(2 shapes, 63 px\)\.$/,
+    );
+    expect(icon().layers).toMatchObject([
+      { kind: "shape", fill: "#cc2222", geometry: { type: "polygon" } },
+      { kind: "shape", stroke: "#222255", geometry: { type: "ellipse" } },
+    ]);
+    await call("undo", {});
+    expect(itemsOf(project())).toEqual([]);
+  });
+
+  test("a colour and line width can be set, and it says what that cost", async () => {
+    const { place, icon } = await imported(TWO);
+    const reply = await place({ color: "accent", lineWidth: 1.5, solid: true });
+    expect(reply.content).toContain(
+      "Note: color painted its 2 colours alike; leave it out to keep them.",
+    );
+    expect(reply.content).toContain("Note: solid did nothing: the file decides.");
+    expect(icon().layers).toMatchObject([
+      { fill: "accent" },
+      { stroke: "accent", strokeWidthPermille: 43.75 },
+    ]);
+  });
+
+  test("any other file is placed as a picture in its own shape", async () => {
+    const { assetId, place, icon, project } = await imported(FADED);
+    const { width, height } = project().sequences[0]!;
+    const reply = await place({ sizePermille: 500, color: "accent" });
+    expect(reply.content).toContain(
+      "Placed logo.svg as a picture (45 px), because it uses gradients.",
+    );
+    expect(reply.content).toContain("Note: color did nothing: it is a picture.");
+    const [layer] = icon().layers;
+    expect(layer).toMatchObject({
+      kind: "rect",
+      box: { yPermille: 250, heightPermille: 500 },
+      texture: { kind: "image", assetId, fit: "cover" },
+    });
+    const box = (layer as Extract<typeof layer, { kind: "rect" }>).box;
+    expect((box.widthPermille * width) / 1_000).toBeCloseTo((500 * height) / 2_000, 5);
+    expect(box.xPermille + box.widthPermille / 2).toBeCloseTo(500, 5);
+  });
+
+  test("swapping an icon for the file keeps its place, time and keys", async () => {
+    const { place, icon, show } = await imported(TWO);
+    await show({ ...PLACE, name: "mic", xPermille: 120 });
+    const { layers: before, ...kept } = icon();
+    await place({ trackId: undefined, startFrame: undefined, endFrame: undefined });
+    const { layers: after, ...now } = icon();
+    expect(now).toEqual(kept);
+    expect(after).not.toEqual(before);
+  });
+
+  test("a file whose clean copy is gone is still placed, as a picture", async () => {
+    const { place, project } = await imported(TWO);
+    rmSync(project().assets.at(-1)!.path.replace(/png$/, "svg"));
+    expect((await place()).content).toContain("Placed logo.svg as a picture (63 px).");
+  });
+
+  test("asks for exactly one of name and assetId, a colour for an icon, and a picture", async () => {
+    const { call, assetId, place, project } = await imported(TWO);
+    const one = "Give name (a bundled icon) or assetId (the user's file), exactly one.";
+    expect((await place({ name: "mic" })).content).toBe(one);
+    expect((await call("place_icon", { ...PLACE, sizePermille: 9 })).content).toBe(one);
+    expect((await call("place_icon", { ...PLACE, sizePermille: 9, name: "mic" })).content).toBe(
+      "color is missing: an icon needs one.",
+    );
+    const film = project().assets.find((a) => a.media === "video")!;
+    expect((await place({ assetId: film.id })).content).toContain(`${film.name} is video.`);
+    expect(assetId).not.toBe(film.id);
+  });
+
+  test("edit_timeline sends an SVG to import_media", async () => {
+    const { call } = start();
+    const path = join(clip, "..", "logo.svg");
+    const asset = { id: id(70), name: "logo", path, media: "image" };
+    const reply = await call("edit_timeline", { commands: [{ type: "addAsset", asset }] });
+    expect(reply.isError).toBe(true);
+    expect(reply.content).toContain("is an SVG: use import_media");
+  });
 });
 
 test("a missing icon file is named, with a way on", () => {

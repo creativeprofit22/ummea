@@ -1,5 +1,5 @@
-// The place_icon tool: a bundled icon, found by name, placed as ordinary shape layers. The icon files
-// come from scripts/vendor-icons.ts.
+// The place_icon tool: a bundled icon, found by name, or the user's own file, placed as ordinary shape
+// layers. The icon files come from scripts/vendor-icons.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -9,13 +9,15 @@ import {
   type Command,
   type IconSet,
   type Project,
+  type TimelineItem,
 } from "@ummea/core";
 import type { AgentTool } from "@ummea/agent";
 import { z } from "zod";
 import { journaledTool } from "./agent-tools";
 import { findItem } from "./device-edit";
 import type { Log } from "./ffmpeg";
-import { notFound, uuid, type VideoToolsContext } from "./video-shared";
+import { keptSvg, loadPicture, shapesOf } from "./svg-import";
+import { notFound, pickAsset, uuid, type VideoToolsContext } from "./video-shared";
 
 // The built app keeps them beside the main script; dev and tests read them from assets.
 const ICON_DIRS = [join(import.meta.dir, "icons"), join(import.meta.dir, "../../assets/icons")];
@@ -42,56 +44,143 @@ export function iconSet(family: Family, log: Log, dirs: readonly string[] = ICON
 const FAINT = { lineWidth: 1.5, px: 60 };
 
 const parameters = z.object({
-  name: z.string().min(1).max(100),
+  name: z.string().min(1).max(100).optional(),
+  assetId: uuid.describe("instead of name: the user's own logo or icon, an image asset").optional(),
   itemId: uuid.describe("new, or a graphics item to redraw where it is"),
   trackId: uuid.optional(),
   startFrame: z.int().nonnegative().optional(),
   endFrame: z.int().positive().optional(),
   xPermille: z.number().optional(),
   yPermille: z.number().optional(),
-  sizePermille: z.number().positive().max(1_000).describe("of frame height"),
-  color: layerColorSchema,
+  sizePermille: z.number().positive().max(1_000).describe("of frame height; assetId: longer side"),
+  color: layerColorSchema.describe("needed with name; absent keeps the file's own").optional(),
   solid: z.boolean().optional(),
   lineWidth: z.number().min(0.25).max(4).describe("on a 24-unit icon, default 2").optional(),
 });
 type Input = z.output<typeof parameters>;
+type Frame = Project["sequences"][number];
+type Layers = Extract<TimelineItem, { kind: "graphics" }>["layers"];
+/** What was placed: `says` goes in the reply after its name. */
+type Drawing = { layers: Layers; says: string; hasLines: boolean; notes?: string[] };
+
+const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const pixels = ({ sizePermille }: Input, { height }: Frame) =>
+  Math.round((sizePermille * height) / 1_000);
+// Waits only for a file, so a bundled icon is placed at once.
+const withLayers = (layers: Layers | Promise<Layers>, command: (layers: Layers) => Command) =>
+  layers instanceof Promise ? layers.then((l) => [command(l)]) : [command(layers)];
 
 const PLACING = ["trackId", "startFrame", "endFrame", "xPermille", "yPermille"] as const;
 
 export function createPlaceIconTool(ctx: VideoToolsContext): AgentTool {
-  const familyOf = ({ solid }: Input): Family => (solid ? "solid" : "line");
+  // Kept from the edit for its reply.
+  const drawings = new WeakMap<Input, Drawing>();
 
-  function pick(input: Input) {
-    const family = familyOf(input);
+  function bundled(input: Input, asked: string, frame: Frame): Drawing {
+    const family: Family = input.solid ? "solid" : "line";
     const set = iconSet(family, ctx.log);
-    const { name, others } = findIcon(set, input.name);
-    if (name) return { family, set, name, others };
+    const { name, others } = findIcon(set, asked);
+    if (name) {
+      if (input.color === undefined) throw new Error("color is missing: an icon needs one.");
+      const layers = iconLayers(set.icons[name]!, set.size, frame, {
+        ...input,
+        color: input.color,
+      });
+      return {
+        layers,
+        says: `${name} (${family}, ${counted(layers.length, "layer")}, ${pixels(input, frame)} px).${others.length > 0 ? ` Also: ${others.join(", ")}.` : ""}`,
+        hasLines: family === "line",
+      };
+    }
     const other = family === "line" ? "solid" : "line";
-    const found = findIcon(iconSet(other, ctx.log), input.name);
+    const found = findIcon(iconSet(other, ctx.log), asked);
     const elsewhere = [...(found.name ? [found.name] : []), ...found.others].slice(0, 5);
     throw new Error(
       [
-        `No ${family} icon fits "${input.name}". Nearest: ${others.join(", ") || "none"}.`,
+        `No ${family} icon fits "${asked}". Nearest: ${others.join(", ") || "none"}.`,
         `In ${other}: ${elsewhere.join(", ") || "none"}.`,
         "Call again with one of these or a plainer word.",
-        "Real brands' marks are not here: use the brand's own file, a plain icon or its name in text, never a lookalike.",
+        "Real brands' marks are not here: use the brand's own file (import_media, then assetId), a plain icon or its name in text, never a lookalike.",
       ].join(" "),
     );
   }
 
-  const layersOf = (input: Input, frame: Project["sequences"][number]) => {
-    const { set, name } = pick(input);
-    return iconLayers(set.icons[name]!, set.size, frame, input);
-  };
+  // The user's file: shapes if it is a simple SVG, else the picture in one layer.
+  async function own(input: Input, project: Project, frame: Frame): Promise<Drawing> {
+    const { path, name, media } = pickAsset(project, input.assetId!);
+    if (media !== "image")
+      throw new Error(`assetId: ${name} is ${media}. Use an image asset, or put it on a track.`);
+    const { color, lineWidth, solid } = input;
+    const px = `${pixels(input, frame)} px`;
+    const svg = keptSvg(path);
+    const shapes = svg && (await shapesOf(svg, frame, input));
+    const useless = (names: Record<string, unknown>, why: string) => {
+      const given = Object.keys(names).filter((key) => names[key] !== undefined);
+      return given.length > 0 ? [`Note: ${given.join(", ")} did nothing: ${why}.`] : [];
+    };
+    if (shapes && "layers" in shapes) {
+      const { layers, colours, lines } = shapes;
+      return {
+        layers,
+        says: `${name} (${counted(layers.length, "shape")}, ${px}).`,
+        hasLines: lines > 0,
+        notes: [
+          ...useless({ solid }, "the file decides"),
+          ...(lines === 0 ? useless({ lineWidth }, "it has no lines") : []),
+          ...(color !== undefined && colours > 1
+            ? [`Note: color painted its ${colours} colours alike; leave it out to keep them.`]
+            : []),
+        ],
+      };
+    }
+    const { width, height } = await loadPicture(path);
+    const k = input.sizePermille / Math.max(width, height);
+    const [w, h] = [(width * k * frame.height) / frame.width, height * k];
+    return {
+      layers: [
+        {
+          kind: "rect",
+          box: {
+            xPermille: 500 - w / 2,
+            yPermille: 500 - h / 2,
+            widthPermille: w,
+            heightPermille: h,
+          },
+          color: "#00000000",
+          texture: { kind: "image", assetId: input.assetId!, fit: "cover" },
+        },
+      ],
+      says: `${name} as a picture (${px})${shapes ? `, because it uses ${shapes.uses}` : ""}.`,
+      hasLines: false,
+      notes: useless({ color, lineWidth, solid }, "it is a picture"),
+    };
+  }
 
-  function command(input: Input, project: Project): Command {
+  function drawn(input: Input, project: Project, frame: Frame) {
+    const keep = (drawing: Drawing) => {
+      drawings.set(input, drawing);
+      return drawing.layers;
+    };
+    if ((input.name === undefined) === (input.assetId === undefined))
+      throw new Error("Give name (a bundled icon) or assetId (the user's file), exactly one.");
+    return input.name === undefined
+      ? own(input, project, frame).then(keep)
+      : keep(bundled(input, input.name, frame));
+  }
+
+  function commands(input: Input, project: Project): Command[] | Promise<Command[]> {
     const { itemId, trackId, startFrame, endFrame } = input;
     const existing = findItem(project, itemId);
     if (existing) {
       if (existing.item.kind !== "graphics")
         throw new Error(`itemId: ${itemId} is not a graphics item. Use a new UUID.`);
-      const value = layersOf(input, existing.sequence);
-      return { type: "setProperty", target: "item", id: itemId, key: "layers", value };
+      return withLayers(drawn(input, project, existing.sequence), (value) => ({
+        type: "setProperty",
+        target: "item",
+        id: itemId,
+        key: "layers",
+        value,
+      }));
     }
     if (trackId === undefined || startFrame === undefined || endFrame === undefined)
       throw new Error(`New item ${itemId} needs trackId, startFrame and endFrame.`);
@@ -103,7 +192,7 @@ export function createPlaceIconTool(ctx: VideoToolsContext): AgentTool {
       throw new Error(`trackId: ${trackId} is a ${track.kind} track. Use a graphics track.`);
     const { numerator: rateNumerator, denominator: rateDenominator } = sequence.rate;
     const at = (value: number) => ({ value, rateNumerator, rateDenominator });
-    return {
+    return withLayers(drawn(input, project, sequence), (layers) => ({
       type: "addItem",
       sequenceId: sequence.id,
       trackId,
@@ -120,34 +209,35 @@ export function createPlaceIconTool(ctx: VideoToolsContext): AgentTool {
           rotationMilliDegrees: 0,
           opacityPermille: 1_000,
         },
-        layers: layersOf(input, sequence),
+        layers,
       },
-    };
+    }));
   }
 
   function notes(input: Input, before: Project, after: Project): string {
-    const { family, name, others } = pick(input);
+    const { says, hasLines, notes: own = [] } = drawings.get(input)!;
     const placed = findItem(after, input.itemId)!;
-    const layers = placed.item.kind === "graphics" ? placed.item.layers.length : 0;
     const existed = findItem(before, input.itemId) !== undefined;
     const keys = "keyframes" in placed.item ? placed.item.keyframes : undefined;
-    const px = Math.round((input.sizePermille * placed.sequence.height) / 1_000);
+    const px = pixels(input, placed.sequence);
     const { lineWidth } = input;
     const ignored = PLACING.filter((key) => input[key] !== undefined);
     const lines = [
-      `Placed ${name} (${family}, ${layers} layer${layers === 1 ? "" : "s"}, ${px} px).${others.length > 0 ? ` Also: ${others.join(", ")}.` : ""}`,
+      `Placed ${says}`,
+      ...own,
       lineWidth !== undefined &&
-        family === "solid" &&
+        input.name !== undefined &&
+        !hasLines &&
         "Note: lineWidth does nothing on a solid icon.",
       lineWidth !== undefined &&
-        family === "line" &&
+        hasLines &&
         lineWidth < FAINT.lineWidth &&
         px < FAINT.px &&
         `Note: lineWidth ${lineWidth} looks faint at ${px} px; use 2.`,
       existed &&
-        family === "solid" &&
+        !hasLines &&
         keys?.some((k) => k.property === "drawPermille") &&
-        "Note: its draw-on keys do nothing on a solid icon; use pop or a wipe.",
+        `Note: its draw-on keys do nothing on ${input.name === undefined ? "a drawing without lines" : "a solid icon"}; use pop or a wipe.`,
       ignored.length > 0 &&
         existed &&
         `Note: the item was there already and kept its place and time; ${ignored.join(", ")} did nothing. Change them with edit_timeline.`,
@@ -160,9 +250,9 @@ export function createPlaceIconTool(ctx: VideoToolsContext): AgentTool {
     {
       name: "place_icon",
       description:
-        "Place a clean icon, by name or search words, as editable shape layers in a graphics item: lines, or solid. A new item needs trackId, startFrame, endFrame; x, y run from the frame's middle to the icon's.",
+        "Place a clean icon, by name or search words, or the user's own file by assetId, as editable shape layers in a graphics item: lines, or solid; a complex file as a picture. A new item needs trackId, startFrame, endFrame; x, y run from the frame's middle to the icon's.",
       parameters,
-      toCommands: (input, project) => [command(input, project)],
+      toCommands: commands,
       notes,
     },
   );

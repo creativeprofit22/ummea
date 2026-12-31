@@ -1,5 +1,4 @@
 // Turns edit_timeline's device, a phone or app window, into ordinary commands before anything is saved.
-import { loadImage } from "@napi-rs/canvas";
 import {
   applyCommands,
   deviceLayers,
@@ -11,6 +10,7 @@ import {
   type Project,
   type ReadonlyStylePreset,
 } from "@ummea/core";
+import { loadPicture } from "./svg-import";
 import { notFound, pickAsset } from "./video-shared";
 
 // What an existing item keeps of its own.
@@ -62,7 +62,7 @@ export function deviceCommands(
     placing(now, aspect === undefined ? device : { ...device, aspect }, styleOf(now)),
   ];
   if (!path || device.kind === "phone" || device.aspect !== undefined) return place();
-  return loadImage(path).then(({ width, height }) =>
+  return loadPicture(path).then(({ width, height }) =>
     place(Math.min(5, Math.max(0.2, width / height))),
   );
 }

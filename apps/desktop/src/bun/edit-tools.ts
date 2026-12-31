@@ -1,4 +1,5 @@
 // The agent's write tools: timeline commands, punch-in, motion presets, media import and undo.
+import { join } from "node:path";
 import { defineTool, type AgentTool } from "@ummea/agent";
 import {
   DEFAULT_BUILD,
@@ -29,6 +30,7 @@ import { probeMedia, toolsFor } from "./ffmpeg";
 import { uprightSize } from "./media-cache";
 import { importMedia } from "./projects";
 import { patchStyle } from "./reference";
+import { isSvg } from "./svg-import";
 import { notFound, round2, uuid, type VideoToolsContext } from "./video-shared";
 
 interface Deps {
@@ -181,6 +183,11 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
     toCommands: ({ commands, device }, project) => {
       if (!commands && device === undefined)
         throw new Error("Nothing to do: give commands or device.");
+      const drawing = commands?.find((c) => c.type === "addAsset" && isSvg(c.asset.path));
+      if (drawing?.type === "addAsset")
+        throw new Error(
+          `${drawing.asset.path} is an SVG: use import_media, which gives its asset id.`,
+        );
       const full = withFullStyle(commands ?? [], project);
       return device === undefined ? full : deviceCommands(full, device, project, styleOf);
     },
@@ -284,7 +291,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
   const importMediaTool = defineTool({
     name: "import_media",
     description:
-      "Import media files (absolute paths) as assets in one undo step; one already imported is reused.",
+      "Import media files (absolute paths) as assets in one undo step; one already imported is reused. An SVG becomes a picture; place_icon can place it as shapes.",
     parameters: z.object({
       paths: z.array(z.string().min(1)).min(1).max(50),
       baseRevision: z.number().optional(),
@@ -307,6 +314,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
           actor: "agent",
           runId: ctx.runId,
           ...(baseRevision === undefined ? {} : { baseRevision }),
+          mediaDir: join(ctx.projectFolder ?? join(ctx.appDataDir, "imported"), "media"),
           log: ctx.log,
         });
         const seconds = (us?: number) => (us ? ` ${round2(us / 1e6)} s` : "");
@@ -318,6 +326,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
           ),
           ...r.reused.map((a) => `${a.id} ${a.name} ${a.media}${seconds(a.durationUs)} (reused)`),
           ...r.failed.map((f) => `failed ${f.path}: ${f.reason}`),
+          ...r.notes,
         ];
         const text = lines.join("\n");
         return r.added.length + r.reused.length === 0 ? failed(text) : text;

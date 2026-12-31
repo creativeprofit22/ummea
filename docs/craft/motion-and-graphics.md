@@ -163,6 +163,8 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 ## Icons
 
 - **Default** order for an icon: the user's own file; then `place_icon`; then `generate_image` for a glossy or illustrated one no set has, placed as a picture; shapes drawn by hand last. Rough hand-drawn icons are the first thing that looks amateur.
+- **The user's own logo or icon file:** `import_media`, then `place_icon` with its `assetId`. A simple SVG becomes editable shapes; one with gradients, masks or text, and any PNG, is placed as a picture. Leave `color` out to keep the file's colours. To swap a stand-in for the real logo, send the same `itemId`.
+- `trace_shape` a logo only when there is no SVG of it. Fill the traced shapes and keep `stroke` clear, or the cut to each hole shows as a line.
 - **Default** one family per shot, all lines or all `solid`: lines for app windows, lists and light looks, solid for bold shapes, small sizes on busy pictures and icons that fly past. Two solid ones read badly small: menu looks like a list, search like a target.
 - Line width 2 is the default. Go to 1–1.5 only from about 60 px up; thinner lines fade at small sizes. Keep one width in a shot.
 - Its layers are ordinary shapes: recolour, glow, shadow, tilt or repeat them like any others. To change the icon, call `place_icon` again with the same `itemId`; place, time and keys stay.

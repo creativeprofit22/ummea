@@ -589,7 +589,7 @@ Brand marks need no tool: the rule goes in the craft docs with phase 1.
 
 ### Built: ICON-1 (2026-12-31)
 
-`place_icon` places a bundled icon as ordinary shape layers. Phases 1 and 2 above are done; 3 to 5 are not.
+`place_icon` places a bundled icon as ordinary shape layers. Phases 1 and 2 above are done here, 3 and 4 in ICON-2 below; 5 is not.
 Frames, brief and project: git-ignored `.gg/runs/icon-1/`.
 
 | What               | Result                                                                                                      |
@@ -610,7 +610,46 @@ Frames, brief and project: git-ignored `.gg/runs/icon-1/`.
   three, swapped two with the same item, and swung them 25 to 30 degrees out of step. About $0.52 at list price with
   its self-check. One run, so it shows the agent can find the tool, not how often it will.
 
-### Limits
+### Built: ICON-2 (2026-12-31)
+
+`import_media` takes the user's SVG, `place_icon` with `assetId` places it, and `trace_shape` keeps holes. Frames,
+scripts and test logos: git-ignored `.gg/runs/icon-2/`.
+
+**How an SVG is read.** `svg.ts` never deletes bad parts: it writes a new file from a list of known tags, attributes
+and values. The clean copy and a PNG (longer side 2048 px) go into the project's `media/`; the original stays as it was.
+`svg-shapes.ts` turns a simple one into shapes. Those are drawn and compared with the SVG first; too far off, and the
+picture is used.
+
+| What                                  | Result                                                                                                    |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Simple Icons, 3,480 files             | 3,475 as shapes, 5 too detailed, no errors                                                                |
+| devicon 2.18.0 (MIT), 2,120 files     | 1,883 as shapes, 184 kept as pictures for gradients, the rest for masks, clipping and the like, no errors |
+| Look check, 5,358 drawings compared   | Worst 16 px block: good ones reach 0.074, broken ones start at 0.188; the limit is 0.12                   |
+| Looked at, large and small            | 9 logos over stripes at 540, 97 and 32 px, then in the built app: holes and gradients right               |
+| Tracing the study's 16 icons, overlap | Mean 0.709 to 0.995, lowest 0.368 to 0.989, as holes now count                                            |
+| Tracing the same 16, reply length     | 11,275 to 37,937 characters in all, 789 to 2,180 points: the price of holes and smooth curves             |
+| Project saved with old traced points  | Same pixels before and after                                                                              |
+| Tool list                             | 50,557 to 50,872 characters (limit 60,000); prompt unchanged at 5,996                                     |
+
+- **Tracing tolerance** is 0.25 px, after a light smoothing (0.35 px at most, 4 passes) that takes out the pixel grid's
+  bumps. Close up, 1 and 0.5 px leave flat edges on large curves. 0.1 px needs 59,474 characters for
+  0.002 more overlap.
+- **The canvas library** (`@napi-rs/canvas` 1.2.1) sent no request for a linked file, drew no outside file and ran no
+  script when tried. We don't rely on it: nothing outside the list reaches it.
+- **Slow files.** Its drawing can't be stopped, and small files could keep it busy for good: masks in masks, very fine
+  dashes, hundreds of blurs. `cleanSvg` counts each such part as many plain ones. None of 5,600 real logos is refused.
+
+Limits:
+
+- A file built to be slow but inside the limits still holds the app: 15 s for 65 huge blurs, 45 s for one tangled line
+  of 74,000 points. A real drawing took 2.4 s at most.
+- An embedded picture of 8,000 px is not drawn, and nothing says so when the rest of the drawing is; 4,000 px is fine.
+- Text is drawn once, at import, with this computer's fonts; the reply says so.
+- The library ignores blend modes and fixed-width lines and draws `feDropShadow` differently; the reply names them.
+- In the built app the tools were called by a test hook in a copy, not by the agent: its window has no import button or
+  chat yet. The in-app agent can import only from the project or app data folder.
+
+### Limits (ICON-R1)
 
 - One person's eye, one sheet per generated style, still frames rather than playback.
 - The drawn icons are mine, not the in-app agent's: they show what shapes can do, not what it would draw.

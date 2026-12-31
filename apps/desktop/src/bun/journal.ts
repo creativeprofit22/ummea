@@ -139,6 +139,8 @@ export interface Journal {
   load(projectId: string): Snapshot;
   /** Stamps the open time and returns the project's folder (null for older projects). */
   markOpened(projectId: string): string | null;
+  /** The project's folder (null for older projects), without counting as an open. */
+  folder(projectId: string): string | null;
   /** Most recently opened first. */
   listProjects(limit: number): ProjectSummary[];
   apply(
@@ -289,6 +291,14 @@ export function openJournal(path: string): Journal {
           "UPDATE projects SET opened_at = ? WHERE id = ? RETURNING folder",
         )
         .get(new Date().toISOString(), projectId);
+      if (!row) throw unknownProject(projectId);
+      return row.folder;
+    },
+
+    folder: (projectId) => {
+      const row = db
+        .query<{ folder: string | null }, [string]>("SELECT folder FROM projects WHERE id = ?")
+        .get(projectId);
       if (!row) throw unknownProject(projectId);
       return row.folder;
     },
