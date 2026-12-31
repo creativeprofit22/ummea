@@ -13,11 +13,12 @@ import {
   resolveSequence,
   sourceFilter,
   toPermillePoints,
-  traceField,
+  traceAreas,
   type Point,
   type Project,
   type ReadonlyStylePreset,
   type ShapeLayer,
+  type TracedArea,
 } from "@ummea/core";
 import { z } from "zod";
 import { guarded } from "./agent-tools";
@@ -45,8 +46,6 @@ import {
 
 const MAX_SHAPES = 4;
 const MIN_AREA_PX = 16;
-// Shapes narrower than this lose IoU to permille rounding (docs/research/reference-motion.md (c)).
-const SMALL_PX = 40;
 const DEFAULT_TOLERANCE = 30;
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
@@ -96,6 +95,8 @@ type TraceOptions = {
   colour: string;
   palette: Palette;
   tolerance?: number;
+  // How far a point may be dropped from the curve; core's own when absent.
+  curvePx?: number;
   // The source's MediaInfo.video.assumeBt709.
   assumeBt709?: boolean;
   tmpDir: string;
@@ -104,7 +105,6 @@ type TraceOptions = {
   signal?: AbortSignal;
 };
 type Size = TraceOptions["size"];
-type Loop = ReturnType<typeof traceField>[number];
 
 function resolveColour(colour: string, palette: Palette) {
   const hex = captionColour(colour, palette);
@@ -161,35 +161,28 @@ async function readCropPixels(options: TraceOptions, region: Region): Promise<Ui
   return rgb;
 }
 
-function pickLoops(loops: Loop[], colour: string, tolerance: number) {
-  const big = loops.filter((l) => !l.hole && l.area >= MIN_AREA_PX);
-  const outer = big.slice(0, MAX_SHAPES);
-  if (outer.length === 0)
-    throw new Error(
-      `No ${colour} shape in the region. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).`,
-    );
-  const holes = loops.filter((l) => l.hole && -l.area >= MIN_AREA_PX).length;
-  return { outer, holes, extra: big.length - outer.length };
-}
-
-function isSmall(points: readonly Point[]): boolean {
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < SMALL_PX;
+function pickAreas(field: Float32Array, region: Region, options: TraceOptions, tolerance: number) {
+  const found = traceAreas(field, region.width, region.height, {
+    minArea: MIN_AREA_PX,
+    most: MAX_SHAPES,
+    ...(options.curvePx === undefined ? {} : { tolerancePx: options.curvePx }),
+  });
+  if (found.areas.length > 0) return found;
+  throw new Error(
+    `No ${options.colour} shape in the region. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).`,
+  );
 }
 
 // Redraws the traced polygons onto a region-sized canvas; returns its pixels for scoring.
-function redraw(outer: Loop[], hex: string, size: Size, region: Region, palette: Palette) {
+function redraw(areas: TracedArea[], hex: string, size: Size, region: Region, palette: Palette) {
   const { x, y, width: w, height: h } = region;
   const shapes: TraceResult["shapes"] = [];
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext("2d");
   ctx.translate(-x, -y);
-  let small = 0;
-  for (const loop of outer) {
-    const points = toPermillePoints(loop.points, size, [x, y]);
+  for (const area of areas) {
+    const points = toPermillePoints(area.points, size, [x, y]);
     if (points.length < 3) continue;
-    if (isSmall(loop.points)) small++;
     const geometry = { type: "polygon" as const, points };
     const layer: ShapeLayer = {
       kind: "shape",
@@ -201,7 +194,7 @@ function redraw(outer: Loop[], hex: string, size: Size, region: Region, palette:
     drawShape(ctx, layer, size.width, size.height, 0, palette);
     shapes.push({ geometry, points: points.length });
   }
-  return { shapes, small, alpha: ctx.getImageData(0, 0, w, h).data };
+  return { shapes, alpha: ctx.getImageData(0, 0, w, h).data };
 }
 
 function score(alpha: Uint8ClampedArray, field: Float32Array, n: number) {
@@ -216,15 +209,13 @@ function score(alpha: Uint8ClampedArray, field: Float32Array, n: number) {
   return { iou: r3(s.iou), recall: r3(s.recall), precision: r3(s.precision) };
 }
 
-export function traceNotes(holes: number, extra: number, small: number): string[] {
+export function traceNotes(holes: number, extra: number): string[] {
   const notes: string[] = [];
   if (holes)
     notes.push(
-      `${holes} hole${holes > 1 ? "s" : ""} not traced: stack a second shape in the background colour.`,
+      `${holes} hole${holes > 1 ? "s" : ""} kept see-through: use fill with stroke #00000000, as a visible line shows the cut to each hole.`,
     );
   if (extra > 0) notes.push(`${extra} smaller shapes left out (largest ${MAX_SHAPES} kept).`);
-  if (small)
-    notes.push(`${small} shape(s) under ${SMALL_PX} px: permille rounding costs some IoU there.`);
   return notes;
 }
 
@@ -236,9 +227,10 @@ export async function traceShape(options: TraceOptions): Promise<TraceResult> {
   const rgb = await readCropPixels(options, region);
   const field = colourField(rgb, rgbToLab(...target.rgb), tolerance);
   const { width: w, height: h } = region;
-  const { outer, holes, extra } = pickLoops(traceField(field, w, h), colour, tolerance);
-  const { shapes, small, alpha } = redraw(outer, target.hex, size, region, palette);
-  return { shapes, ...score(alpha, field, w * h), notes: traceNotes(holes, extra, small) };
+  const { areas, extra } = pickAreas(field, region, options, tolerance);
+  const { shapes, alpha } = redraw(areas, target.hex, size, region, palette);
+  const holes = areas.reduce((sum, area) => sum + area.holes, 0);
+  return { shapes, ...score(alpha, field, w * h), notes: traceNotes(holes, extra) };
 }
 
 export interface TraceShapeDeps {
@@ -295,7 +287,7 @@ export function createTraceShapeTool(
   return defineTool({
     name: "trace_shape",
     description:
-      "Measure a colour in a region (draft: sequence pixels; asset: its pixels). seconds: trace that asset frame into polygon points (permille) for shape layers, with IoU, recall, precision. range: follow one object on every frame: centre, size, and when it tops, lands, rests; without assetId, in the draft. colour: #rrggbb or palette name.",
+      "Measure a colour in a region (draft: sequence pixels; asset: its pixels). seconds: trace that asset frame into polygon points (permille) for shape layers, holes kept, with IoU, recall, precision. range: follow one object on every frame: centre, size, and when it tops, lands, rests; without assetId, in the draft. colour: #rrggbb or palette name.",
     parameters: z.object({
       assetId: uuid.optional(),
       seconds: z.number().nonnegative().optional(),

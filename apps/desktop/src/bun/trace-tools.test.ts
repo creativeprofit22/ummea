@@ -46,15 +46,17 @@ const base = {
 };
 
 describe("traceShape", () => {
-  test("traces the largest shapes and notes holes, extras and small shapes", async () => {
+  test("traces the largest shapes with their holes, and notes both", async () => {
     const result = await traceShape({ ...base, run: fakeRun(frame()) });
     expect(result.shapes).toHaveLength(4);
-    expect(result.iou).toBeGreaterThan(0.5);
-    expect(result.notes[0]).toBe(
-      "1 hole not traced: stack a second shape in the background colour.",
-    );
-    expect(result.notes[1]).toBe("1 smaller shapes left out (largest 4 kept).");
-    expect(result.notes[2]).toMatch(/^\d shape\(s\) under 40 px/);
+    // All but the fifth shape, a dot of 36 px; the hole's 100 px count as clear.
+    expect(result.precision).toBeGreaterThan(0.98);
+    expect(result.recall).toBeGreaterThan(0.95);
+    expect(result.shapes[0]!.points).toBe(result.shapes[0]!.geometry.points.length);
+    expect(result.notes).toEqual([
+      "1 hole kept see-through: use fill with stroke #00000000, as a visible line shows the cut to each hole.",
+      "1 smaller shapes left out (largest 4 kept).",
+    ]);
   });
 
   test("an untagged HD source is read as BT.709; others keep the plain crop", async () => {
@@ -95,12 +97,7 @@ test("a frame file that can't be read isn't reported as a missing frame", async 
 });
 
 test("traceNotes pluralises holes and stays empty with nothing to say", () => {
-  expect(traceNotes(0, 0, 0)).toEqual([]);
-  expect(traceNotes(2, 0, 0)).toEqual([
-    "2 holes not traced: stack a second shape in the background colour.",
-  ]);
-  expect(traceNotes(0, 3, 1)).toEqual([
-    "3 smaller shapes left out (largest 4 kept).",
-    "1 shape(s) under 40 px: permille rounding costs some IoU there.",
-  ]);
+  expect(traceNotes(0, 0)).toEqual([]);
+  expect(traceNotes(2, 0)[0]).toStartWith("2 holes kept see-through: use fill");
+  expect(traceNotes(0, 3)).toEqual(["3 smaller shapes left out (largest 4 kept)."]);
 });

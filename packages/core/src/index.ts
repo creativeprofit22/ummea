@@ -17,6 +17,8 @@ export {
 export { edgeField, edgePixels, type EdgeField } from "./edge-light";
 export { drawShape, layerBounds } from "./draw-shape";
 export { findIcon, iconLayers, type IconLook, type IconMatch, type IconSet } from "./icon";
+export { cleanSvg, SVG_MAX_BYTES, SvgError, type CleanSvg } from "./svg";
+export { svgShapes, type SvgLook, type SvgShapes } from "./svg-shapes";
 export {
   fromLinear,
   glowGrain,
@@ -39,7 +41,7 @@ export {
 export { blurNeed } from "./blur-moments";
 export { foldingMorphSteps, type MorphFold } from "./shape-morph";
 export type { Point } from "./trace";
-export { maskScore, toPermillePoints, traceField } from "./trace";
+export { maskScore, toPermillePoints, traceAreas, type TracedArea } from "./trace";
 export {
   AUDIO_TIME_RATIO_MAX,
   AUDIO_TIME_RATIO_MIN,

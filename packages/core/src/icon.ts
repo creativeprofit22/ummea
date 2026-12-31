@@ -13,14 +13,14 @@ export interface IconSet {
   readonly words: Readonly<Record<string, string>>;
 }
 
-type Outline = { points: Point[]; closed: boolean };
+export type Outline = { points: Point[]; closed: boolean };
 
 // Farthest a flat piece may lie from the true curve, as a share of the grid: under a tenth of a
 // pixel with the icon 1080 px tall.
-const TOLERANCE = 1 / 12_000;
+export const CURVE_TOLERANCE = 1 / 12_000;
 const TURN = 2 * Math.PI;
 const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/iy;
-const CLEAR = "#00000000";
+export const CLEAR = "#00000000";
 
 function numbersIn(text: string, isArc: boolean): number[] {
   const found: number[] = [];
@@ -164,7 +164,7 @@ export function pathOutlines(d: string, tolerance: number): Outline[] {
 
 const same = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
 
-function withoutRepeats({ points, closed }: Outline): Point[] {
+export function withoutRepeats({ points, closed }: Outline): Point[] {
   const kept = points.filter((p, i) => i === 0 || !same(p, points[i - 1]!));
   while (closed && kept.length > 1 && same(kept[0]!, kept.at(-1)!)) kept.pop();
   return kept;
@@ -186,9 +186,26 @@ function contains(loop: Point[], [x, y]: Point): boolean {
   return within;
 }
 
-// Most points decide, as loops may touch at one.
-const isInside = (inner: Point[], outer: Point[]) =>
-  inner.filter((p) => contains(outer, p)).length * 2 > inner.length;
+type Box = [left: number, top: number, right: number, bottom: number];
+function boxOf(loop: Point[]): Box {
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of loop) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], y);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], y);
+  }
+  return box;
+}
+
+const meet = (a: Box, b: Box) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+
+// Most points decide, as loops may touch at one. The outer loop's box spares most of the looking.
+const isInside = (inner: Point[], outer: Point[], [left, top, right, bottom]: Box) => {
+  const near = inner.filter(([x, y]) => x >= left && x <= right && y >= top && y <= bottom);
+  if (near.length * 2 <= inner.length) return false;
+  return near.filter((p) => contains(outer, p)).length * 2 > inner.length;
+};
 
 // Joins a hole to its outline by a cut of no width, so one polygon keeps a see-through hole.
 function joined(outline: Point[], hole: Point[]): Point[] {
@@ -208,44 +225,55 @@ function joined(outline: Point[], hole: Point[]): Point[] {
   ];
 }
 
-/** Solid areas of nested outlines under SVG's nonzero rule, each with its holes cut open. */
-export function solidAreas(outlines: Outline[]): Point[][] {
+type FillRule = "nonzero" | "evenodd";
+export type NestedArea = { outline: Point[]; holes: Point[][] };
+
+/** Solid areas of nested outlines under SVG's fill rule, in their order, each with its holes. */
+export function nestedAreas(outlines: Outline[], rule: FillRule = "nonzero"): NestedArea[] {
   const loops = outlines
     .map((o) => withoutRepeats({ ...o, closed: true }))
     .filter((points) => points.length > 2)
-    .map((points) => ({ points, area: signedArea(points) }));
+    .map((points) => ({ points, area: signedArea(points), box: boxOf(points) }));
   const nested = loops.map((loop) => {
     const around = loops.filter(
-      (o) => Math.abs(o.area) > Math.abs(loop.area) && isInside(loop.points, o.points),
+      (o) =>
+        Math.abs(o.area) > Math.abs(loop.area) &&
+        meet(loop.box, o.box) &&
+        isInside(loop.points, o.points, o.box),
     );
+    if (rule === "evenodd") {
+      const outside = around.length % 2;
+      return { ...loop, around, outside, within: 1 - outside };
+    }
     const outside = around.reduce((sum, o) => sum + Math.sign(o.area), 0);
     return { ...loop, around, outside, within: outside + Math.sign(loop.area) };
   });
   const solids = nested.filter((l) => l.outside === 0 && l.within !== 0);
   const holes = nested.filter((l) => l.outside !== 0 && l.within === 0);
-  return solids.map((solid) =>
-    holes
-      .filter((hole) => {
-        // Its own solid is the smallest one around it.
-        const owners = solids.filter((s) => hole.around.some((a) => a.points === s.points));
-        const own = Math.min(...owners.map((s) => Math.abs(s.area)));
-        return owners.includes(solid) && Math.abs(solid.area) === own;
-      })
-      .sort(
-        (a, b) => Math.max(...b.points.map((p) => p[0])) - Math.max(...a.points.map((p) => p[0])),
-      )
-      .reduce(
-        (points, hole) =>
-          joined(
-            points,
-            Math.sign(hole.area) === Math.sign(solid.area)
-              ? [...hole.points].reverse()
-              : hole.points,
-          ),
-        solid.points,
+  const holesOf = new Map(solids.map((s) => [s.points, [] as typeof holes]));
+  for (const hole of holes) {
+    // Its own solid is the smallest one around it.
+    const owners = hole.around.filter((a) => holesOf.has(a.points));
+    const own = Math.min(...owners.map((o) => Math.abs(o.area)));
+    for (const o of owners) if (Math.abs(o.area) === own) holesOf.get(o.points)!.push(hole);
+  }
+  return solids.map((solid) => ({
+    outline: solid.points,
+    holes: holesOf
+      .get(solid.points)!
+      .sort((a, b) => b.box[2] - a.box[2])
+      .map((hole) =>
+        Math.sign(hole.area) === Math.sign(solid.area) ? [...hole.points].reverse() : hole.points,
       ),
-  );
+  }));
 }
+
+/** An area as one polygon, its holes cut open. */
+export const cutOpen = ({ outline, holes }: NestedArea): Point[] => holes.reduce(joined, outline);
+
+/** Solid areas of nested outlines under SVG's fill rule, each with its holes cut open. */
+export const solidAreas = (outlines: Outline[], rule?: FillRule): Point[][] =>
+  nestedAreas(outlines, rule).map(cutOpen);
 
 type Attributes = Readonly<Record<string, string>>;
 const PAINT = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin"];
@@ -287,7 +315,7 @@ function rectPath(n: (name: string) => number, at: Attributes): string {
 
 type Ellipse = { centre: Point; rx: number; ry: number };
 
-function shapeOf(tag: string, at: Attributes, tolerance: number): Ellipse | Outline[] {
+export function shapeOf(tag: string, at: Attributes, tolerance: number): Ellipse | Outline[] {
   const n = (name: string) => Number(at[name] ?? 0);
   if (tag === "circle") return { centre: [n("cx"), n("cy")], rx: n("r"), ry: n("r") };
   if (tag === "ellipse") return { centre: [n("cx"), n("cy")], rx: n("rx"), ry: n("ry") };
@@ -325,7 +353,7 @@ export function iconLayers(
   const add = (tag: string, own: Attributes) => {
     const at = { ...groups.at(-1)!, ...own };
     const filled = (at.fill ?? "currentColor") !== "none";
-    const shape = shapeOf(tag, at, grid * TOLERANCE);
+    const shape = shapeOf(tag, at, grid * CURVE_TOLERANCE);
     if ((at.stroke ?? "none") === "none") {
       if (!filled) return;
       const solid = {

@@ -1,9 +1,16 @@
 // Shape tracing (docs/research/reference-motion.md (c)): subpixel marching squares over a signed
-// field, closed Ramer-Douglas-Peucker at 1 px, permille points, and a pixel-mask overlap score.
+// field, closed Ramer-Douglas-Peucker, holes joined to their outline, permille points, and a
+// pixel-mask overlap score.
+import { cutOpen, nestedAreas } from "./icon";
+
 export type Point = [number, number];
 export type TraceLoop = { points: Point[]; area: number; hole: boolean };
 
 const MAX_POINTS = 1_000;
+// Coarser shows flat edges on a large curve; finer lengthens the reply and nobody sees it.
+const CURVE_PX = 0.25;
+const JITTER_PX = 0.35;
+const STEADY_PASSES = 4;
 const POINT_MIN = -500;
 const POINT_MAX = 1_500;
 // Crossings never sit exactly on a corner, so a segment never runs along a cell side.
@@ -15,7 +22,7 @@ export function traceField(
   field: Float32Array,
   w: number,
   h: number,
-  { tolerancePx = 1 }: { tolerancePx?: number } = {},
+  { tolerancePx = 1, steady = false }: { tolerancePx?: number; steady?: boolean } = {},
 ): TraceLoop[] {
   const W = w + 2;
   const H = h + 2;
@@ -27,7 +34,7 @@ export function traceField(
     py: new Float64Array(W * H * 2),
   };
   for (let cy = 0; cy < H - 1; cy++) for (let cx = 0; cx < W - 1; cx++) linkCell(g, cy * W + cx);
-  return collectLoops(g, tolerancePx);
+  return collectLoops(g, tolerancePx, steady);
 }
 
 // Padded field v (width W), and per edge its crossing point and the edge the outline goes to next.
@@ -109,13 +116,29 @@ function linkSegment({ W, next, px, py }: Contours, a: number, b: number, corner
   else next[b] = a;
 }
 
-function collectLoops(g: Contours, tolerancePx: number): TraceLoop[] {
+// Evens out the pixel grid's jitter along an outline. A point that would move farther than that is a
+// corner, and stays.
+function steadied(raw: Point[]): Point[] {
+  let points = raw;
+  for (let pass = 0; pass < STEADY_PASSES; pass++) {
+    const from = points;
+    const n = from.length;
+    points = from.map(([x, y], i): Point => {
+      const [a, b] = [from[(i + n - 1) % n]!, from[(i + 1) % n]!];
+      const next: Point = [(a[0] + 2 * x + b[0]) / 4, (a[1] + 2 * y + b[1]) / 4];
+      return Math.hypot(next[0] - raw[i]![0], next[1] - raw[i]![1]) > JITTER_PX ? [x, y] : next;
+    });
+  }
+  return points;
+}
+
+function collectLoops(g: Contours, tolerancePx: number, steady: boolean): TraceLoop[] {
   const loops: TraceLoop[] = [];
   for (let start = 0; start < g.next.length; start++) {
     if (g.next[start] === -1) continue;
     const raw = followLoop(g, start);
     const area = signedArea(raw);
-    const points = simplifyClosed(raw, tolerancePx);
+    const points = simplifyClosed(steady ? steadied(raw) : raw, tolerancePx);
     if (points.length >= 3) loops.push({ points, area, hole: area < 0 });
   }
   return loops.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
@@ -166,7 +189,7 @@ function segmentDistance(p: Point, a: Point, b: Point): number {
 }
 
 // Open RDP with an explicit stack; keeps both ends.
-function simplifyOpen(points: readonly Point[], tol: number): Point[] {
+export function simplifyOpen(points: readonly Point[], tol: number): Point[] {
   const keep = new Uint8Array(points.length);
   keep[0] = keep[points.length - 1] = 1;
   const stack: [number, number][] = [[0, points.length - 1]];
@@ -187,7 +210,7 @@ function simplifyOpen(points: readonly Point[], tol: number): Point[] {
 }
 
 // Closed RDP: split at two far-apart points so the result doesn't depend on where the loop starts.
-function simplifyClosed(points: readonly Point[], tol: number): Point[] {
+export function simplifyClosed(points: readonly Point[], tol: number): Point[] {
   if (points.length <= 3) return [...points];
   const farFrom = (p: Point) => {
     let best = 0;
@@ -207,13 +230,21 @@ function simplifyClosed(points: readonly Point[], tol: number): Point[] {
   return [...first.slice(0, -1), ...second.slice(0, -1)];
 }
 
-function toPermille(points: readonly Point[], frame: Size, offset: Point): Point[] {
+type Size = { width: number; height: number };
+const clampPoint = (n: number) => Math.max(POINT_MIN, Math.min(POINT_MAX, n)) + 0;
+// Hundredths of a permille: about 0.02 px on a 1920 px frame, and still short in a reply.
+const permille = (px: number, whole: number) =>
+  clampPoint(Math.round((px * 100_000) / whole) / 100);
+
+/** A pixel loop (offset into a frame) as permille points. */
+export function toPermillePoints(
+  loop: readonly Point[],
+  frame: Size,
+  offset: Point = [0, 0],
+): Point[] {
   const out: Point[] = [];
-  for (const [x, y] of points) {
-    const p: Point = [
-      clampPoint(Math.round(((x + offset[0]) * 1000) / frame.width)),
-      clampPoint(Math.round(((y + offset[1]) * 1000) / frame.height)),
-    ];
+  for (const [x, y] of loop) {
+    const p: Point = [permille(x + offset[0], frame.width), permille(y + offset[1], frame.height)];
     const last = out.at(-1);
     if (!last || last[0] !== p[0] || last[1] !== p[1]) out.push(p);
   }
@@ -222,21 +253,33 @@ function toPermille(points: readonly Point[], frame: Size, offset: Point): Point
   return out;
 }
 
-type Size = { width: number; height: number };
-const clampPoint = (n: number) => Math.max(POINT_MIN, Math.min(POINT_MAX, n)) + 0;
+export type TracedArea = { points: Point[]; holes: number };
 
-// A pixel loop (offset into a frame) as permille integer points, at most 1000 of them; the
-// tolerance doubles until it fits. Fewer than 3 points means the shape is too small to keep.
-export function toPermillePoints(
-  loop: readonly Point[],
-  frame: Size,
-  offset: Point = [0, 0],
-  tolerancePx = 1,
-): Point[] {
-  let points = toPermille(loop, frame, offset);
-  for (let tol = tolerancePx * 2; points.length > MAX_POINTS; tol *= 2)
-    points = toPermille(simplifyClosed(loop, tol), frame, offset);
-  return points;
+/** Solid areas where field < 0, largest first, each one polygon with its holes cut open. */
+export function traceAreas(
+  field: Float32Array,
+  w: number,
+  h: number,
+  { tolerancePx = CURVE_PX, minArea = 0, most = Infinity } = {},
+): { areas: TracedArea[]; extra: number } {
+  for (let tolerance = tolerancePx; ; tolerance *= 2) {
+    const loops = traceField(field, w, h, { tolerancePx: tolerance, steady: true }).filter(
+      (loop) => Math.abs(loop.area) >= minArea,
+    );
+    const solids = nestedAreas(loops.map(({ points }) => ({ points, closed: true })));
+    const kept = solids.slice(0, most);
+    // Cutting a hole open adds two points. Counted first, as cutting is slow.
+    const fits = kept.every(
+      ({ outline, holes }) =>
+        holes.reduce((sum, hole) => sum + hole.length + 2, outline.length) <= MAX_POINTS,
+    );
+    // Coarser until every polygon holds its points; a pixel grid runs out of detail long before this ends.
+    if (fits || tolerance > w + h)
+      return {
+        areas: kept.map((area) => ({ points: cutOpen(area), holes: area.holes.length })),
+        extra: solids.length - kept.length,
+      };
+  }
 }
 
 // Even-odd fill of a pixel-space polygon, sampled at pixel centres.
