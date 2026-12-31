@@ -262,6 +262,7 @@ describe("video tools", () => {
     for (const block of ["Film", "Scene", "Element", "Group", "Sound", "Left over"])
       expect(reading).toContain(`- **${block}`);
     for (const rule of [
+      "Only have a file path? `import_media` it first",
       "(`measured`, `seen` or `not read`), time, place in the frame and how sure you are",
       "If a block does not apply, skip it and say so",
       "Make no claim that sound matches picture",

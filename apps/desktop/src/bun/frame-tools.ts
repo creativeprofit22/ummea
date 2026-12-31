@@ -16,6 +16,7 @@ import { failed, guarded } from "./agent-tools";
 import { grabFrame, JPEG_COLOUR, seekArgs, SHEET_GRID, videoInput, type Region } from "./analyse";
 import { checkFrames, type createDraftRenderer } from "./draft-render";
 import { runFfmpeg, toolsFor } from "./ffmpeg";
+import { rateText } from "./follow-object";
 import type { analyseMedia } from "./media-cache";
 import { render } from "./render";
 import { DEFAULT_FONT, registerFonts } from "./render-fonts";
@@ -366,9 +367,10 @@ export function createViewFramesTool(
         step === 1
           ? "every frame"
           : `1 frame in ${step} (${round2(step / rate)} s apart; a shorter range shows more)`;
+      const frames = `source frames ${first}-${first + (got - 1) * step} at ${rateText(rate)} fps`;
       return {
         images: [await drawRangeSheet(rgb, times, cell)],
-        label: `asset ${asset.name} sheet, ${every}, left to right, at s: ${times.join(" ")}`,
+        label: `asset ${asset.name} sheet, ${every}, ${frames}, left to right, at s: ${times.join(" ")}`,
         clamped: !!fitted?.clamped,
       };
     } finally {
@@ -491,7 +493,7 @@ export function createViewFramesTool(
 
   return defineTool({
     name: "view_frames",
-    description: `See the draft at timeline frames, an asset at seconds, or its contact sheet. A sheet with range (seconds) shows up to ${RANGE_CELLS} timed frames of that stretch in one image: every frame of about a second. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${imageLimit} per run.`,
+    description: `See the draft at timeline frames, an asset at seconds, or its contact sheet. A sheet with range (seconds) shows up to ${RANGE_CELLS} timed frames of that stretch in one image: every frame of about a second at 30 fps, half that at 60. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${imageLimit} per run.`,
     parameters: z.object({
       source: frameSourceSchema,
       region: regionSchema.optional(),

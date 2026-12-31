@@ -476,7 +476,7 @@ async function eachFrame(options: FollowOptions, use: (rgb: Uint8Array) => void)
 }
 
 const tenth = (n: number) => String(Math.round(n * 10) / 10);
-const rateText = (n: number) => String(Math.round(n * 1000) / 1000);
+export const rateText = (n: number) => String(Math.round(n * 1000) / 1000);
 
 type Row = { frame: number; x: number; y: number; w: number; h: number };
 

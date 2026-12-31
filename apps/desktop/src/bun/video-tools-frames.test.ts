@@ -643,7 +643,7 @@ describe("video tools: frames and drafts", () => {
       const { sheet } = await barClip();
       const seen = await sheet({ startS: 0.5, endS: 1.5 });
       expect(seen.content).toStartWith(
-        "asset bars sheet, every frame, left to right, at s: 0.50 0.53 0.56 0.60 ",
+        "asset bars sheet, every frame, source frames 15-44 at 30 fps, left to right, at s: 0.50 0.53 0.56 0.60 ",
       );
       expect(seen.content).toEndWith(" 1.43 1.46. 19 images left this run.");
       expect(seen.images).toHaveLength(1);
@@ -656,10 +656,30 @@ describe("video tools: frames and drafts", () => {
       const { sheet } = await barClip();
       const seen = await sheet({ startS: 0, endS: 3 });
       expect(seen.content).toContain(
-        "1 frame in 3 (0.1 s apart; a shorter range shows more), left to right, at s: 0.00 0.10 0.20",
+        "1 frame in 3 (0.1 s apart; a shorter range shows more), source frames 0-87 at 30 fps, left to right, at s: 0.00 0.10 0.20",
       );
       const { colours } = await cells(seen.images, 30);
       for (const [n, rgb] of colours.entries()) near(rgb, BARS[(n * 3) % BARS.length]!);
+    }, 30_000);
+
+    test("names the source frames it shows when it starts partway in and skips", async () => {
+      const { sheet } = await barClip();
+      const seen = await sheet({ startS: 0.5, endS: 2.9 });
+      expect(seen.content).toContain(
+        "shows more), source frames 15-84 at 30 fps, left to right, at s: 0.50 0.60 ",
+      );
+      const { colours } = await cells(seen.images, 24);
+      for (const [n, rgb] of colours.entries()) near(rgb, BARS[(15 + n * 3) % BARS.length]!);
+    }, 30_000);
+
+    test("ends the source frames at the last one shown when the picture ends early", async () => {
+      const { sheet } = await barClip((exe, args, options) => {
+        const short = [...args];
+        short[short.indexOf("-frames:v") + 1] = "4";
+        return runFfmpeg(exe, short, options);
+      });
+      const seen = await sheet({ startS: 0.5, endS: 2.9 });
+      expect(seen.content).toContain("source frames 15-24 at 30 fps, ");
     }, 30_000);
 
     test("zooms into a region", async () => {
@@ -708,6 +728,10 @@ describe("video tools: frames and drafts", () => {
     test("rangeFrames and rangeGrid fit any rate and shape on one sheet", () => {
       for (const rate of [24, 25, 30_000 / 1001, 30])
         expect(rangeFrames({ startS: 1.01, endS: 2.01 }, rate)).toMatchObject({ step: 1 });
+      for (const rate of [50, 60]) {
+        expect(rangeFrames({ startS: 1, endS: 1.5 }, rate)).toMatchObject({ step: 1 });
+        expect(rangeFrames({ startS: 1, endS: 2 }, rate)).toMatchObject({ step: 2 });
+      }
       expect(rangeFrames({ startS: 0, endS: 60 }, 30)).toEqual({ first: 0, step: 60, count: 30 });
       expect(rangeFrames({ startS: 1, endS: 1.001 }, 30)).toEqual({ first: 30, step: 1, count: 1 });
       const cols = [
