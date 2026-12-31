@@ -2,6 +2,7 @@
 // with no colour or type. Every number is a default; the style's motionFeel replaces it and a call
 // argument replaces both.
 import { CommandError, type Command } from "./commands";
+import { hasVisibleStroke } from "./draw-shape";
 import { EASING_HELP, parseEasing } from "./motion";
 import { exitCommands, type ExitDirection, type PictureSizes } from "./motion-exits";
 import type { MotionPresetData } from "./motion-preset-data";
@@ -154,7 +155,7 @@ function fail(message: string): never {
 
 function assertFits(pattern: MotionPatternName, item: PictureItem): void {
   const shapes = item.kind === "graphics" ? item.layers.filter((l) => l.kind === "shape") : [];
-  if (pattern === "drawBuild" && shapes.length === 0)
+  if (pattern === "drawBuild" && !shapes.some(hasVisibleStroke))
     fail(
       `drawBuild draws shape strokes; item ${item.id} has none. Add a stroked shape layer, or use build.`,
     );

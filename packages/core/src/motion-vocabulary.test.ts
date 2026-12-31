@@ -875,6 +875,13 @@ describe("motion patterns", () => {
     );
   });
 
+  test("drawBuild refuses a filled shape with a see-through stroke, morph still takes it", () => {
+    const p = structuredClone(project());
+    Object.assign(itemOf(p, IDS[0]!).layers[0]!, { stroke: "#00000000", fill: "#ffffff" });
+    expect(() => commands(p, "drawBuild", {}, [IDS[0]!])).toThrow("Add a stroked shape layer");
+    expect(commands(p, "morph", {}, [IDS[0]!]).length).toBeGreaterThan(0);
+  });
+
   test("refuses an empty list and a wipe on a non-graphics item", () => {
     const p = project();
     expect(() => commands(p, "build", {}, [])).toThrow("Give at least one item id");

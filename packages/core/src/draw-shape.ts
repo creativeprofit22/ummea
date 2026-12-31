@@ -34,6 +34,10 @@ type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
 export type PathTextLayer = TextLayer & { onPath: NonNullable<TextLayer["onPath"]> };
 export const followsPath = (layer: GraphicsLayer): layer is PathTextLayer =>
   layer.kind === "text" && layer.onPath !== undefined;
+// Draw-on trims strokes, never fills, so a layer without a visible stroke can't draw on.
+export const hasVisibleStroke = (layer: GraphicsLayer): boolean =>
+  layer.kind === "shape" &&
+  (layer.strokeColors !== undefined || !/^#[0-9a-f]{6}00$/i.test(layer.stroke));
 export type BoxLayer = Extract<GraphicsLayer, { kind: "text" | "rect" | "lottie" }>;
 
 // Left, top, right and bottom of a shape's outline; an arc counts its full circle.

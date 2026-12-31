@@ -626,6 +626,51 @@ describe("drawOn", () => {
     const commands = motionPresetCommands(p.sequences[0]!, id(30), {}, drawStyle);
     expect(keysOf(applyCommands(p, commands).project)).toEqual([]);
   });
+
+  describe("on a filled shape with a see-through stroke", () => {
+    const filled = (stroke = "#00000000", more: object = {}) => {
+      const item = lineItem() as Extract<TimelineItem, { kind: "graphics" }>;
+      const layer = { ...item.layers[0]!, stroke, fill: "#ffffff", ...more };
+      return { ...item, layers: [layer] } as typeof item;
+    };
+    const run = (item: TimelineItem, choice: Parameters<typeof motionPresetCommands>[2]) => {
+      const p = project([item]);
+      const drawStyle = {
+        ...style,
+        motion: { ...style.motion, entrance: "drawOn", exit: "drawOn" },
+      } as const;
+      const commands = motionPresetCommands(p.sequences[0]!, id(40), choice, drawStyle);
+      return keysOf(applyCommands(p, commands).project);
+    };
+
+    test("explicit drawOn fails loudly", () => {
+      for (const stroke of ["#00000000", "#FFAAEE00"])
+        for (const choice of [{ entrance: "drawOn" }, { exit: "drawOn" }] as const)
+          expect(() => run(filled(stroke), choice)).toThrow(
+            "drawOn draws shape strokes; this item has none",
+          );
+    });
+
+    test("drawOn from the style default is skipped", () => {
+      expect(run(filled(), {})).toEqual([]);
+    });
+
+    test("one visible stroke is enough", () => {
+      const mixed = filled();
+      mixed.layers.push(...(lineItem() as typeof mixed).layers);
+      const visible = [
+        mixed,
+        filled("accent"),
+        filled("#ff000001"),
+        filled("#ffff00"),
+        filled("#00000000", { strokeColors: ["#ff0000", "#0000ff"] }),
+      ];
+      for (const item of visible)
+        expect(run(item, { entrance: "drawOn" }).some((k) => k.property === "drawPermille")).toBe(
+          true,
+        );
+    });
+  });
 });
 
 describe("wipes", () => {

@@ -6,6 +6,7 @@
 import { CommandError } from "./command-error";
 import type { Command } from "./command-schema";
 import { captionBox, captionLookFor, layerBounds } from "./draw";
+import { hasVisibleStroke } from "./draw-shape";
 import { transformAt, IDENTITY_TRANSFORM } from "./keyframes";
 import {
   MOTION_PRESETS,
@@ -628,7 +629,7 @@ export function motionPresetCommands(
   const box = pictureBox(item, frame.width, frame.height, style);
   // drawOn only trims shape strokes: asked for explicitly elsewhere it fails loudly; from the style
   // default it is skipped, since style defaults apply to every item.
-  const drawable = item.kind === "graphics" && item.layers.some((l) => l.kind === "shape");
+  const drawable = item.kind === "graphics" && item.layers.some(hasVisibleStroke);
   assertChoicesFit(item, choice, drawable);
   const entrance = pickChoice(choice.entrance, style.motion.entrance, item, drawable);
   const exit = pickChoice(choice.exit, style.motion.exit, item, drawable);
