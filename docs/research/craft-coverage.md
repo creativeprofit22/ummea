@@ -95,7 +95,7 @@ Order: how many of the six uses improve, then how much a viewer would notice, th
 | 10   | **MUSIC-2: Music plan and an instrument player** for MIDI items                                                                             | Up to 6        | Large           | Ranks 2 and 4                                            | Generated or library music is good enough                           |
 | 11   | **AUDIO-6: Split a song into parts**                                                                                                        | 2 (1, 5)       | Medium          | Rank 2's provider work                                   | No real edit asks for it                                            |
 
-**Small and worth folding in:** all nine looks share the same pacing and mix numbers, because no look file sets them. Give each look its own when ranks 3 and 4, and pacing.md's first phase, are done.
+**Small and worth folding in:** all nine looks share the same mix numbers, because no look file sets them. Give each look its own when ranks 3 and 4 are done. (Pacing numbers: done in PACE-2, see [pacing.md](pacing.md) section 10.)
 
 **Already open or recommended elsewhere, so not ranked:**
 

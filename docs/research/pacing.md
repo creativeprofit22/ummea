@@ -1,6 +1,6 @@
 # Pacing as a whole craft (PACE-R1)
 
-Decision research (`/steroids`, then `/research2` decision mode), 2026-12-29, on commit bcdcee6. Its phase 1 was tried on 2026-12-31 and taken out again: see section 9. Trials, marks and output: git-ignored `.gg/runs/pace-r1/`.
+Decision research (`/steroids`, then `/research2` decision mode), 2026-12-29, on commit bcdcee6. Its phase 1 was tried on 2026-12-31 and taken out again: see section 9. Phases 2 and 3 are built: see section 10. Trials, marks and output: git-ignored `.gg/runs/pace-r1/`.
 
 ## 1. Decision (2026-12-29)
 
@@ -278,3 +278,23 @@ Film studies of shot length (Cutting and others) were found but not used: they c
 - **For later phases:** sections 1 to 4 are still a reading of five clips, but do not put them back into the guides as written. Phases 2 and 3 in section 7 rest on the same idea, so test them against the owner's eye before building.
 
 The videos, briefs, logs and the removed text are in git-ignored `.gg/runs/pace-1/`.
+
+## 10. Result of phases 2 and 3 (PACE-2, 2026-12-31)
+
+**Built: easing by job, an exit that ends on the cut (`leave`), a wind-up (`windUp`), and pacing numbers for each of the nine looks.** The owner compared four short pairs with the sides hidden before anything was built.
+
+| Pair                    | Owner's pick | Owner's note                                                  |
+| ----------------------- | ------------ | ------------------------------------------------------------- |
+| Exit, app window        | Tie          | "both look good, so it will depend on the needs of the video" |
+| Wind-up, milk van       | Tie          | The same                                                      |
+| `punch`, today or new   | New          | Shots of 1.5 s, not 3; quicker moves; an exit                 |
+| `gallery`, today or new | New          | Shots of 6 s, not 3; no overshoot; a slow exit                |
+
+- **Why the exit was kept:** in PACE-1 neither app window was in view on its last frame. The old-advice one was 1.3 frame widths off screen; the new-advice one was gone two frames early. The data story's exits were not checked.
+- **The exit and the wind-up are choices, not defaults.** The tie says the usual slide right out of frame is as good, so the craft doc offers both.
+- **Today's side** slid the window and the van right out on `easeIn`; the looks had no exit. So the pairs compare whole ways of moving, not one curve against another.
+- **How it ends:** a third of what was in view is left on the last frame, measured over all the items together. Words are measured by a guess at their width, on the short side, because their box is often much wider.
+- **Only `punch` and `gallery` were judged.** The other seven looks' numbers are ours, by character, and unmeasured. Expect to change them.
+- **Limits:** one owner, one pair each, silent, made by hand and not by the in-app agent. Whether the agent picks the new exits well has not been tried.
+
+The videos, picks, project files and scripts are in git-ignored `.gg/runs/pace-2/`.
