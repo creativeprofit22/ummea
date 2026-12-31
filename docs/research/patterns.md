@@ -334,4 +334,4 @@ Listed only. No phase is drafted; PLAN-1 decides.
 
 **Not recommended:** picking by code, similarity search, tags, a novelty score, or a library past 40 records before the first ten have earned their place.
 
-**Finish is a separate problem.** In the first stool video, the self-check fixed two overlapping words but left others as intended crowding, and it missed the empty last frame. CRAFT-3 is the better home for that, but its list does not yet name overlapping words or an ending that misses its subject; PLAN-1 should add them. To see whether polish has improved, build the same two briefs again after CRAFT-3 and compare them with these videos. If they still look rough, change the approach instead of adding more advice.
+**Finish is a separate problem.** In the first stool video, the self-check fixed two overlapping words but left others as intended crowding, and it missed the empty last frame. Written advice on finishing touches (CRAFT-3) was tried and dropped, so look at the patterns themselves first.

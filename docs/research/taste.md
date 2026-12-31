@@ -861,31 +861,3 @@ Exported frames, read by their brightest channel:
 **Engine limit, fixed.** Text that ever turns in 3D is painted once as a picture, at most 4,096 px a side. Zoomed until the title is about 3,600 px wide on screen, its edges were 1.92 px against 1.27 drawn at that size. The picture may now be 8,192 px long, with no more pixels in all: 1.36 px. Past about 5,000 px on screen it still softens (1.57 against 1.17 at 5,400).
 
 **Growing a ring without thickening its line.** `morphTo` to a larger circle keeps the line within 0.3 px of its width and the circle within 0.3 px, but at this shot's speed the default 8 blur copies show as separate lines, as morphs don't raise the number of copies. A shape's new `strokeFixed` keeps the line at its width (8.4 to 8.8 px for 8.64) while the item scales, and its blur is smooth.
-
-## CRAFT-3 run: were the finishing touches read? (2026-12-31)
-
-**No. The app's agent opened no craft doc, so this run says nothing about whether the new advice helps.** The advice is in `motion-and-graphics` (Finishing touches), `pacing-and-rhythm` (Leaving) and `shot-design` (Close-ups and small parts).
-
-- **Set-up:** the app's own prompt, tools and self-check, `claude-sonnet-5-5`, a fresh project, one run. Brief: a calm 12-second film for a village library's stargazing evenings, drawn graphics only. It named no craft doc or touch.
-- **Tool calls:** `read_project`, `edit_timeline` three times (one refused, then corrected), `render_draft`, `view_frames`, `export_video`. No `read_craft_doc` in the build. The self-check called no tools.
-- **Cost at list price:** $0.25 to build, $0.20 to check; 4 min 13 s in all.
-
-Made without the advice. Frame numbers are from the export at 30 fps:
-
-| Touch                   | In the video                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Soft arrival            | Skipped: both text cards only fade in, over 20 frames (140–160, 225–245)                                      |
-| Life after landing      | Skipped: the words stand still. Fair here, as they are for reading                                            |
-| Moving ground           | Skipped: flat navy; the stars twinkle but do not travel                                                       |
-| Light with bright, dim  | Not used: the sun has a steady glow                                                                           |
-| Colour through words    | Not used                                                                                                      |
-| Turning while going     | Not visible: the planets are flat discs, so going round shows no turn                                         |
-| Thinning out            | Skipped: sun, rings and planets fade together (120–140)                                                       |
-| Leaving, no empty frame | Fades, not cuts, which suits a calm film. But only stars show at 140 and 224, and next to nothing more at 226 |
-| Close-up framing        | No close-up                                                                                                   |
-| Small parts readable    | Fine: planets and words are clear at full size                                                                |
-
-- **Nothing was overdone.** The film is clean and readable, with the dates solid for about 3.3 s, but plain: three centred cards joined by fades.
-- **The self-check missed the empty joins:** it said the sky is never blank between scenes.
-- **What it points to:** the prompt tells the agent to load a craft doc when its stage starts, and here it did not. Until docs are opened, better text in them cannot change a video.
-- **Limits:** one run, one brief, no comparison. It does not show how often docs are skipped.

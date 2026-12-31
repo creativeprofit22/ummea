@@ -27,15 +27,6 @@ Defaults, not rules. The user's choice wins.
 - Emotion first, spatial continuity last (Walter Murch, _In the Blink of an Eye_; one web search, paraphrased).
 - Cut the shoe leather: no walking to the door unless the walk matters (Kirk Baxter).
 
-## Leaving
-
-Starting points; the easing comes from one measured clip.
-
-- **Default** a fast exit into a new scene is cut while still moving: position or scale keys with `cubicBezier(0.3,0,0.8,0.15)`, the last key on the item's end frame (its length, as keys count from the item's start), at a value still in view. To shorten an existing item, reset its keys in the same `edit_timeline` call, before `trimItem`: keys past the new end are refused. The next scene's first item starts on that frame, so none is empty.
-- **Override when** the piece is calm, the words are still being read, or the empty frame is the point.
-- **Default** a group thins out: its members leave 0.1–0.2 s apart. Copies use `repeat.delayFrames` (it delays their entrances too); separate items get their own `opacityPermille` keys. Particles outlast what they made: end their item 0.3–0.5 s later, faded with `opacityPermille`.
-- **Override when** the parts are one object, the look is stepped or printed, or everything stopping at once is the beat.
-
 ## Check the cut three ways
 
 - Before spending render time, cut a stills animatic to the voice and music.

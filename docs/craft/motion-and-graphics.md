@@ -79,23 +79,12 @@ Defaults, not rules. The user's choice wins.
 
 ## Easing and frame rate
 
-- **Default** smooth, deliberate easing (`easeInOut` for travel in view; arriving is under Finishing touches), with motion blur on fast moves and layers moving at different depths.
+- **Default** smooth, deliberate easing (`easeInOut`), with motion blur on fast moves and layers moving at different depths.
 - **Default** check fast moves with `render_draft`, `blur: true` and a short `range` before finishing: plain drafts show no motion blur.
 - **Default** animate on ones. Holding on twos (half the drawings per second) gives a printed or stop-motion feel.
 - **Override when** a style asks for it: linocut and anime looks often hold on twos and swap blur for drawn speed marks; landings still hit their exact frame.
 - **Hard-edged wipes:** exports blur fast moves by default (180° shutter; `motion.blurSamples` "auto" gives each item 8 samples, up to 64 the further the whole item moves on screen in that frame (slide, zoom, turn, tilt, camera); changes inside it (mask wipes, draw-on, morphs, letters or words arriving, free particles) stay at 8, so if such a fast change shows stepped copies in an export, set it to 32 for the project, which is slower as it applies to every item), so push and circle wipes and flat sliding plates get soft edges. For a crisp wipe or hard-edged plate set that graphics item's `motionBlur` to false (edit_timeline setProperty, target item, key `motionBlur`): it draws once per frame while other items keep their blur. To turn blur off everywhere set the project style `motion.blurSamples` to 1 (target project, key `style`, merged with any existing overrides; null removes one setting or group, or means "none" for shape `shadow` and `dashPermille`; no value clears them all); an item's `motionBlur: true` then still blurs that item. `blurStart: "frame"` only sharpens landing frames, not the move.
 - **Crisp growth:** in a fast zoom, motion blur smears lines and letters by about half their travel per frame, so a thin ring turns wide and dim. **Default** when a line or title must stay sharp as it grows, set `motionBlur: false` on that item (ring and title each) and keep blur on the rest. Its `glow` softens the edge too: leave it out, or key `glowPermille` down before the zoom. **Override when** the rush matters more than the detail, as in a zoom into a cut.
-
-## Finishing touches
-
-Pick the one or two that suit the shot: all at once is a fault too. Numbers are starting points. Exits and thinning out: `pacing-and-rhythm`. Close-ups and small icons: `shot-design`.
-
-- **Arrive softly.** **Default** words and cards travel 5–10% of the frame in 0.4–0.7 s on position keys with `cubicBezier(0.22,1,0.36,1)`, solid well before they stop. **Override when** the look is stepped or printed, or it is a hit.
-- **Stay alive.** **Default** once landed, `motion_preset` `drift`, `scalePermille` 1015–1030, or 985 to recede. **Override when** it is a line to read, a flat print look or a deliberate stop.
-- **A ground you can feel.** **Default** colour clouds cross 5–10% of the frame per shot on `linear` position keys. If the shot's first and last frames look alike, go further. **Override when** the ground is plain paper or sits behind long text.
-- **A light that shows.** **Default** in `strokeColors`, make the bright tone at least twice as bright as the dim one. For a stronger `glow`, raise its `strengthPermille` first: `glowPermille` only multiplies it. **Override when** the look is flat or printed, or the outline is only a border.
-- **Colour through words.** **Default** on one key word, clearly different neighbours in its `linearGradient`, with `flowPermille` keyed; unkeyed or `still`, it stands still. **Override when** the text is small or long, or the look has one ink.
-- **Turn while travelling.** **Default** an icon or card on a `path` also swings `rotationYMilliDegrees` within ±35000, with a slight `rotationMilliDegrees`, all the way round. **Override when** it is a label, a face, an arrow or a flat print look.
 
 ## Lessons from the replicas
 

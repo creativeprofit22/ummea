@@ -8,7 +8,6 @@ import {
   projectStyle,
   copiesOf,
   DEFAULT_STYLE_PRESET,
-  transformAt,
   type Command,
   type OverlayItem,
   type Project,
@@ -267,45 +266,6 @@ describe("edit tools", () => {
       expect((await call("editTimeline", { commands })).content).toStartWith("Done.");
       expect(item(id(30))).toMatchObject(light);
     }
-    journal.close();
-  });
-
-  test("the craft doc's fast exit ends on the item's end frame, still moving", async () => {
-    const { call, item, journal } = setup();
-    await call("editTimeline", { commands: items });
-    const doc = resolve(import.meta.dir, "../../../../docs/craft/pacing-and-rhythm.md");
-    const easing = readFileSync(doc, "utf8").match(/fast exit.*?`(cubicBezier\(.*?\))`/)![1]!;
-    const exit = (end: number) => ({
-      type: "setProperty",
-      target: "item",
-      id: id(30),
-      key: "keyframes",
-      value: [
-        { property: "positionXPermille", frame: end - 12, value: 0, easing },
-        { property: "positionXPermille", frame: end, value: 300 },
-      ],
-    });
-    const trim = {
-      type: "trimItem",
-      sequenceId: SEQ,
-      itemId: id(30),
-      range: { in: t(0), out: t(20) },
-    };
-    const leaves = (end: number) => {
-      const x = [3, 2, 1].map(
-        (left) => transformAt(item(id(30)) as unknown as OverlayItem, end - left).positionXPermille,
-      );
-      expect(x[1]! - x[0]!).toBeGreaterThan(0);
-      expect(x[2]! - x[1]!).toBeGreaterThan(x[1]! - x[0]!);
-      expect(x[2]!).toBeLessThan(300);
-    };
-    expect((await call("editTimeline", { commands: [exit(30)] })).content).toStartWith("Done.");
-    leaves(30);
-    const refused = await call("editTimeline", { commands: [trim] });
-    expect(refused.content).toContain("Keyframe must be within the item");
-    const shortened = await call("editTimeline", { commands: [exit(20), trim] });
-    expect(shortened.content).toStartWith("Done.");
-    leaves(20);
     journal.close();
   });
 

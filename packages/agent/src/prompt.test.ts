@@ -50,14 +50,11 @@ describe("video agent prompt", () => {
     expect(section("Craft")).toMatch(/art-direction \([^)]*motion, transitions[^)]*\)/);
   });
 
-  it("says to open motion-and-graphics before building, and what the build docs cover", () => {
+  it("says to open motion-and-graphics before building, and what it covers", () => {
     expect(section("Work order")).toMatch(
       /- Motion: before building graphics or motion, open motion-and-graphics with read_craft_doc\./,
     );
-    const craft = section("Craft");
-    expect(craft).toContain("motion-and-graphics (easing, finishing touches, looks)");
-    expect(craft).toMatch(/pacing-and-rhythm \([^)]*leaving a scene\)/);
-    expect(craft).toMatch(/shot-design \([^)]*close-ups, small icons/);
+    expect(section("Craft")).toContain("motion-and-graphics (easing, patterns, looks)");
   });
 
   it("drops proposals, specialists, helpers and autonomous runs", () => {
