@@ -503,3 +503,8 @@ work is the limit, not one long file.
 
 The owner set the `bun run test` budget to 60 000 ms, up from 45 000 ms, after the suite took 44.3 to 52.2 s (2574 tests,
 132 files) with GPU-4's tests and 40.0 to 52.6 s without them, with Discord and other programs open.
+
+## Budget raised to 180 s (2026-12-31)
+
+The owner set the `bun run test` budget to 180 000 ms after the suite took 92.5 s (2940 tests, 145 files) on unchanged
+code, with other terminals in use on the same PC. The cause was not measured. The target stays as fast as possible.

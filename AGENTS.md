@@ -22,18 +22,18 @@
 
 `bun/`, `core/`, `agent/` mean `apps/desktop/src/bun/`, `packages/core/src/`, `packages/agent/src/`.
 
-| Principle       | Enforced by                                                                                          |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
-| Quality         | UI: uimaxxxing eyes, `page-sweep.mjs`. Video: craft docs, presets; advice, no gate (none planned)    |
-| Fast            | `scripts/budget.ts` (60 s); `.gg/bench/` test, typecheck, edit-loop, check, render, startup, install |
-| Light on memory | `.gg/bench/render-memory.json` (peak memory, tested; Windows whole process tree)                     |
-| Lean and mean   | `packages/agent/src/dependency-ban.test.ts`, `packages/core/src/boundary.test.ts`; install           |
-| Secure          | `bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks if installed: `.githooks/pre-commit`         |
-| Reliable        | `.gg/bench/flaky.json` (failure count over 30 suite runs)                                            |
-| Deterministic   | `core/` render-plan goldens, caption/motion fixtures; recipe version; `bun/draft-render.test.ts`     |
-| Undoable        | `bun/journal.test.ts`; 20-step undo test in `bun/agent-tools.test.ts`                                |
-| Cheap in tokens | size: `bun/video-tools.test.ts`; tokens, cost, success: `.gg/bench/agent.json` (manual)              |
-| No drift        | `bun/video-tools.test.ts`, `agent/prompt.test.ts`, typecheck (RPC); `scripts/changed.test.ts`        |
+| Principle       | Enforced by                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| Quality         | UI: uimaxxxing eyes, `page-sweep.mjs`. Video: craft docs, presets; advice, no gate (none planned)     |
+| Fast            | `scripts/budget.ts` (180 s); `.gg/bench/` test, typecheck, edit-loop, check, render, startup, install |
+| Light on memory | `.gg/bench/render-memory.json` (peak memory, tested; Windows whole process tree)                      |
+| Lean and mean   | `packages/agent/src/dependency-ban.test.ts`, `packages/core/src/boundary.test.ts`; install            |
+| Secure          | `bun/no-shell.test.ts`, `bun/secrets.test.ts`; gitleaks if installed: `.githooks/pre-commit`          |
+| Reliable        | `.gg/bench/flaky.json` (failure count over 30 suite runs)                                             |
+| Deterministic   | `core/` render-plan goldens, caption/motion fixtures; recipe version; `bun/draft-render.test.ts`      |
+| Undoable        | `bun/journal.test.ts`; 20-step undo test in `bun/agent-tools.test.ts`                                 |
+| Cheap in tokens | size: `bun/video-tools.test.ts`; tokens, cost, success: `.gg/bench/agent.json` (manual)               |
+| No drift        | `bun/video-tools.test.ts`, `agent/prompt.test.ts`, typecheck (RPC); `scripts/changed.test.ts`         |
 
 ## Permissions (risk tiers)
 
@@ -75,7 +75,7 @@
 ## Speed
 
 - Pre-commit hook: a few seconds.
-- Unit test suite: `bun run test` fails past 60 s (`scripts/budget.ts`), a ceiling, not the target (44 to 52 s today): never let a change slow it.
+- Unit test suite: `bun run test` fails past 180 s (`scripts/budget.ts`). That is room for a busy, older PC, not the target: aim for the fastest possible (44 to 52 s on 2026-12-28) and never let a change slow it.
 - Edit-to-test loop: under 20 s.
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.

@@ -31,7 +31,7 @@ jobs:
       - run: bun run format:check
       - run: bun run --cwd apps/desktop build
 
-  # GitHub's machines are slower than a dev PC, so three share the suite; each keeps the 60 s budget.
+  # GitHub's machines are slower than a dev PC, so three share the suite; each keeps the 180 s budget.
   test:
     runs-on: windows-latest
     timeout-minutes: 15
