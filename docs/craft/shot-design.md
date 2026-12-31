@@ -38,6 +38,13 @@ For making a reference our own. If the user asked for an exact copy, copy it.
 - **Default** no single look fills more than 60% of the runtime (range 40–80%).
 - **Override when** the brief wants one look on purpose (a single-take feel, a strict series style). Then same-look runs are a choice, not a note.
 
+## Close-ups and small parts
+
+- **Default** frame a close-up on purpose: leave clear space round the subject, or crop well into it; an edge that only just touches the frame looks like a slip. Set it with the `camera` (`xPermille`, `yPermille`, `zPermille`) or scale and position keys, and look at the move's first and last frames with `view_frames`.
+- **Override when** the crop is texture, or a print or collage look wants edges cut anywhere.
+- **Default** an icon that carries meaning is at least 5% of the frame's short side (a starting point) and can be named at a glance; text sizes are in `motion-and-graphics`. Check with `view_frames` and a `region`. If it doesn't read, enlarge it, trace a plain silhouette (`trace_shape`) or use the word.
+- **Override when** the small parts are texture, such as a busy screen nobody is meant to read.
+
 ## Vertical 9:16
 
 - The vertical axis is the wide shot: tilt up, headroom becomes sky, subject high and foreground low.
