@@ -6,7 +6,7 @@ const reading = (part: Partial<StillReading> = {}): StillReading => ({
   inPlace: [],
   read: [],
   notRead: [],
-  smallest: { drift: 1.3, colour: 24 },
+  smallest: { drift: 1.3, colour: 24, background: 7 },
   ...part,
 });
 const at = { box: [350, 350, 650, 600] as InPlace["box"], fromS: 2, toS: 2.4 };
@@ -38,7 +38,7 @@ const ground = (from: string, to: string): InPlace => ({
 // A draft range from frame 50 at 30 fps, which shows the reference from 5/3 s.
 const frameAt = (s: number) => Math.round(s * 30);
 const compare = (ref: StillReading, draft: StillReading) => compareInPlace(ref, draft, frameAt);
-const LIMIT = "smaller than drift 1.3 permille or colour 24 of 255 can't be seen";
+const LIMIT = "smaller than drift 1.3 permille, colour 24 or background 7 levels can't be seen";
 
 describe("compareInPlace", () => {
   test("words each kind as a plain difference, naming draft frames and the place", () => {
@@ -97,6 +97,23 @@ describe("compareInPlace", () => {
       "- no differences in what was read",
       `Not read: Frames 60-72, centre: the reference shrinks 1.5% after landing, not read in ours. ours: background: no clear background. ${LIMIT}.`,
     ]);
+  });
+
+  test("adds the caller's own reasons to the one Not read line", () => {
+    const ref = reading({ notRead: ["background: no clear background"] });
+    const lines = compareInPlace(ref, reading(), frameAt, [
+      "frames 60-90: after the reference ends",
+    ]);
+    expect(lines.slice(1)).toEqual([
+      "- no differences in what was read",
+      `Not read: frames 60-90: after the reference ends. the reference: background: no clear background. ${LIMIT}.`,
+    ]);
+  });
+
+  test("names the coarser limit of the two sides, also when only the background's differs", () => {
+    const grainy = reading({ smallest: { drift: 1.3, colour: 24, background: 15 } });
+    for (const lines of [compare(grainy, reading()), compare(reading(), grainy)])
+      expect(lines.at(-1)).toContain("colour 24 or background 15 levels can't be seen");
   });
 
   test("a long list is cut and counted", () => {

@@ -11,8 +11,15 @@ const reasonsText = (notRead: string[]) => {
   const more = notRead.length - MAX_REASONS;
   return [...notRead.slice(0, MAX_REASONS), ...(more > 0 ? [`${more} more`] : [])].join("; ");
 };
-const smallestText = ({ smallest }: StillReading) =>
-  `smaller than drift ${smallest.drift} permille or colour ${smallest.colour} of 255 can't be seen`;
+type Smallest = StillReading["smallest"];
+const smallestText = ({ drift, colour, background }: Smallest) =>
+  `smaller than drift ${drift} permille, colour ${colour} or background ${background} levels can't be seen`;
+// Limit by limit: two sides can share the colour limit and still differ in the background one.
+const coarser = (a: Smallest, b: Smallest): Smallest => ({
+  drift: Math.max(a.drift, b.drift),
+  colour: Math.max(a.colour, b.colour),
+  background: Math.max(a.background, b.background),
+});
 
 const area = ([x0, y0, x1, y1]: Box) => (x1 - x0) * (y1 - y0);
 
@@ -33,7 +40,7 @@ export function listInPlace(still: StillReading): {
     ...(more > 0 && { moreInPlace: more }),
     notRead: [
       ...(still.notRead.length ? [reasonsText(still.notRead)] : []),
-      smallestText(still),
+      smallestText(still.smallest),
     ].join("; "),
   };
 }
@@ -98,11 +105,13 @@ function alike(a: InPlace, b: InPlace): boolean {
 }
 
 // Plain differences between two readings of the same stretch, both on the reference's clock. Nothing is
-// claimed where either side wasn't read; `frameAt` turns seconds into draft frames.
+// claimed where either side wasn't read; `frameAt` turns seconds into draft frames, and `unreadToo` holds
+// the caller's own reasons for what wasn't read.
 export function compareInPlace(
   ref: StillReading,
   draft: StillReading,
   frameAt: (s: number) => number,
+  unreadToo: string[] = [],
 ): string[] {
   const lines: { size: number; fromS: number; text: string }[] = [];
   const unread: string[] = [];
@@ -129,10 +138,11 @@ export function compareInPlace(
   const texts = kept.sort((a, b) => a.fromS - b.fromS).map((l) => `- ${l.text}`);
   if (more) texts.push(`- ${more} more not listed.`);
   const missing = [
+    ...unreadToo,
     ...(unread.length ? [reasonsText(unread)] : []),
     ...(ref.notRead.length ? [`the reference: ${reasonsText(ref.notRead)}`] : []),
     ...(draft.notRead.length ? [`ours: ${reasonsText(draft.notRead)}`] : []),
-    smallestText(ref.smallest.colour > draft.smallest.colour ? ref : draft),
+    smallestText(coarser(ref.smallest, draft.smallest)),
   ];
   return [
     "Changes in place (advice only):",

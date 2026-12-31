@@ -238,6 +238,32 @@ describe("video tools: references", () => {
     journal.close();
   }, 30_000);
 
+  test("compare_reference names the frames of a range past the reference's end", async () => {
+    const { call, journal } = setup({ referenceDecode: "cpu" });
+    await call("edit_timeline", { commands: placeClip() });
+    const half = join(dir, "half.mp4");
+    const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    await runFfmpeg(
+      exe,
+      ["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=0.5", "-pix_fmt", "yuv420p", "-y", half],
+      { label: "half-second fixture" },
+    );
+    const compare = async (outFrame: number) => {
+      const range = { inFrame: 5, outFrame };
+      const { content } = await call("compare_reference", { reference: half, range });
+      expect(content).toStartWith(`Draft r1 frames 5-${outFrame} vs half.mp4:`);
+      return content;
+    };
+    const past = await compare(30);
+    expect(past).toContain("\nNot read: frames 15-30: after the reference ends. ");
+    expect(past.match(/Not read:/g)).toHaveLength(1);
+    expect(await compare(16)).toContain("\nNot read: frames 15-16: after the reference ends. ");
+    const inside = await compare(15);
+    expect(inside).toContain("\nNot read: ");
+    expect(inside).not.toContain("after the reference ends");
+    journal.close();
+  }, 30_000);
+
   test("compare_reference says when faint reference shapes in the window were not compared", async () => {
     const { call, journal, work } = setup({ referenceDecode: "cpu" });
     await call("edit_timeline", { commands: placeClip() });

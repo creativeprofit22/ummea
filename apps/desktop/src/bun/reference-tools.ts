@@ -306,7 +306,14 @@ async function compareStill(
   ]);
   ctx.log(`changes in place compared in ${Math.round(performance.now() - started)} ms`);
   const startFrame = draft.range?.inFrame ?? 0;
-  return compareInPlace(theirs, ours, (s) => startFrame + Math.round((s - window.startS) * rate));
+  const frameAt = (s: number) => startFrame + Math.round((s - window.startS) * rate);
+  const outFrame = draft.range?.outFrame ?? 0;
+  // The reference's length is rounded to 1 ms, so a frame past its end can measure a hair less.
+  const cut = outFrame / rate - window.endS > 1 / rate - 0.001;
+  const unread = cut
+    ? [`frames ${frameAt(window.endS)}-${outFrame}: after the reference ends`]
+    : [];
+  return compareInPlace(theirs, ours, frameAt, unread);
 }
 
 export interface ReferenceToolsDeps extends ViewFramesDeps {

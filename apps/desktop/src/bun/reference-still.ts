@@ -77,8 +77,9 @@ export type StillReading = {
   inPlace: InPlace[];
   read: Covered[];
   notRead: string[];
-  // Smaller changes than these can't be seen here: movement in permille of the long side, colour in RGB levels.
-  smallest: { drift: number; colour: number };
+  // Smaller changes than these can't be seen here: movement in permille of the long side, colour inside
+  // things and background as RGB distances.
+  smallest: { drift: number; colour: number; background: number };
 };
 
 type Size = { width: number; height: number };
@@ -410,7 +411,7 @@ function driftOf(
   thing: Thing,
   run: ReturnType<typeof slowRun>,
   path: Follow,
-): InPlace | "back" | "settling" | "leaving" | null {
+): InPlace | "back" | "shaky" | "settling" | "leaving" | null {
   const { from, to, spot } = run;
   const net = spot[to]!.map((v, i) => v - spot[from]![i]!);
   const size = Math.hypot(...net);
@@ -431,7 +432,11 @@ function driftOf(
   const floor = Math.max(MIN_DRIFT, DRIFT_NOISE * jitter);
   let widest = 0;
   for (let t = from; t <= to; t++) widest = Math.max(widest, furthest(spot[t]!, spot[from]!));
-  if (far < floor || far < 0.6 * widest) return widest >= 2 * floor ? "back" : null;
+  if (far < floor || far < 0.6 * widest) {
+    if (widest >= 2 * floor) return "back";
+    // Enough movement to be drift, but the shake hides whether it is.
+    return far >= MIN_DRIFT && far < floor ? "shaky" : null;
+  }
   // The tail of a landing is over at once, and a leaving thing only starts at the end: drift does neither.
   const half = along[along.length >> 1]!;
   if (far - half < Math.max(0.15 * far, 0.5 * MIN_DRIFT)) return "settling";
@@ -598,7 +603,7 @@ function colourOf(
   path: Follow,
   from: number,
   to: number,
-): InPlace | "unread" | null {
+): InPlace | "faint" | "unsteady" | null {
   const { looks, size, cols } = shot;
   const { width, height } = size;
   const cx = (thing.x0 + thing.x1) * (CELL / 2);
@@ -633,7 +638,7 @@ function colourOf(
       if (ink.length >= 6)
         parts.push({ x: (x + 0.5) * CELL, y: (y + 0.5) * CELL, ink, ground: near[0]! });
     }
-  if (parts.length < 4) return "unread";
+  if (parts.length < 4) return "faint";
   const steady = new Uint8Array(parts.length).fill(1);
   const series: Float32Array[] = [];
   for (let t = from; t <= to; t++) {
@@ -689,13 +694,15 @@ function colourOf(
     [-CELL, 0, CELL].every((dx) =>
       [-CELL, 0, CELL].every((dy) => full.has(`${p.x + dx},${p.y + dy}`)),
     );
-  const changed = changes(series, all, floor).filter(
+  const recoloured = changes(series, all, floor).filter(
     (c) =>
-      steady[c.cell] &&
-      (inside(parts[c.cell]!) ||
-        !mixes(series, c, looks[anchor]!.cells, parts[c.cell]!.ground, floor)),
+      inside(parts[c.cell]!) ||
+      !mixes(series, c, looks[anchor]!.cells, parts[c.cell]!.ground, floor),
   );
-  if (changed.length < Math.max(4, 0.15 * parts.length)) return null;
+  const changed = recoloured.filter((c) => steady[c.cell]);
+  const enough = Math.max(4, 0.15 * parts.length);
+  // Enough cells changed, but their marks did too: new colour or new marks can't be told apart.
+  if (changed.length < enough) return recoloured.length >= enough ? "unsteady" : null;
   const which = changed.map((c) => c.cell);
   const best = changed.reduce((a, b) => (b.size > a.size ? b : a));
   const kept = series.map((row) =>
@@ -744,7 +751,14 @@ function tinted(from: readonly number[], to: readonly number[]) {
   return Math.hypot(...by.map((v) => v - mean)) >= TINT * Math.hypot(...by);
 }
 
-function backgroundOf(shot: Shot): InPlace | null | "none" {
+// Reasons a background change was seen but can't be told from something else.
+const GROUND_UNREAD = {
+  none: "no clear background",
+  lightness: "part of it changes only in lightness, maybe a shadow",
+  step: "a small quick step, maybe compression",
+};
+
+function backgroundOf(shot: Shot): InPlace | null | keyof typeof GROUND_UNREAD {
   const { looks, cols, rows, edge } = shot;
   const marked = new Uint8Array(cols * rows);
   for (const look of looks)
@@ -767,7 +781,8 @@ function backgroundOf(shot: Shot): InPlace | null | "none" {
     [smoothed(series, c.first, c.cell * 3), smoothed(series, c.last, c.cell * 3)] as const;
   // Over part of the ground, a change of lightness alone is a soft shadow of something moving.
   const shown = share >= 0.5 ? changed : changed.filter((c) => tinted(...ends(c)));
-  if (shown.length < 0.15 * ground.length) return null;
+  const enough = 0.15 * ground.length;
+  if (shown.length < enough) return changed.length >= enough ? "lightness" : null;
   const sorted = [...shown].sort((a, b) => b.size - a.size);
   const best = sorted[Math.floor(sorted.length * 0.1)]!;
   const [from, to] = ends(best);
@@ -776,7 +791,7 @@ function backgroundOf(shot: Shot): InPlace | null | "none" {
     shown.map((c) => c.cell),
   );
   // A small step within a few frames is the encoder redrawing a flat area.
-  if (best.size < STEP_GROUND && (b - a) * shot.stepS < STEP_S) return null;
+  if (best.size < STEP_GROUND && (b - a) * shot.stepS < STEP_S) return "step";
   return {
     kind: "background",
     box: cellsBox(
@@ -791,27 +806,59 @@ function backgroundOf(shot: Shot): InPlace | null | "none" {
   };
 }
 
-const overlap = (a: Thing, b: Thing) => {
+type Extent = Omit<Thing, "cells">;
+const overlap = (a: Extent, b: Extent) => {
   const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
   const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
   if (w <= 0 || h <= 0) return 0;
   return (w * h) / Math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0));
 };
 
+// A thing found at one look, and where it was followed to from there.
+type Seen = { thing: Thing; path: Follow; read: boolean; atEnd: boolean };
+
+const placeAt = ({ thing, path }: Pick<Seen, "thing" | "path">, t: number): Extent => {
+  const s = path.steps[t] ?? NONE;
+  const grow = Math.hypot(1 + s.a, s.b) / 2;
+  const x = (thing.x0 + thing.x1) / 2 + s.tx / CELL;
+  const y = (thing.y0 + thing.y1) / 2 + s.ty / CELL;
+  const [w, h] = [(thing.x1 - thing.x0) * grow, (thing.y1 - thing.y0) * grow];
+  return { x0: x - w, y0: y - h, x1: x + w, y1: y + h };
+};
+const followed = ({ from, to }: Follow) => to - from >= 4;
+
+// Whether two sightings are one thing: in the same place at a shared look, or where one path stops and the other starts.
+function sameThing(a: Pick<Seen, "thing" | "path">, b: Pick<Seen, "thing" | "path">, gap: number) {
+  const t = Math.min(a.path.to, Math.max(a.path.from, b.path.from));
+  const u = Math.min(b.path.to, Math.max(b.path.from, t));
+  // One that can't be followed says nothing of when it came or went, so only its place counts.
+  if (Math.abs(t - u) > gap && followed(a.path) && followed(b.path)) return false;
+  return overlap(placeAt(a, t), placeAt(b, u)) > 0.3;
+}
+
 // Reasons that leave the thing's colour read.
 const DRIFT_ONLY = [
   "moves a little and comes back",
   "still settling, too little left to call drift",
   "starts to move only at the end",
+  "shakes too much to tell drift",
 ];
-// The reason that leaves its drift read.
-const COLOUR_ONLY = "too thin or too close to the background";
+// Reasons that leave its drift read.
+const COLOUR_ONLY = [
+  "too thin or too close to the background",
+  "its light and dark parts change too much to tell colour",
+];
 
 function readShot(shot: Shot): { found: InPlace[]; covered: Covered[]; missed: string[] } {
   const { looks, size, cols, rows } = shot;
   const found: InPlace[] = [];
   const covered: Covered[] = [];
-  const reasons: { thing: Thing; why: string }[] = [];
+  const reasons: { thing: Thing; why: string; gone: boolean }[] = [];
+  const seen: Seen[] = [];
+  // Unread at one look, then read at an earlier one.
+  const readAfter = new Set<Thing>();
+  const end = looks.length - 1;
+  const gap = Math.max(2, Math.round(0.1 / shot.stepS));
   const read: { thing: Thing; most: boolean }[] = [];
   let tried = 0;
   let small = 0;
@@ -821,24 +868,36 @@ function readShot(shot: Shot): { found: InPlace[]; covered: Covered[]; missed: s
     if (anchor === looks.length - 1) small = Math.max(0, things.length - MAX_THINGS);
     for (const thing of things.slice(0, MAX_THINGS)) {
       if (read.some((r) => overlap(r.thing, thing) > 0.3)) continue;
-      const last = anchor === looks.length - 1;
+      const last = anchor === end;
       if (last) tried++;
       const blocks = blocksOf(looks[anchor]!, thing, size, shot.noise);
-      if (blocks.length < 6) {
-        if (last) reasons.push({ thing, why: "too few edges to follow" });
-        continue;
-      }
+      const few = blocks.length < 6;
       const cx = (thing.x0 + thing.x1) * (CELL / 2);
       const cy = (thing.y0 + thing.y1) * (CELL / 2);
-      const path = follow(looks, anchor, blocks, size, cx, cy);
+      const path = follow(looks, anchor, few ? [] : blocks, size, cx, cy);
+      const twins = last ? [] : seen.filter((s) => sameThing({ thing, path }, s, gap));
+      const atEnd = path.to === end || twins.some((s) => s.atEnd);
+      const note = (why: string) => {
+        if (!reasons.some((r) => r.why === why && twins.some((s) => s.thing === r.thing)))
+          reasons.push({ thing, why, gone: !atEnd });
+      };
+      const unread = (why: string) => {
+        seen.push({ thing, path, read: false, atEnd });
+        // Still there at the end, or seen at a later look: that look speaks for it.
+        if (last || (!atEnd && !twins.length)) note(why);
+      };
+      if (few) {
+        unread("too few edges to follow");
+        continue;
+      }
       const run = slowRun(shot, thing, anchor, path);
       const long = run.to - run.from;
       if (long < 4 || long * shot.stepS < 0.2) {
-        const why =
-          path.to - path.from >= 4 ? "moving or only just landed" : "changing too much to follow";
-        if (last) reasons.push({ thing, why });
+        unread(followed(path) ? "moving or only just landed" : "changing too much to follow");
         continue;
       }
+      seen.push({ thing, path, read: true, atEnd });
+      for (const s of twins) if (!s.read) readAfter.add(s.thing);
       read.push({ thing, most: long >= looks.length / 2 });
       const place = {
         box: boxOf(shot, thing.x0 * CELL, thing.y0 * CELL, thing.x1 * CELL, thing.y1 * CELL),
@@ -847,12 +906,14 @@ function readShot(shot: Shot): { found: InPlace[]; covered: Covered[]; missed: s
       };
       const drift = driftOf(shot, thing, run, path);
       if (typeof drift !== "string") covered.push({ kind: "drift", ...place });
-      if (drift === "back") reasons.push({ thing, why: DRIFT_ONLY[0]! });
-      else if (drift === "settling") reasons.push({ thing, why: DRIFT_ONLY[1]! });
-      else if (drift === "leaving") reasons.push({ thing, why: DRIFT_ONLY[2]! });
+      if (drift === "back") note(DRIFT_ONLY[0]!);
+      else if (drift === "settling") note(DRIFT_ONLY[1]!);
+      else if (drift === "leaving") note(DRIFT_ONLY[2]!);
+      else if (drift === "shaky") note(DRIFT_ONLY[3]!);
       else if (drift) found.push(drift);
       const colour = colourOf(shot, thing, anchor, path, run.from, run.to);
-      if (colour === "unread") reasons.push({ thing, why: COLOUR_ONLY });
+      if (colour === "faint") note(COLOUR_ONLY[0]!);
+      else if (colour === "unsteady") note(COLOUR_ONLY[1]!);
       else {
         covered.push({ kind: "colour", ...place });
         if (colour) found.push(colour);
@@ -863,21 +924,27 @@ function readShot(shot: Shot): { found: InPlace[]; covered: Covered[]; missed: s
   const later = (thing: Thing) =>
     read.some((r) => r.thing !== thing && r.most && overlap(r.thing, thing) > 0.3);
   const counts = new Map<string, number>();
-  for (const { thing, why } of reasons)
-    if (!later(thing)) counts.set(why, (counts.get(why) ?? 0) + 1);
+  const goneCounts = new Map<string, number>();
+  for (const { thing, why, gone } of reasons) {
+    if (later(thing) || (gone && readAfter.has(thing))) continue;
+    const into = gone ? goneCounts : counts;
+    into.set(why, (into.get(why) ?? 0) + 1);
+  }
   const what = (why: string) =>
-    why === COLOUR_ONLY ? "colour" : DRIFT_ONLY.includes(why) ? "drift" : "drift and colour";
+    COLOUR_ONLY.includes(why) ? "colour" : DRIFT_ONLY.includes(why) ? "drift" : "drift and colour";
   const missed = [...counts].map(
     ([why, n]) => `${what(why)} in ${n} of ${tried} ${tried === 1 ? "thing" : "things"}: ${why}`,
   );
-  if (!tried && !read.length)
+  for (const [why, n] of goneCounts)
+    missed.push(`${what(why)} in ${n} ${n === 1 ? "thing" : "things"} gone before the end: ${why}`);
+  if (!tried && !read.length && !missed.length)
     missed.push("drift and colour inside things: nothing with clear edges");
   if (small)
     missed.push(
       `drift and colour in ${small} smaller ${small === 1 ? "thing" : "things"}: too many to follow`,
     );
   const background = backgroundOf(shot);
-  if (background === "none") missed.push("background: no clear background");
+  if (typeof background === "string") missed.push(`background: ${GROUND_UNREAD[background]}`);
   else {
     const [fromS, toS] = [shot.at(0), shot.at(looks.length - 1)];
     covered.push({ kind: "background", box: [0, 0, 1000, 1000], fromS, toS });
@@ -984,6 +1051,7 @@ export function readStill(options: {
     smallest: {
       drift: round((MIN_DRIFT * 1000) / Math.max(width, height), 1),
       colour: Math.round(Math.max(MIN_COLOUR, COLOUR_NOISE * cellNoise)),
+      background: Math.round(Math.max(MIN_GROUND, COLOUR_NOISE * cellNoise)),
     },
   };
 }
