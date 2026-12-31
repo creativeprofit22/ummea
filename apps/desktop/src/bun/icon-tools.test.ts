@@ -83,6 +83,29 @@ test("a second call swaps the drawing and keeps place, time and keys", async () 
   expect(after).not.toEqual(before);
 });
 
+test("swapping a line icon that draws on for a solid one keeps its keys and says they do nothing", async () => {
+  const { journal, icon, show } = start();
+  await show({ ...place, name: "mic" });
+  const value = [
+    { property: "drawPermille" as const, frame: 0, value: 0, easing: "linear" },
+    { property: "drawPermille" as const, frame: 10, value: 1_000 },
+  ];
+  journal.apply(PROJECT, {
+    baseRevision: journal.load(PROJECT).revision,
+    commands: [{ type: "setProperty", target: "item", id: ICON, key: "keyframes", value }],
+    actor: "user",
+    label: "key",
+  });
+  const note = "Note: its draw-on keys do nothing on a solid icon; use pop or a wipe.";
+  expect((await show({ itemId: ICON, name: "bell" })).content).not.toContain("Note:");
+  const { layers: before } = icon();
+  const reply = await show({ itemId: ICON, name: "heart", solid: true });
+  expect(reply.isError).toBeUndefined();
+  expect(reply.content).toContain(note);
+  expect(icon().layers).not.toEqual(before);
+  expect(icon().keyframes).toEqual(value);
+});
+
 test("an unknown name changes nothing and offers the nearest of both families", async () => {
   const { journal, show } = start();
   const { revision } = journal.load(PROJECT);

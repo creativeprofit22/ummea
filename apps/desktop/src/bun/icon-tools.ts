@@ -129,6 +129,8 @@ export function createPlaceIconTool(ctx: VideoToolsContext): AgentTool {
     const { family, name, others } = pick(input);
     const placed = findItem(after, input.itemId)!;
     const layers = placed.item.kind === "graphics" ? placed.item.layers.length : 0;
+    const existed = findItem(before, input.itemId) !== undefined;
+    const keys = "keyframes" in placed.item ? placed.item.keyframes : undefined;
     const px = Math.round((input.sizePermille * placed.sequence.height) / 1_000);
     const { lineWidth } = input;
     const ignored = PLACING.filter((key) => input[key] !== undefined);
@@ -142,8 +144,12 @@ export function createPlaceIconTool(ctx: VideoToolsContext): AgentTool {
         lineWidth < FAINT.lineWidth &&
         px < FAINT.px &&
         `Note: lineWidth ${lineWidth} looks faint at ${px} px; use 2.`,
+      existed &&
+        family === "solid" &&
+        keys?.some((k) => k.property === "drawPermille") &&
+        "Note: its draw-on keys do nothing on a solid icon; use pop or a wipe.",
       ignored.length > 0 &&
-        findItem(before, input.itemId) &&
+        existed &&
         `Note: the item was there already and kept its place and time; ${ignored.join(", ")} did nothing. Change them with edit_timeline.`,
     ];
     return lines.filter(Boolean).join("\n");
