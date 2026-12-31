@@ -32,13 +32,16 @@ import {
 } from "./reference-elements";
 import {
   MEDIA_TOOL_TIMEOUT_MS,
+  checkTimeWindow,
   fps,
   isPartError,
   jpegImage,
   partReason,
   pickAsset,
   round2,
+  timeRange,
   uuid,
+  type TimeWindow,
   type VideoToolsContext,
 } from "./video-shared";
 
@@ -149,14 +152,6 @@ function withImages(content: string, images: ToolImage[]) {
 const isAssetId = (reference: string) => uuid.safeParse(reference).success;
 
 type Draft = Awaited<ReturnType<ViewFramesDeps["draft"]>>;
-type TimeWindow = { startS: number; endS: number };
-
-function checkTimeWindow({ startS, endS }: TimeWindow, durationS: number) {
-  if (startS < 0 || endS > durationS || endS <= startS)
-    throw new Error(
-      `Range ${startS}-${endS} s is not valid. Pass startS before endS, both within 0-${durationS} s.`,
-    );
-}
 
 // The reference seconds the draft's frame range covers; none for a whole-draft compare.
 function rangeWindow({ range, sequence }: Draft, durationS: number): TimeWindow | undefined {
@@ -286,7 +281,7 @@ export function createReferenceTools(
     parameters: z.object({
       path: z.string().min(1),
       elements: z.boolean().optional(),
-      range: z.object({ startS: z.number(), endS: z.number() }).optional(),
+      range: timeRange.optional(),
     }),
     effect: "read",
     tier: "auto",

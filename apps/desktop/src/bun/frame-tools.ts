@@ -1,24 +1,28 @@
 // The view_frames tool: frame grabs, region zoom and the per-run image budget.
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
 import { defineTool, type AgentTool, type ToolImage } from "@ummea/agent";
 import {
   DEFAULT_BUILD,
   projectStyle,
   resolveSequence,
   sequenceEndFrame,
+  sourceFilter,
   type Project,
 } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
-import { grabFrame, JPEG_COLOUR, SHEET_GRID, videoInput, type Region } from "./analyse";
+import { grabFrame, JPEG_COLOUR, seekArgs, SHEET_GRID, videoInput, type Region } from "./analyse";
 import { checkFrames, type createDraftRenderer } from "./draft-render";
 import { runFfmpeg, toolsFor } from "./ffmpeg";
 import type { analyseMedia } from "./media-cache";
 import { render } from "./render";
+import { DEFAULT_FONT, registerFonts } from "./render-fonts";
 import {
   MEDIA_TOOL_TIMEOUT_MS,
   assetSource,
+  checkTimeWindow,
   draftSource,
   fps,
   isPartError,
@@ -27,7 +31,9 @@ import {
   pickAsset,
   round2,
   seekTime,
+  timeRange,
   uuid,
+  type TimeWindow,
   type VideoToolsContext,
 } from "./video-shared";
 
@@ -35,6 +41,10 @@ const MAX_IMAGES_PER_CALL = 6;
 const MAX_IMAGES_PER_RUN = 20;
 const FRAME_EDGE = 768;
 const FULL_EDGE = 1920;
+const RANGE_CELLS = 30;
+const RANGE_SHEET_EDGE = 1568;
+const TIME_STRIP = 18;
+const CELL_GAP = 2;
 
 // One image budget per run, shared by the tools that return images, except render_draft's one sheet per draft.
 export function createImageBudget(limit: number = MAX_IMAGES_PER_RUN) {
@@ -92,6 +102,61 @@ export async function draftSheet(
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// The frames of a range on the source's steady clock: all of them, or every 2nd, 3rd... to fit one sheet.
+export function rangeFrames({ startS, endS }: TimeWindow, rate: number) {
+  const first = Math.round(startS * rate);
+  const span = Math.max(1, Math.round(endS * rate) - first);
+  const step = Math.ceil(span / RANGE_CELLS);
+  return { first, step, count: Math.ceil(span / step) };
+}
+
+// Columns for `count` cells of this shape, and the largest cell that keeps the sheet inside its edge.
+export function rangeGrid(count: number, width: number, height: number) {
+  const shape = width / height;
+  const lean = shape > 1.2 ? 0.8 : shape < 0.8 ? 2 : 1;
+  const cols = Math.min(count, Math.ceil(Math.sqrt(count * lean)));
+  const rows = Math.ceil(count / cols);
+  const wide = Math.floor((RANGE_SHEET_EDGE - CELL_GAP * (cols - 1)) / cols);
+  const high = Math.floor(RANGE_SHEET_EDGE / rows) - TIME_STRIP;
+  const scale = Math.min(wide / width, high / height);
+  return {
+    cols,
+    width: Math.max(1, Math.floor(width * scale)),
+    height: Math.max(1, Math.floor(height * scale)),
+  };
+}
+
+// Raw RGB cells, one after another, onto one JPEG with each cell's time in a strip above it.
+async function drawRangeSheet(
+  rgb: Uint8Array,
+  times: readonly string[],
+  { cols, width, height }: ReturnType<typeof rangeGrid>,
+): Promise<ToolImage> {
+  const rows = Math.ceil(times.length / cols);
+  const canvas = createCanvas(cols * (width + CELL_GAP) - CELL_GAP, rows * (height + TIME_STRIP));
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#000000";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = "#ffffff";
+  g.font = `600 14px "${DEFAULT_FONT}"`;
+  g.textBaseline = "middle";
+  const pixels = width * height;
+  for (const [n, time] of times.entries()) {
+    const x = (n % cols) * (width + CELL_GAP);
+    const y = Math.floor(n / cols) * (height + TIME_STRIP);
+    const image = g.createImageData(width, height);
+    for (let p = 0, from = n * pixels * 3; p < pixels; p++, from += 3) {
+      image.data[p * 4] = rgb[from]!;
+      image.data[p * 4 + 1] = rgb[from + 1]!;
+      image.data[p * 4 + 2] = rgb[from + 2]!;
+      image.data[p * 4 + 3] = 255;
+    }
+    g.putImageData(image, x, y + TIME_STRIP);
+    g.fillText(time, x + 3, y + TIME_STRIP / 2, Math.max(1, width - 6));
+  }
+  return { data: (await canvas.encode("jpeg", 88)).toString("base64"), mimeType: "image/jpeg" };
 }
 
 // Integer region inside a WxH frame, at least 2 px a side (grabFrame's minimum); null if it starts outside.
@@ -228,7 +293,7 @@ export function createViewFramesTool(
     assetSource.extend({
       seconds: z.array(z.number().nonnegative()).min(1).max(MAX_IMAGES_PER_CALL),
     }),
-    z.object({ kind: z.literal("sheet"), assetId: uuid }),
+    z.object({ kind: z.literal("sheet"), assetId: uuid, range: timeRange.optional() }),
   ]);
   type FrameSource = z.infer<typeof frameSourceSchema>;
   type SourceOf<K extends FrameSource["kind"]> = Extract<FrameSource, { kind: K }>;
@@ -237,8 +302,87 @@ export function createViewFramesTool(
   const requested = (source: FrameSource) =>
     source.kind === "sheet" ? 1 : (source.kind === "draft" ? source.frames : source.seconds).length;
 
-  async function sheetImages(source: SourceOf<"sheet">, signal: AbortSignal): Promise<View> {
+  async function rangeSheet(
+    asset: Project["assets"][number],
+    range: TimeWindow,
+    region: Region | undefined,
+    signal: AbortSignal,
+  ): Promise<View> {
+    if (asset.media === "image")
+      throw new Error(`Asset ${asset.name} is a still image. Use kind asset with seconds [0].`);
+    const { size, fps: rate, durationS, assumeBt709 } = await analyse(asset.path, [], signal);
+    if (!size || !rate) throw new Error(`Asset ${asset.name} has no picture. Pick a video.`);
+    if (!durationS)
+      throw new Error(`Asset ${asset.name} has no readable length. Use kind asset with seconds.`);
+    checkTimeWindow(range, durationS);
+    const fitted = region && fitRegion(region, size.width, size.height);
+    const { x, y, width, height } = fitted?.fit ?? { x: 0, y: 0, ...size };
+    const { first, step, count } = rangeFrames(range, rate);
+    const cell = rangeGrid(count, width, height);
+    const filter = sourceFilter(
+      assumeBt709,
+      [
+        `fps=${rate.toFixed(6)}:start_time=0`,
+        `select='not(mod(n,${step}))'`,
+        `crop=${width}:${height}:${x}:${y}:exact=1`,
+        `scale=${cell.width}:${cell.height}:flags=bicubic+accurate_rnd`,
+        "format=rgb24",
+      ].join(","),
+    );
+    const { ffmpeg } = await toolsFor(DEFAULT_BUILD, ctx.toolsDir);
+    mkdirSync(ctx.cacheDir, { recursive: true });
+    const dir = mkdtempSync(join(ctx.cacheDir, "sheet-"));
+    try {
+      const out = join(dir, "cells.rgb");
+      // Floored to the millisecond so the seek never lands past the first frame.
+      const from = Math.floor((first / rate) * 1000 + 1e-6) / 1000;
+      await (ctx.run ?? runFfmpeg)(
+        ffmpeg,
+        [
+          ...seekArgs(from),
+          ...videoInput(asset.path, filter),
+          "-fps_mode",
+          "passthrough",
+          "-frames:v",
+          String(count),
+          "-f",
+          "rawvideo",
+          "-y",
+          out,
+        ],
+        { label: "range sheet", signal, log: ctx.log },
+      );
+      const rgb = existsSync(out) ? readFileSync(out) : new Uint8Array();
+      // Fewer than asked when the picture ends before the sound.
+      const got = Math.floor(rgb.length / (cell.width * cell.height * 3));
+      if (got === 0)
+        throw new Error(`No frame at ${range.startS} s. Pick a range before the picture ends.`);
+      // Floored, so passing a listed time back as seconds gives that same frame.
+      const times = Array.from({ length: got }, (_, i) =>
+        (Math.floor(((first + i * step) / rate) * 100 + 1e-6) / 100).toFixed(2),
+      );
+      registerFonts(ctx.log);
+      const every =
+        step === 1
+          ? "every frame"
+          : `1 frame in ${step} (${round2(step / rate)} s apart; a shorter range shows more)`;
+      return {
+        images: [await drawRangeSheet(rgb, times, cell)],
+        label: `asset ${asset.name} sheet, ${every}, left to right, at s: ${times.join(" ")}`,
+        clamped: !!fitted?.clamped,
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  async function sheetImages(
+    source: SourceOf<"sheet">,
+    region: Region | undefined,
+    signal: AbortSignal,
+  ): Promise<View> {
     const asset = pickAsset(load().project, source.assetId);
+    if (source.range) return rangeSheet(asset, source.range, region, signal);
     const sheet = (await analyse(asset.path, ["contactSheet"], signal)).contactSheet;
     if (!sheet || isPartError(sheet))
       throw new Error(`No contact sheet (${partReason(sheet)}). Try seconds instead.`);
@@ -347,7 +491,7 @@ export function createViewFramesTool(
 
   return defineTool({
     name: "view_frames",
-    description: `See the draft at timeline frames, an asset at seconds, or its contact sheet. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${imageLimit} per run.`,
+    description: `See the draft at timeline frames, an asset at seconds, or its contact sheet. A sheet with range (seconds) shows up to ${RANGE_CELLS} timed frames of that stretch in one image: every frame of about a second. region (draft: sequence pixels; asset: its pixels) zooms in. ${MAX_IMAGES_PER_CALL} per call, ${imageLimit} per run.`,
     parameters: z.object({
       source: frameSourceSchema,
       region: regionSchema.optional(),
@@ -371,7 +515,7 @@ export function createViewFramesTool(
           let view: View;
           switch (source.kind) {
             case "sheet":
-              view = await sheetImages(source, signal);
+              view = await sheetImages(source, region, signal);
               break;
             case "draft":
               view = await draftImages(source, take, region, signal);
@@ -386,7 +530,9 @@ export function createViewFramesTool(
           const dropped = requested(source) > images.length;
           const left = `${budget.left()} images left this run`;
           const zoom =
-            source.kind === "sheet" ? " (region ignored: use seconds to zoom)" : ", zoomed";
+            source.kind === "sheet" && !source.range
+              ? " (region ignored: add range to zoom)"
+              : ", zoomed";
           return {
             content: `${label}${region ? zoom : ""}${clamped ? " (region clamped to the frame)" : ""}. ${left}${dropped ? "; the rest were over budget" : ""}.`,
             images,

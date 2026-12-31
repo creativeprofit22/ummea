@@ -12,6 +12,7 @@ import captionsDoc from "../../../../docs/craft/captions.md" with { type: "text"
 import motionDoc from "../../../../docs/craft/motion-and-graphics.md" with { type: "text" };
 import relayDoc from "../../../../docs/craft/styles/relay.md" with { type: "text" };
 import pacingDoc from "../../../../docs/craft/pacing-and-rhythm.md" with { type: "text" };
+import readingDoc from "../../../../docs/craft/reading-a-video.md" with { type: "text" };
 import shotDoc from "../../../../docs/craft/shot-design.md" with { type: "text" };
 import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "text" };
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
@@ -29,6 +30,7 @@ const CRAFT_DOCS = {
   },
   "story-and-hooks": { text: storyDoc, presets: ["pacing"] },
   "pacing-and-rhythm": { text: pacingDoc, presets: ["pacing"] },
+  "reading-a-video": { text: readingDoc, presets: [] },
   "shot-design": { text: shotDoc, presets: [] },
   "sound-and-music": { text: soundDoc, presets: ["mix"] },
   captions: { text: captionsDoc, presets: ["caption", "captionLook"] },

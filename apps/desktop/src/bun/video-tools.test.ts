@@ -258,6 +258,17 @@ describe("video tools", () => {
     const art = await call("read_craft_doc", { name: "art-direction" });
     expect(art.content).toContain("# Art direction");
     expect(art.content).toContain("Style preset colour: {");
+    const reading = (await call("read_craft_doc", { name: "reading-a-video" })).content;
+    for (const block of ["Film", "Scene", "Element", "Group", "Sound", "Left over"])
+      expect(reading).toContain(`- **${block}`);
+    for (const rule of [
+      "(`measured`, `seen` or `not read`), time, place in the frame and how sure you are",
+      "If a block does not apply, skip it and say so",
+      "Make no claim that sound matches picture",
+      "and never drop it",
+      "no score, no required redo",
+    ])
+      expect(reading).toContain(rule);
     const relay = await call("read_craft_doc", { name: "style-relay" });
     expect(relay.content).toContain("# Style: relay");
     expect(relay.content).toContain("Style preset shape: {");
@@ -608,7 +619,8 @@ describe("video tools", () => {
     // GFX-11's cover-fit image fill (46,534 measured), to 47,500 for GFX-13's counting numbers (47,497 measured), to 48,000
     // for GFX-14's morphMatch (47,634 measured). GFX-15's follow fits: short names for shared parts save about 3,000. So do GFX-16's list of forms, GFX-17's paths and GFX-18's repeat (47,689 measured) and AGENT-6's ellipse note (47,785 measured) and AGENT-7's draft sheet (47,913 measured) and GFX-19's still masks (47,989 measured).
     // Raised to 48,500 for DETAIL-12's range on trace_shape (48,414 measured, with its region and range units). GFX-21's round and flowing gradients fit after trimming older descriptions (48,497 measured). So do GFX-22's outline colours, drawn-part start and polygon radius (48,496 measured). GFX-23's glow fits since a part used once is written in place (46,047 measured). GFX-24's fading stroke ends fit too (46,412 measured). FX-10's particles that form a layer fit since a number's looser shared limits are left out (47,624 measured).
-    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(48_500);
+    // Raised to 60,000 on the owner's call, so new abilities fit without cutting older descriptions.
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(60_000);
     expect(JSON.stringify(listed.find((tool) => tool.name === "edit_timeline"))).toContain(
       "rx, ry: permille of frame height; equal = circle",
     );

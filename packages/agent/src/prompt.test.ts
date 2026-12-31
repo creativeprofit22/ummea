@@ -42,6 +42,7 @@ describe("video agent prompt", () => {
       "motion-and-graphics",
       "art-direction",
       "style-relay",
+      "reading-a-video",
     ])
       expect(section("Craft")).toContain(doc);
   });
@@ -91,6 +92,13 @@ describe("video agent prompt", () => {
     expect(section("Work order")).toMatch(
       /- Reference: .*compare_reference .*match a reference, run it after building and again after big fixes\./,
     );
+  });
+
+  it("says to open reading-a-video before studying a video, and that sheets take a range", () => {
+    expect(section("Work order")).toMatch(
+      /- Reference: before studying any video, open reading-a-video with read_craft_doc\./,
+    );
+    expect(section("Work order")).toContain("a range gives the sheet close steps");
   });
 
   it("points at shot-design for our own version of a reference", () => {

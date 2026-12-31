@@ -1,6 +1,6 @@
 # One way to read any video (DETAIL-R5)
 
-Decision research, 2026-12-29, on commit 01ffc5d. Nothing is built. Trials, marks and frames: git-ignored `.gg/runs/detail-r5/`.
+Decision research, 2026-12-29, on commit 01ffc5d. Built since: phase 2 (CUT-1) and phase 1 (READ-1, result below). Trials, marks and frames: git-ignored `.gg/runs/detail-r5/`.
 
 ## Decision
 
@@ -241,11 +241,17 @@ In this order. Sizes are estimates. Each fixes a gap seen on at least two clips.
 
 **Not recommended now:** code for turn in depth, group order, focus or unexplained movement, and any claim that sound matches picture. Try sound again when a reader can tell strong hits from weak ones, with shifted copies as the test.
 
+## READ-1 result (2026-12-31)
+
+`view_frames` sheets take a `range`: up to 30 timed frames in one image, every frame of about a second. The questions are `docs/craft/reading-a-video.md`.
+
+One run of the app's agent on clip 10 (new to it, $0.27): it opened the doc and used six ranged sheets. Of 30 facts written down beforehand, 23 right, 5 partly, 2 missed or wrong. It looked at 10 s per sheet and never at a single second, so it took a closing crop for a hard cut and left easing `not read`. One clip and one run show that it works, not how much better it reads. Kept in git-ignored `.gg/runs/read-1/`.
+
 ## Limits
 
 - **Five clips cannot prove "any video".** Not tried: filmed footage that moves (04's people are still photographs), talking heads, hand-drawn character animation, screen recordings, long films.
 - **The marks are by eye, by one model, which also judged the answers.** The helpers were a model too, so shared blind spots would not show. 64 of 69 is a guide, not a success rate.
 - **Clips 21 and 08 were already known**, and the questions were shaped on them.
 - **Most marks are things that can be seen.** That favours looking over code.
-- **The helpers had closer frames than the app's agent gets today.** The app's agent itself was not run.
+- **The helpers had closer frames than the app's agent gets today.** The app's agent itself was not run in this study.
 - **One mark was loosely worded:** 21's title turns flat, not in depth. The helper had it right.

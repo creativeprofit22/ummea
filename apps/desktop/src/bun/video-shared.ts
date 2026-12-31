@@ -45,6 +45,16 @@ export const uuid = z.uuid();
 export const draftSource = z.object({ kind: z.literal("draft"), sequenceId: uuid.optional() });
 export const assetSource = z.object({ kind: z.literal("asset"), assetId: uuid });
 
+export const timeRange = z.object({ startS: z.number(), endS: z.number() });
+export type TimeWindow = z.infer<typeof timeRange>;
+
+export function checkTimeWindow({ startS, endS }: TimeWindow, durationS: number) {
+  if (startS < 0 || endS > durationS || endS <= startS)
+    throw new Error(
+      `Range ${startS}-${endS} s is not valid. Pass startS before endS, both within 0-${durationS} s.`,
+    );
+}
+
 export const jpegImage = async (path: string): Promise<ToolImage> => ({
   data: Buffer.from(await Bun.file(path).bytes()).toString("base64"),
   mimeType: "image/jpeg",

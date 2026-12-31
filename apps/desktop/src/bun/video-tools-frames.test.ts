@@ -10,7 +10,7 @@ import * as ffmpeg from "./ffmpeg";
 import { runFfmpeg } from "./ffmpeg";
 import { openJournal } from "./journal";
 import { resolveTools } from "./toolchain";
-import { clampRegion, sheetFrames } from "./frame-tools";
+import { clampRegion, rangeFrames, rangeGrid, sheetFrames } from "./frame-tools";
 import {
   toolsDir,
   id,
@@ -378,7 +378,7 @@ describe("video tools: frames and drafts", () => {
     });
     expect(sheet.images).toHaveLength(1);
     expect(sheet.content).not.toContain(", zoomed");
-    expect(sheet.content).toContain("region ignored: use seconds to zoom");
+    expect(sheet.content).toContain("region ignored: add range to zoom");
   }, 30_000);
 
   test("view_frames budget holds across concurrent calls", async () => {
@@ -593,6 +593,137 @@ describe("video tools: frames and drafts", () => {
       expect(frames.at(-1)).toBe(count - 1);
       expect(frames.every((f, i) => i === 0 || f > frames[i - 1]!)).toBe(true);
     }
+  });
+
+  describe("view_frames sheet with a range", () => {
+    const BAR = id(60);
+    // 90 frames at 30 fps: the left half changes colour every frame, the right half stays grey.
+    async function barClip(run?: Runner) {
+      const path = join(dir, "bars.mp4");
+      if (!existsSync(path)) {
+        const raw = new Uint8Array(160 * 90 * 3 * 90).fill(128);
+        for (let f = 0; f < 90; f++)
+          for (let y = 0; y < 90; y++)
+            for (let x = 0; x < 80; x++)
+              raw.set(rgbOf(BARS[f % BARS.length]!), ((f * 90 + y) * 160 + x) * 3);
+        writeFileSync(join(dir, "bars.rgb"), raw);
+        const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
+        const input = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "160x90", "-r", "30"];
+        const output = ["-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv444p", "-y", path];
+        await runFfmpeg(exe, [...input, "-i", join(dir, "bars.rgb"), ...output], {
+          label: "bars clip",
+        });
+      }
+      const made = setup(run ? { run, maxImagesPerRun: 1 } : {});
+      await made.call("edit_timeline", {
+        commands: [{ type: "addAsset", asset: { id: BAR, name: "bars", path, media: "video" } }],
+      });
+      const sheet = (range: object, region?: object) =>
+        made.call("view_frames", { source: { kind: "sheet", assetId: BAR, range }, region });
+      return { ...made, sheet };
+    }
+    // The colour a quarter in from the left of each cell.
+    async function cells(images: unknown[] | undefined, count: number, w = 160, h = 90) {
+      const picture = await loadImage(
+        Buffer.from((images as { data: string }[])[0]!.data, "base64"),
+      );
+      const canvas = createCanvas(picture.width, picture.height);
+      const g = canvas.getContext("2d");
+      g.drawImage(picture, 0, 0);
+      const { cols, width, height } = rangeGrid(count, w, h);
+      const colours = Array.from({ length: count }, (_, n) => {
+        const x = (n % cols) * (width + 2) + width / 4;
+        const y = Math.floor(n / cols) * (height + 18) + 18 + height / 2;
+        return Array.from(g.getImageData(Math.floor(x), Math.floor(y), 1, 1).data).slice(0, 3);
+      });
+      return { colours, size: [picture.width, picture.height] };
+    }
+
+    test("shows every frame of a second, from partway in, in order with its time", async () => {
+      const { sheet } = await barClip();
+      const seen = await sheet({ startS: 0.5, endS: 1.5 });
+      expect(seen.content).toStartWith(
+        "asset bars sheet, every frame, left to right, at s: 0.50 0.53 0.56 0.60 ",
+      );
+      expect(seen.content).toEndWith(" 1.43 1.46. 19 images left this run.");
+      expect(seen.images).toHaveLength(1);
+      const { colours, size } = await cells(seen.images, 30);
+      expect(Math.max(...size)).toBeLessThanOrEqual(1568);
+      for (const [n, rgb] of colours.entries()) near(rgb, BARS[(15 + n) % BARS.length]!);
+    }, 30_000);
+
+    test("skips evenly over a long range and says so", async () => {
+      const { sheet } = await barClip();
+      const seen = await sheet({ startS: 0, endS: 3 });
+      expect(seen.content).toContain(
+        "1 frame in 3 (0.1 s apart; a shorter range shows more), left to right, at s: 0.00 0.10 0.20",
+      );
+      const { colours } = await cells(seen.images, 30);
+      for (const [n, rgb] of colours.entries()) near(rgb, BARS[(n * 3) % BARS.length]!);
+    }, 30_000);
+
+    test("zooms into a region", async () => {
+      const { sheet } = await barClip();
+      const seen = await sheet({ startS: 0, endS: 0.2 }, { x: 100, y: 10, width: 200, height: 60 });
+      expect(seen.content).toContain(", zoomed (region clamped to the frame).");
+      const { colours } = await cells(seen.images, 6, 60, 60);
+      for (const rgb of colours) near(rgb, "#808080");
+    }, 30_000);
+
+    test("refuses a still, a backwards range and one past the end", async () => {
+      const { sheet, call } = await barClip();
+      const wrong = "is not valid. Pass startS before endS, both within 0-3 s.";
+      expect(await sheet({ startS: 2, endS: 1 })).toEqual({
+        content: `Range 2-1 s ${wrong}`,
+        isError: true,
+      });
+      expect((await sheet({ startS: 2, endS: 9 })).content).toBe(`Range 2-9 s ${wrong}`);
+      const path = join(dir, "sheet-still.png");
+      writeFileSync(path, createCanvas(20, 20).toBuffer("image/png"));
+      const asset = { id: id(61), name: "still", path, media: "image" };
+      await call("edit_timeline", { commands: [{ type: "addAsset", asset }] });
+      const range = { startS: 0, endS: 1 };
+      const still = await call("view_frames", {
+        source: { kind: "sheet", assetId: id(61), range },
+      });
+      expect(still).toEqual({
+        content: "Asset still is a still image. Use kind asset with seconds [0].",
+        isError: true,
+      });
+    }, 30_000);
+
+    test("costs one image, given back when it fails", async () => {
+      let fail = true;
+      const { sheet } = await barClip(async (exe, args, options) => {
+        if (fail) throw new Error("ffmpeg exited 1");
+        return runFfmpeg(exe, args, options);
+      });
+      const range = { startS: 0, endS: 1 };
+      expect((await sheet(range)).content).toBe("ffmpeg exited 1");
+      fail = false;
+      expect((await sheet(range)).content).toEndWith(". 0 images left this run.");
+      expect((await sheet(range)).content).toContain("Image budget used (1 per run)");
+    }, 30_000);
+
+    test("rangeFrames and rangeGrid fit any rate and shape on one sheet", () => {
+      for (const rate of [24, 25, 30_000 / 1001, 30])
+        expect(rangeFrames({ startS: 1.01, endS: 2.01 }, rate)).toMatchObject({ step: 1 });
+      expect(rangeFrames({ startS: 0, endS: 60 }, 30)).toEqual({ first: 0, step: 60, count: 30 });
+      expect(rangeFrames({ startS: 1, endS: 1.001 }, 30)).toEqual({ first: 30, step: 1, count: 1 });
+      const cols = [
+        [1920, 1080, 5],
+        [1080, 1080, 6],
+        [1080, 1920, 8],
+      ] as const;
+      for (const [w, h, wanted] of cols) expect(rangeGrid(30, w, h).cols).toBe(wanted);
+      for (const count of [1, 2, 7, 24, 30])
+        for (const [w, h] of [...cols, [4000, 100], [100, 4000]] as const) {
+          const grid = rangeGrid(count, w, h);
+          const rows = Math.ceil(count / grid.cols);
+          expect(grid.cols * (grid.width + 2) - 2).toBeLessThanOrEqual(1568);
+          expect(rows * (grid.height + 18)).toBeLessThanOrEqual(1568);
+        }
+    });
   });
 });
 
