@@ -4,7 +4,7 @@ Measured 2026-12-15 (AUDIO-5) by building the 13 video tools, calling the tool s
 and taking `JSON.stringify` lengths in characters (names, descriptions and input schemas, as Claude
 Code receives them). These are sizes, not timings, so they don't go through `/bench`.
 `apps/desktop/src/bun/video-tools.test.ts` holds the ceilings (it now expects 17 tools): schemas at
-most 28,500 characters, prompt at most 6,000.
+most 28,500 characters, prompt at most 8,000.
 
 **Older token costs are too low.** Until 2026-12-25 ummea counted only a placeholder for each turn's
 output tokens, so every `outputTokens` and `costMicroUsd` figure below from before then is

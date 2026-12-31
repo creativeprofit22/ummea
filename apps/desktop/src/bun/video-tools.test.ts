@@ -629,7 +629,8 @@ describe("video tools", () => {
     for (const { inputSchema } of listed as unknown as { inputSchema: { $defs?: object } }[])
       for (const [, name] of JSON.stringify(inputSchema).matchAll(/"\$ref":"#\/\$defs\/([^"]+)"/g))
         expect(inputSchema.$defs).toHaveProperty([name!]);
-    expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(6_000);
+    // Raised from 6,000 on the owner's call.
+    expect(VIDEO_AGENT_PROMPT.length).toBeLessThanOrEqual(8_000);
   });
 });
 
