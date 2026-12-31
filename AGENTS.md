@@ -20,7 +20,7 @@
 
 ## Criteria and what enforces them
 
-A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, `core/`, `agent/` mean `apps/desktop/src/bun/`, `packages/core/src/`, `packages/agent/src/`.
+`bun/`, `core/`, `agent/` mean `apps/desktop/src/bun/`, `packages/core/src/`, `packages/agent/src/`.
 
 | Principle       | Enforced by                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------- |
@@ -57,34 +57,34 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 ## UI and UX: uimaxxxing, always (hard rule)
 
 - Every piece of UI or UX work goes through the uimaxxxing toolchain (`C:/ggcoder-projects/uimaxxxing`), no exceptions.
-- That covers brainstorming and ideation, journeys and flows, layout and visual design, copy, states, accessibility, UI speed, and agent-facing surfaces: what drivah reads and clicks, tool descriptions and error text the agent reads.
-- Start from `/polish` and the methodology files it names; `/ref-ui` to adopt components, `/asset` for icons and images, `/perf-ui` for UI speed, `/ingest-spec` for build specs. Flow work follows methodology `14-experience-coherence.md`.
+- That covers ideation, flows, layout, visual design, copy, states, accessibility, UI speed and agent-facing surfaces (what drivah reads and clicks, tool descriptions, error text).
+- Start from `/polish` and the methodology files it names; `/ref-ui` adopts components, `/asset` icons and images, `/perf-ui` UI speed, `/ingest-spec` build specs. Flow work follows methodology `14-experience-coherence.md`.
 - Read `.gg/style-pack.md` first; record settled design decisions there, nowhere else.
 - World pack first: every control uses the installed world pack's recipe classes; app CSS never re-creates a pack face or points at its images.
 - Check every UI change with the uimaxxxing eyes tools (or drivah for the desktop app) and look at the screenshots. No eyes or drivah evidence = not done.
 - A Roadmap phase that touches UI names the uimaxxxing command or methodology file in its doneWhen.
 - An approved Roadmap phase is the approval uimaxxxing asks for, within that phase's scope; don't ask again per change.
-- Never edit uimaxxxing files (read anything). For a gap, write `C:/ggcoder-projects/uimaxxxing/.gg/requests/<date>-<short-name>.md`:
+- Never edit uimaxxxing files (read anything). For a gap, write `C:/ggcoder-projects/uimaxxxing/.gg/requests/<date>-<short-name>.md`, then tell the owner the file name:
   - The problem as it hits any project (name ummea only as where it was found).
   - Evidence: command, output, uimaxxxing file:line.
-  - What is missing, not how to build it. Then tell the owner the file name.
+  - What is missing, not how to build it.
 - Keep the local workaround until the fix ships, marked `uimaxxxing gap: <short name>`.
-- When asked for gaps, give two lists: uimaxxxing gaps (request files) and app gaps (fixed here).
-- Enforcement hook (`.gg/hooks.json`): `preEdit` runs `node C:/ggcoder-projects/uimaxxxing/tools/preflight/preflight.mjs gate --path {path}` on the UI folder (`paths`, e.g. `^apps/desktop/src/views/`); `commit-msg` runs `preflight.mjs verify --staged --msg <file>` (non-visual commits carry `Design-record: none <reason>`). A local guard, not an approval; run folders go in git-ignored `.gg/runs/`.
+- Asked for gaps, list uimaxxxing gaps (request files) and app gaps (fixed here) separately.
+- Enforcement hook (`.gg/hooks.json`): `preEdit` runs uimaxxxing's `tools/preflight/preflight.mjs gate` on `apps/desktop/src/views/`; `commit-msg` runs its `verify` (non-visual commits carry `Design-record: none <reason>`). A local guard, not an approval; run folders go in git-ignored `.gg/runs/`.
 
 ## Speed
 
 - Pre-commit hook: a few seconds.
-- Unit test suite: `bun run test` fails past 60 s (`scripts/budget.ts`), a hard ceiling, not the target: keep it fast (44 to 52 s today) and never let a change slow it.
+- Unit test suite: `bun run test` fails past 60 s (`scripts/budget.ts`), a ceiling, not the target (44 to 52 s today): never let a change slow it.
 - Edit-to-test loop: under 20 s.
 - A slow test is a bug: fix or split it, don't skip it.
 - New dependencies need a timing that justifies them.
 - Every speed number comes from `/bench` (`bench run .gg/bench/<name>.json`; else `bun E:/Projects/benchmaxxxing/bin/bench.ts`). Quote its output as printed; never compute or round numbers yourself.
-- /bench measures time, CPU, peak memory, failure counts (`onFailure "count"`), `BENCH <name>=<n>` numbers and agent runs; use the measure that fits the criterion. Peak memory covers the whole process tree on Windows only; Linux reads the direct child, so a `bash -c` wrapper hides the real process.
-- Bench tunes itself and resumes a stopped run on the same config and code.
-- Configs live in `.gg/bench/`; dev-loop baseline in [docs/benchmarks/dev-loop.md](docs/benchmarks/dev-loop.md).
-- Put a `/bench` run in a phase's doneWhen only when the phase aims to change something it measures or could realistically make it worse. It must run the changed code, compare before with after and state its expected time; results go in `docs/benchmarks/`.
-- Bench targets are aims, not gates: within 12% is met; further off, report the number and likely cause and let the owner decide. No automatic reruns or repair loops; only crashes, wrong output or running out of memory fail.
+- /bench measures time, CPU, peak memory, failure counts (`onFailure "count"`), `BENCH <name>=<n>` numbers and agent runs; use the measure that fits the criterion. Peak memory covers the whole process tree on Windows only; on Linux a `bash -c` wrapper hides the real process.
+- Bench resumes a stopped run on the same config and code.
+- Configs live in `.gg/bench/`; dev-loop baseline in `docs/benchmarks/dev-loop.md`.
+- Put a `/bench` run in a phase's doneWhen only when the phase aims to change, or could realistically worsen, something it measures. It must run the changed code, compare before with after and state its expected time; results go in `docs/benchmarks/`.
+- Bench targets are aims, not gates: within 12% is met; further off, report number and likely cause; the owner decides. No automatic reruns or repair loops; only crashes, wrong output or running out of memory fail.
 - Never run tests while a bench is running.
 
 ## Shapes, drift and gates
@@ -99,6 +99,7 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 - No byte-exact docs rules.
 - No per-feature check scripts unless they caught a real bug.
 - Scratch, plans and run output go in git-ignored `.gg/`.
+- A phase's finished videos, briefs, project files, comparison pages, comments and the script that ran them stay in `.gg/runs/<phase>/`; never delete them without the owner's yes. Scratch frames, caches and copies of the code may go.
 - Keep docs small: this file stays under 20 KB.
 - Feature map (`.gg-feature-map.json`): no cap on features. A suggested count is a guideline; never merge or drop a real feature to fit it.
 
@@ -109,21 +110,21 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 
 ## Git and CI
 
-- Never wait for GitHub CI: local `bun run check` is the gate. Push and move on; the owner fixes red CI later if needed.
+- Never wait for GitHub CI: local `bun run check` is the gate. Push and move on; the owner fixes red CI later.
 - Never commit with `--no-verify`.
 - The pre-push hook typechecks and tests the workspaces a push touches (`scripts/changed.ts`; all if it fails). It skips a check that already passed in full on the exact code being pushed (`scripts/passes.ts`, saved in `.gg/passes.json`).
 
 ## Roadmap
 
-- When a phase meets every doneWhen item (checked locally, with evidence), mark it Done right away with `roadmap_status`; this is standing authorization, don't ask first.
+- When a phase meets every doneWhen item (checked locally, with evidence), mark it Done with `roadmap_status` right away, without asking.
 - If an item can't be verified, report it and leave the phase open.
-- When drafting phases, add a research phase (`<AREA>-R<n>`) first only where the approach is unsettled: new area, library choice, port vs build. It runs `/steroids`, then `/research2` (decision mode), into `docs/research/<area>.md`. Skip it when existing research or code settles the approach.
+- When drafting phases, add a research phase (`<AREA>-R<n>`) first only where existing research or code leaves the approach unsettled: new area, library choice, port vs build. It runs `/steroids`, then `/research2` (decision mode), into `docs/research/<area>.md`.
 
 ## Polish
 
 Agent contract: `C:/ggcoder-projects/uimaxxxing/AGENTS.md`. Project decisions (palette, fonts, off-limits, density): `.gg/style-pack.md`, **read before every CSS turn**.
 
-Not auto-loaded: before a session's first UI, CSS, motion or visual-review turn, read `01-contract.md`, `02-protocol.md`, `03-eyes.md` and `07-voice.md`; they route to the rest (all in `C:/ggcoder-projects/uimaxxxing/methodology/`, like shard links). Non-UI work needs none. Topic files, only when touched:
+Not auto-loaded: before a session's first UI, CSS, motion or visual-review turn, read `01-contract.md`, `02-protocol.md`, `03-eyes.md` and `07-voice.md`; they route to the rest (all in `C:/ggcoder-projects/uimaxxxing/methodology/`). Topic files, only when touched:
 
 - Animation, motion, scroll, transitions → `08-liveness.md` + `motion-craft.md` ("make it look like X": `effect-vocabulary.md`, confirm effect, surfaces and states in one line first; native: `native-motion.md`; a world pack's motion tokens rule, checked by `eyes/world-motion.mjs` and page-sweep's `motion` check)
 - Phone, touch, viewport height, safe areas, translucency → `mobile-craft.md`
@@ -134,7 +135,7 @@ Not auto-loaded: before a session's first UI, CSS, motion or visual-review turn,
 - Navigation, workflow, onboarding, recovery → `14-experience-coherence.md`
 - Two plausible directions, no probe settles it → `comparison-preview.md`
 
-**Run eyes with full path and no-install env in one call:** bash `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/<probe>.mjs"`; PowerShell `$env:UIMAXXXING_EYES_NO_INSTALL='1'; node "C:/ggcoder-projects/uimaxxxing/eyes/<probe>.mjs"`. Each shell call starts fresh: `node eyes/…` fails, earlier env (incl. `$EYES_TOOL_ROOT`) is gone, `/polish` env blocks work only in the probe's call. Without the env a probe may silently install Playwright. A missing-Playwright error means **not verified**: route to `/setup-polish`, never install. Below, `eyes/<probe>` means that full command.
+**Run eyes with full path and no-install env in one call:** bash `UIMAXXXING_EYES_NO_INSTALL=1 node "C:/ggcoder-projects/uimaxxxing/eyes/<probe>.mjs"`; PowerShell sets `$env:UIMAXXXING_EYES_NO_INSTALL='1';` first. Relative paths and env from earlier calls (`$EYES_TOOL_ROOT`, `/polish` env blocks) fail. Without the env a probe may silently install Playwright. A missing-Playwright error means **not verified**: route to `/setup-polish`, never install. `eyes/<probe>` below means that command.
 
 ### Images
 
@@ -144,17 +145,17 @@ For any reference image, mockup or screenshot, use the eyes, not a raw `read` (t
 - Colours: `eyes/palette.mjs <path>`; never guess hex.
 - Fine detail: `eyes/extract-region.mjs <path> --coords W,H,X,Y`.
 - Live vs reference: `eyes/visual.mjs --compare <url> <ref>` and `eyes/drift.mjs <live-png> <ref-png>`.
-- ImageMagick is `magick` (v7); never bare `convert` (a Windows disk tool). If it's missing, say so; don't claim visual verification.
+- ImageMagick is `magick` (v7), never bare `convert` (Windows disk tool). If missing, say so; don't claim visual verification.
 
 ### Polish command
 
-`.gg/commands/polish.md` is tuned to ummea. `/polish` inspects one journey, recommends one improvement (or none) and waits for approval; `/polish <component>` scopes it; `--ref <path>` runs the 7-step protocol; `--ref <path> --assets` audits non-codeable art; `--assets ingest` registers files in `.gg/assets/inbox/`; `--assets plan <slot>` writes one slot's anatomy/build-spec.
+`.gg/commands/polish.md` is tuned to ummea and lists every flag. `/polish` inspects one journey, recommends one improvement (or none) and waits for approval.
 
-Use `/ref-ui` (artifacts in `.gg/reference-ui/<id>/`) to copy, adapt, remix or install from a repo, registry, shadcn install command, live demo or component library; never freehand from memory. `--registry <url> --mode clone|adapt|remix` ingests a registry reference; `--repo owner/name --component <name> --demo <url> --selector <css>` does repo/live components; `--refs A=<url>#selector B=<url>#selector --mode remix --traits "..."` gates each label and aggregates; `--contract .gg/reference-ui/<id>/contract.json --verify <dev-url> --selector <css>` re-runs the gate. Before fidelity claims: `.gg/reference-ui/<id>/source.json`, `decision.md`, `contract.json` (unless explicitly degraded) or remix `contracts/<label>.json`, and `gate.json` (remix: aggregates each label's `gates/<label>.json`). Ask before guessing mode (`clone`/`adapt`/`remix`), selectors, variants, traits, license/provenance approval or new dependencies. Gate missing or failing: say **not verified** and ask. A concrete silhouette (logo, icon, device, hardware) also needs `shape-drift.mjs`.
+Use `/ref-ui` to copy, adapt, remix or install from any repo, registry, live demo or component library; never freehand from memory. Its flags, artifacts and gate, all required before any fidelity claim, are in `C:/ggcoder-projects/uimaxxxing/commands/ref-ui.md`. Ask before guessing mode (`clone`/`adapt`/`remix`), selectors, variants, traits, license/provenance approval or new dependencies. Gate missing or failing: say **not verified** and ask.
 
 ### When to polish (unasked)
 
-Follow `polish.md` in plain conversation too: scope, approval reuse, setup (`setup-polish.md`), when to read specialist commands (`ref-ui`, `asset`, `perf-ui`, `ingest-spec`, `blueprint`). A missing browser or target is a capability gap, not permission to install or claim readiness. Use polish or eyes when:
+Follow `polish.md` in plain conversation too: scope, approval reuse, setup (`setup-polish.md`), when to read specialist commands. A missing browser or target is no permission to install or claim readiness. Use polish or eyes when:
 
 <!-- BEGIN: polish-triggers -->
 
@@ -175,7 +176,7 @@ Run these from `C:/ggcoder-projects/uimaxxxing/tools/workflows/` unasked (full p
 
 ### Asset lane
 
-`/polish --assets` handles renders, logos, textures, cutouts, 3D objects or hardware-like controls CSS can't recreate. Never paste a flat image for an interactive control: decompose into component anatomy, then record source, licensing, dimensions, provenance, files and verification in `.gg/assets/manifest.json` (slot details in `.gg/assets/slots/<slot>.md`).
+`/polish --assets` handles art CSS can't recreate (renders, logos, textures, cutouts, 3D objects, hardware-like controls). Never paste a flat image for an interactive control: decompose it into component anatomy and record source, licensing, dimensions, provenance, files and verification in `.gg/assets/manifest.json` (slot details in `.gg/assets/slots/<slot>.md`).
 
 ### Where to add things
 
@@ -202,7 +203,7 @@ Cascade entry: **`apps/desktop/src/views/main/index.css`** (create it with the f
 
 ### When not to polish; gaps
 
-Skip for docs, comments, formatting; tested refactors with no visual surface; dev server down and no runtime check needed. Missing probe: surface the tradeoff inline, never guess visual fidelity; then build the probe or fall back with the user's approval.
+Skip for docs, comments, formatting, tested refactors with no visual surface, or when the dev server is down and no runtime check is needed. Missing probe: say so, never guess visual fidelity; build it or fall back with the user's approval.
 
 <!-- gg:init:start -->
 
