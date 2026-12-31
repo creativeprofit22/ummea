@@ -59,15 +59,13 @@ const of = <K extends InPlace["kind"]>(list: InPlace[], kind: K) =>
   list.filter((n): n is Extract<InPlace, { kind: K }> => n.kind === kind);
 
 describe("readStill", () => {
-  test("a still picture reads as still, plain and with grain", () => {
-    for (const noise of [0, 12]) {
-      const { inPlace, notRead } = read(
-        word(() => 1),
-        { noise },
-      );
-      expect(inPlace).toEqual([]);
-      expect(notRead).toEqual([]);
-    }
+  test.each([0, 12])("a still picture reads as still, with grain %d", (noise) => {
+    const { inPlace, notRead } = read(
+      word(() => 1),
+      { noise },
+    );
+    expect(inPlace).toEqual([]);
+    expect(notRead).toEqual([]);
   });
 
   test("finds a 1.5% shrink, also under grain", () => {
@@ -201,13 +199,14 @@ describe("readStill", () => {
     expect(notRead).toContain("colour in 1 of 1 thing: too thin or too close to the background");
   });
 
-  test("does not read across a cut, listed or not", () => {
+  test.each([
+    ["listed", [0.5]],
+    ["not listed", []],
+  ])("does not read across a cut, %s", (_, cutsS) => {
     const scenes: Paint = (x, y, t) =>
       t < 0.5 ? mix(GROUND, INK, rings(x, y)) : mix([10, 10, 10], [250, 200, 0], rings(x, y - 36));
-    for (const cutsS of [[0.5], []]) {
-      const { inPlace, notRead } = read(scenes, { cutsS });
-      expect(inPlace).toEqual([]);
-      expect(notRead.some((n) => n.startsWith("possible cut at 10.5 s"))).toBe(!cutsS.length);
-    }
+    const { inPlace, notRead } = read(scenes, { cutsS });
+    expect(inPlace).toEqual([]);
+    expect(notRead.some((n) => n.startsWith("possible cut at 10.5 s"))).toBe(!cutsS.length);
   });
 });
