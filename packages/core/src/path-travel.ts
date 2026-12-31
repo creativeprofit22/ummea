@@ -1,7 +1,9 @@
 // Where an item travelling along a path is: a point and heading at even speed along its length.
+import { solidLayers } from "./form-ends";
 import { arcPoints, outline, type Pt } from "./shape-morph";
-import { roundsCorners } from "./shape-geometry";
+import { hasDepth, roundsCorners } from "./shape-geometry";
 import { smoothCurve } from "./smooth-curve";
+import type { Sequence } from "./timeline";
 import type { PathTravel } from "./timeline-items";
 
 // at[i] is the length before point i. angles[i] is edge i's direction, unwrapped so neighbours never
@@ -35,6 +37,23 @@ function pointAngles(angles: readonly number[], closed: boolean): number[] {
     turns[last + 1] = last > 0 ? 2 * angles[last]! - turns[last]! : angles[last]!;
   }
   return turns;
+}
+
+// Text whose path has z, which it would ignore. Refused in new edits only: old saves may hold it.
+// Keyed by the path, not the item, so an old one can still be split or copied.
+export function textDepthMismatches(sequences: readonly Sequence[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const item of sequences.flatMap((s) => s.tracks.flatMap((t) => t.items))) {
+    if (item.kind !== "graphics") continue;
+    for (const { layer } of item.layers.flatMap(solidLayers)) {
+      if (layer.kind !== "text" || !layer.onPath || !hasDepth(layer.onPath.along)) continue;
+      found.set(
+        JSON.stringify(layer.onPath.along),
+        `Item ${item.id}: text can't follow points with z; drop z from onPath.along, and turn the item in 3D instead`,
+      );
+    }
+  }
+  return found;
 }
 
 export const isClosedPath = (along: PathTravel["along"]): boolean =>

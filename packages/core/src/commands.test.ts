@@ -1367,6 +1367,75 @@ describe("following a leader", () => {
   });
 });
 
+describe("text along points with z", () => {
+  const WORDS = id(72);
+  const along = (z?: number) => ({
+    type: "line" as const,
+    points: [[100, 500], z === undefined ? [900, 500] : [900, 500, z]] as [number, number][],
+  });
+  const text = (z?: number) => ({
+    kind: "text" as const,
+    text: "Wimmi",
+    color: "#ffffff",
+    fontSizePermille: 50,
+    onPath: { along: along(z) },
+  });
+  const start = () => {
+    const p = project();
+    p.sequences[0]!.tracks.push({
+      id: id(25),
+      kind: "graphics",
+      items: [{ id: WORDS, kind: "graphics", range: range(0, 60), transform, layers: [text()] }],
+    });
+    return projectSchema.parse(p);
+  };
+  const set = (key: string, value: unknown): Command => ({
+    type: "setProperty",
+    target: "item",
+    id: WORDS,
+    key,
+    value,
+  });
+  const form = {
+    kind: "particles",
+    shape: "form",
+    seed: 1,
+    from: { kind: "line", from: [0, 0], to: [1_000, 0] },
+    to: text(800),
+  };
+
+  test.each<[string, unknown]>([
+    ["z points", text(800)],
+    ["z of 0", text(0)],
+    ["z points in a form", form],
+  ])("%s are refused in a new edit, naming the fix", (_name, layer) => {
+    expect(() => applyCommand(start(), set("layers", [layer]))).toThrow(
+      `Item ${WORDS}: text can't follow points with z; drop z`,
+    );
+  });
+
+  test("an old save with z loads, takes other edits, splits and undoes", () => {
+    const old = applyCommands(start(), [set("layers", [text(800)])], { replay: true }).project;
+    expect(projectSchema.parse(old)).toEqual(old);
+    applyCommand(old, set("motionBlur", false));
+    const split: Command = {
+      type: "splitItem",
+      sequenceId: SEQ,
+      itemId: WORDS,
+      frame: 30,
+      newItemId: id(73),
+    };
+    applyCommand(old, split);
+    const fixed = applyCommand(old, set("layers", [text()]));
+    expect(applyCommands(fixed.project, fixed.inverse, { replay: true }).project).toEqual(old);
+  });
+
+  test("an item may still travel along points with z", () => {
+    const moved = applyCommand(start(), set("path", { along: along(800) })).project;
+    expect(projectSchema.parse(moved)).toEqual(moved);
+  });
+});
+
 describe("a scene camera", () => {
   const CARD = id(70);
   const OTHER = id(71);
