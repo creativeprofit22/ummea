@@ -30,6 +30,7 @@ import {
   hasGradient,
   isForm,
   isGradient,
+  isTarget,
   lottieFrame,
   type FillTexture,
   type LottieDrawer,
@@ -110,10 +111,44 @@ export function lottiePlayer(lottie: Readonly<Record<string, string>>, fps: numb
   return { lottieAt, drawLottie };
 }
 
+// Draws shape on soft over its own halo, so both fade as one, and says where on ctx that goes.
+function softHalo(
+  ctx: SKRSContext2D,
+  soft: Canvas,
+  { shape, x0, y0 }: { shape: Canvas; x0: number; y0: number },
+  reach: number,
+  halo: NonNullable<Parameters<ShadowGroup>[4]>,
+) {
+  const spread = Math.ceil(reach);
+  const [x, y] = [Math.max(0, x0 - spread), Math.max(0, y0 - spread)];
+  const w = Math.min(ctx.canvas.width, x0 + shape.width + spread) - x;
+  const h = Math.min(ctx.canvas.height, y0 + shape.height + spread) - y;
+  if (w <= 0 || h <= 0) return undefined;
+  const sctx = cleared(soft, w, h);
+  // The shadow alone, by drawing the shape left of the canvas.
+  const away = 2 * (w + shape.width + spread);
+  sctx.save();
+  sctx.shadowColor = "#000000";
+  sctx.shadowBlur = ctx.shadowBlur;
+  sctx.shadowOffsetX = ctx.shadowOffsetX + away;
+  sctx.shadowOffsetY = ctx.shadowOffsetY;
+  sctx.drawImage(shape, x0 - x - away, y0 - y);
+  sctx.restore();
+  sctx.save();
+  sctx.globalCompositeOperation = "source-in";
+  sctx.setTransform(1, 0, 0, 1, -x, -y);
+  halo(sctx, { x, y, width: w, height: h });
+  sctx.restore();
+  sctx.drawImage(shape, x0 - x, y0 - y);
+  return { x, y };
+}
+
 export function shadowStamp(): ShadowGroup {
-  // A shadowed shape is drawn here unshadowed, then stamped once with the shadow on.
-  const shape = createCanvas(1, 1);
-  const shadowGroup: ShadowGroup = (c, bounds, reach, paint) => {
+  // A shadowed shape is drawn here unshadowed, then stamped once with the shadow on. What it draws may
+  // need a group too, so each one inside another has canvases of its own.
+  const own: { shape: Canvas; soft: Canvas }[] = [];
+  let depth = 0;
+  const shadowGroup: ShadowGroup = (c, bounds, reach, paint, halo) => {
     const ctx2 = c as SKRSContext2D;
     const m = ctx2.getTransform();
     const { width, height } = ctx2.canvas;
@@ -130,6 +165,10 @@ export function shadowStamp(): ShadowGroup {
     const w = Math.ceil(Math.min(width + reach, Math.max(...xs) + 1)) - x0;
     const h = Math.ceil(Math.min(height + reach, Math.max(...ys) + 1)) - y0;
     if (w <= 0 || h <= 0) return;
+    const { shape, soft } = (own[depth] ??= {
+      shape: createCanvas(1, 1),
+      soft: createCanvas(1, 1),
+    });
     if (shape.width !== w || shape.height !== h) {
       shape.width = w;
       shape.height = h;
@@ -139,11 +178,20 @@ export function shadowStamp(): ShadowGroup {
     sctx.setTransform(1, 0, 0, 1, 0, 0);
     sctx.clearRect(0, 0, w, h);
     sctx.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
-    paint(sctx);
+    depth++;
+    try {
+      paint(sctx);
+    } finally {
+      depth--;
+    }
     sctx.restore();
     ctx2.save();
     ctx2.setTransform(1, 0, 0, 1, 0, 0);
-    ctx2.drawImage(shape, x0, y0);
+    if (halo) {
+      const area = softHalo(ctx2, soft, { shape, x0, y0 }, reach, halo);
+      ctx2.shadowColor = "#00000000";
+      if (area) ctx2.drawImage(soft, area.x, area.y);
+    } else ctx2.drawImage(shape, x0, y0);
     ctx2.restore();
   };
   return shadowGroup;
@@ -207,10 +255,13 @@ export async function formDotFinder(
   };
   const known = new Map<string, FormDots>();
   const flowed = new Map<string, FormDots>();
+  // Its shadow's colours are no part of its dots.
+  const flows = (target: FormTarget) => hasGradient({ ...target, shadow: undefined } as FormTarget);
   return (layer, flowPermille) => {
     // No flow is not flow 0: a gradient's colours then stop at its ends instead of looping.
     const flow =
-      flowPermille === undefined || !hasGradient(layer)
+      flowPermille === undefined ||
+      ![layer.from, layer.to].some((end) => isTarget(end) && flows(end))
         ? undefined
         : ((flowPermille % 1000) + 1000) % 1000;
     const kept = flow === undefined ? known : flowed;
@@ -220,7 +271,7 @@ export async function formDotFinder(
     else
       dots = formDots(layer, (target) => {
         const points = placesOn(target, formCount(layer), layer.seed);
-        if (flow === undefined || !hasGradient(target)) return points;
+        if (flow === undefined || !flows(target)) return points;
         return recolour(points, pictureOf(target, flow));
       });
     // The latest used last, so the first is the one to drop.

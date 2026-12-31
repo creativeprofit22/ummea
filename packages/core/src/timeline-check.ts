@@ -283,7 +283,7 @@ function checkItem(item: TimelineItem, itemPath: Path, ctx: ItemContext): void {
         checkUnused(
           item,
           "flowPermille",
-          "a layer with a gradient texture or strokeColors",
+          "a layer with a gradient texture, strokeColors or shadow colors",
           itemPath,
           ctx.issue,
         );

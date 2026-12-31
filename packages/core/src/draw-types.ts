@@ -74,6 +74,11 @@ export interface Canvas2D {
     y1: number,
     r1: number,
   ): { addColorStop(offset: number, colour: string): void };
+  createConicGradient(
+    startAngle: number,
+    x: number,
+    y: number,
+  ): { addColorStop(offset: number, colour: string): void };
 }
 
 // leader and camera are attached when a render collects its items, copy when a repeat is drawn and part (from
@@ -182,10 +187,12 @@ export type FormDrawer = {
 
 // Draws what paint draws as one picture onto ctx, so ctx's shadow is cast once by the whole of it
 // (canvas shadows are per draw call). bounds (user space) holds the picture and reach (pixels) its
-// shadow. Injected by the host, like LottieDrawer.
+// shadow. With halo, that shadow is filled by it instead of ctx's shadowColor: it paints over area, in
+// ctx's own pixels. Injected by the host, like LottieDrawer.
 export type ShadowGroup = (
   ctx: Canvas2D,
   bounds: { x: number; y: number; width: number; height: number },
   reach: number,
   paint: (c: Canvas2D) => void,
+  halo?: (c: Canvas2D, area: { x: number; y: number; width: number; height: number }) => void,
 ) => void;

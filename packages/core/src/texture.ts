@@ -25,11 +25,12 @@ export type Rgba = [number, number, number, number];
 
 export const isGradient = (texture: FillTexture): texture is Gradient =>
   texture.kind === "linearGradient" || texture.kind === "radialGradient";
-// One that flowPermille moves, in the fill or along the outline; a still gradient does not count.
+// One that flowPermille moves, in the fill, along the outline or in the halo; a still gradient does not count.
 export const hasGradient = (whole: GraphicsLayer): boolean =>
   solidLayers(whole).some(({ layer }) => flows(layer));
 const flows = (layer: GraphicsLayer): boolean =>
   (layer.kind === "shape" && layer.strokeColors !== undefined) ||
+  ("shadow" in layer && layer.shadow?.colors !== undefined) ||
   ("texture" in layer &&
     layer.texture !== undefined &&
     isGradient(layer.texture) &&
@@ -284,13 +285,17 @@ export function gradientStops(colors: readonly string[], palette: Palette): Stop
   return stops;
 }
 
+// The colours as a loop that ends on its first.
+export function closedColours(colors: readonly string[], palette: Palette): readonly string[] {
+  const [first, last] = [colors[0]!, colors.at(-1)!].map((c) => hex8(parseColour(c, palette)));
+  return first === last ? colors : [...colors, colors[0]!];
+}
+
 // Loops of the colours, flow (0 up to 1000) of the way through one. Offsets are along the still
 // gradient, from 0 to 1. At flow 0 the listed colours sit where they do when still, and the blend back
 // to the first lies past its end. A loop to spare each side covers text running past its box.
 export function flowStops(colors: readonly string[], palette: Palette, flow: number): Stop[] {
-  const closed =
-    hex8(parseColour(colors[0]!, palette)) === hex8(parseColour(colors.at(-1)!, palette));
-  const loop = closed ? colors : [...colors, colors[0]!];
+  const loop = closedColours(colors, palette);
   const length = (loop.length - 1) / (colors.length - 1);
   const stops = gradientStops(loop, palette);
   return [-2, -1, 0, 1].flatMap((turn) =>

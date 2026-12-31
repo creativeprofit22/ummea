@@ -29,17 +29,18 @@ const lottieLayers = (i: OverlayItem): LottieLayer[] =>
 const hasStream = (i: OverlayItem) =>
   i.kind === "graphics" && i.layers.some((l) => l.kind === "particles" && !isForm(l));
 
-// Drawing these a second time, for coverage, costs more than averaging the whole frame. A panel's
-// shadows are inside its picture, which coverage only outlines; focus blur reaches past any outline.
+type Layer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
+// A panel's shadows are inside its picture, which coverage only outlines, but for its shapes' halos.
+const drawsShadow = (l: Layer, panel: boolean) =>
+  "shadow" in l && !!l.shadow && (!panel || (l.kind === "shape" && !!l.shadow.colors));
+
+// Drawing these a second time, for coverage, costs more than averaging the whole frame. Focus blur
+// reaches past any outline.
 export const costlyToCover = (i: OverlayItem) =>
   i.kind === "graphics" &&
-  (everBlurs(i) ||
-    i.layers.some((l) => l.kind === "particles" || ("shadow" in l && !!l.shadow && !isPanel(i))));
+  (everBlurs(i) || i.layers.some((l) => l.kind === "particles" || drawsShadow(l, isPanel(i))));
 
-type TextLayer = Extract<
-  Extract<OverlayItem, { kind: "graphics" }>["layers"][number],
-  { kind: "text" }
->;
+type TextLayer = Extract<Layer, { kind: "text" }>;
 const countLayers = (i: OverlayItem) =>
   i.kind === "graphics"
     ? i.layers.filter((l): l is TextLayer => l.kind === "text" && l.count !== undefined)

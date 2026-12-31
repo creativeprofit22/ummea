@@ -223,7 +223,7 @@ function baselineBelowTop(ctx: Canvas2D): number {
 
 // What a text layer is drawn with; count is how far the layer's count has run, 0..1000, and letters how far
 // its letters have moved; travel is how far its words are along their path. fill makes the layer's fill for another canvas.
-interface TextScene {
+export interface TextScene {
   width: number;
   height: number;
   font: string;
@@ -243,8 +243,8 @@ const seeThroughFill = (layer: TextLayer, { paint, palette }: TextScene): boolea
     ? !paint.opaque?.(layer.texture)
     : parseColour(layer.color, palette)[3] < 255;
 
-export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextScene): void {
-  const { width, height, font, type, layout, palette, count: countPermille = 1000 } = scene;
+// How a layer's words are set, before any shrinking.
+function textStyle(layer: TextLayer, { width, height, font, type, layout }: TextScene) {
   const family = layer.role === undefined ? font : `"${type.roles[layer.role]}"`;
   const start = textStartSize(layer, type, width, height);
   // Text already below the label step keeps its size.
@@ -259,6 +259,58 @@ export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextS
     if (layer.width !== undefined) c.fontStretch = layer.width;
     if (tracking !== undefined) c.letterSpacing = `${(px * tracking) / 100}px`;
   };
+  return { start, floor, lineHeight, centre, tracking, setSizeOn };
+}
+
+// The lines a layer in a box comes to, and where they go.
+function fitLayer(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextScene) {
+  const { width, height, layout, count: countPermille = 1000 } = scene;
+  const { start, floor, lineHeight, centre, setSizeOn } = textStyle(layer, scene);
+  const crosses = crossesFrame(layer.box!);
+  const fit = fitArea(box, width, height, layout, crosses);
+  const { count, suffix } = layer;
+  const pen = count ? countPen(ctx, count, countPermille) : plainPen(ctx);
+  const text = count ? layer.text.replaceAll(COUNT_PLACEHOLDER, SLOT) : layer.text;
+  const { size, lines, suffixWidth } = fitText(ctx, pen.measure, (px) => setSizeOn(ctx, px), {
+    text,
+    start,
+    floor,
+    box: fit,
+    lineHeight,
+    suffix,
+  });
+  const left = textLeft(box, fit.width, width, centre, crosses);
+  // Lines that would start past the frame's bottom are dropped; the first line always draws.
+  const shown = lines.slice(
+    0,
+    Math.max(1, Math.floor((height - box.y - size) / (size * lineHeight)) + 1),
+  );
+  // The suffix goes with the last line, also when that line is dropped.
+  const whole = suffix && shown.length === lines.length ? shown.slice(0, -1) : shown;
+  return { pen, text, size, shown, whole, suffixWidth, left };
+}
+
+// The box round a layer's lines at rest, and the size they are set in.
+export function textExtent(
+  ctx: Canvas2D,
+  layer: TextLayer,
+  box: Box,
+  scene: TextScene,
+): Box & { size: number } {
+  const { lineHeight, centre } = textStyle(layer, scene);
+  ctx.save();
+  const { pen, size, shown, whole, suffixWidth, left } = fitLayer(ctx, layer, box, scene);
+  const w = Math.max(
+    ...shown.map((line, i) => pen.measure(line) + (i === whole.length ? suffixWidth : 0)),
+  );
+  ctx.restore();
+  const h = ((shown.length - 1) * lineHeight + 1) * size;
+  return { x: centre ? left - w / 2 : left, y: box.y, w, h, size };
+}
+
+export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextScene): void {
+  const { width, height, palette } = scene;
+  const { start, floor, lineHeight, centre, tracking, setSizeOn } = textStyle(layer, scene);
   const setSize = (px: number) => setSizeOn(ctx, px);
   const outline = layer.outline;
   const setStroke = (px: number, c = ctx) => {
@@ -321,34 +373,13 @@ export function drawText(ctx: Canvas2D, layer: TextLayer, box: Box, scene: TextS
     ctx.restore();
     return;
   }
-  const crosses = crossesFrame(layer.box!);
-  const fit = fitArea(box, width, height, layout, crosses);
-  const { count, suffix: unit } = layer;
-  const pen = count ? countPen(ctx, count, countPermille) : plainPen(ctx);
-  const text = count ? layer.text.replaceAll(COUNT_PLACEHOLDER, SLOT) : layer.text;
-  const fitted = fitText(ctx, pen.measure, setSize, {
-    text,
-    start,
-    floor,
-    box: fit,
-    lineHeight,
-    suffix: unit,
-  });
+  const { pen, text, size, shown, whole, suffixWidth, left } = fitLayer(ctx, layer, box, scene);
+  const suffix = whole.length < shown.length ? layer.suffix : undefined;
   // A counting line is drawn in pieces, so it is centred by hand.
-  const byHand = centre && count !== undefined;
+  const byHand = centre && layer.count !== undefined;
   const align = centre && !byHand ? "center" : "left";
   ctx.textAlign = align;
   ctx.textBaseline = "top";
-  const left = textLeft(box, fit.width, width, centre, crosses);
-  const { size, lines, suffixWidth } = fitted;
-  // Lines that would start past the frame's bottom are dropped; the first line always draws.
-  const shown = lines.slice(
-    0,
-    Math.max(1, Math.floor((height - box.y - size) / (size * lineHeight)) + 1),
-  );
-  // The suffix goes with the last line, also when that line is dropped.
-  const suffix = shown.length === lines.length ? unit : undefined;
-  const whole = suffix ? shown.slice(0, -1) : shown;
   if (layer.letters && !lettersAtRest(layer.letters, lettersPermille)) {
     const rows = shown.map((line, i) => {
       const lineWidth = pen.measure(line) + (i === whole.length ? suffixWidth : 0);

@@ -1,6 +1,7 @@
 // Draws one layer of a graphics item, with its own rotation, shadow and fill.
 import { captionColour } from "./caption-style";
 import { drawForm } from "./draw-form";
+import { drawHalo } from "./draw-halo";
 import { drawParticles } from "./draw-particles";
 import {
   applyShadow,
@@ -77,11 +78,17 @@ export function drawLayer(
   draw: number,
 ): void {
   const { width, height, palette } = scene;
+  if ("shadow" in layer && layer.shadow?.colors) {
+    const { shadow, ...bare } = layer;
+    const halo = { ...shadow!, colors: shadow!.colors! };
+    drawHalo(ctx, layer, halo, scene, (c) => drawLayer(c, bare as GraphicsLayer, scene, draw));
+    return;
+  }
   if (layer.kind === "shape") {
     const { morph, view, paint, flow, drawStart } = scene;
     const paintShape = (c: Canvas2D) =>
       drawShape(c, layer, width, height, draw, palette, morph, view, paint, flow, drawStart);
-    // No shadow if the item or its leader turns in 3D or is under the camera, or any of its shapes has
+    // No one-colour shadow if the item or its leader turns in 3D or is under the camera, or any of its shapes has
     // z points.
     if (!layer.shadow || view) paintShape(ctx);
     else drawShadowedShape(ctx, layer, layer.shadow, scene, paintShape);

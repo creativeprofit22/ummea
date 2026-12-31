@@ -3080,3 +3080,18 @@ Stopped after 10 of 10 runs.
 The full `render-graphics.json` was not run, as it takes hours and only compares this tree's fast and plain paths. Its
 60 s scene was exported twice each way instead, not a `/bench` run: after `renderMs=246148` and `230526`, before `247280`
 and `246308`.
+
+## GFX-27: halos (2026-12-30)
+
+Time to draw one sliding layer at 1920x1080, over 30 frames, not a `/bench` run. Milliseconds a draw, first run / second
+run; other programs were using the machine, more so in the second:
+
+| Layer  | No shadow | One colour  | Halo        |
+| ------ | --------- | ----------- | ----------- |
+| Card   | 1.1 / 5.0 | 3.5 / 9.6   | 20.9 / 55.6 |
+| Word   | 0.9 / 3.4 | 4.1 / 3.8   | 37.6 / 59.3 |
+| Circle | 0.7 / 2.8 | 47.3 / 58.4 | 19.8 / 31.6 |
+
+The before/after run of `render-graphics.json` was not completed: the owner dropped it for its length while other
+terminals were in use, and it had printed no result. Its scene has no halo. Whether existing graphics render as fast as
+before is therefore not measured; 680 frames without a halo are byte-identical to the old code's.

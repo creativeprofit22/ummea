@@ -94,7 +94,7 @@ export type {
   TexturePaint,
 } from "./draw";
 export type { ParticlesLayer } from "./particles";
-export { type FormLayer, type FormTarget, isForm } from "./form-ends";
+export { type FormLayer, type FormTarget, isForm, isTarget } from "./form-ends";
 export {
   type FormDots,
   type FormPoint,

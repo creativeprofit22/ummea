@@ -228,6 +228,7 @@ describe.if(process.platform === "win32")("on the software card", () => {
     offsetXPermille: 10,
     offsetYPermille: 30,
   };
+  const halo = { ...shadow, colors: ["#4f7cff", "#a34bff", "#ff5fb0"] };
   const point = (x: number, y: number): [number, number] => [x, y];
   const texture = (kind: object) => card("#101418", { texture: kind });
   const SHAPES: Shape[] = [
@@ -284,6 +285,17 @@ describe.if(process.platform === "win32")("on the software card", () => {
           TURN,
         ),
       ],
+    ],
+    [
+      "a halo",
+      [
+        backdrop,
+        item(1, [card("#ffffff", { shadow: halo }), text("Halo", CARD, { shadow: halo })], TURN),
+      ],
+    ],
+    [
+      "a shape's halo beside a tilted card",
+      [backdrop, item(1, [card("#101418"), shape(DOT, { fill: "#ffffff", shadow: halo })], TURN)],
     ],
     ["a shadow", [backdrop, item(1, [card("#ffffff", { shadow, radiusPermille: 40 })], TURN)]],
     [
@@ -364,6 +376,18 @@ describe.if(process.platform === "win32")("on the software card", () => {
       item(3, [text("Above", box(100, 700, 500, 200))], {}, slide),
     ];
     await expectClose(items, { start: 2, end: 4, blur: BLURS[1]![1] });
+  });
+
+  test("halos sliding and flowing average as today's, flat and tilted", async () => {
+    const moving = {
+      keyframes: [...keys("positionXPermille", -200, 200), ...keys("flowPermille", 0, 1_000)],
+    };
+    const layers = [card("#ffffff", { shadow: halo }), shape(DOT, { shadow: halo })];
+    const options = { start: 2, end: 4, blur: BLURS[1]![1] };
+    const flat = [backdrop, item(1, layers, {}, moving)];
+    const [mine, today] = [await draw(flat, on, options), await draw(flat, null, options)];
+    expect(furthest(mine, today)).toBeLessThanOrEqual(AVERAGED);
+    await expectClose([backdrop, item(1, layers, TURN, moving)], options);
   });
 
   for (const samples of [5, 8, 64])

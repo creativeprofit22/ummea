@@ -182,6 +182,38 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("a halo and its flow are set in one step, and one undo takes both off", async () => {
+    const { item, call, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const before = structuredClone(item(id(30)));
+    const shadow = {
+      color: "#000000",
+      colors: ["#4f7cff", "#a34bff"],
+      blurPermille: 80,
+      offsetXPermille: 0,
+      offsetYPermille: 0,
+    };
+    const value = {
+      layers: (before.layers as object[]).map((layer) => ({ ...layer, shadow })),
+      keyframes: [
+        { property: "flowPermille", frame: 0, value: 0, easing: "linear" },
+        { property: "flowPermille", frame: 6, value: 1_000 },
+      ],
+    };
+    const commands = Object.entries(value).map(([key, v]) => ({
+      type: "setProperty",
+      target: "item",
+      id: id(30),
+      key,
+      value: v,
+    }));
+    expect((await call("editTimeline", { commands })).content).toStartWith("Done.");
+    expect(item(id(30))).toMatchObject(value);
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    expect(item(id(30))).toEqual(before);
+    journal.close();
+  });
+
   test("the craft doc's camera is taken as written, and half a scene gives a note", async () => {
     const { call, journal } = setup();
     await call("editTimeline", { commands: items });

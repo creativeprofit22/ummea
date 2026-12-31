@@ -38,7 +38,6 @@ const shadowSchema = (color: typeof colorSchema) =>
     })
     .strict();
 export const layerShadowSchema = shadowSchema(colorSchema);
-const itemShadowSchema = shadowSchema(layerColorSchema);
 // Light the layer gives off in its own colours. hotPermille whitens the layer's brightest parts.
 const glowSchema = z
   .object({
@@ -55,11 +54,15 @@ const strokeFadeSchema = z
     only: z.enum(["width", "brightness"]).optional(),
   })
   .strict()
-  .describe("ends taper and dim to nothing; share of the drawn part");
+  .describe("ends taper and dim out; share of drawn part");
 // Replaces a layer's flat fill. Scales are permille of frame height; colours ramp low to high.
 const textureScale = z.number().min(1).max(1_000);
 const textureAngle = z.number().min(-360).max(360).optional();
 const textureRamp = z.array(layerColorSchema).min(2).max(4);
+const itemShadowSchema = shadowSchema(layerColorSchema).extend({
+  // Replace color, which stays required. The first is at the top, the rest follow clockwise.
+  colors: textureRamp.describe("a halo, replaces color; key flowPermille").optional(),
+});
 const fillTextureSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -189,9 +192,7 @@ const onPathSchema = z
     gapPermille: z.number().min(-1_000).max(1_000).describe("space off it").optional(),
   })
   .strict()
-  .describe(
-    "instead of box: one line of text along a shape; key textPathPermille, 1000 = its length",
-  );
+  .describe("instead of box: one line along a shape; key textPathPermille, 1000 = its length");
 export type TextOnPath = z.infer<typeof onPathSchema>;
 
 const textLayerSchema = z
@@ -314,11 +315,9 @@ const shapeLayerSchema = z
     morphTo: morphToSchema.optional(),
     // Absent: outlines are matched by length along them.
     morphMatch: z.literal("points").describe("point 1 to point 1, 2 to 2…").optional(),
-    // One shadow for fill and stroke together; none if the item or its leader turns in 3D or is
-    // under the camera, or any of its shapes has z points.
-    shadow: itemShadowSchema
-      .describe("none with a 3D turn (its or its leader's), camera or any z")
-      .optional(),
+    // One shadow for fill and stroke together. One of a single color is left out if the item or its
+    // leader turns in 3D or is under the camera, or any of its shapes has z points.
+    shadow: itemShadowSchema.describe("3D turn, camera or z: needs colors").optional(),
     glow: glowSchema.optional(),
   })
   .strict()

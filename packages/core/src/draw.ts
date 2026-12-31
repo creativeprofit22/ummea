@@ -272,7 +272,8 @@ function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost)
   ctx.globalAlpha = t.opacityPermille / 1000;
   const flat = layerScene(item, t, host, () => matrix.stretch);
   const own = liesOnPlane(item) ? undefined : panelView(item, t, width, height);
-  const scene = { ...flat, view: own ?? matrix };
+  // A shape turned on its own is placed by ctx, which shadows ignore.
+  const scene = { ...flat, view: own ?? matrix, shadowScale: own ? matrix.stretch : 1 };
   const points = panelPoints(item.layers, width, height, flat.morph);
   const visible = matrix.stretch > 0 && projectPanel(points, matrix) !== undefined;
   const drawPlaced = (paint: () => void) => {

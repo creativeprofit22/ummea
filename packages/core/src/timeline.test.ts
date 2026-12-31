@@ -851,6 +851,13 @@ describe("graphics text layers", () => {
       ).success;
     expect(shaped({ shadow })).toBe(true);
     expect(shaped({ shadow: { ...shadow, blurPermille: 201 } })).toBe(false);
+    const halo = (...colors: string[]) => ({ shadow: { ...shadow, colors } });
+    expect([ok(halo("#ff0000", "accent")), shaped(halo("#ff0000", "accent"))]).toEqual([
+      true,
+      true,
+    ]);
+    expect(ok(halo("#ff0000"))).toBe(false);
+    expect(ok(halo("#ff0000", "#00ff00", "#0000ff", "#ffffff", "#000000"))).toBe(false);
   });
 
   test("fill textures are accepted and bounded", () => {
@@ -1509,8 +1516,21 @@ describe("gradient flow", () => {
     ]);
   });
 
+  test("a halo's colours can flow, a one-colour shadow's can't", () => {
+    const shadow = { color: "#000000", blurPermille: 9, offsetXPermille: 0, offsetYPermille: 0 };
+    const withShadow = (extra: object) => {
+      const project = on(undefined, {}, 500) as Loose;
+      const track = project.sequences[0]!.tracks.find((t: Loose) => t.kind === "graphics");
+      Object.assign(track.items[0].layers[0], { shadow: { ...shadow, ...extra } });
+      return project;
+    };
+    expect(projectSchema.safeParse(withShadow({ colors })).success).toBe(true);
+    expect(messages(withShadow({}))).toHaveLength(1);
+  });
+
   test("flow without a gradient is an error, except at rest", () => {
-    const needs = "flowPermille needs a layer with a gradient texture or strokeColors";
+    const needs =
+      "flowPermille needs a layer with a gradient texture, strokeColors or shadow colors";
     expect(messages(on(undefined, {}, 0))).toEqual([needs]);
     expect(messages(on(undefined, { flowPermille: 200 }))).toEqual([needs]);
     expect(messages(on({ kind: "stripes", scalePermille: 20, colors }, {}, 5))).toEqual([needs]);
@@ -1626,6 +1646,7 @@ describe("repeat", () => {
     const shape = { kind: "shape", geometry: ring.along, stroke: "ink", strokeWidthPermille: 1 };
     for (const layer of [
       { ...rect, shadow },
+      { ...rect, shadow: { ...shadow, color: "ink", colors: ["ink", "each"] } },
       { ...rect, texture: { kind: "stripes", scalePermille: 9, colors: ["ink", "each"] } },
       { ...plainText, color: "each" },
       { ...plainText, outline: { color: "each", widthPermille: 10 } },
