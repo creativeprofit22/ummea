@@ -66,22 +66,41 @@ const hexRgb = (hex: string): [number, number, number] | null => {
 const deltaE = (lab: Lab, L: number, a: number, b: number) =>
   Math.hypot(lab[0] - L, lab[1] - a, lab[2] - b);
 
+// Half-clear edge pixels are left out, so they never count as another colour.
+function solidPixels(rgba: Uint8Array): Uint8Array {
+  const rgb = new Uint8Array((rgba.length / 4) * 3);
+  let at = 0;
+  for (let p = 0; p < rgba.length; p += 4) {
+    if (rgba[p + 3] !== 255) continue;
+    rgb[at++] = rgba[p]!;
+    rgb[at++] = rgba[p + 1]!;
+    rgb[at++] = rgba[p + 2]!;
+  }
+  return rgb.subarray(0, at);
+}
+
 // Signed field (R3): ΔE to the target minus ΔE to the nearest other region swatch; negative = shape.
-function colourField(rgb: Uint8Array, target: Lab, tolerance: number): Float32Array {
-  const others = kmeansLab(samplePixels(rgb))
+// See-through pixels are outside, whatever their hidden colour.
+function colourField(rgba: Uint8Array, target: Lab, tolerance: number): Float32Array {
+  const others = kmeansLab(samplePixels(solidPixels(rgba)))
     .map((s) => s.lab)
     .filter((lab) => deltaE(lab, ...target) > tolerance);
-  const n = rgb.length / 3;
+  // As far outside as the target colour is inside, so a soft edge crosses zero at half alpha.
+  const clear = others.length
+    ? Math.min(...others.map((lab) => deltaE(lab, ...target)))
+    : tolerance;
+  const n = rgba.length / 4;
   const field = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const [L, a, b] = rgbToLab(rgb[i * 3]!, rgb[i * 3 + 1]!, rgb[i * 3 + 2]!);
+    const [L, a, b] = rgbToLab(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!);
     const dT = deltaE(target, L, a, b);
     let dO = tolerance;
     if (others.length) {
       dO = Infinity;
       for (const o of others) dO = Math.min(dO, deltaE(o, L, a, b));
     }
-    field[i] = dT - dO;
+    const alpha = rgba[i * 4 + 3]! / 255;
+    field[i] = alpha * (dT - dO) + (1 - alpha) * clear;
   }
   return field;
 }
@@ -122,16 +141,20 @@ function resolveRegion(region: Region, size: Size): Region {
   );
 }
 
+// Colour goes through rgb24 first: straight to rgba shifts 10-bit and NV12 video by a few levels.
+const RGBA_FILTER =
+  "split[c][a];[c]format=rgb24,format=rgba[c];[a]format=rgba,alphaextract[a];[c][a]alphamerge,format=rgba";
+
 async function readCropPixels(options: TraceOptions, region: Region): Promise<Uint8Array> {
   const { ffmpeg, path, seconds, tmpDir, signal, log } = options;
   const run = options.run ?? runFfmpeg;
   const { x, y, width: w, height: h } = region;
   mkdirSync(tmpDir, { recursive: true });
   const dir = mkdtempSync(join(tmpDir, "trace-"));
-  let rgb: Uint8Array;
+  let rgba: Uint8Array;
   try {
-    const out = join(dir, "frame.rgb");
-    const filter = sourceFilter(options.assumeBt709, `crop=${w}:${h}:${x}:${y},format=rgb24`);
+    const out = join(dir, "frame.rgba");
+    const filter = sourceFilter(options.assumeBt709, `crop=${w}:${h}:${x}:${y},${RGBA_FILTER}`);
     await run(
       ffmpeg,
       [
@@ -146,7 +169,7 @@ async function readCropPixels(options: TraceOptions, region: Region): Promise<Ui
       ],
       { label: "trace frame", signal, log },
     );
-    rgb = await Bun.file(out)
+    rgba = await Bun.file(out)
       .bytes()
       .catch((error: NodeJS.ErrnoException) => {
         // FFmpeg writes no file past the end; anything else is a real read failure.
@@ -156,9 +179,9 @@ async function readCropPixels(options: TraceOptions, region: Region): Promise<Ui
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  if (rgb.length !== w * h * 3)
+  if (rgba.length !== w * h * 4)
     throw new Error(`No frame at ${round2(seconds ?? 0)} s. Pick a time inside the media.`);
-  return rgb;
+  return rgba;
 }
 
 function pickAreas(field: Float32Array, region: Region, options: TraceOptions, tolerance: number) {
@@ -169,7 +192,7 @@ function pickAreas(field: Float32Array, region: Region, options: TraceOptions, t
   });
   if (found.areas.length > 0) return found;
   throw new Error(
-    `No ${options.colour} shape in the region. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}).`,
+    `No ${options.colour} shape in the region. Try the exact colour (view_frames, zoomed) or a larger tolerance (now ${tolerance}). Pixels under half opaque count as outside.`,
   );
 }
 
@@ -224,8 +247,8 @@ export async function traceShape(options: TraceOptions): Promise<TraceResult> {
   const tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
   const target = resolveColour(colour, palette);
   const region = resolveRegion(options.region, size);
-  const rgb = await readCropPixels(options, region);
-  const field = colourField(rgb, rgbToLab(...target.rgb), tolerance);
+  const rgba = await readCropPixels(options, region);
+  const field = colourField(rgba, rgbToLab(...target.rgb), tolerance);
   const { width: w, height: h } = region;
   const { areas, extra } = pickAreas(field, region, options, tolerance);
   const { shapes, alpha } = redraw(areas, target.hex, size, region, palette);
