@@ -139,16 +139,23 @@ function parentOf(set: IconifySet, name: string): string {
 }
 
 const MAX_WORDS = 12;
-// A plain icon must not answer to a brand's name.
-const BRAND_WORDS =
-  /^(android|apple|excel|github|google|logos?|microsoft|nintendo|playstation|powerpoint|safari|sony|tesla|xbox)$/;
+// A plain icon must not answer to a brand's name. Brands that are also everyday words (zoom, edge, windows) stay.
+const BRAND_WORDS = new Set(
+  (
+    "airplay android apple asana atari bandcamp chrome codespaces deezer discord excel " +
+    "facetime firefox giphy github google imac ipad lego logo logos mac macbook macos " +
+    "mastercard microsoft mistwarp mlb mls moleskine mysql nba nfl nhl nintendo nyt osx " +
+    "pantone pga playstation powerpoint roledex safari skype sony sqlite stetson tesla " +
+    "turbowarp uber vanagon vespa visa vitamizer westfalia wrangler xbox xm"
+  ).split(" "),
+);
 // Single words, first tag first, without what the name already says.
 function searchWords(name: string, tags: string[]): string {
   const own = name.split("-");
   const words = tags
     .filter((tag) => tag !== "*new*")
     .flatMap((tag) => tag.toLowerCase().match(/[a-z0-9]+/g) ?? [])
-    .filter((word) => !own.includes(word) && !BRAND_WORDS.test(word));
+    .filter((word) => !own.includes(word) && !BRAND_WORDS.has(word));
   return [...new Set(words)].slice(0, MAX_WORDS).join(" ");
 }
 

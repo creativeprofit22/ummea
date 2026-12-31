@@ -596,7 +596,7 @@ Frames, brief and project: git-ignored `.gg/runs/icon-1/`.
 | ------------------ | ----------------------------------------------------------------------------------------------------------- |
 | Icons              | 2,286 Lucide lines, 1,444 Phosphor filled, from `scripts/vendor-icons.ts`; same files on repeated runs      |
 | Left out           | 19 brand marks in Lucide, every `-logo` and `lego` icon in Phosphor, and `search-large` (a filled outline)  |
-| Files              | 888,773 B and 668,903 B with search words; both licence texts ship beside them                              |
+| Files              | 888,714 B and 668,631 B with search words; both licence texts ship beside them                              |
 | Search             | By names alone, 18 of 45 everyday words found nothing in Lucide and 19 in Phosphor, so tags were added      |
 | Against the source | Median overlap 0.998 for both sets at 192 px; every icon passes our layer limits, 746 points at most        |
 | Tool list          | 49,398 to 50,557 characters (limit 60,000). No older tool text was cut: the owner raised the limit that day |

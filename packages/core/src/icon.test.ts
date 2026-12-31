@@ -218,6 +218,19 @@ describe("finding an icon", () => {
     expect(findIcon(lines, "  ")).toEqual({ others: [] });
   });
 
+  test.each(["discord", "skype", "visa", "mastercard", "chrome", "firefox", "uber"])(
+    "the brand %s finds no plain icon",
+    (brand) => {
+      expect(findIcon(lines, brand).name).toBeUndefined();
+      expect(findIcon(solids, brand).name).toBeUndefined();
+    },
+  );
+
+  test.each(["zoom", "credit card"])("%s, an everyday word, still finds an icon", (words) => {
+    expect(findIcon(lines, words).name).toBeDefined();
+    expect(findIcon(solids, words).name).toBeDefined();
+  });
+
   test("names of built-in object properties are not icons", () => {
     expect(findIcon(lines, "constructor").name).toBeUndefined();
   });
