@@ -39,6 +39,7 @@ const CHECK_TOOLS: readonly string[] = [
   "measure",
   "compare_reference",
   "edit_timeline",
+  "place_icon",
   "trace_shape",
   "undo",
 ];

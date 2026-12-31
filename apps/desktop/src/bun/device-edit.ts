@@ -34,7 +34,7 @@ function parse(input: unknown): Device {
 
 export const deviceItemId = (input: unknown): string => parse(input).itemId;
 
-function findItem(project: Project, itemId: string) {
+export function findItem(project: Project, itemId: string) {
   for (const sequence of project.sequences)
     for (const track of sequence.tracks)
       for (const item of track.items) if (item.id === itemId) return { sequence, item };

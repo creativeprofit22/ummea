@@ -20,6 +20,14 @@ const fontCopies = Object.fromEntries(
   ]),
 );
 
+// Icons place_icon draws, with their licences (scripts/vendor-icons.ts).
+const iconCopies = Object.fromEntries(
+  ["lucide.json", "lucide-LICENSE", "phosphor-fill.json", "phosphor-LICENSE"].map((f) => [
+    `assets/icons/${f}`,
+    `bun/icons/${f}`,
+  ]),
+);
+
 // The graphics card package looks for its native files in this folder beside the bundled script.
 // d3dcompiler_47.dll is left out: the shaders run without it.
 const webgpuDir = relative(
@@ -58,6 +66,7 @@ export default {
       "src/views/main/index.html": "views/main/index.html",
       "assets/sample.mp4": "views/main/sample.mp4",
       ...fontCopies,
+      ...iconCopies,
       ...webgpuCopies,
       [`${claudeDir}/package.json`]: `bun/${SHIPPED_DIR}/package.json`,
       [`${claudeDir}/${claudeBinary}`]: `bun/${SHIPPED_DIR}/${claudeBinary}`,

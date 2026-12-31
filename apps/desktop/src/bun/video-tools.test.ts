@@ -191,6 +191,7 @@ describe("video tools", () => {
       view_frames: "auto",
       draft_look: "auto",
       compare_reference: "auto",
+      place_icon: "auto",
       trace_shape: "auto",
       import_media: "auto",
       search_stock: "auto",
@@ -599,7 +600,7 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(22);
+    expect(listed.map((tool) => tool.name)).toHaveLength(23);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for

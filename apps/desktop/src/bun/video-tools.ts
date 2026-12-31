@@ -15,6 +15,7 @@ import { createExportTool } from "./export-tools";
 import { probeMedia, toolsFor } from "./ffmpeg";
 import { createImageBudget, createViewFramesTool } from "./frame-tools";
 import { createGenTools } from "./gen-tools";
+import { createPlaceIconTool } from "./icon-tools";
 import { analyseMedia } from "./media-cache";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTools, type MotionGuide } from "./read-tools";
@@ -90,6 +91,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     ...createStockTools(ctx, { probeFor }),
     ...createGenTools(ctx, { probeFor }),
     edits.editTimeline,
+    createPlaceIconTool(ctx),
     edits.punchIn,
     edits.motionPreset,
     createMakeCaptionsTool(ctx, { analyse, load, styleOf }),

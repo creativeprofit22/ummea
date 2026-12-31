@@ -587,12 +587,35 @@ Left out:
 
 Brand marks need no tool: the rule goes in the craft docs with phase 1.
 
+### Built: ICON-1 (2026-12-31)
+
+`place_icon` places a bundled icon as ordinary shape layers. Phases 1 and 2 above are done; 3 to 5 are not.
+Frames, brief and project: git-ignored `.gg/runs/icon-1/`.
+
+| What               | Result                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Icons              | 2,286 Lucide lines, 1,444 Phosphor filled, from `scripts/vendor-icons.ts`; same files on repeated runs      |
+| Left out           | 19 brand marks in Lucide, every `-logo` and `lego` icon in Phosphor, and `search-large` (a filled outline)  |
+| Files              | 888,773 B and 668,903 B with search words; both licence texts ship beside them                              |
+| Search             | By names alone, 18 of 45 everyday words found nothing in Lucide and 19 in Phosphor, so tags were added      |
+| Against the source | Median overlap 0.998 for both sets at 192 px; every icon passes our layer limits, 746 points at most        |
+| Tool list          | 49,398 to 50,557 characters (limit 60,000). No older tool text was cut: the owner raised the limit that day |
+| Prompt             | 5,999 to 5,996 characters (limit 6,000), by shortening three older lines                                    |
+
+- **Search words** are up to 12 single words per icon from each project's own tags, plus a short list of
+  everyday words by hand in the script. Brand names are taken out, so "microsoft" does not return four squares.
+- **Built app:** eight icons from each set at 19, 68 and 130 px on light and dark, a gear at about 600 px drawing on, a
+  solid one swinging 38 degrees. Holes showed the stripes behind them and no seam was seen.
+- **In-app agent:** one six-second brief that asked for icons but named no tool. It called `place_icon` for all
+  three, swapped two with the same item, and swung them 25 to 30 degrees out of step. About $0.52 at list price with
+  its self-check. One run, so it shows the agent can find the tool, not how often it will.
+
 ### Limits
 
 - One person's eye, one sheet per generated style, still frames rather than playback.
 - The drawn icons are mine, not the in-app agent's: they show what shapes can do, not what it would draw.
 - The user's file was tested with Tabler icons, not a real customer's file.
-- The converter is a throwaway; the build needs its own, with tests.
+- The study's converter was a throwaway; ICON-1 wrote its own, with tests.
 
 ### Sources
 

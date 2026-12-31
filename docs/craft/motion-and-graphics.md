@@ -160,6 +160,18 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - One line per layer. Arabic, Devanagari and other joined scripts, and right-to-left mixed with other letters, need a straight layer.
 - **Override when** the words are for reading, longer than about five words, or must sit still under others: a straight `box`.
 
+## Icons
+
+- **Default** order for an icon: the user's own file; then `place_icon`; then `generate_image` for a glossy or illustrated one no set has, placed as a picture; shapes drawn by hand last. Rough hand-drawn icons are the first thing that looks amateur.
+- **Default** one family per shot, all lines or all `solid`: lines for app windows, lists and light looks, solid for bold shapes, small sizes on busy pictures and icons that fly past. Two solid ones read badly small: menu looks like a list, search like a target.
+- Line width 2 is the default. Go to 1–1.5 only from about 60 px up; thinner lines fade at small sizes. Keep one width in a shot.
+- Its layers are ordinary shapes: recolour, glow, shadow, tilt or repeat them like any others. To change the icon, call `place_icon` again with the same `itemId`; place, time and keys stay.
+- Lines can draw on (`motion_preset` `drawOn`). Solid icons can't, as a fill is never trimmed: pop, slide or wipe them in.
+- To fade an icon, key the item's `opacityPermille`; a see-through colour shows darker where its lines cross.
+- **Turning:** a flat icon vanishes when seen edge-on, twice in a full turn. **Default** swing `rotationYMilliDegrees` 35–40° each way (`easeInOut`), each icon out of step with the next, with a slight tilt. Never turn an icon that means a direction, such as send or play, past edge-on: it would point backwards.
+- **Override when** the brief wants a full spin: swap the icon, or hide the thin moment behind a blur or a cut.
+- **Brand marks:** only when the brief is about that brand or names it, never as decoration or to suggest its backing. Source, in order: the user's file, the brand's own press page, a known collection. With none of these, use a plain icon or the name in text, and say so. Never draw, trace or generate a lookalike of a real brand's mark. Keep its colours and shape unless the user says otherwise.
+
 ## Not a slideshow
 
 - A run of still cards with little motion reads as a slideshow. Supa flagged it when fast motion filled under ~3.5–6% of a graphics span.
