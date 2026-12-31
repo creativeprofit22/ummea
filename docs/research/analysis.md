@@ -247,6 +247,33 @@ In this order. Sizes are estimates. Each fixes a gap seen on at least two clips.
 
 One run of the app's agent on clip 10 (new to it, $0.27): it opened the doc and used six ranged sheets. Of 30 facts written down beforehand, 23 right, 5 partly, 2 missed or wrong. It looked at 10 s per sheet and never at a single second, so it took a closing crop for a hard cut and left easing `not read`. One clip and one run show that it works, not how much better it reads. Kept in git-ignored `.gg/runs/read-1/`.
 
+## READ-2 result (2026-12-31)
+
+With a `range`, `draft_look` lists `inPlace` (drift, colour, background) and `notRead`; `compare_reference` words the differences. They are notes and do not measure taste. The maths is new (the trial code was gone): `reference-still.ts`.
+
+**How it was checked:** 9 stretches of 21, 04 and 08 to tune on (3 more were looked at without marks); 17 from ten other clips, plus 21 again, held back. Marks were written first, settings then locked, and the held-back set run once.
+
+| Held-back marks      | Found | Said `not read` | Missed in silence | False alarms                     |
+| -------------------- | ----- | --------------- | ----------------- | -------------------------------- |
+| Drift, 3             | 1     | 1               | 1                 | 2 of 13 stretches marked as none |
+| Colour travelling, 2 | 1     | 1               | 0                 | 0 of 12                          |
+| Background, 5        | 5     | 0               | 0                 | 0 of 9                           |
+
+- **Hits:** 05's poster grows 1% (9.9 s); 21's "supercharge" colours run right (34.9 s) on a softly shifting ground; the grounds of 20 (0.45 s), 07 (11 s and 3.5 s) and 19 (8.5 s, second colour step only: the first looked like a cut).
+- **Missed:** 21's sentence sinks 3 permille while it settles (34.9 s).
+- **Not read, and said so:** 13's "And" (49.2 s) and 21's "Introducing" (48.3 s) change size too fast.
+- **False drift:** 05 at 47.6 s (a still letter grouped with a picture still sliding in) and 19 at 8.7 s (a label starting to leave).
+- **Unclear beforehand, not counted:** 13's red ground was reported darkening by 13 levels (54.1 s).
+- **Hindsight:** a late start and a settling tail now go to `notRead`. That removed both false drifts and the silent miss, but was not tested on new clips.
+
+**Still copies:** one frame of each of the 26 stretches, held plain, with grain and heavily compressed: 0 false alarms in 78 (held-back, first run: 0 in 51). The same frames shrunk 1.5% under grain: found 26 of 26, read as 1.1 to 1.5%.
+
+**Tuning set:** 21's logo reads -2.9% over 15.45-16.2 s, where its left edge moved about 2% from 15.6 s on; the 1.5% above probably covers a shorter part. Soft shadows on 08 no longer read as a background change. The reader also found 08's slowly sliding "Achievements" label, which the marks had missed.
+
+**Limits:** few real drifts were held back, all marked by a model's eye. Drift under 1.3 permille of the long side is not seen. Things that touch are read as one. Filmed or full pictures give `no clear background`. Kept in git-ignored `.gg/runs/read-2/`.
+
+**Cost:** tool list 48,780 to 48,940 characters. Without a range each reply grows by the one `not read` line, about 80 characters. `REFERENCE_VERSION` stays 20 and the source hash is unchanged: only range reads changed, and those are not cached.
+
 ## Limits
 
 - **Five clips cannot prove "any video".** Not tried: filmed footage that moves (04's people are still photographs), talking heads, hand-drawn character animation, screen recordings, long films.
