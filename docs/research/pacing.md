@@ -1,6 +1,6 @@
 # Pacing as a whole craft (PACE-R1)
 
-Decision research (`/steroids`, then `/research2` decision mode), 2026-12-29, on commit bcdcee6. Nothing is built. Trials, marks and output: git-ignored `.gg/runs/pace-r1/`.
+Decision research (`/steroids`, then `/research2` decision mode), 2026-12-29, on commit bcdcee6. Its phase 1 was tried on 2026-12-31 and taken out again: see section 9. Trials, marks and output: git-ignored `.gg/runs/pace-r1/`.
 
 ## 1. Decision (2026-12-29)
 
@@ -258,3 +258,23 @@ PubMed Central (S8) asked for a robot check, which was not bypassed. The S7 and 
 | S10 | [Schulz 2019, robot movement](https://arxiv.org/abs/2003.11443)                                                                                          | Abstract read                  | A cleaning robot. Included because it found no clear benefit                                                                                                        |
 
 Film studies of shot length (Cutting and others) were found but not used: they cover feature films, and AESTH-R1 already judged them unsuited to short videos.
+
+## 9. Result of phase 1 (PACE-1, 2026-12-31)
+
+**The rewritten pacing advice was taken out: the owner preferred the old advice in all three comparisons.** Only the help text saying that `gentle` and `strong` are springs that overshoot stays.
+
+- **Test:** ummea's in-app agent built three briefs twice, once with the old guides and once with the new. Prompt, model and limits were the same on both sides; only the guides and that help text differed. The owner compared the pairs with the sides hidden.
+
+| Brief                                 | Better pace | Owner's note                                             |
+| ------------------------------------- | ----------- | -------------------------------------------------------- |
+| App window, after a moment in clip 21 | Old         |                                                          |
+| Dot, after a moment in clip 18        | Old         | The new one was better when the name appears             |
+| Original data story, 16 s, with sound | Old         | Music and effects are temporary until sound design comes |
+
+- **The new advice reached the agent and changed its choices:** two of the three new builds use curves from its easing table, and the third a custom curve; no old build has any. The pace was still not better.
+- **The agent does not open the pacing guide by itself.** In two trial builds, with two prompt wordings asking for it, it opened only `motion-and-graphics`. For the six compared builds, a small app change sent the pacing guide along with that one. This change and the prompt line came out too.
+- **Seen on frames, not proven as the cause:** in the window and data pieces the old builds brought cards or words in one after another, and counted up to 1,200. The new ones showed whole groups at once and the number complete, and in the app window the crowd started before the window had left.
+- **Limits:** one build per side, so chance can play a part. Voice and talking heads were not tested.
+- **For later phases:** sections 1 to 4 are still a reading of five clips, but do not put them back into the guides as written. Phases 2 and 3 in section 7 rest on the same idea, so test them against the owner's eye before building.
+
+The videos, briefs, logs and the removed text are in git-ignored `.gg/runs/pace-1/`.
