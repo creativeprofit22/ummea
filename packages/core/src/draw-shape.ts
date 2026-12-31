@@ -177,6 +177,26 @@ function maskCorners(g: MaskPolygon, scale: number, width: number, height: numbe
   return points.map(([x, y]) => [cx + (x - cx) * scale, cy + (y - cy) * scale]);
 }
 
+const maskScale = (t: Transform) => Math.max(0, t.maskScalePermille ?? 1000) / 1000;
+
+// The pixel box outside which the item's mask hides everything, before the item is placed; undefined
+// when it has no such box.
+export function maskBox(
+  item: GraphicsItem,
+  t: Transform,
+  width: number,
+  height: number,
+): Bounds | undefined {
+  const g = item.mask;
+  if (!g || item.maskInvert) return undefined;
+  const scale = maskScale(t);
+  const [x, y, r, b] =
+    g.type === "ellipse"
+      ? extentOf({ ...g, rx: g.rx * scale, ry: g.ry * scale }, undefined, width, height)
+      : pointsExtent(maskCorners(g, scale, width, height));
+  return { x, y, width: r - x, height: b - y };
+}
+
 const trace = (ctx: Canvas2D, points: readonly Pt[]) =>
   points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
 
@@ -236,7 +256,7 @@ export function clipToMask(
   matrix?: PanelMatrix,
 ) {
   if (!item.mask) return true;
-  const scale = Math.max(0, t.maskScalePermille ?? 1000) / 1000;
+  const scale = maskScale(t);
   if (scale === 0) return !!item.maskInvert;
   ctx.beginPath();
   if (item.maskInvert)

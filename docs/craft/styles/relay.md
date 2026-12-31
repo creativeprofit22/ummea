@@ -11,7 +11,7 @@ Flat composition recipes to use with the look `relay`: one accent dot carries th
 - Ground: a `rect` over the whole frame in `bg`, on the lowest graphics track.
 - **The dot, and anything that travels or grows:** give it its own item and draw it at the frame centre (`ellipse` centre `[500,500]`, `fill` and `stroke` `accent`, stroke 1). Place it with `positionXPermille`/`positionYPermille` keys (target − 500). Item scale then grows it about its own centre.
 - A circle that needs a shadow is a `shape` (`ellipse`, `rx` = `ry` = `d/2`) if it must morph or draw on, else a `rect`: height `d`, width `d × 0.5625` (9:16: `d × 1.778`), `radiusPermille` `d/2`. Either takes `shadow` `{"color":"#0000001f","blurPermille":40,"offsetXPermille":0,"offsetYPermille":10}`.
-- Timing: the look's `moveSeconds` 0.4 also shortens `motion_preset` `snap` (0.16 s), `wipe` (0.24 s), `morph` (0.15 s) and `drawBuild` (0.9 s). Pass `seconds` where a recipe gives it.
+- Timing: the look's `moveSeconds` 0.4 also shortens `motion_preset` `snap` (0.16 s), `wipe` (0.24 s), `morph` (0.15 s), `drawBuild` (0.9 s), `leave` and `windUp` (0.3 s each). Pass `seconds` where a recipe gives it.
 - A shot may carry a short heading top left: size 40 at box x 52, y 112; `9:16:` size 26 at x 70, y 90.
 
 ## 1. Carrier

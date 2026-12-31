@@ -70,13 +70,12 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     styleOf,
     motionGuide,
   });
-  const edits = createEditTools(ctx, { load, styleOf });
-
-  const probeFor = (signal: AbortSignal) => async (path: string) =>
+  const probeFor = (signal?: AbortSignal) => async (path: string) =>
     probeMedia((await toolsFor(DEFAULT_BUILD, ctx.toolsDir)).ffprobe, path, {
       log: ctx.log,
-      signal,
+      ...(signal ? { signal } : {}),
     });
+  const edits = createEditTools(ctx, { load, styleOf, probe: probeFor() });
   return [
     readProject,
     readCraftDoc,

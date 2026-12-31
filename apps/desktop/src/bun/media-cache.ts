@@ -250,16 +250,17 @@ export function cacheFiles(v: typeof CACHE_INPUTS) {
 
 export const CACHE_FILES = cacheFiles(CACHE_INPUTS);
 
+// Frames reach filters upright (FFmpeg autorotates), so a quarter turn swaps the sides.
+export function uprightSize({ width, height, rotation }: NonNullable<MediaInfo["video"]>) {
+  const turned = rotation === 90 || rotation === 270;
+  return turned ? { width: height, height: width } : { width, height };
+}
+
 function probeSummary(info: MediaInfo) {
   const durationS = info.durationUs === null ? null : info.durationUs / 1e6;
   const hasAudio = info.audio.length > 0;
   const hasVideo = info.video !== null;
-  // Frames reach filters upright (FFmpeg autorotates), so a quarter turn swaps the sides.
-  const turned = info.video?.rotation === 90 || info.video?.rotation === 270;
-  const size = info.video && {
-    width: turned ? info.video.height : info.video.width,
-    height: turned ? info.video.width : info.video.height,
-  };
+  const size = info.video && uprightSize(info.video);
   // Timed parts need a known length; guessing one would cache squashed timings for good.
   const timedAudio = hasAudio && durationS !== null;
   const timedVideo = hasVideo && durationS !== null;

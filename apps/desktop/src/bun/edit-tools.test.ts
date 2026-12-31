@@ -9,6 +9,7 @@ import {
   copiesOf,
   DEFAULT_STYLE_PRESET,
   type Command,
+  type MediaInfo,
   type OverlayItem,
   type Project,
 } from "@ummea/core";
@@ -87,7 +88,9 @@ const items: Command[] = [
   } as Command,
 ];
 
-function setup() {
+const unread = async (): Promise<MediaInfo> => Promise.reject(new Error("no such file"));
+
+function setup(probe = unread) {
   const journal = openJournal(":memory:");
   const project: Project = {
     id: PROJECT,
@@ -120,6 +123,7 @@ function setup() {
   const tools = createEditTools(ctx, {
     load: () => journal.load(PROJECT),
     styleOf: () => DEFAULT_STYLE_PRESET,
+    probe,
   });
   const call = async (tool: keyof typeof tools, input: Record<string, unknown>) => {
     const { execute, parameters } = tools[tool];
@@ -363,6 +367,22 @@ describe("edit tools", () => {
     expect(staggered).toMatchObject({ isError: true });
     expect(staggered.content).toContain("not leave. Drop it.");
     journal.close();
+  });
+
+  test("motion_preset leave measures footage at its upright size, whole frame if unreadable", async () => {
+    const video = { width: 1920, height: 1080, rate: { numerator: 30, denominator: 1 } };
+    const tall = async () => ({ durationUs: null, audio: [], video: { ...video, rotation: 90 } });
+    const ends = [];
+    for (const probe of [unread, tall]) {
+      const { call, item, journal } = setup(probe);
+      await call("editTimeline", { commands: items });
+      const leave = { sequenceId: SEQ, itemId: id(32), pattern: "leave", seconds: 0.2 };
+      expect((await call("motionPreset", leave)).content).toStartWith("Done.");
+      ends.push((item(id(32)).keyframes as { value: number }[]).at(-1)!.value);
+      journal.close();
+    }
+    // 50.6 of 160 px wide: its right edge, at 105.3, ends 16.9 px in.
+    expect(ends).toEqual([-667, -553]);
   });
 
   test("motion_preset rejects mixed arguments and changes nothing", async () => {

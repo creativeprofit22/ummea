@@ -13,8 +13,11 @@ import {
   motionPresetCommands,
   punchInCommands,
   resolveSequence,
+  itemAssetId,
   type Command,
+  type MediaInfo,
   type MorphFold,
+  type PictureSizes,
   type Project,
   type ReadonlyStylePreset,
   type TimelineItem,
@@ -23,6 +26,7 @@ import { z } from "zod";
 import { failed, guarded, journaledTool } from "./agent-tools";
 import { deviceCommands, deviceItemId, deviceNote } from "./device-edit";
 import { probeMedia, toolsFor } from "./ffmpeg";
+import { uprightSize } from "./media-cache";
 import { importMedia } from "./projects";
 import { patchStyle } from "./reference";
 import { notFound, round2, uuid, type VideoToolsContext } from "./video-shared";
@@ -30,6 +34,27 @@ import { notFound, round2, uuid, type VideoToolsContext } from "./video-shared";
 interface Deps {
   readonly load: () => { project: Project; revision: number };
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
+  readonly probe: (path: string) => Promise<MediaInfo>;
+}
+
+// Sizes of the footage among the items. One that can't be read is left out: it only makes the exit
+// less exact.
+async function sizesOf(
+  assets: Project["assets"],
+  { probe, log }: Pick<Deps, "probe"> & Pick<VideoToolsContext, "log">,
+): Promise<PictureSizes> {
+  const found = await Promise.all(
+    assets.map(async ({ id, path }) => {
+      try {
+        const { video } = await probe(path);
+        return video ? [[id, uprightSize(video)] as const] : [];
+      } catch (error) {
+        log(`motion_preset: size of asset ${id} unknown: ${(error as Error).message}`);
+        return [];
+      }
+    }),
+  );
+  return new Map(found.flat());
 }
 
 // Style edits carry only what changes; the journal needs the whole value, because undo and redo replay it.
@@ -136,7 +161,7 @@ function sceneNote(before: Project, after: Project): string | undefined {
 }
 
 // Returned in the agent's tool order: import_media, edit_timeline, punch_in, motion_preset, undo.
-export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps) {
+export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }: Deps) {
   const target = { journal: ctx.journal, projectId: ctx.projectId, runId: ctx.runId };
   const editTimeline = journaledTool(target, {
     name: "edit_timeline",
@@ -236,7 +261,17 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
             "Use pattern or entrance/exit, not both. Make a second call for the exit.",
           );
         const overrides = { ...rest, stagger };
-        return motionPatternCommands(sequence, ids, pattern, overrides, styleOf(project));
+        const made = (sizes?: PictureSizes) =>
+          motionPatternCommands(sequence, ids, pattern, overrides, styleOf(project), sizes);
+        const used = new Set(
+          sequence.tracks.flatMap((t) =>
+            t.items.flatMap((i) => (ids.includes(i.id) ? [itemAssetId(i)] : [])),
+          ),
+        );
+        const footage = project.assets.filter((a) => used.has(a.id));
+        const exits = pattern === "leave" || pattern === "windUp";
+        if (!exits || footage.length === 0) return made();
+        return sizesOf(footage, { probe, log: ctx.log }).then(made);
       }
       const extra = Object.entries(rest).find(([, v]) => v !== undefined);
       if (extra) throw new Error(`${extra[0]} needs a pattern. Set pattern or drop it.`);

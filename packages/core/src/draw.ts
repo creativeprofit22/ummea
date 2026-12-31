@@ -46,7 +46,7 @@ import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer, Transform } from "./timeline";
 import { hasDepth, MORPH_FORMS_MAX } from "./timeline-items";
 
-export { captionBox, captionLookFor } from "./draw-caption";
+export { captionBox, captionLookFor, captionWordsBox } from "./draw-caption";
 export { layerBounds, shapeLength, trimDash } from "./draw-shape";
 export type {
   Canvas2D,

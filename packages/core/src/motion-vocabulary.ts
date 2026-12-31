@@ -3,7 +3,7 @@
 // argument replaces both.
 import { CommandError, type Command } from "./commands";
 import { EASING_HELP, parseEasing } from "./motion";
-import { exitCommands, type ExitDirection } from "./motion-exits";
+import { exitCommands, type ExitDirection, type PictureSizes } from "./motion-exits";
 import type { MotionPresetData } from "./motion-preset-data";
 import { framesFor, presetDataKeyframes, type PixelBox } from "./motion-preset-pose";
 import {
@@ -18,7 +18,7 @@ import {
   wipeCommands,
 } from "./motion-presets";
 import { repeatSpread, spreadHint } from "./repeat";
-import type { ReadonlyStylePreset } from "./style-preset";
+import type { JobEasing, ReadonlyStylePreset } from "./style-preset";
 import type { Sequence, Transform } from "./timeline";
 import { MAX_KEYFRAMES, morphForms, type Drift } from "./timeline-items";
 
@@ -102,10 +102,7 @@ const NOT_EXITS = MOTION_PATTERN_NAMES.filter((name) => !isExit(name));
 
 // The style easing each pattern takes. A drift is a hold: an overshooting one would bounce its zoom
 // back. A wind-up is its curve: any other would lose the pull back.
-const STYLE_EASING: Record<
-  MotionPatternName,
-  "arriveEasing" | "leaveEasing" | "travelEasing" | undefined
-> = {
+const STYLE_EASING: Record<MotionPatternName, JobEasing | undefined> = {
   build: "arriveEasing",
   snap: "arriveEasing",
   settle: "arriveEasing",
@@ -497,6 +494,7 @@ function leaveCommands(
   name: ExitName,
   overrides: MotionPatternOverrides,
   style: ReadonlyStylePreset,
+  sizes: PictureSizes,
 ): Command[] {
   const feel = style.motionFeel;
   const curve = parseEasing(easingFor(name, overrides, feel))!;
@@ -512,23 +510,24 @@ function leaveCommands(
     toward: overrides.toward ?? "left",
     ease: backwards ? (time: number) => 1 - curve(1 - time) : curve,
   };
-  return exitCommands(sequence, items, exit, style);
+  return exitCommands(sequence, items, exit, { style, sizes });
 }
 
 // Commands applying one pattern to the items, in the order given, as one undo step. Items start
 // `gapSeconds` apart (less when the overlap or an item's length asks for it); keys outside each
-// item's move stay.
+// item's move stay. `sizes` lets exits see past the padding around footage.
 export function motionPatternCommands(
   sequence: Sequence,
   itemIds: readonly string[],
   pattern: MotionPatternName,
   overrides: MotionPatternOverrides,
   style: ReadonlyStylePreset,
+  sizes: PictureSizes = new Map(),
 ): Command[] {
   assertTakes(pattern, overrides);
   const easing = easingFor(pattern, overrides, style.motionFeel);
   const items = itemsFor(sequence, itemIds, pattern);
-  if (isExit(pattern)) return leaveCommands(sequence, items, pattern, overrides, style);
+  if (isExit(pattern)) return leaveCommands(sequence, items, pattern, overrides, style, sizes);
   const { rate, width, height } = sequence;
   const run: Run = {
     ...timingOf(rate, items, pattern, overrides, style.motionFeel),

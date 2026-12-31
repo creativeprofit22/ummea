@@ -12,11 +12,14 @@ import {
   type Command,
   type Project,
 } from "./index";
+import { leaderAttacher, panelMatrix, type Leader } from "./follow";
 import type { MotionPatternName, MotionPatternOverrides } from "./motion-vocabulary";
 import fixtures from "./motion-vocabulary.fixtures.json";
 import { MOTION_PRESET_NAMES } from "./motion-preset-data";
 import { motionPresetFrames } from "./motion-preset-pose";
 import { withoutHeldEntrance, type PictureItem } from "./motion-presets";
+import { projectPanel } from "./panel";
+import type { Camera } from "./scene-camera";
 import type { Keyframe, TimelineItem } from "./timeline";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -1272,6 +1275,112 @@ describe("exits that end on the cut", () => {
     expect(end).toBeLessThan(0);
   });
 
+  describe("behind a mask", () => {
+    // A layer 100..900 wide, seen through a mask 200..300 across and 450..550 down.
+    const masked = (fields: Partial<ReturnType<typeof itemOf>> = {}) => {
+      const p = project();
+      Object.assign(itemOf(p, IDS[0]!), {
+        layers: [
+          {
+            kind: "rect",
+            box: { xPermille: 100, yPermille: 100, widthPermille: 800, heightPermille: 800 },
+            color: "#ffffff",
+          },
+        ],
+        mask: { type: "ellipse", centre: [250, 500], rx: 50, ry: 50 },
+        ...fields,
+      });
+      return p;
+    };
+    const resized = (maskScalePermille: number) => ({
+      transform: { ...itemOf(project(), IDS[0]!).transform, maskScalePermille },
+    });
+    const ends = (p: Project, toward: "left" | "right" | "up" | "down") =>
+      (["leave", "windUp"] as const).map((name) => {
+        const { positionXPermille: x, positionYPermille: y } = at(
+          apply(p, name, { toward }, one),
+          89,
+        );
+        return toward === "left" || toward === "right" ? x : y;
+      });
+    const twice = (value: number) => [value, value];
+
+    test("a third of what the mask shows is in view on the last frame", () => {
+      expect(ends(masked(), "left")).toEqual(twice(33 - 300));
+      expect(ends(masked(), "right")).toEqual(twice(967 - 200));
+      expect(ends(masked(), "up")).toEqual(twice(33 - 550));
+      expect(ends(masked(), "down")).toEqual(twice(967 - 450));
+    });
+
+    test("the mask counts at the size it has as the item starts to leave", () => {
+      expect(ends(masked(resized(2_000)), "left")).toEqual(twice(67 - 350));
+    });
+
+    test("a mask held still is the edge the item leaves by", () => {
+      // The layer's right edge, 900, ends a third into the window.
+      expect(ends(masked({ maskStill: true }), "left")).toEqual(twice(233 - 900));
+      expect(ends(masked({ maskStill: true }), "right")).toEqual(twice(267 - 100));
+    });
+
+    test("in perspective too", () => {
+      for (const maskStill of [undefined, true]) {
+        const flat = masked({ maskStill });
+        const p = structuredClone(flat);
+        p.sequences[0]!.camera = {};
+        // At depth 0 the camera sees the item as it is without one.
+        itemOf(p, IDS[0]!).depthPermille = 0;
+        for (const toward of ["left", "right", "up", "down"] as const) {
+          const [got, want] = [ends(p, toward), ends(flat, toward)];
+          got.forEach((end, i) => expect(Math.abs(end - want[i]!)).toBeLessThanOrEqual(1));
+        }
+      }
+    });
+
+    test("a solid shape in perspective is cut where the mask shows it", () => {
+      const p = masked({
+        layers: [
+          {
+            kind: "shape",
+            geometry: {
+              type: "polygon",
+              points: [
+                [100, 100, 0],
+                [900, 100, 0],
+                [900, 900, 1],
+                [100, 900, 1],
+              ],
+            },
+            fill: "#ffffff",
+            stroke: "#ffffff",
+            strokeWidthPermille: 1,
+          },
+        ],
+        depthPermille: 0,
+      });
+      p.sequences[0]!.camera = {};
+      for (const end of ends(p, "left")) expect(Math.abs(end - (33 - 300))).toBeLessThanOrEqual(2);
+    });
+
+    test("one that shows nothing is refused, and one turned inside out cuts nothing", () => {
+      const away = {
+        type: "ellipse" as const,
+        centre: [50, 50] as [number, number],
+        rx: 20,
+        ry: 20,
+      };
+      const camera = { depthPermille: 0 };
+      for (const fields of [resized(0), { mask: away }, { mask: away, maskStill: true }])
+        for (const extra of [{}, camera]) {
+          const p = masked({ ...fields, ...extra });
+          if (extra === camera) p.sequences[0]!.camera = {};
+          expect(() => commands(p, "leave")).toThrow("already out of the frame");
+        }
+      expect(commands(masked({ maskInvert: true }), "leave")).toEqual(
+        commands(masked({ mask: undefined }), "leave"),
+      );
+    });
+  });
+
   test("keeps the entrance, replaces its own earlier run, and marks its keys", () => {
     const built = apply(project(), "build", {}, one);
     const done = apply(apply(built, "leave", { seconds: 1.5 }, one), "leave", {}, one);
@@ -1307,5 +1416,197 @@ describe("exits that end on the cut", () => {
       positionXPermille: 3_000,
     };
     expect(() => commands(gone, "leave")).toThrow("out of the frame");
+  });
+});
+
+describe("exits of footage and captions", () => {
+  const one = [IDS[0]!];
+  const CLIP = id(50);
+  const wide = (fields: object, W = 1_600, H = 900): Project => {
+    const p = project([0]);
+    const { range, transform } = itemOf(p, IDS[0]!);
+    const sequence = p.sequences[0]!;
+    Object.assign(sequence, { width: W, height: H });
+    const base = { id: IDS[0]!, range };
+    const kind = "text" in fields ? "caption" : "video";
+    const item = {
+      ...base,
+      kind,
+      ...(kind === "video" && {
+        source: { kind: "asset", assetId: CLIP },
+        sourceIn: t(0),
+        transform,
+        gainMilliDecibels: 0,
+      }),
+      ...fields,
+    };
+    sequence.tracks = [{ id: id(20), kind, items: [item] }] as never;
+    return p;
+  };
+  const end = (
+    p: Project,
+    pattern: "leave" | "windUp",
+    toward: "left" | "right" | "up" | "down",
+    size?: { width: number; height: number },
+  ) => {
+    const sizes = size && new Map([[CLIP, size]]);
+    const [command] = motionPatternCommands(
+      p.sequences[0]!,
+      one,
+      pattern,
+      { toward },
+      DEFAULT_STYLE_PRESET,
+      sizes,
+    );
+    return (command as unknown as { value: Keyframe[] }).value.at(-1)!.value;
+  };
+
+  for (const pattern of ["leave", "windUp"] as const) {
+    test(`${pattern}: a padded clip keeps a third of its picture in view`, () => {
+      // 9:16 in 1600x900 is 506.25 px wide, from 546.875 to 1053.125.
+      const tall = { width: 1_080, height: 1_920 };
+      const slide = Math.round(((506.25 / 3 - 1_053.125) / 1_600) * 1_000);
+      expect(end(wide({}), pattern, "left", tall)).toBe(slide);
+      expect(end(wide({}), pattern, "right", tall)).toBe(-slide);
+      expect(end(wide({}), pattern, "up", tall)).toBe(-667);
+      // 16:9 in 900x1600 is 506.25 px high.
+      const flat = { width: 1_920, height: 1_080 };
+      expect(end(wide({}, 900, 1_600), pattern, "up", flat)).toBe(slide);
+    });
+
+    test(`${pattern}: a clip of unknown size counts as filling the frame`, () => {
+      expect(end(wide({}), pattern, "left")).toBe(-667);
+    });
+
+    test(`${pattern}: a short centred caption's words are still in view`, () => {
+      const p = wide({ text: "Hello there" });
+      const left = end(p, pattern, "left");
+      expect(end(p, pattern, "right")).toBe(-left);
+      // Drawn, the words are about 160 permille wide: past -580 they would be gone.
+      expect(left).toBeGreaterThan(-550);
+      expect(left).toBeLessThan(-500);
+      // A long line is measured no wider than it is drawn.
+      expect(end(wide({ text: "word ".repeat(60) }), pattern, "left")).toBeLessThan(left);
+    });
+  }
+});
+
+describe("exits seen in perspective", () => {
+  type Graphics = ReturnType<typeof itemOf>;
+  const TOWARD = ["left", "right", "up", "down"] as const;
+  const EXITS = ["leave", "windUp"] as const;
+  const scene = (camera: Camera | undefined, ...items: Partial<Graphics>[]): Project => {
+    const p = project();
+    p.sequences[0]!.camera = camera;
+    items.forEach((fields, i) => Object.assign(itemOf(p, IDS[i]!), fields));
+    return p;
+  };
+  const turned = (fields: Partial<Graphics["transform"]>) => ({
+    transform: { ...itemOf(project(), IDS[0]!).transform, ...fields },
+  });
+  // The square with its stroke, as drawn.
+  const seen = (p: Project, frame: number, n = 0) => {
+    const sequence = p.sequences[0]!;
+    const items = sequence.tracks.flatMap((track) => track.items);
+    const item = leaderAttacher(items, sequence.camera)(itemOf(p, IDS[n]!)) as Leader;
+    const matrix = panelMatrix(item, transformAt(item, frame), frame, 1_000, 1_000);
+    const corners = projectPanel(
+      [
+        [395, 395, 0],
+        [605, 395, 0],
+        [605, 605, 0],
+        [395, 605, 0],
+      ],
+      matrix,
+    )!;
+    const [xs, ys] = [corners.map(([x]) => x), corners.map(([, y]) => y)];
+    return {
+      x: [Math.min(...xs), Math.max(...xs)] as const,
+      y: [Math.min(...ys), Math.max(...ys)] as const,
+    };
+  };
+  // Share of the joint box still inside the edge it leaves by.
+  const shareLeft = (p: Project, toward: (typeof TOWARD)[number], frame = 89, ns = [0]) => {
+    const across = toward === "left" || toward === "right" ? "x" : "y";
+    const spans = ns.map((n) => seen(p, frame, n)[across]);
+    const from = Math.min(...spans.map(([low]) => low));
+    const to = Math.max(...spans.map(([, high]) => high));
+    return (toward === "left" || toward === "up" ? to : 1_000 - from) / (to - from);
+  };
+  const movingCamera: Camera = {
+    keyframes: [
+      { property: "xPermille", frame: 0, value: 0, easing: "linear" },
+      { property: "xPermille", frame: 89, value: 250, easing: "linear" },
+      { property: "zPermille", frame: 60, value: 0, easing: "linear" },
+      { property: "zPermille", frame: 89, value: 400, easing: "linear" },
+    ],
+  };
+  const tilt = { rotationXMilliDegrees: 25_000, rotationYMilliDegrees: -35_000 };
+  const cases: Record<string, Project> = {
+    "depth -600": scene({}, { depthPermille: -600 }),
+    "depth -300": scene({}, { depthPermille: -300 }),
+    "depth 500": scene({}, { depthPermille: 500 }),
+    "a turned item": scene(undefined, turned(tilt)),
+    "a turned item off centre": scene(undefined, turned({ ...tilt, positionXPermille: 200 })),
+    "a turned camera": scene(tilt, { depthPermille: -300 }),
+    "a moving camera": scene(movingCamera, { depthPermille: -300 }),
+  };
+  for (const [name, p] of Object.entries(cases))
+    test(`a third is still in view on the last frame: ${name}`, () => {
+      for (const pattern of EXITS)
+        for (const toward of TOWARD) {
+          const done = apply(p, pattern, { toward }, [IDS[0]!]);
+          const share = shareLeft(done, toward);
+          expect({ pattern, toward, near: Math.abs(share - 1 / 3) < 0.02, share }).toMatchObject({
+            near: true,
+          });
+          expect(itemOf(done, IDS[0]!).keyframes!.every((k) => Number.isInteger(k.value))).toBe(
+            true,
+          );
+        }
+    });
+
+  test("items at different depths cross the screen as one piece", () => {
+    const p = scene(
+      {},
+      { depthPermille: -600 },
+      { depthPermille: 500, ...turned({ positionXPermille: 200 }) },
+    );
+    const done = apply(p, "leave", {}, IDS.slice(0, 2));
+    const gap = (frame: number) => seen(done, frame, 1).x[0] - seen(done, frame, 0).x[0];
+    for (const frame of [80, 85, 89]) expect(Math.abs(gap(frame) - gap(74))).toBeLessThan(2);
+    expect(shareLeft(done, "left", 89, [0, 1])).toBeCloseTo(1 / 3, 2);
+  });
+
+  test("a rider still follows, and one leaving alone crosses its leader's tilted plane", () => {
+    const p = scene(
+      {},
+      { depthPermille: -300, ...turned(tilt) },
+      { follow: { itemId: IDS[0]! }, ...turned({ positionXPermille: 200 }) },
+    );
+    const both = apply(p, "leave", {}, IDS.slice(0, 2));
+    expect(itemOf(both, IDS[1]!).keyframes).toBeUndefined();
+    expect(shareLeft(both, "left", 89, [0, 1])).toBeCloseTo(1 / 3, 2);
+    for (const upright of [undefined, true] as const) {
+      const q = structuredClone(p);
+      itemOf(q, IDS[1]!).follow = { itemId: IDS[0]!, ...(upright && { upright }) };
+      const alone = apply(q, "leave", {}, [IDS[1]!]);
+      expect(itemOf(alone, IDS[0]!).keyframes).toBeUndefined();
+      expect(shareLeft(alone, "left", 89, [1])).toBeCloseTo(1 / 3, 2);
+    }
+  });
+
+  test("an item at the camera's eye is refused with the way out", () => {
+    const passed: Camera = {
+      keyframes: [
+        { property: "zPermille", frame: 80, value: 0, easing: "linear" },
+        { property: "zPermille", frame: 89, value: 2_000, easing: "linear" },
+      ],
+    };
+    for (const p of [scene({}, { depthPermille: -2_500 }), scene(passed, { depthPermille: -300 })])
+      expect(() => commands(p, "leave")).toThrow(/reaches the camera's eye.*depthPermille/);
+    const edgeOn = scene({ rotationYMilliDegrees: 80_000 }, { depthPermille: 0 });
+    // Its plane runs to a horizon short of the right edge.
+    expect(() => commands(edgeOn, "leave", { toward: "right" })).toThrow(/tilted this far/);
   });
 });

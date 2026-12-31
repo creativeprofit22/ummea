@@ -1,6 +1,7 @@
 // Caption items: layout in the caption band and word-by-word drawing.
 import {
   captionDisplay,
+  captionDisplayText,
   captionColour,
   captionWordStates,
   type CaptionLook,
@@ -16,6 +17,7 @@ type TypeStyle = ReadonlyStylePreset["type"];
 type LayoutStyle = ReadonlyStylePreset["layout"];
 
 const CAPTION_LINE_HEIGHT = 1.15;
+const LETTER_HEIGHT = 0.7;
 // A word appearing from hidden grows from this scale; an already shown word pops down from PUNCH.
 const ENTER_FROM = 0.85;
 const ENTER_PUNCH = 1.08;
@@ -54,6 +56,32 @@ export function captionBox(
   const lineHeight = size * CAPTION_LINE_HEIGHT;
   const y = bandTop(look, layout, height, lineHeight) - pad;
   return { x: (width - boxWidth) / 2, y, width: boxWidth, height: lineHeight + pad * 2 };
+}
+
+// Where the caption's words are at least, in pixels, for letters `letterWidth` font sizes wide: long
+// lines count as unwrapped, so the drawn block can only be taller.
+export function captionWordsBox(
+  item: CaptionItem,
+  width: number,
+  height: number,
+  { captionLook, type, layout }: Pick<ReadonlyStylePreset, "captionLook" | "type" | "layout">,
+  letterWidth: number,
+): { x: number; y: number; width: number; height: number } {
+  const look = captionLookFor(item, captionLook);
+  const size = typeSize(look.step, type, width, height);
+  const lines = captionDisplayText(item).split("\n");
+  const letters = Math.max(...lines.map((line) => line.length));
+  const perLetter = Math.max(0.1, letterWidth + look.trackingPercent / 100) * size;
+  const boxWidth = Math.min(layout.maxTextWidth * width, letters * perLetter);
+  const block = lines.length * size * CAPTION_LINE_HEIGHT;
+  // Letters fill only the middle of their line.
+  const gap = ((CAPTION_LINE_HEIGHT - LETTER_HEIGHT) / 2) * size;
+  return {
+    x: (width - boxWidth) / 2,
+    y: bandTop(look, layout, height, block) + gap,
+    width: boxWidth,
+    height: block - 2 * gap,
+  };
 }
 
 // What a caption is drawn with.
