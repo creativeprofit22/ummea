@@ -88,7 +88,7 @@ Defaults, not rules. The user's choice wins.
 
 ## Lessons from the replicas
 
-Measured on three reference videos (`docs/research/style-system.md`): starting points, not rules. `motion_preset` patterns (`build`, `drawBuild`, `snap`, `settle`, `drift`, `wipe`, `morph`) carry these numbers.
+Measured on three reference videos (`docs/research/style-system.md`): starting points, not rules. `motion_preset` patterns (`build`, `drawBuild`, `snap`, `settle`, `drift`, `wipe`, `morph`) carry these numbers; `leave` and `windUp` are exits.
 
 - **Keep things moving between beats.** **Default** something moves about half the time (measured 42–55% of frames); `drift` a still item after its entrance and hold the last 20%.
 - **Override when** the shot is for reading, or stillness is the point.
@@ -96,6 +96,8 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 - **Override when** it is a hard cut, a one-frame hit or a stepped, hand-made look (easing `steps(n)`).
 - **Size from measurement.** **Default** take sizes from the reference or the frame (`draft_look`, `compare_reference`); without one, a size change of 0.65–1.33x over a shot.
 - **Override when** the size itself is the joke or the hit.
+- **Leaving:** two good ways, picked by what the video needs. `leave` slides items out together, slow then fast, and its last frame still shows a third of them: end the items on the cut to the next scene. Sliding right out of frame (position keys, `easeIn`) leaves the ground empty for a moment before the next thing. `windUp` is `leave` with a small pull back first, for something with weight or character.
+- `toward` sets the side. Give a window and everything on it in one call, or they come apart.
 - **Build in sequence.** **Default** next item starts 0.13 s after the last (range 0.07–0.23 s), with about two thirds of the last move still to run. For a word build, make one item per word and use `build`.
 - **Override when** the items are one thing and should land together (`gapSeconds` 0).
 
@@ -112,7 +114,7 @@ Measured on three reference videos (`docs/research/style-system.md`): starting p
 ## Looks
 
 - **Default** build layers from the style's `shape` (stroke width, rect `radiusPermille`, dash, tilt, shadow), `texture` (none means flat fills) and `density.elementsPerShot`. **Override when** the brief or content needs otherwise.
-- **Default** `motion_preset` `pattern` calls follow `motionFeel`'s timing (`entrance`/`exit` presets keep their own); open a shot with its `open` pattern and change shots by its `change`. **Override when** a beat needs a different move.
+- **Default** `motion_preset` `pattern` calls follow `motionFeel`'s timing and its easing for the job: `arriveEasing` (`build`, `snap`, `settle`), `travelEasing` (`drawBuild`, `wipe`, `morph`), `leaveEasing` (`leave`), or one `easing` for all (`entrance`/`exit` presets keep their own); open a shot with its `open` pattern and change shots by its `change`. **Override when** a beat needs a different move.
 - One look per item; neighbouring items don't share one, unless the brief wants one look throughout.
 - **Default** no film grain. Project style `grain.amount` (0–1, try 0.25) moves grain over the whole frame, captions included; `sizePermille` sets its size. **Override when** the look is filmic, printed or lo-fi.
 - **Default** give a shot that is mostly type on a flat ground slow colour clouds: two or three large `ellipse` shapes, each with a `radialGradient` texture from a palette colour to `#00000000` and position and scale keys over the whole shot. Give them `motionBlur: false` (faster, looks the same) and `grain.amount` 0.1 if faint rings show. **Override when** footage or a busy picture already sits behind.

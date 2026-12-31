@@ -151,17 +151,22 @@ const layoutSchema = z
   })
   .strict();
 
+const easingSchema = z
+  .string()
+  .max(200)
+  .refine((e) => parseEasing(e) !== undefined, { message: `Unknown easing; ${EASING_HELP}` });
+
 // How things move; unset fields keep each motion pattern's own default (motion-vocabulary.ts).
 const motionFeelSchema = z
   .object({
     moveSeconds: positiveSeconds.optional(),
     gapSeconds: seconds.optional(),
     overlap: share.optional(),
-    easing: z
-      .string()
-      .max(200)
-      .refine((e) => parseEasing(e) !== undefined, { message: `Unknown easing; ${EASING_HELP}` })
-      .optional(),
+    // For every job without its own below; an exit plays it backwards.
+    easing: easingSchema.optional(),
+    arriveEasing: easingSchema.optional(),
+    leaveEasing: easingSchema.optional(),
+    travelEasing: easingSchema.optional(),
     // Share of a drift spent holding still at its end.
     holdShare: share.optional(),
     // The pattern a shot opens with, and how one shot changes into the next.
@@ -389,6 +394,16 @@ const unknownKeyMessage: z.core.$ZodErrorMap = (issue) => {
   return `unknown style preset key: ${keys.join(", ")} (expected ${keyNames(issue.inst)})`;
 };
 
+// A layer's single easing means every job, so it also replaces the job easings below it.
+function mergeFeel(
+  base: ReadonlyStylePreset["motionFeel"],
+  overrides: StylePresetOverrides["motionFeel"],
+): StylePreset["motionFeel"] {
+  if (overrides?.easing === undefined) return { ...base, ...defined(overrides) };
+  const { arriveEasing: _a, leaveEasing: _l, travelEasing: _t, ...shared } = base;
+  return { ...shared, ...defined(overrides) };
+}
+
 function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset): StylePreset {
   const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
   if (unknown.length > 0) {
@@ -419,7 +434,7 @@ function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset
       ...defined(overrides.layout),
       captionBand: { ...base.layout.captionBand, ...defined(overrides.layout?.captionBand) },
     },
-    motionFeel: { ...base.motionFeel, ...defined(overrides.motionFeel) },
+    motionFeel: mergeFeel(base.motionFeel, overrides.motionFeel),
     shape: { ...base.shape, ...defined(overrides.shape) },
     texture: { ...base.texture, ...defined(overrides.texture) },
     density: { ...base.density, ...defined(overrides.density) },

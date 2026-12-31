@@ -491,7 +491,7 @@ export function replaceEntrance(
   return { item: wipe ? withFullMaskKeys(cleared) : cleared, keys };
 }
 
-type ExitOptions = Omit<Parameters<typeof motionPresetKeyframes>[1], "rest" | "direction">;
+export type ExitOptions = Omit<Parameters<typeof motionPresetKeyframes>[1], "rest" | "direction">;
 
 const exitKeys = (name: MotionPresetName, item: PictureItem, offset: number, o: ExitOptions) =>
   motionPresetKeyframes(name, {
@@ -530,29 +530,46 @@ function withoutExit(k: Keyframe, start: number, marked: boolean): Keyframe[] {
   return [k.move === "out" ? unmarked(k) : k];
 }
 
-// As replaceEntrance, for the exit starting on `exitStart`.
-function replaceExit(
+// The item without its earlier exits, or without them on `only` some properties.
+export function withoutExits(
   item: PictureItem,
-  name: MotionPresetName,
-  exitStart: number,
   o: ExitOptions,
-): { item: PictureItem; keys: Keyframe[] } {
+  only?: ReadonlySet<TransformProperty>,
+): PictureItem {
+  if (!item.keyframes) return item;
   const past = exitStarts(item, o);
-  const marked = new Set((item.keyframes ?? []).filter(isLeaving).map((k) => k.property));
-  const without = (only?: ReadonlySet<TransformProperty>): PictureItem => ({
-    ...item,
-    keyframes: (item.keyframes ?? []).flatMap((k) => {
-      const start = past.get(k.property);
-      if (start === undefined || (only && !only.has(k.property))) return [k];
-      return withoutExit(k, start, marked.has(k.property));
-    }),
+  const marked = new Set(item.keyframes.filter(isLeaving).map((k) => k.property));
+  const keyframes = item.keyframes.flatMap((k) => {
+    const start = past.get(k.property);
+    if (start === undefined || (only && !only.has(k.property))) return [k];
+    return withoutExit(k, start, marked.has(k.property));
   });
-  const keys = exitKeys(name, without(), exitStart, o).map((k): Keyframe => ({
+  return { ...item, keyframes };
+}
+
+type ExitMove = {
+  readonly exitStart: number;
+  readonly wipe: boolean;
+  readonly keysFor: (cleared: PictureItem, rest: Transform) => Keyframe[];
+};
+
+// As replaceEntrance, for the exit starting on `exitStart`. A slide out has place keys only, so any
+// new exit clears those; "all" clears every earlier exit, one that would hide the item too.
+export function replaceExit(
+  item: PictureItem,
+  o: ExitOptions,
+  clear: "keyed" | "all",
+  { exitStart, wipe, keysFor }: ExitMove,
+): { item: PictureItem; keys: Keyframe[] } {
+  const plain = withoutExits(item, o);
+  const keys = keysFor(plain, restAt(plain, exitStart)).map((k): Keyframe => ({
     ...k,
     move: "out",
   }));
-  const cleared = without(new Set(keys.map((k) => k.property)));
-  return { item: presetMask(name) ? withFullMaskKeys(cleared) : cleared, keys };
+  const keyed = new Set(keys.map((k) => k.property));
+  keyed.add("positionXPermille").add("positionYPermille");
+  const cleared = clear === "all" ? plain : withoutExits(item, o, keyed);
+  return { item: wipe ? withFullMaskKeys(cleared) : cleared, keys };
 }
 
 // Only graphics items have strokes to draw on and the other graphics-only properties.
@@ -623,7 +640,14 @@ export function motionPresetCommands(
   let leave: Keyframe[] = [];
   // First, or the exit would rest on a pose the old entrance is still moving through.
   if (entrance !== "none") item = withoutHeldEntrance(item);
-  if (exit !== "none") ({ item, keys: leave } = replaceExit(item, exit, windows.exitStart, base));
+  if (exit !== "none") {
+    const { exitStart } = windows;
+    ({ item, keys: leave } = replaceExit(item, base, "keyed", {
+      exitStart,
+      wipe: !!presetMask(exit),
+      keysFor: (cleared) => exitKeys(exit, cleared, exitStart, base),
+    }));
+  }
   if (entrance !== "none") {
     const window = { end: windows.inFrames, hides: true, wipe: !!presetMask(entrance) };
     ({ item, keys: enter } = replaceEntrance(item, window, (rest) =>

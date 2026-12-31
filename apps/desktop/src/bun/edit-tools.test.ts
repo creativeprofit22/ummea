@@ -343,6 +343,28 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("motion_preset leave slides items out toward a side, and one undo removes it", async () => {
+    const { call, item, journal } = setup();
+    await call("editTimeline", { commands: items });
+    const leave = { sequenceId: SEQ, itemIds: [id(30), id(32)], pattern: "leave", seconds: 0.2 };
+    const r = await call("motionPreset", { ...leave, toward: "up" });
+    expect(r.content).toStartWith("Done.");
+    const { range, keyframes } = item(id(30)) as unknown as Extract<
+      OverlayItem,
+      { kind: "graphics" }
+    >;
+    const last = keyframes!.at(-1)!;
+    expect(last.property).toBe("positionYPermille");
+    expect(last.value).toBeLessThan(0);
+    expect(last.frame).toBe(range.out.value - range.in.value - 1);
+    expect((await call("undo", {})).content).toStartWith("Undid 1 step.");
+    expect(item(id(30)).keyframes).toBeUndefined();
+    const staggered = await call("motionPreset", { ...leave, gapSeconds: 0.1 });
+    expect(staggered).toMatchObject({ isError: true });
+    expect(staggered.content).toContain("not leave. Drop it.");
+    journal.close();
+  });
+
   test("motion_preset rejects mixed arguments and changes nothing", async () => {
     const { call, journal } = setup();
     await call("editTimeline", { commands: items });

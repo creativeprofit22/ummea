@@ -7,6 +7,7 @@ import {
   MOTION_PATTERN_NAMES,
   motionPatternCommands,
   motionPresetCommands,
+  projectStyle,
   transformAt,
   type Command,
   type Project,
@@ -154,6 +155,55 @@ describe("style motionFeel", () => {
       )[0]!.endFrame;
     expect(end(run({ holdShare: 0.5 }, "drift"))).toBeLessThan(end(run({}, "drift")));
     expect(run({ easing: "bouncy" }, "drift")).toEqual(run({}, "drift"));
+  });
+
+  test("each job takes its own easing, then the single one, then the pattern's", () => {
+    const jobs = { arriveEasing: "linear", travelEasing: "easeIn", leaveEasing: "steps(4)" };
+    const all = { ...jobs, easing: "snappy" };
+    const with_ = (easing: string, pattern: MotionPatternName) => run({}, pattern, { easing });
+    for (const [pattern, own] of [
+      ["build", "linear"],
+      ["snap", "linear"],
+      ["settle", "linear"],
+      ["drawBuild", "easeIn"],
+      ["wipe", "easeIn"],
+      ["morph", "easeIn"],
+      ["leave", "steps(4)"],
+    ] as const) {
+      expect(run(all, pattern)).toEqual(with_(own, pattern));
+      expect(run(all, pattern, { easing: "easeOut" })).toEqual(with_("easeOut", pattern));
+      expect(run({ ...jobs, arriveEasing: undefined }, "build")).toEqual(run({}, "build"));
+    }
+    for (const pattern of ["build", "wipe"] as const)
+      expect(run({ easing: "snappy" }, pattern)).toEqual(with_("snappy", pattern));
+    for (const pattern of ["drift", "windUp"] as const)
+      expect(run(all, pattern)).toEqual(run({}, pattern));
+  });
+
+  test("the single easing plays backwards on an exit, so a soft landing never slows one down", () => {
+    // easeOut backwards is easeIn.
+    expect(run({ easing: "easeOut" }, "leave")).toEqual(run({}, "leave", { easing: "easeIn" }));
+  });
+
+  test("a project's single easing replaces its look's easing for every job", () => {
+    const { motionFeel } = projectStyle({
+      look: "gallery",
+      style: { motionFeel: { easing: "linear" } },
+    });
+    expect(motionFeel.easing).toBe("linear");
+    expect([motionFeel.arriveEasing, motionFeel.leaveEasing, motionFeel.travelEasing]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const both = resolveStylePreset(
+      { motionFeel: { easing: "linear", leaveEasing: "easeIn" } },
+      resolveStylePreset({ motionFeel: { arriveEasing: "bouncy", leaveEasing: "bouncy" } }),
+    ).motionFeel;
+    expect(both).toEqual({ easing: "linear", leaveEasing: "easeIn" });
+    expect(() => resolveStylePreset({ motionFeel: { leaveEasing: "wobbly" } })).toThrow(
+      /Unknown easing/,
+    );
   });
 });
 
@@ -865,7 +915,9 @@ describe("any new move plays as if the earlier one was never there", () => {
     (p: Project): Project =>
       applyCommands(p, motionPresetCommands(p.sequences[0]!, IDS[0]!, choice, DEFAULT_STYLE_PRESET))
         .project;
-  const ENTERING = MOTION_PATTERN_NAMES.filter((name) => name !== "drift");
+  const ENTERING = MOTION_PATTERN_NAMES.filter(
+    (name) => name !== "drift" && name !== "leave" && name !== "windUp",
+  );
   // The pairs whose picture differs from the second move alone, over what that move keys.
   const leftovers = (firsts: readonly Edit[], seconds: readonly Edit[]) => {
     const moved = firsts.map(([name, run]) => [name, run(long)] as const);
@@ -902,7 +954,21 @@ describe("any new move plays as if the earlier one was never there", () => {
       name,
       preset({ entrance: "none", exit: name }),
     ]);
-    expect(leftovers(exits, exits)).toEqual([]);
+    const patterns = (["leave", "windUp"] as const).map((name): Edit => [
+      name,
+      (p) => apply(p, name, {}, one),
+    ]);
+    const all = [...exits, ...patterns];
+    expect(leftovers(all, all)).toEqual([]);
+    // Over every property: nothing of a preset exit is left to hide the item, nor any slide.
+    const shown = { drawPermille: 1000, maskScalePermille: 1000 };
+    const poses = (p: Project) =>
+      Array.from({ length: 150 }, (_, frame) => ({ ...shown, ...at(p, frame) }));
+    for (const [, leave] of patterns) {
+      for (const [, exit] of all) expect(poses(leave(exit(long)))).toEqual(poses(leave(long)));
+      const popped = preset({ entrance: "none", exit: "pop" });
+      expect(poses(popped(leave(long)))).toEqual(poses(popped(long)));
+    }
   });
 
   test("an entrance and exit set together, after a move that lands past the exit's start", () => {
@@ -1067,7 +1133,179 @@ describe("patterns on a repeat with delayed copies", () => {
     const late = repeated(30, { count: 20, step: [30, 0], delayFrames: 3 });
     expect(commands(late, "drift")).toEqual(commands(project([0], 30), "drift"));
     const together = repeated(90, { count: 20, step: [30, 0] });
-    for (const name of MOTION_PATTERN_NAMES)
+    // An exit measures all the copies, so its slide is longer.
+    for (const name of MOTION_PATTERN_NAMES.filter((n) => n !== "leave" && n !== "windUp"))
       expect(commands(together, name)).toEqual(commands(project([0]), name));
+  });
+
+  test("an exit ends with the last copy on the last frame, still in view", () => {
+    const repeat = { count: 4, step: [50, 0], delayFrames: 3 };
+    const done = itemOf(apply(repeated(60, repeat), "leave", {}, only), IDS[0]!);
+    const copies = copiesOf(done);
+    const x = (copy: TimelineItem, frame: number) =>
+      transformAt(copy as typeof done, frame).positionXPermille;
+    expect(x(copies[3]!, 59)).toBeLessThan(x(copies[3]!, 58));
+    expect(x(copies[0]!, 59)).toBe(x(copies[0]!, 50));
+    // Copies span 395..755 at rest: a third of that is left inside the left edge.
+    expect(x(copies[3]!, 59)).toBe(Math.round(360 / 3 - 755));
+    expect(() => commands(repeated(24, repeat), "leave")).toThrow(
+      /needs 25 frames; the item has 24.*lowering the repeat's delayFrames/,
+    );
+  });
+});
+
+describe("exits that end on the cut", () => {
+  const one = [IDS[0]!];
+  // The square is 395..605 of the frame with its stroke, both ways.
+  const edges = { left: 605, up: 605, right: 395, down: 395 } as const;
+
+  test("leave starts slowly, is fastest on the last frame and ends with a third in view", () => {
+    for (const toward of ["left", "right", "up", "down"] as const) {
+      const done = apply(project(), "leave", { toward }, one);
+      const across = toward === "left" || toward === "right";
+      const place = (frame: number) =>
+        at(done, frame)[across ? "positionXPermille" : "positionYPermille"];
+      const steps = Array.from({ length: 15 }, (_, i) => Math.abs(place(75 + i) - place(74 + i)));
+      expect([...steps].sort((a, b) => a - b)).toEqual(steps);
+      expect(steps[0]!).toBeLessThan(steps[14]! / 10);
+      expect(place(74)).toBe(0);
+      const back = toward === "left" || toward === "up";
+      expect(place(89) + edges[toward]).toBe(back ? 70 : 930);
+      expect(at(done, 89)[across ? "positionYPermille" : "positionXPermille"]).toBe(0);
+      expect(at(done, 89).opacityPermille).toBe(1000);
+    }
+    expect(commands(project(), "leave")).toEqual(commands(project(), "leave", { toward: "left" }));
+  });
+
+  test("windUp goes back a little first, then leaves the same way", () => {
+    const done = apply(project(), "windUp", { toward: "right" }, one);
+    const x = Array.from({ length: 16 }, (_, i) => at(done, 74 + i).positionXPermille);
+    const back = Math.min(...x);
+    expect(back).toBeLessThan(-10);
+    expect(back).toBeGreaterThan(-30);
+    expect(x.indexOf(back)).toBeLessThan(9);
+    expect(x[15]).toBe(930 - 395);
+    expect(x[15]! - x[14]!).toBeGreaterThan(x[14]! - x[13]!);
+  });
+
+  test("a group leaves in one piece, and each item on its own last frame", () => {
+    const p = project();
+    itemOf(p, IDS[1]!).transform = { ...itemOf(p, IDS[1]!).transform, positionXPermille: 200 };
+    const done = apply(p, "leave");
+    for (const frame of [74, 80, 85, 89])
+      expect(at(done, frame, 1).positionXPermille - at(done, frame, 0).positionXPermille).toBe(200);
+    // Together they span 395..805.
+    expect(at(done, 89, 1).positionXPermille).toBe(200 + Math.round(410 / 3 - 805));
+    const later = apply(project([0, 30, 0]), "leave");
+    expect(at(later, 89, 1).positionXPermille).toBe(0);
+    expect(at(later, 119, 1).positionXPermille).toBe(at(later, 89, 0).positionXPermille);
+  });
+
+  test("a follower rides its leader out instead of moving twice", () => {
+    const p = project();
+    itemOf(p, IDS[1]!).follow = { itemId: IDS[0]! };
+    const done = apply(p, "leave", {}, IDS.slice(0, 2));
+    expect(itemOf(done, IDS[1]!).keyframes).toBeUndefined();
+    expect(at(done, 89).positionXPermille).toBe(-535);
+  });
+
+  test("a group with a follower leaves the same whatever exits its items had before", () => {
+    const p = project();
+    itemOf(p, IDS[1]!).follow = { itemId: IDS[0]! };
+    const pair = IDS.slice(0, 2);
+    const wanted = apply(p, "leave", {}, pair);
+    const popped = (n: number) =>
+      applyCommands(
+        p,
+        motionPresetCommands(
+          p.sequences[0]!,
+          IDS[n]!,
+          { entrance: "none", exit: "pop" },
+          DEFAULT_STYLE_PRESET,
+        ),
+      ).project;
+    const earlier = {
+      followerSlid: apply(p, "leave", { toward: "up" }, [IDS[1]!]),
+      followerPopped: popped(1),
+      leaderPopped: popped(0),
+      bothSlid: apply(p, "leave", { seconds: 1.5 }, pair),
+    };
+    const poses = (q: Project) =>
+      [0, 1].map((n) => Array.from({ length: 90 }, (_, frame) => at(q, frame, n)));
+    for (const [name, before] of Object.entries(earlier))
+      expect({ name, poses: poses(apply(before, "leave", {}, pair)) }).toEqual({
+        name,
+        poses: poses(wanted),
+      });
+  });
+
+  test("a follower on its own slides across the screen, whatever its leader's turn and size", () => {
+    const p = project();
+    itemOf(p, IDS[0]!).transform = {
+      ...itemOf(p, IDS[0]!).transform,
+      rotationMilliDegrees: 90_000,
+      scaleXPermille: 500,
+      scaleYPermille: 500,
+    };
+    itemOf(p, IDS[1]!).follow = { itemId: IDS[0]! };
+    const done = apply(p, "leave", {}, [IDS[1]!]);
+    // Half size on screen: 447.5..552.5, so 517.5 to the left is 1,035 down in the leader.
+    expect(at(done, 89, 1).positionXPermille).toBe(0);
+    expect(at(done, 89, 1).positionYPermille).toBe(1_035);
+  });
+
+  test("words are measured by what they fill, not by a wide box", () => {
+    const p = project();
+    itemOf(p, IDS[0]!).layers = [
+      {
+        kind: "text",
+        box: { xPermille: 100, yPermille: 100, widthPermille: 800, heightPermille: 200 },
+        text: "Hello",
+        color: "#ffffff",
+        fontSizePermille: 100,
+        align: "left",
+      },
+    ];
+    // By its box it would end at 267, and five letters from 100 on would be out of sight.
+    const end = 100 + at(apply(p, "leave", {}, one), 89).positionXPermille;
+    expect(end).toBeGreaterThan(-150);
+    expect(end).toBeLessThan(0);
+  });
+
+  test("keeps the entrance, replaces its own earlier run, and marks its keys", () => {
+    const built = apply(project(), "build", {}, one);
+    const done = apply(apply(built, "leave", { seconds: 1.5 }, one), "leave", {}, one);
+    const once = apply(built, "leave", {}, one);
+    for (let frame = 0; frame < 90; frame++) {
+      expect(at(done, frame)).toEqual(at(once, frame));
+      if (frame < 74) expect(at(done, frame)).toEqual(at(built, frame));
+    }
+    const x = itemOf(once, IDS[0]!).keyframes!.filter((k) => k.property === "positionXPermille");
+    expect(x.every((k) => k.move === "out")).toBe(true);
+    expect(x.at(-1)!.frame).toBe(89);
+    const again = apply(done, "build", { seconds: 0.2 }, one);
+    expect(at(again, 89).positionXPermille).toBe(at(done, 89).positionXPermille);
+  });
+
+  test("moveSeconds sets its length, and errors name the fix", () => {
+    const feel = resolveStylePreset({ motionFeel: { moveSeconds: 1.34 } });
+    expect(motionPatternCommands(project().sequences[0]!, one, "leave", {}, feel)).toEqual(
+      commands(project(), "leave", { seconds: 1 }),
+    );
+    expect(() => commands(project([0], 15), "leave")).toThrow("needs 16 frames; the item has 15");
+    expect(() => commands(project(), "leave", { gapSeconds: 0.1 })).toThrow(
+      /gapSeconds.*not leave/,
+    );
+    expect(() => commands(project(), "windUp", { overlap: 0.5 })).toThrow(/overlap.*not windUp/);
+    expect(() => commands(project(), "leave", { delaySeconds: 1 })).toThrow(/delaySeconds/);
+    expect(() => commands(project(), "build", { toward: "left" })).toThrow(
+      "toward applies to leave, windUp, not build",
+    );
+    const gone = project();
+    itemOf(gone, IDS[0]!).transform = {
+      ...itemOf(gone, IDS[0]!).transform,
+      positionXPermille: 3_000,
+    };
+    expect(() => commands(gone, "leave")).toThrow("out of the frame");
   });
 });

@@ -219,6 +219,7 @@ export {
   beatGrid,
   planToneScore,
 } from "./tone-score";
+export { EXIT_DIRECTIONS } from "./motion-exits";
 export { MOTION_PATTERN_NAMES, motionPatternCommands } from "./motion-vocabulary";
 export { deviceLayers, deviceSchema, deviceScreen, type Device } from "./device";
 export { pastScreen } from "./device-screen";

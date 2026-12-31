@@ -7,6 +7,7 @@ import {
   commandSchema,
   foldingMorphSteps,
   motionChoiceSchema,
+  EXIT_DIRECTIONS,
   MOTION_PATTERN_NAMES,
   motionPatternCommands,
   motionPresetCommands,
@@ -195,7 +196,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
   const motionPreset = journaledTool(target, {
     name: "motion_preset",
     description:
-      'Key motion on video, image, graphics or caption items as one undo step. entrance/exit: one itemId; unset uses the style preset, "none" skips (drawOn: stroked shapes; wipes: graphics). pattern: itemIds start staggered in order (drawBuild: strokes; wipe: graphics; morph: morphTo shapes; drift fills the item; remove it with setProperty drift, no value).',
+      'Key motion on video, image, graphics or caption items as one undo step. entrance/exit: one itemId; unset uses the style preset, "none" skips (drawOn: stroked shapes; wipes: graphics). pattern: itemIds start staggered in order (drawBuild: strokes; wipe: graphics; morph: morphTo shapes; drift fills the item; remove it with setProperty drift, no value). Exit patterns leave and windUp (pulls back first) slide itemIds out as one, speeding up, last frame still in view: cut there.',
     parameters: z.object({
       sequenceId: uuid,
       itemId: uuid.optional(),
@@ -211,6 +212,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
       scalePermille: z.int().min(1).max(10_000).describe("start size; drift: end size").optional(),
       turnDegrees: z.number().min(-3600).max(3600).optional(),
       shape: z.enum(["circle", "chevron", "rect"]).optional(),
+      toward: z.enum(EXIT_DIRECTIONS).describe("leave, windUp; default left").optional(),
       stagger: z
         .int()
         .min(0)

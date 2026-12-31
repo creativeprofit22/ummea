@@ -22,5 +22,11 @@
   ],
   "morph": [
     "morphPermille:0=0 morphPermille:1=199 morphPermille:2=378 morphPermille:3=541 morphPermille:4=685 morphPermille:5=808 morphPermille:6=907 morphPermille:7=974 morphPermille:8=1000"
+  ],
+  "leave": [
+    "positionXPermille:74=0 positionXPermille:75=-1 positionXPermille:76=-5 positionXPermille:77=-12 positionXPermille:78=-22 positionXPermille:79=-34 positionXPermille:80=-51 positionXPermille:81=-71 positionXPermille:82=-95 positionXPermille:83=-125 positionXPermille:84=-161 positionXPermille:85=-205 positionXPermille:86=-258 positionXPermille:87=-325 positionXPermille:88=-412 positionXPermille:89=-535"
+  ],
+  "windUp": [
+    "positionXPermille:74=0 positionXPermille:75=2 positionXPermille:77=10 positionXPermille:78=15 positionXPermille:79=16 positionXPermille:80=13 positionXPermille:81=3 positionXPermille:82=-15 positionXPermille:83=-44 positionXPermille:84=-85 positionXPermille:85=-141 positionXPermille:86=-212 positionXPermille:87=-301 positionXPermille:88=-408 positionXPermille:89=-535"
   ]
 }

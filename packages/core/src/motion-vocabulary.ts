@@ -3,6 +3,7 @@
 // argument replaces both.
 import { CommandError, type Command } from "./commands";
 import { EASING_HELP, parseEasing } from "./motion";
+import { exitCommands, type ExitDirection } from "./motion-exits";
 import type { MotionPresetData } from "./motion-preset-data";
 import { framesFor, presetDataKeyframes, type PixelBox } from "./motion-preset-pose";
 import {
@@ -26,8 +27,6 @@ type MotionPattern = {
   // "item": fills the rest of the item.
   readonly seconds: number | "item";
   readonly easing: string;
-  readonly gapSeconds: number;
-  readonly overlap: number;
   // Start size (build, snap, settle) or end size (drift), permille of rest.
   readonly scalePermille?: number;
   readonly turnDegrees?: number;
@@ -43,13 +42,11 @@ const MOTION_PATTERNS = {
     seconds: 0.67,
     easing: "easeOut",
     scalePermille: 800,
-    ...STAGGER,
   },
   drawBuild: {
     source: "LOOK-20 build scripts: draw-on length and stroke stagger by eye",
     seconds: 1.5,
     easing: "easeInOut",
-    ...STAGGER,
   },
   snap: {
     source: "LOOK-20 LoL mark (turn, size and landing time measured)",
@@ -57,33 +54,38 @@ const MOTION_PATTERNS = {
     easing: "easeOut",
     scalePermille: 1_500,
     turnDegrees: 180,
-    ...STAGGER,
   },
   settle: {
     source: "LOOK-20 build scripts (zoom 1.27 to 1.0 in 0.67 s)",
     seconds: 0.67,
     easing: "easeOut",
     scalePermille: 1_270,
-    ...STAGGER,
   },
   drift: {
     source: "amount untested; the hold on the last 1 frame in 5 is from the LOOK-20 LoL reference",
     seconds: "item",
     easing: "linear",
     scalePermille: 1_060,
-    ...STAGGER,
   },
   wipe: {
     source: "LOOK-20 circle and chevron wipes (0.25-1.7 s measured); rect untested",
     seconds: 0.4,
     easing: "easeInOut",
-    ...STAGGER,
   },
   morph: {
     source: "LOOK-20 LoL mark morph (measured)",
     seconds: 0.25,
     easing: "easeOut",
-    ...STAGGER,
+  },
+  leave: {
+    source: "docs/research/pacing.md: clip 21's window and ring (measured); length by eye",
+    seconds: 0.5,
+    easing: "cubicBezier(0.3,0,0.8,0.15)",
+  },
+  windUp: {
+    source: "docs/research/pacing.md: clip 18's dot, by shape only",
+    seconds: 0.5,
+    easing: "cubicBezier(0.36,0,0.66,-0.3)",
   },
 } as const satisfies Record<string, MotionPattern>;
 
@@ -92,6 +94,28 @@ export const MOTION_PATTERN_NAMES = Object.keys(MOTION_PATTERNS) as [
   MotionPatternName,
   ...MotionPatternName[],
 ];
+
+type ExitName = "leave" | "windUp";
+const isExit = (pattern: MotionPatternName): pattern is ExitName =>
+  pattern === "leave" || pattern === "windUp";
+const NOT_EXITS = MOTION_PATTERN_NAMES.filter((name) => !isExit(name));
+
+// The style easing each pattern takes. A drift is a hold: an overshooting one would bounce its zoom
+// back. A wind-up is its curve: any other would lose the pull back.
+const STYLE_EASING: Record<
+  MotionPatternName,
+  "arriveEasing" | "leaveEasing" | "travelEasing" | undefined
+> = {
+  build: "arriveEasing",
+  snap: "arriveEasing",
+  settle: "arriveEasing",
+  drawBuild: "travelEasing",
+  wipe: "travelEasing",
+  morph: "travelEasing",
+  drift: undefined,
+  leave: "leaveEasing",
+  windUp: undefined,
+};
 
 // drawBuild: each stroke starts once the last drew this much.
 const STROKE_STAGGER = 300;
@@ -111,6 +135,8 @@ export type MotionPatternOverrides = {
   shape?: "circle" | "chevron" | "rect" | undefined;
   // drawBuild only.
   stagger?: number | undefined;
+  // leave and windUp only.
+  toward?: ExitDirection | undefined;
 };
 
 const TAKES: Partial<Record<keyof MotionPatternOverrides, readonly MotionPatternName[]>> = {
@@ -118,6 +144,11 @@ const TAKES: Partial<Record<keyof MotionPatternOverrides, readonly MotionPattern
   turnDegrees: ["build", "snap", "settle"],
   shape: ["wipe"],
   stagger: ["drawBuild"],
+  toward: ["leave", "windUp"],
+  // An exit ends on the cut, and its items leave together.
+  gapSeconds: NOT_EXITS,
+  overlap: NOT_EXITS,
+  delaySeconds: NOT_EXITS,
 };
 
 function fail(message: string): never {
@@ -231,8 +262,8 @@ function easingFor(
   overrides: MotionPatternOverrides,
   feel: ReadonlyStylePreset["motionFeel"],
 ): string {
-  // A drift is a hold, not an entrance: an overshooting easing would bounce the zoom back.
-  const styled = pattern === "drift" ? undefined : feel.easing;
+  const job = STYLE_EASING[pattern];
+  const styled = job && (feel[job] ?? feel.easing);
   const easing = overrides.easing ?? styled ?? MOTION_PATTERNS[pattern].easing;
   if (parseEasing(easing) === undefined) fail(`Unknown easing "${easing}". Use ${EASING_HELP}.`);
   return easing;
@@ -284,7 +315,6 @@ function timingOf(
   overrides: MotionPatternOverrides,
   feel: ReadonlyStylePreset["motionFeel"],
 ): Timing {
-  const d: MotionPattern = MOTION_PATTERNS[pattern];
   const fps = rate.numerator / rate.denominator;
   const frames = (seconds: number) => Math.round(seconds * fps);
   const delay = frames(overrides.delaySeconds ?? 0);
@@ -294,8 +324,8 @@ function timingOf(
   const legs = items.map((item) => legsOf(pattern, item));
   const moveSeconds =
     chosen === "item" ? (lengthOf(items[0]!) - 1) / fps : chosen * Math.min(...legs);
-  const overlap = overrides.overlap ?? feel.overlap ?? d.overlap;
-  const gap = overrides.gapSeconds ?? feel.gapSeconds ?? d.gapSeconds;
+  const overlap = overrides.overlap ?? feel.overlap ?? STAGGER.overlap;
+  const gap = overrides.gapSeconds ?? feel.gapSeconds ?? STAGGER.gapSeconds;
   const wanted = Math.max(0, frames(Math.min(gap, (1 - overlap) * moveSeconds)));
   const step = fitStep(
     items,
@@ -461,6 +491,30 @@ function entranceCommands(run: Run, move: Move): Command[] {
   return [...setup, setItem(item, "keyframes", merged), ...driftAfter(item, merged)];
 }
 
+function leaveCommands(
+  sequence: Sequence,
+  items: readonly PictureItem[],
+  name: ExitName,
+  overrides: MotionPatternOverrides,
+  style: ReadonlyStylePreset,
+): Command[] {
+  const feel = style.motionFeel;
+  const curve = parseEasing(easingFor(name, overrides, feel))!;
+  // The single style easing is written for arrivals (fast, then soft): backwards it suits an exit.
+  const backwards =
+    name === "leave" &&
+    overrides.easing === undefined &&
+    feel.leaveEasing === undefined &&
+    feel.easing !== undefined;
+  const exit = {
+    name,
+    seconds: moveLength(name, overrides, feel) as number,
+    toward: overrides.toward ?? "left",
+    ease: backwards ? (time: number) => 1 - curve(1 - time) : curve,
+  };
+  return exitCommands(sequence, items, exit, style);
+}
+
 // Commands applying one pattern to the items, in the order given, as one undo step. Items start
 // `gapSeconds` apart (less when the overlap or an item's length asks for it); keys outside each
 // item's move stay.
@@ -474,6 +528,7 @@ export function motionPatternCommands(
   assertTakes(pattern, overrides);
   const easing = easingFor(pattern, overrides, style.motionFeel);
   const items = itemsFor(sequence, itemIds, pattern);
+  if (isExit(pattern)) return leaveCommands(sequence, items, pattern, overrides, style);
   const { rate, width, height } = sequence;
   const run: Run = {
     ...timingOf(rate, items, pattern, overrides, style.motionFeel),
