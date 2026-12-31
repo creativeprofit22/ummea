@@ -77,6 +77,11 @@ describe("video agent prompt", () => {
     expect(VIDEO_AGENT_PROMPT).toContain("setProperty blend");
   });
 
+  it("places the user's logo file, and traces only one with no SVG", () => {
+    expect(section("Work order")).toMatch(/place_icon [^.]*the user's logo by assetId/);
+    expect(section("Work order")).toMatch(/trace_shape [^.]*a logo with no SVG/);
+  });
+
   it("names the tint property and where filmed-element advice lives", () => {
     expect(section("Work order")).toContain("setProperty tint");
     expect(section("Craft")).toMatch(/shot-design \([^)]*filmed smoke, fire, liquid\)/);
