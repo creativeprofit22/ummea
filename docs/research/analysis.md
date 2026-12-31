@@ -1,6 +1,6 @@
 # One way to read any video (DETAIL-R5)
 
-Decision research, 2026-12-29, on commit 01ffc5d. Built since: phase 2 (CUT-1) and phase 1 (READ-1, result below). Trials, marks and frames: git-ignored `.gg/runs/detail-r5/`.
+Decision research, 2026-12-29, on commit 01ffc5d. Built since: phases 1 (READ-1), 2 (CUT-1), 3 (READ-2) and 4 (READ-3), results below. Trials, marks and frames: git-ignored `.gg/runs/detail-r5/`.
 
 ## Decision
 
@@ -282,3 +282,33 @@ With a `range`, `draft_look` lists `inPlace` (drift, colour, background) and `no
 - **Most marks are things that can be seen.** That favours looking over code.
 - **The helpers had closer frames than the app's agent gets today.** The app's agent itself was not run in this study.
 - **One mark was loosely worded:** 21's title turns flat, not in depth. The helper had it right.
+
+## READ-3 result (2026-12-31)
+
+With a `range`, `draft_look` lists each shape's separate `moves`: distance, `reach` (share of its time used at 20, 50 and 80% of its distance), the nearest easing and its `misfit`, `cut`, and `frames` when there are too few. Notes only. The maths is new (the trial code was gone): `reference-moves.ts`.
+
+**Known curves.** Stated tolerance: `reach` within 5 points, misfit 0.03 or less for named easings and 0.07 or more for others.
+
+- In memory, whole pixels: all six names right at three sizes and speeds, reach within 5 points.
+- In one real ummea render, read from the video file: the five names ummea can draw, all right within 5 points. `cubicBezier(0.3,0,0.8,0.15)` also within 5, shown as unusual (0.13).
+- **5 points is too tight for very soft ends.** `cubicBezier(0.16,1,0.3,1)` and `cubicBezier(0.7,0,0.84,0)` move under half a pixel for up to a fifth of their time, so they read short by up to 10 points; the tests state 10 for those two. Their misfit still shows them as unusual.
+
+**Real clips.** Tuned on 08 and 21. Marks for 20 and 18 were written first, settings then locked, and those two run once.
+
+| Move                               | Marked                                     | Read                                              | Result                             |
+| ---------------------------------- | ------------------------------------------ | ------------------------------------------------- | ---------------------------------- |
+| 08's dot, 31.2-33.8 s (tuning)     | Run, give-back, push, recoil, push, return | The same moves; places right on six guided frames | Right                              |
+| 21's window, 20.0-20.75 s (tuning) | Half way at about 85% of its time, cut     | Its cards and lines: half way at 80-89%, `cut`    | Window itself not followed cleanly |
+| 18's dot, 12.6-14.05 s, long curve | 46/73/91, cut at the end                   | 46/73/91, `cut` at the end                        | Right                              |
+| 18's dot shrinking, same stretch   | Width 87 to 39, still shrinking            | Same amount, but no `cut`                         | Partly                             |
+| 18's dot gliding back, 8.1 s       | 17/31/51, ends about 9.1 s                 | 16/28/45, ends 9.25 s                             | Partly: ends 0.15 s late           |
+| 18's dot growing, 7.9 s            | Width 67 to 118                            | Second part only                                  | Partly                             |
+| 18's dash, 7.94 s                  | 309 to 866, most of it in one frame        | Two shapes, each `cut`                            | Missed: too far for the tracker    |
+| 20's first card, 0.2 s             | Grows, 7% too far, settles                 | Pieces of its gradient                            | Missed: not a flat colour          |
+
+- 18's glide was also right by eye at 20, 50 and 80% on frames.
+- **Changed after the locked run**, for faults found by the new tests: a landing that wobbles by half a pixel now ends where it lands, and a sharp turn keeps its peak. The marked moves read the same afterwards; some small shapes changed.
+
+**Limits:** it can only time what the tracker follows. Gradients, a jump of more than a quarter of the frame in one frame, and shapes that touch or pass close by give pieces or moves that did not happen. A spring with its own overshoot reads as a run and a give-back, not as one easing. Kept in git-ignored `.gg/runs/read-3/`.
+
+**Cost:** tool list 49,025 to 49,148 characters (limit 60,000). Moves use only the room shapes leave inside the same 28,000; the fullest stretch tried (21, 18.5-20.4 s) came to 27,907. Without a range nothing is added. `REFERENCE_VERSION` is 21, so each reference is measured once more.
