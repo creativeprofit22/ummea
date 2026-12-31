@@ -137,10 +137,15 @@ describe("video tools: references", () => {
       range: { inFrame: 10, outFrame: 20 },
     });
     expect(ranged.content).toStartWith("Draft r1 frames 10-20 vs clip.mp4:");
+    expect(ranged.content).toContain("\nChanges in place (advice only):\n- ");
+    expect(ranged.content).toContain("\nNot read: ");
     const same = await call("compare_reference", { reference: CLIP, elements: true });
     expect(same.isError).toBeUndefined();
     const [plain, unchecked] = byAsset.content.split("; shapes not checked");
-    expect(unchecked).toBe(" (elements: true checks them)");
+    // Without a range, the only word on changes in place is that they were not read.
+    expect(unchecked).toBe(
+      " (elements: true checks them)\nNot read: drift after landing, colour travel, background change (pass range).",
+    );
     expect(same.content).toStartWith(`${plain}\n`);
     expect(same.content).toContain("Elements (advice only):");
     // The draft against a reference it does not resemble: notes, and strips for the first four.
@@ -279,6 +284,11 @@ describe("video tools: references", () => {
     const plain = await call("draft_look", { path: clip });
     expect(JSON.parse(plain.content)).not.toHaveProperty("elements");
     expect(JSON.parse(plain.content)).not.toHaveProperty("camera");
+    // Without a range, one note says changes in place were not read; nothing else is added.
+    expect(JSON.parse(plain.content)).not.toHaveProperty("inPlace");
+    expect(JSON.parse(plain.content).notes).toContain(
+      "not read: drift after landing, colour travel, background change (pass range)",
+    );
     const asked = await call("draft_look", { path: clip, elements: true });
     const { elements, camera, ...rest } = JSON.parse(asked.content) as {
       elements: unknown;
@@ -480,7 +490,14 @@ describe("video tools: references", () => {
       range: { startS: 1.3, endS: 1.9 },
     });
     type Key = { t: number; box: number[] };
-    const { elements } = JSON.parse(content) as { elements: { elements: { keys: Key[] }[] }[] };
+    const { elements, inPlace, notRead } = JSON.parse(content) as {
+      elements: { elements: { keys: Key[] }[] }[];
+      inPlace: unknown[];
+      notRead: string;
+    };
+    // The square moves and stops: no drift, and the reply says how small a change it could see.
+    expect(inPlace).toEqual([]);
+    expect(notRead).toContain("can't be seen");
     // The biggest is the square; blended edges may add thin shades of their own.
     const { keys } = elements[0]!.elements[0]!;
     for (const { t } of keys) {

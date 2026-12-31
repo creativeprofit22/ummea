@@ -86,6 +86,7 @@ export {
 export {
   measureElements,
   measureRange,
+  measureStill,
   type ElementBasis,
   type RangeReading,
 } from "./reference-range";

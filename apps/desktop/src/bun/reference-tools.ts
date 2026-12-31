@@ -20,16 +20,25 @@ import {
   type ReferenceOptions,
 } from "./media-cache";
 import type { MotionGuide } from "./read-tools";
-import { diffStyle, lookDraft, measureElements, mergeStyle, type RangeReading } from "./reference";
+import {
+  diffStyle,
+  lookDraft,
+  measureElements,
+  measureStill,
+  mergeStyle,
+  type RangeReading,
+} from "./reference";
 import { compareReference, formatCompare } from "./reference-compare";
 import { diffElements, diffStrips } from "./reference-diff";
 import {
   busiestStretch,
   elementsInRange,
+  elementsSize,
   rangeElements,
   topElements,
   type Easing,
 } from "./reference-elements";
+import { compareInPlace, IN_PLACE_UNREAD, listInPlace } from "./reference-still-notes";
 import {
   MEDIA_TOOL_TIMEOUT_MS,
   checkTimeWindow,
@@ -265,6 +274,41 @@ async function compareElements(
   return { lines: elementLines(diff.text, strips.length, skipped, note), images };
 }
 
+// What changes in place, read alike in the reference and the draft over the draft's range.
+async function compareStill(
+  ctx: VideoToolsContext,
+  signal: AbortSignal,
+  input: {
+    ffmpeg: string;
+    path: string;
+    draft: Draft;
+    cutsS: number[];
+    window: TimeWindow;
+    info: MediaAnalysis;
+  },
+): Promise<string[]> {
+  const { ffmpeg, path, draft, cutsS, window, info } = input;
+  const started = performance.now();
+  const rate = fps(draft.sequence);
+  const options = {
+    ...mediaOptions(ctx, signal),
+    size: elementsSize(info.size?.width ?? 16, info.size?.height ?? 9),
+    sourceRate: Math.min(rate, info.fps ?? rate),
+    cutsS,
+  };
+  const [theirs, ours] = await Promise.all([
+    measureStill(ffmpeg, path, window, {
+      ...options,
+      offsetS: window.startS,
+      assumeBt709: info.assumeBt709,
+    }),
+    measureStill(ffmpeg, draft.path, window, { ...options, offsetS: 0 }),
+  ]);
+  ctx.log(`changes in place compared in ${Math.round(performance.now() - started)} ms`);
+  const startFrame = draft.range?.inFrame ?? 0;
+  return compareInPlace(theirs, ours, (s) => startFrame + Math.round((s - window.startS) * rate));
+}
+
 export interface ReferenceToolsDeps extends ViewFramesDeps {
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
   readonly motionGuide: MotionGuide;
@@ -277,7 +321,7 @@ export function createReferenceTools(
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds: re-reads shapes closely there, fromS/toS cut to it, camera moves whole-film; faint = seen by a shadow or line, whose box and colour it gives; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
+      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds: re-reads shapes closely there, fromS/toS cut to it, camera moves whole-film, plus inPlace: drift after landing, colour travel, background change, and notRead; faint = seen by a shadow or line, whose box and colour it gives; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
     parameters: z.object({
       path: z.string().min(1),
       elements: z.boolean().optional(),
@@ -310,6 +354,7 @@ export function createReferenceTools(
         const changed = diffStyle(style, styleOf(project));
         const images = await sheetImages(sheetResult.contactSheet, budget, notes);
         if (Object.keys(changed).length === 0) notes.push("the current preset already matches");
+        if (!close) notes.push(`not read: ${IN_PLACE_UNREAD}`);
         const fields = shapes && elementFields(measure, close, notes);
         if (shapes && !motionGuide.known) {
           notes.push(MOTION_GUIDE_NOTE);
@@ -325,6 +370,7 @@ export function createReferenceTools(
           fontsForTypeRoles: BUNDLED_FONT_FAMILIES,
           notes,
           ...fields,
+          ...(close && listInPlace(close.still)),
         });
         return withImages(content, images);
       }),
@@ -333,7 +379,7 @@ export function createReferenceTools(
   const compareRef = defineTool({
     name: "compare_reference",
     description:
-      "Compare the draft (or a frame range) with a reference video (asset id or absolute path), per shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), worst frame, empty stretches. elements: true adds per-shape differences (missing, still, early/late, easing, travel) with strips, reference on top. Advice only.",
+      "Compare the draft (or a frame range) with a reference video (asset id or absolute path), per shot: moving share, motion onset and peak, peak spread in frames (1 = hold then pop), worst frame, empty stretches. range also compares drift after landing, colour travel and background change. elements: true adds per-shape differences (missing, still, early/late, easing, travel) with strips, reference on top. Advice only.",
     parameters: z.object({
       reference: z.string().min(1),
       sequenceId: uuid.optional(),
@@ -361,7 +407,20 @@ export function createReferenceTools(
           ...(window && { window }),
           ...mediaOptions(ctx, signal),
         });
-        const content = `${compareHeader(d, path)}\n${formatCompare(result, elements)}`;
+        const info = await analyse(path, [], signal);
+        const still = window
+          ? await compareStill(ctx, signal, {
+              ffmpeg: tools.ffmpeg,
+              path,
+              draft: d,
+              cutsS: measure.cutsS,
+              window,
+              info,
+            })
+          : [`Not read: ${IN_PLACE_UNREAD}.`];
+        const content = [compareHeader(d, path), formatCompare(result, elements), ...still].join(
+          "\n",
+        );
         if (!elements) return content;
         const diff = await compareElements(ctx, budget, signal, {
           ffmpeg: tools.ffmpeg,
@@ -370,7 +429,7 @@ export function createReferenceTools(
           measure,
           window,
           viewable: isAssetId(reference),
-          assumeBt709: (await analyse(path, [], signal)).assumeBt709,
+          assumeBt709: info.assumeBt709,
         });
         return withImages([content, ...diff.lines].join("\n"), diff.images);
       }),

@@ -8,7 +8,7 @@ Only have a file path? `import_media` it first: every tool here except `draft_lo
 
 1. `view_frames` sheet of the whole asset, then sheets with `range`, scene by scene.
 2. Around each move or join, a range of about 1 second or less (half a second for 50-60 fps video): every frame shows. Add `region` for small parts.
-3. Measure what the eye misses: `measure` for cuts; `draft_look` with elements and range for flat shapes and camera; `trace_shape` with range (in the source frames the sheet lists) for one object's path and size; `analyse_music` for beats.
+3. Measure what the eye misses: `measure` for cuts; `draft_look` with elements and range for flat shapes, camera, and what changes in place (`inPlace`: drift after landing, colour travelling through a still thing, a changing background; `notRead` says what it could not tell); `trace_shape` with range (in the source frames the sheet lists) for one object's path and size; `analyse_music` for beats.
 
 Looking misses drift of 1-2% after a landing, flashes between sheet frames, and plain cuts between similar scenes.
 

@@ -1,5 +1,13 @@
 // Reads elements in one window: of a draft (measureElements) or closely of the reference (measureRange).
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { inputPath, sourceFilter } from "@ummea/core";
 import type { Runner } from "./analyse";
@@ -8,6 +16,7 @@ import { round, type Swatch } from "./reference-colour";
 import type { ShotElements } from "./reference-elements";
 import { ELEMENT_FRAMES, elementsArgs, flatShots, trackElements } from "./reference-elements-pass";
 import { FRAME_BYTES, FRAME_SIDE } from "./reference-motion";
+import { readStill, type StillReading } from "./reference-still";
 
 export type ElementBasis = {
   swatches: Swatch[];
@@ -80,7 +89,93 @@ const onReferenceClock = (
 const RANGE_RATE = 30;
 
 // `reduced`: the window was too long to read at the source's rate (RANGE_RATE at most).
-export type RangeReading = { elements: ShotElements[]; rate: number; reduced: boolean };
+export type RangeReading = {
+  elements: ShotElements[];
+  rate: number;
+  reduced: boolean;
+  still: StillReading;
+};
+
+// Reads what changes in place from a file of raw RGB frames; `cutsS` count from its first frame.
+function stillFrom(
+  path: string,
+  { width, height }: { width: number; height: number },
+  rate: number,
+  cutsS: number[],
+  at: (t: number) => number,
+): StillReading {
+  const bytes = width * height * 3;
+  const fd = openSync(path, "r");
+  try {
+    return readStill({
+      width,
+      height,
+      rate,
+      count: Math.floor(fstatSync(fd).size / bytes),
+      frame: (i) => {
+        const frame = new Uint8Array(bytes);
+        readSync(fd, frame, 0, bytes, i * bytes);
+        return frame;
+      },
+      cutsS,
+      at,
+    });
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// For a compare: what changes in place in `window` of the reference's clock. `offsetS` is where the window
+// starts in this file, so the reference and a draft of the same stretch are read alike.
+export async function measureStill(
+  ffmpeg: string,
+  source: string,
+  window: { startS: number; endS: number },
+  options: {
+    offsetS: number;
+    size: { width: number; height: number };
+    sourceRate: number;
+    cutsS: number[];
+    assumeBt709?: boolean;
+    tmpDir: string;
+    run?: Runner;
+    signal?: AbortSignal;
+    log?: Log;
+  },
+): Promise<StillReading> {
+  const { offsetS, size, sourceRate, assumeBt709, tmpDir, run = runFfmpeg, signal, log } = options;
+  const { startS, endS } = window;
+  const rate = Math.min(RANGE_RATE, sourceRate, ELEMENT_FRAMES / (endS - startS));
+  const count = Math.min(ELEMENT_FRAMES, Math.max(1, Math.round((endS - startS) * rate)));
+  const cutsS = options.cutsS.filter((c) => c > startS + 0.0005 && c < endS).map((c) => c - startS);
+  const work = mkdtempSync(join(tmpDir, "still-"));
+  try {
+    const frames = join(work, "still.rgb");
+    const filter = `fps=${rate.toFixed(6)}:start_time=0,scale=${size.width}:${size.height}:flags=area,format=rgb24`;
+    await run(
+      ffmpeg,
+      [
+        "-ss",
+        offsetS.toFixed(3),
+        "-i",
+        inputPath(source),
+        "-an",
+        "-vf",
+        sourceFilter(assumeBt709, filter),
+        "-frames:v",
+        String(count),
+        "-f",
+        "rawvideo",
+        "-y",
+        frames,
+      ],
+      { label: "changes in place", signal, log },
+    );
+    return stillFrom(frames, size, rate, cutsS, (t) => Math.min(endS, round(t + startS, 3)));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
 
 // Reads `window` of the reference again, closely: every frame up to RANGE_RATE a second, ELEMENT_FRAMES in all,
 // with the whole film's colours, cuts and frame size. All times are the reference's and lie in the window.
@@ -154,6 +249,7 @@ export async function measureRange(
       elements: onReferenceClock(elements, firstShot, at),
       rate: round(rate, 2),
       reduced: rate < full,
+      still: stillFrom(frames, size, rate, cutsS, at),
     };
   } finally {
     rmSync(work, { recursive: true, force: true });
