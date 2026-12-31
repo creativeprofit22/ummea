@@ -111,7 +111,7 @@ A check where one exists; otherwise "gap" and the phase that closes it. `bun/`, 
 
 - Never wait for GitHub CI: local `bun run check` is the gate. Push and move on; the owner fixes red CI later if needed.
 - Never commit with `--no-verify`.
-- The pre-push hook typechecks and tests the workspaces a push touches (`scripts/changed.ts`; all if it fails).
+- The pre-push hook typechecks and tests the workspaces a push touches (`scripts/changed.ts`; all if it fails). It skips a check that already passed in full on the exact code being pushed (`scripts/passes.ts`, saved in `.gg/passes.json`).
 
 ## Roadmap
 

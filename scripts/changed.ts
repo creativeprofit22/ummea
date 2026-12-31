@@ -33,7 +33,7 @@ export function selectWorkspaces(
   return workspaces.filter((dir) => hit.has(dir));
 }
 
-function listWorkspaces(): string[] {
+export function listWorkspaces(): string[] {
   return (
     ["apps", "packages"]
       .filter((root) => existsSync(root))
@@ -48,8 +48,17 @@ function listWorkspaces(): string[] {
   );
 }
 
+/** Commits being pushed, from git's pre-push stdin lines; branch deletions are left out. */
+export function parsePush(input: string): { local: string; remote: string | null }[] {
+  const sha = (value?: string) => (value && !/^0+$/.test(value) ? value : null);
+  return input.split("\n").flatMap((line) => {
+    const [, localSha, , remoteSha] = line.trim().split(" ");
+    const local = sha(localSha);
+    return local ? [{ local, remote: sha(remoteSha) }] : [];
+  });
+}
+
 if (import.meta.main) {
-  const zero = /^0+$/;
   const files = new Set<string>();
   let diffFailed = false;
   // Fail safe: an undiffable range (e.g. unfetched remote sha) means check everything.
@@ -64,14 +73,8 @@ if (import.meta.main) {
   };
 
   const input = process.stdin.isTTY ? "" : await Bun.stdin.text();
-  for (const line of input.split("\n").filter(Boolean)) {
-    const [, localSha, , remoteSha] = line.split(" ");
-    if (!localSha || zero.test(localSha)) continue; // branch deletion
-    diff(
-      remoteSha && !zero.test(remoteSha)
-        ? `${remoteSha}..${localSha}`
-        : `origin/main...${localSha}`,
-    );
+  for (const { local, remote } of parsePush(input)) {
+    diff(remote ? `${remote}..${local}` : `origin/main...${local}`);
   }
   if (!input.trim()) diff("origin/main...HEAD");
 

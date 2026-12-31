@@ -1,18 +1,38 @@
 #!/bin/sh
-# Type-check and test only the workspaces touched by this push.
-dirs=$(bun scripts/changed.ts) || {
+# Type-check and test only the workspaces touched by this push, minus checks that already passed on this exact code.
+if [ -t 0 ]; then input=; else input=$(cat); fi
+dirs=$(printf '%s\n' "$input" | bun scripts/changed.ts) || {
   echo "pre-push: changed.ts failed; checking all workspaces." >&2
   # Same rule as changed.ts: only folders with a package.json are workspaces.
   dirs=$(for d in apps/*/ packages/*/; do [ -f "${d}package.json" ] && echo "${d%/}"; done; echo scripts)
 }
 [ -z "$dirs" ] && { echo "pre-push: no package changes."; exit 0; }
+
+skip_types=
+skip_tests=
+for check in $(printf '%s\n' "$input" | bun scripts/passes.ts passed); do
+  echo "pre-push: $check already passed on this exact code, skipped."
+  case $check in
+    typecheck) skip_types=1 ;;
+    test) skip_tests=1 ;;
+  esac
+done
+[ -n "$skip_types" ] && [ -n "$skip_tests" ] && exit 0
+
+before=$(bun scripts/passes.ts before $dirs)
 for dir in $dirs; do
   echo "pre-push: $dir"
   # scripts/ has no package.json, so typecheck it with its own tsconfig.
-  if [ "$dir" = scripts ]; then
+  if [ -n "$skip_types" ]; then
+    :
+  elif [ "$dir" = scripts ]; then
     bunx --minimum-release-age=172800 tsc --noEmit -p scripts || exit 1
   else
     bun run --cwd "$dir" typecheck || exit 1
   fi
-  bun test "$dir" || exit 1
+  [ -n "$skip_tests" ] || bun test "$dir" || exit 1
 done
+if [ -n "$before" ]; then
+  printf '%s\n' "$input" | bun scripts/passes.ts save "$before"
+fi
+exit 0
