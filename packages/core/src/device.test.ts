@@ -420,7 +420,27 @@ describe("layers drawn on the screen", () => {
     expect(graphicsLayerSchema.safeParse(bent).error).toBeUndefined();
     const phone = deviceScreen({ kind: "phone" }, WIDE);
     const wide = { ...words, onPath: { ...onPath, along: { ...onPath.along, rx: 400 } } };
-    expect(pastScreen([words, wide], phone)).toEqual([1]);
+    expect(pastScreen([words, wide], phone, WIDE, type)).toEqual([1]);
+  });
+
+  test("a step along a path is checked at the size it is drawn, on the style's own scale", () => {
+    const along = { type: "ellipse" as const, centre: [500, 500] as [number, number] };
+    const words = { kind: "text" as const, text: "Hi", color: "ink" };
+    const onPath = { along: { ...along, rx: 100, ry: 100 } };
+    const phone = deviceScreen({ kind: "phone" }, WIDE);
+    const large = { ...type, baseWide: type.baseWide * 3 };
+    const small = { ...type, baseWide: type.baseWide / 2 };
+    for (const [step, scale, past] of [
+      [4, type, [0]],
+      [2, type, []],
+      [2, large, [0]],
+      [4, small, []],
+    ] as const) {
+      const size = (typeSize(step, scale, WIDE.width, WIDE.height) / WIDE.height) * 1_000;
+      const check = (layer: GraphicsLayer) => pastScreen([layer], phone, WIDE, scale);
+      expect(check({ ...words, onPath, step })).toEqual([...past]);
+      expect(check({ ...words, onPath, fontSizePermille: size })).toEqual([...past]);
+    }
   });
 
   test("particles fly between layers fitted to the screen", () => {
@@ -434,7 +454,7 @@ describe("layers drawn on the screen", () => {
     const words = { kind: "text", box: box(0, 900, 1_000, 200), text: "Go", color: "#ffffff" };
     const past = { kind: "particles", shape: "form", seed: 1, from: area, to: words };
     const phone = { kind: "phone" as const };
-    expect(pastScreen([past as GraphicsLayer], deviceScreen(phone, WIDE))).toEqual([0]);
+    expect(pastScreen([past as GraphicsLayer], deviceScreen(phone, WIDE), WIDE, type)).toEqual([0]);
   });
 
   test("a glow is sized to the screen, and stays on a rect cut to it", () => {
@@ -465,7 +485,7 @@ describe("layers drawn on the screen", () => {
     });
     const photo = { texture: { kind: "image", assetId: ASSET, fit: "cover" } };
     const past = (layers: GraphicsLayer[], look: Look = { kind: "phone" }) =>
-      pastScreen(layers, deviceScreen(look, WIDE));
+      pastScreen(layers, deviceScreen(look, WIDE), WIDE, type);
     expect(
       past([
         fill(box(-20, 0, 1_040, 90)),

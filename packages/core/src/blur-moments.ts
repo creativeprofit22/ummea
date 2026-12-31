@@ -85,11 +85,12 @@ function travelsOf(
   travels: readonly number[],
   width: number,
   height: number,
+  type: Style["type"],
 ): Lines[][] {
   if (item.kind !== "graphics" || travels.every((at) => at === travels[0])) return [];
   return item.layers.filter(followsPath).map((layer) =>
     travels.map((travel) => {
-      const points = wordPathPoints(layer, travel, "letters", PLACES, width, height);
+      const points = wordPathPoints(layer, travel, "letters", PLACES, width, height, type);
       return {
         points: points.map(([x, y]): Pt3 => [x, y, 0]),
         ends: points.slice(1).map((_, n) => [n, n + 1]),
@@ -115,7 +116,7 @@ function furthestStep(
   // The same lines at every time, and those that travel along a path besides.
   const all = [
     ...still.map((lines) => views.map(() => lines)),
-    ...travelsOf(item, travels, width, height),
+    ...travelsOf(item, travels, width, height, style.type),
   ];
   for (const lines of all) {
     const { ends } = lines[0]!;

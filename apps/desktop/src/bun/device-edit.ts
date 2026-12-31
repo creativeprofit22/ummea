@@ -121,11 +121,19 @@ function placing(project: Project, device: Device, style: ReadonlyStylePreset): 
 }
 
 // before is the project ahead of the edit, which is what decides whether the item was there already.
-export function deviceNote(input: unknown, before: Project, after: Project): string | undefined {
+export function deviceNote(
+  input: unknown,
+  before: Project,
+  after: Project,
+  styleOf: (project: Project) => ReadonlyStylePreset,
+): string | undefined {
   const device = parse(input);
   const { layers } = device;
   const frame = findItem(after, device.itemId)?.sequence;
-  const past = layers && frame ? pastScreen(layers, deviceScreen(device, frame)) : [];
+  const past =
+    layers && frame
+      ? pastScreen(layers, deviceScreen(device, frame), frame, styleOf(after).type)
+      : [];
   const given = PLACING.filter((key) => device[key] !== undefined);
   const notes = [
     past.length > 0 &&

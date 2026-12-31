@@ -162,7 +162,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf }: Deps)
       [
         foldNote(commands, before, after, device === undefined ? [] : [deviceItemId(device)]),
         sceneNote(before, after),
-        device !== undefined && deviceNote(device, before, after),
+        device !== undefined && deviceNote(device, before, after, styleOf),
       ]
         .filter(Boolean)
         .join("\n"),

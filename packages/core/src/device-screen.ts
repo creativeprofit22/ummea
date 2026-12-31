@@ -15,6 +15,7 @@ export type Frame = { width: number; height: number };
 type Pair = [number, number];
 type Shape = Extract<GraphicsLayer, { kind: "shape" }>;
 type RectLayer = Extract<GraphicsLayer, { kind: "rect" }>;
+type TextLayer = Extract<GraphicsLayer, { kind: "text" }>;
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const isPicture = (texture: FillTexture | undefined) => texture?.kind === "image";
@@ -44,6 +45,13 @@ const fillsScreen = ({ box: b, rotationMilliDegrees }: RectLayer) =>
 // A cut rect becomes a shape, which can't show a tilted picture or a shadow.
 const canCut = (l: RectLayer) => !l.rotationMilliDegrees && !l.shadow && !isPicture(l.texture);
 
+// A text layer's size in thousandths of the screen's height. A step is as large a share of the screen
+// as it is of the whole frame.
+const textSize = ({ step, fontSizePermille }: TextLayer, frame: Frame, type: TypeScale) =>
+  step === undefined
+    ? fontSizePermille!
+    : (typeSize(step, type, frame.width, frame.height) / frame.height) * 1000;
+
 // Under a pixel or so, too little to see, in thousandths of the screen's height.
 const SLACK = 1;
 // Text along a path is checked at this many places on it.
@@ -51,7 +59,12 @@ const PATH_PLACES = 48;
 
 // Which layers run past the screen and are drawn that way, by index. Measured on the screen alone, as
 // a canvas 1000 high.
-export function pastScreen(layers: readonly GraphicsLayer[], screen: Screen): number[] {
+export function pastScreen(
+  layers: readonly GraphicsLayer[],
+  screen: Screen,
+  frame: Frame,
+  type: TypeScale,
+): number[] {
   const height = 1000;
   const width = (screen.w / screen.h) * height;
   const corner = (screen.radius / screen.h) * height;
@@ -87,10 +100,13 @@ export function pastScreen(layers: readonly GraphicsLayer[], screen: Screen): nu
     if (isForm(l)) return solidLayers(l).every(({ layer }) => layerFits(layer));
     if (l.kind === "particles") return true;
     if (l.kind === "shape") return shapeFits(l);
-    if (followsPath(l))
+    if (followsPath(l)) {
+      const { step: _, ...text } = l;
+      const sized = { ...text, fontSizePermille: textSize(l, frame, type) };
       return (["path", "letters"] as const).every((edge) =>
-        fits(wordPathPoints(l, 0, edge, PATH_PLACES, width, height), 0, 0),
+        fits(wordPathPoints(sized, 0, edge, PATH_PLACES, width, height), 0, 0),
       );
+    }
     const b = layerBounds(l, width, height);
     // Text and Lottie rarely fill their box, so only its straight edges count.
     if (l.kind !== "rect") return fits(boxCorners(l, b), 0, 0);
@@ -221,13 +237,8 @@ export function onScreen(
         ];
       }
       case "text": {
-        const { step, ...text } = l;
-        const { width, height } = frame;
-        const own =
-          step === undefined
-            ? l.fontSizePermille!
-            : (typeSize(step, type, width, height) / height) * 1000;
-        const fontSizePermille = Math.max(1, Math.round(own * size));
+        const { step: _, ...text } = l;
+        const fontSizePermille = Math.max(1, Math.round(textSize(l, frame, type) * size));
         if (l.box) return [{ ...text, fontSizePermille, box: boxInFrame(frame, area(l.box)) }];
         const { along, gapPermille, ...path } = l.onPath!;
         const gap = gapPermille !== undefined && { gapPermille: length(gapPermille) };

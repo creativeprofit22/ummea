@@ -3,6 +3,7 @@ import { blurNeed } from "./blur-moments";
 import type { OverlayItem } from "./draw-types";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
 import type { CaptionItem, GraphicsItem, GraphicsLayer } from "./timeline";
+import { typeSize } from "./type-scale";
 
 const at = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const range = { in: at(0), out: at(60) };
@@ -86,6 +87,22 @@ describe("how many blur moments an item needs", () => {
     expect(spin(20)).toBeGreaterThan(8);
     expect(spin(80)).toBeGreaterThan(spin(20));
     expect(need(shown({ keyframes: keyed("textPathPermille", 80) }))).toBe(8);
+  });
+
+  test("words sized by a step count at the size the project's style draws them", () => {
+    const type = { ...DEFAULT_STYLE_PRESET.type, baseWide: 0.06 };
+    const fontSizePermille = (typeSize(5, type, HD.width, HD.height) / HD.height) * 1000;
+    const spin = (size: { step: number } | { fontSizePermille: number }, by: number) => {
+      const along = { type: "ellipse", centre: [500, 500], rx: 100, ry: 100 };
+      const words = { kind: "text", text: "round", color: "#ffffff", onPath: { along }, ...size };
+      const layers = [words as GraphicsLayer];
+      const item = shown({ layers, keyframes: keyed("textPathPermille", by) });
+      return blurNeed(item, times, 256, HD, { ...DEFAULT_STYLE_PRESET, type });
+    };
+    const speeds = [20, 40, 80, 160];
+    const needs = speeds.map((by) => spin({ fontSizePermille }, by));
+    expect(new Set(needs).size).toBeGreaterThan(1);
+    expect(speeds.map((by) => spin({ step: 5 }, by))).toEqual(needs);
   });
 
   test("a caption counts too", () => {

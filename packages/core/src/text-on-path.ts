@@ -17,7 +17,7 @@ import {
 import { type PathRun, pathRun } from "./path-travel";
 import type { Pt } from "./shape-morph";
 import { splitLine } from "./text-parts";
-import { fitSize } from "./type-scale";
+import { fitSize, type TypeScale } from "./type-scale";
 
 export type BentText = {
   onPath: TextOnPath;
@@ -258,7 +258,7 @@ export function drawTextOnPath(ctx: Canvas2D, t: BentText, width: number, height
 }
 
 // Points evenly along the path a text layer follows, as its item is `travel` (textPathPermille) through:
-// on the path itself, or at the far edge of its letters.
+// on the path itself, or at the far edge of its letters, sized on `type`.
 export function wordPathPoints(
   layer: PathTextLayer,
   travel: number,
@@ -266,9 +266,10 @@ export function wordPathPoints(
   count: number,
   width: number,
   height: number,
+  type?: TypeScale,
 ): Pt[] {
   const side = layer.onPath.side === "under" ? -1 : 1;
-  const offset = edge === "path" ? 0 : side * pathReach(layer, width, height);
+  const offset = edge === "path" ? 0 : side * pathReach(layer, width, height, type);
   const run = pathRun(layer.onPath, [offset, offset], width, height);
   const b = layerBounds(layer, width, height);
   const [cx, cy] = [b.x + b.width / 2, b.y + b.height / 2];

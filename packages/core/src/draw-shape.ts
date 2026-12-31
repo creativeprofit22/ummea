@@ -24,7 +24,7 @@ import { DEFAULT_STYLE_PRESET, type ReadonlyStylePreset } from "./style-preset";
 import { isGradient, textureFallback } from "./texture";
 import type { GraphicsItem, GraphicsLayer, MaskGeometry, Transform } from "./timeline";
 import { morphForms, type FillTexture } from "./timeline-items";
-import { typeSize } from "./type-scale";
+import { typeSize, type TypeScale } from "./type-scale";
 
 type Palette = ReadonlyStylePreset["colour"]["palette"];
 export type Box = { x: number; y: number; w: number; h: number };
@@ -59,14 +59,17 @@ function pointsExtent(points: readonly Pt[]): [number, number, number, number] {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
-// How far, in pixels, letters along a path reach from it, before any shrinking. A step is read on the
-// default scale, as bounds don't know the style.
-export function pathReach(layer: PathTextLayer, width: number, height: number): number {
+// How far, in pixels, letters along a path reach from it, before any shrinking. A step is read on
+// the default scale unless given the style's, which bounds don't know.
+export function pathReach(
+  layer: PathTextLayer,
+  width: number,
+  height: number,
+  type: TypeScale = DEFAULT_STYLE_PRESET.type,
+): number {
   const { step, fontSizePermille = 0, onPath } = layer;
   const size =
-    step === undefined
-      ? (fontSizePermille * height) / 1000
-      : typeSize(step, DEFAULT_STYLE_PRESET.type, width, height);
+    step === undefined ? (fontSizePermille * height) / 1000 : typeSize(step, type, width, height);
   return size + ((onPath.gapPermille ?? 0) * height) / 1000;
 }
 
