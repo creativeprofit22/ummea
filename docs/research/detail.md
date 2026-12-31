@@ -390,9 +390,10 @@ bar and one below it cover all three sheets. Two fresh reads gave identical outp
   already decoded, busy machine), against 12.1-18.7 s for the trial. Benches: [detail.md](../benchmarks/detail.md). Refreshing the background every
   few frames was not tried: it is a small part of the time and could change results.
 
-Scratch: git-ignored `.gg/detail-6/` and `.gg/detail-r2/`. They are no longer in `.gg/runs/`, because `bench run`
-cleans that folder (oldest first, over 2 GB) and deleted the original during this phase. The hand counts,
-settings and scorer were restored and match their recorded checksums.
+Scratch: git-ignored `.gg/detail-6/` and `.gg/detail-r2/`. They were moved out of `.gg/runs/` because `bench run`
+used to clean every folder there (oldest first, over 2 GB) and deleted the original during this phase. Since
+2026-12-31 it removes only its own. The hand counts, settings and scorer were restored and match their recorded
+checksums.
 
 ## DETAIL-7: reading a time window closely (2026-12-25)
 
