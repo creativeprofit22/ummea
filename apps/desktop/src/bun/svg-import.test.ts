@@ -3,13 +3,14 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { createCanvas, loadImage, type CanvasPattern, type Image } from "@napi-rs/canvas";
-import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET } from "@ummea/core";
+import { cleanSvg, DEFAULT_BUILD, DEFAULT_STYLE_PRESET } from "@ummea/core";
 import { probeMedia } from "./ffmpeg";
 import { openJournal, type Journal } from "./journal";
 import { createProjectStore, type ProjectStore } from "./projects";
 import { texturePainter } from "./render-graphics-paint";
-import { keptSvg, loadPicture } from "./svg-import";
+import { keptSvg, loadPicture, shapesOf } from "./svg-import";
 import { resolveTools } from "./toolchain";
 
 const NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
@@ -117,6 +118,73 @@ describe("importing an SVG", () => {
     const data = pixels(await loadImage(added[0]!.path));
     expect(count(data, (r) => r > 200)).toBeGreaterThan(1_000);
     expect(count(data, (_r, _g, b) => b > 200)).toBeGreaterThan(1_000);
+  });
+
+  test("newer ways to write a colour are drawn, as a picture and as shapes", async () => {
+    const reds = ["oklch(0.63 0.26 29)", "var(--brand, #ff0000)", "color(srgb 1 0 0 / 1)"];
+    const { added, notes } = await add(
+      ...reds.map((red, i) =>
+        file(`red${i}.svg`, svg(`<rect width="100" height="50" fill="${red}"/>`)),
+      ),
+    );
+    expect(added).toHaveLength(reds.length);
+    for (const [i, { path }] of added.entries()) {
+      expect(notes[i]).toEndWith("places it as editable shapes.");
+      const data = pixels(await loadImage(path));
+      expect(count(data, (r, g, b, a) => r > 250 && g < 5 && b < 5 && a === 255)).toBe(
+        data.length / 4,
+      );
+    }
+    const half = cleanSvg(svg('<rect width="100" height="50" fill="oklch(0.63 0.26 29 / 0.5)"/>'));
+    const shapes = await shapesOf(half, { width: 100, height: 100 }, { sizePermille: 1_000 });
+    expect(shapes).toMatchObject({
+      layers: [{ fill: expect.stringMatching(/^#f[\da-f]0.0.80$/) }],
+    });
+  });
+
+  test("an embedded picture too large to draw is named", async () => {
+    // White, one bit a pixel, so a huge one is quick to make.
+    const picture = (width: number, height: number) => {
+      const chunk = (name: string, data: Uint8Array) => {
+        const body = Buffer.concat([Buffer.from(name), data]);
+        const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+        length.writeUInt32BE(data.length);
+        sum.writeUInt32BE(crc32(body));
+        return Buffer.concat([length, body, sum]);
+      };
+      const header = Buffer.alloc(13);
+      header.writeUInt32BE(width, 0);
+      header.writeUInt32BE(height, 4);
+      header[8] = 1;
+      const across = 1 + Math.ceil(width / 8);
+      const rows = Buffer.alloc(across * height, 255);
+      for (let y = 0; y < height; y++) rows[y * across] = 0;
+      const png = Buffer.concat([
+        Buffer.from("89504e470d0a1a0a", "hex"),
+        chunk("IHDR", header),
+        chunk("IDAT", deflateSync(rows)),
+        chunk("IEND", Buffer.alloc(0)),
+      ]);
+      return `<image width="50" height="50" preserveAspectRatio="none" href="data:image/png;base64,${png.toString("base64")}"/>`;
+    };
+    const bar = '<rect x="60" width="40" height="50"/>';
+    const { added, failed, notes } = await add(
+      file("most.svg", svg(picture(8_192, 4_096) + bar)),
+      file("huge.svg", svg(picture(8_192, 4_097) + bar)),
+      file("alone.svg", svg(picture(8_192, 4_097))),
+    );
+    const white = async (path: string) =>
+      count(pixels(await loadImage(path)), (r, _g, _b, a) => r > 250 && a > 250);
+    // The library's limit is where we say it is.
+    expect(await white(added[0]!.path)).toBeGreaterThan(1_000_000);
+    expect(await white(added[1]!.path)).toBe(0);
+    expect(notes).toEqual([
+      "most.svg: kept as a picture, because it uses a picture inside it.",
+      "huge.svg: kept as a picture, because it uses a picture inside it. Left out or drawn differently: an embedded picture over 33.5 million px (5,792 x 5,792).",
+    ]);
+    expect(failed.map((f) => f.reason)).toEqual([
+      "The SVG draws nothing: it has an embedded picture over 33.5 million px (5,792 x 5,792). Make that picture smaller, or use a PNG.",
+    ]);
   });
 
   // Two outlines that cross and run opposite ways leave a gap our shapes would fill.

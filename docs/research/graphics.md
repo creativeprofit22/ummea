@@ -643,7 +643,9 @@ Limits:
 
 - A file built to be slow but inside the limits still holds the app: 15 s for 65 huge blurs, 45 s for one tangled line
   of 74,000 points. A real drawing took 2.4 s at most.
-- An embedded picture of 8,000 px is not drawn, and nothing says so when the rest of the drawing is; 4,000 px is fine.
+- An embedded picture over 33,554,432 px (5,792 x 5,792, or 128 MB decoded) is not drawn; the reply says so. Measured
+  with PNG, JPEG, WebP and GIF: only the pixel count matters, not the side or the colour depth.
+- The library draws no picture used inside a filter (`feImage`), whatever its size, and nothing says so.
 - Text is drawn once, at import, with this computer's fonts; the reply says so.
 - The library ignores blend modes and fixed-width lines and draws `feDropShadow` differently; the reply names them.
 - In the built app the tools were called by a test hook in a copy, not by the agent: its window has no import button or

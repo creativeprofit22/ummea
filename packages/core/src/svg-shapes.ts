@@ -204,7 +204,9 @@ export function svgShapes(
     const [link] = linksIn(value);
     if (link !== undefined)
       return unlike(svg.byId.get(link)?.tag === "pattern" ? "patterns" : "gradients");
-    const own = readColour(value === "currentColor" ? (look.get("color") ?? "black") : value);
+    const own = readColour(
+      value.replace(/(?<![\w-])currentcolor(?![\w-])/gi, () => look.get("color") ?? "black"),
+    );
     if (!own) return unlike(`a colour we can't read (${value.slice(0, 30)})`);
     const alpha = Math.round(
       Number.parseInt(own.slice(7), 16) * share(look.get(`${name}-opacity`)) * opacity,

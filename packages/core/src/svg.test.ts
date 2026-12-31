@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanSvg, SvgError } from "./svg";
+import { cleanSvg, SVG_LARGE_PICTURE, SvgError } from "./svg";
 
 const NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
 const svg = (body: string, at = 'width="100" height="100"') => `<svg ${NS} ${at}>${body}</svg>`;
@@ -66,6 +66,19 @@ describe("a hostile SVG", () => {
     expect(missing).toEqual(["a linked picture", "web page content"]);
     expect(cleanSvg(svg(`<metadata><x:y/></metadata>${BOX}`)).missing).toEqual([]);
   });
+
+  test("an embedded picture too large to be drawn is named", () => {
+    const missing = (width: number, height: number) => {
+      const png = Buffer.from("89504e470d0a1a0a0000000d494844520000000000000000", "hex");
+      png.writeUInt32BE(width, 16);
+      png.writeUInt32BE(height, 20);
+      const href = `data:image/png;base64,${png.toString("base64")}`;
+      return cleanSvg(svg(`<image href="${href}"/><image href="${href}"/>`)).missing;
+    };
+    expect(missing(1_000, 1_000)).toEqual([]);
+    expect(missing(8_192, 4_096)).toEqual([]);
+    expect(missing(8_192, 4_097)).toEqual([SVG_LARGE_PICTURE]);
+  });
 });
 
 describe("a harmless SVG", () => {
@@ -100,6 +113,143 @@ describe("a harmless SVG", () => {
     expect([made.width, made.height]).toEqual(size);
     expect(made.viewBox).toEqual(viewBox as never);
     expect(cleanSvg(made.toText(200, 100))).toMatchObject({ width: 200, height: 100 });
+  });
+});
+
+describe("what a value or a style rule asks for", () => {
+  const rect = (at: string) => `<rect ${at} width="9" height="9"/>`;
+  const LINKED = "a part linked from another file";
+  const COLOUR = "a colour it can't read";
+  const CLIP = "a clip or filter it can't read";
+  const RULES = "some style rules";
+
+  test.each([
+    "oklch(0.63 0.26 29)",
+    "oklab(0.63 0.22 0.13)",
+    "lab(54 80 70)",
+    "lch(54 107 41)",
+    "hwb(0 0% 0%)",
+    "color(display-p3 1 0 0)",
+    "color-mix(in srgb, red 40%, oklch(0.6 0.2 29))",
+    "light-dark(red, blue)",
+  ])("the colour %s is kept", (colour) => {
+    const { missing, toText } = cleanSvg(
+      svg(`<style>.a{fill:${colour}}</style>${rect(`fill="${colour}" style="stroke:${colour}"`)}`),
+    );
+    expect(toText()).toContain(`.a{fill:${colour}}`);
+    expect(toText()).toContain(`fill="${colour}"`);
+    expect(toText()).toContain(`stroke:${colour}`);
+    expect(missing).toEqual([]);
+  });
+
+  // [what, the drawing, what the copy holds, what is named]
+  test.each([
+    ["a fallback", rect('fill="var(--brand, #ff0000)"'), 'fill="#ff0000"', []],
+    ["a fallback in a fallback", rect('fill="var(--a, var(--b, red))"'), 'fill="red"', []],
+    [
+      "one from the root",
+      `<style>:root{--C:red}</style>${rect('fill="var(--C, blue)"')}`,
+      'fill="red"',
+      [],
+    ],
+    ["one from its own style", rect('style="--c:red;fill:var(--c, blue)"'), "fill:red", []],
+    ["one inside a colour", rect('fill="rgb(var(--c, 255 0 0) / 0.5)"'), "255 0 0", []],
+    [
+      "one for dark mode only",
+      `<style>svg{--c:red}@media (prefers-color-scheme:dark){svg{--c:blue}}</style>${rect('fill="var(--c)"')}`,
+      'fill="red"',
+      [],
+    ],
+    [
+      "two values",
+      `<style>svg{--c:red}.b{--c:blue}</style>${rect('fill="var(--c, lime)"')}`,
+      'fill="lime"',
+      [COLOUR],
+    ],
+    ["none at all", rect('fill="var(--c)"'), "<rect width", [COLOUR]],
+    [
+      "one in circles",
+      `<style>svg{--c:var(--c)}</style>${rect('fill="var(--c)"')}`,
+      "<rect width",
+      [COLOUR],
+    ],
+    [
+      "a plain calc()",
+      '<rect style="width:calc(9px)" height="calc( 4.5 )"/>',
+      '<rect height="4.5" style="width:9px"/>',
+      [],
+    ],
+    [
+      "a calc() with a sum",
+      '<rect width="calc(3px * 3)" height="9"/>',
+      '<rect height="9"/>',
+      ["a size or setting it can't read"],
+    ],
+    ["a colour after a link", rect('fill="url(other.svg#g) red"'), 'fill="red"', [LINKED]],
+    ["a link alone", rect('fill="url(other.svg#g)"'), "<rect width", [LINKED]],
+    [
+      "a gradient's link",
+      '<linearGradient id="g" href="other.svg#g"/>',
+      '<linearGradient id="g"/>',
+      [LINKED],
+    ],
+    ["an unknown colour", rect('fill="device-cmyk(0 1 1 0)"'), "<rect width", [COLOUR]],
+    ["a clip shape", rect('style="clip-path:circle(2px)"'), "<rect width", [CLIP]],
+    ["a blur", rect('style="filter:blur(2px)"'), "<rect width", [CLIP]],
+    [
+      "a turn in space",
+      rect('style="transform:rotate3d(1,1,1,9deg)"'),
+      "<rect width",
+      ["a move or turn it can't read"],
+    ],
+    ["a rule under @media", `<style>@media all{rect{fill:red}}</style>${BOX}`, BOX, [RULES]],
+    ["a selector with an attribute", `<style>rect[width]{fill:red}</style>${BOX}`, BOX, [RULES]],
+    ["a selector with a place", `<style>rect:first-of-type{fill:red}</style>${BOX}`, BOX, [RULES]],
+    ["a size in a rule", `<style>rect{width:9px}</style>${BOX}`, BOX, [RULES]],
+    ["a rule in a rule", `<style>g{rect{fill:red}}</style>${BOX}`, BOX, [RULES]],
+    [
+      "a linked style sheet",
+      `<style>@import "a.css";</style>${BOX}`,
+      BOX,
+      ["a linked style sheet"],
+    ],
+    ["moving styles", `<style>@keyframes a{to{fill:red}}</style>${BOX}`, BOX, ["its animation"]],
+    [
+      "its own font",
+      "<style>@font-face{font-family:B;src:url(data:font/woff2;base64,AA)}</style><text>A</text>",
+      "<text>A</text>",
+      ["its own font"],
+    ],
+  ])("%s", (_, body, holds, missing) => {
+    const made = cleanSvg(svg(body));
+    expect(made.toText()).toContain(holds);
+    expect([...made.missing]).toEqual(missing);
+  });
+
+  test("a custom property never brings in a link", () => {
+    for (const link of [
+      "url(http://evil)",
+      "url(#g)",
+      "u\\72l(http://evil)",
+      "image-set('evil')",
+    ]) {
+      const { missing, toText } = cleanSvg(
+        svg(`<style>:root{--c:${link}}.a{fill:var(--c)}</style>${rect('fill="var(--c)"')}`),
+      );
+      expect(toText()).not.toMatch(/evil|url|image-set|--c/);
+      expect(missing).toHaveLength(1);
+    }
+    expect(cleaned(rect('fill="var(--c, url(http://evil))"'))).not.toContain("evil");
+  });
+
+  test("nothing is named for what can't be seen", () => {
+    const editor = `<g inkscape:label="var(--x)" sodipodi:nodetypes="c{c}" data-name="a(b)" style="-inkscape-font-specification:'Arial(x)';enable-background:new(0);cursor:pointer">${BOX}</g>`;
+    const css =
+      "@font-face{font-family:B;src:url(b.woff)}@media print{rect{fill:red}}@media (prefers-color-scheme:dark){rect{fill:red}}rect:hover{fill:url(x)}svg,.logo{width:2em}@page{margin:0}";
+    const { missing } = cleanSvg(
+      svg(`<style>${css}</style>${editor}`, 'class="logo" style="width:9em" width="9" height="9"'),
+    );
+    expect(missing).toEqual([]);
   });
 });
 
@@ -192,6 +342,8 @@ describe("an SVG that can't be used", () => {
     ["style names", svg(`<style>${"a ".repeat(long / 2)}{fill:red}</style>`)],
     ["ampersands", svg(`<text>${"&#".repeat(long / 2)}</text>`)],
     ["brackets", "<!DOCTYPE ".repeat(long / 10)],
+    ["one open link", svg(`<rect fill="url(${" ".repeat(9_900)}"/>`)],
+    ["long numbers", svg(`<rect fill="calc(${"1".repeat(9_900)}"/>`.repeat(200))],
     ["open links", svg(`<rect fill="${"url(".repeat(2_000)}"/>`)],
   ])("%s is read in one go", (_, text) => {
     const started = performance.now();

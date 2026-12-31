@@ -17,7 +17,7 @@ export {
 export { edgeField, edgePixels, type EdgeField } from "./edge-light";
 export { drawShape, layerBounds } from "./draw-shape";
 export { findIcon, iconLayers, type IconLook, type IconMatch, type IconSet } from "./icon";
-export { cleanSvg, SVG_MAX_BYTES, SvgError, type CleanSvg } from "./svg";
+export { cleanSvg, SVG_LARGE_PICTURE, SVG_MAX_BYTES, SvgError, type CleanSvg } from "./svg";
 export { svgShapes, type SvgLook, type SvgShapes } from "./svg-shapes";
 export {
   fromLinear,

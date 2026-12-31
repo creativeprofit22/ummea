@@ -8,6 +8,7 @@ import {
   cleanSvg,
   DEFAULT_STYLE_PRESET,
   drawShape,
+  SVG_LARGE_PICTURE,
   SVG_MAX_BYTES,
   SvgError,
   svgShapes,
@@ -19,7 +20,7 @@ import type { Log } from "./ffmpeg";
 
 // Changes the files' names, so a project keeps the picture it was made with. Bump it when an SVG is
 // cleaned or drawn differently.
-const SVG_RECIPE = 1;
+const SVG_RECIPE = 2;
 const PICTURE_SIDE = 2_048;
 const CHECK_SIDE = 512;
 const CHECK_BLOCK = 16;
@@ -71,7 +72,14 @@ function readColour(css: string): string | undefined {
   // A colour it can't read changes nothing.
   if (found !== read("#030201")) return undefined;
   if (/^#[\da-f]{6}$/i.test(found)) return `${found}ff`;
-  const [r, g, b, alpha] = found.match(/[\d.]+/g)?.map(Number) ?? [];
+  let [r, g, b, alpha] = found.match(/[\d.]+/g)?.map(Number) ?? [];
+  if (!found.startsWith("rgba(")) {
+    // oklch() and the like come back as written, so paint one to see it.
+    colourReader.clearRect(0, 0, 1, 1);
+    colourReader.fillRect(0, 0, 1, 1);
+    [r, g, b, alpha] = colourReader.getImageData(0, 0, 1, 1).data;
+    alpha! /= 255;
+  }
   if (alpha === undefined) return undefined;
   const hex = [r!, g!, b!, alpha * 255].map((v) => Math.round(v).toString(16).padStart(2, "0"));
   return `#${hex.join("")}`;
@@ -162,7 +170,11 @@ export async function prepareSvg(path: string, mediaDir: string, log: Log): Prom
     const picture = await drawn(svg, PICTURE_SIDE);
     const { data } = picture.getContext("2d").getImageData(0, 0, picture.width, picture.height);
     if (!data.some((v, i) => i % 4 === 3 && v > 0))
-      throw new SvgError("The SVG draws nothing. Check its layers are visible, or use a PNG.");
+      throw new SvgError(
+        svg.missing.includes(SVG_LARGE_PICTURE)
+          ? `The SVG draws nothing: it has ${SVG_LARGE_PICTURE}. Make that picture smaller, or use a PNG.`
+          : "The SVG draws nothing. Check its layers are visible, or use a PNG.",
+      );
     await mkdir(mediaDir, { recursive: true });
     // The picture last: it is what says both are there.
     await put(`${base}.svg`, svg.toText());

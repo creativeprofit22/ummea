@@ -1,6 +1,8 @@
 // Reads an SVG from outside and writes a clean one. Nothing is deleted from the original: the copy is
 // rebuilt from the tags, attributes and values listed here, so what isn't known can't get through.
 
+import { pictureSize } from "./picture-size";
+
 /** An SVG that can't be used, in words for the user. */
 export class SvgError extends Error {}
 
@@ -30,6 +32,10 @@ export interface CleanSvg {
 }
 
 export const SVG_MAX_BYTES = 10 * 1024 * 1024;
+// The canvas library silently skips an embedded picture over 128 MB decoded, 4 bytes a pixel.
+const MAX_PICTURE_PIXELS = 2 ** 25;
+/** In `missing` when a picture is over that. */
+export const SVG_LARGE_PICTURE = "an embedded picture over 33.5 million px (5,792 x 5,792)";
 const MAX_PARTS = 20_000;
 const MAX_UNFOLDED = 50_000;
 // How many plain parts one of these is as slow to draw as, measured with the canvas library at 2048 px.
@@ -43,6 +49,8 @@ const MAX_DEPTH = 100;
 const MAX_RULES = 2_000;
 // Far past any real transform or colour, and short enough to read at once.
 const MAX_VALUE = 10_000;
+// How much longer var() may make a value, so a small file can't fill the memory.
+const MAX_FILLED = 200;
 
 const DAMAGED = "The SVG is damaged and can't be read. Export it again, or use a PNG.";
 const COMPLEX = "The SVG has too many parts. Export a simpler one, or a PNG about 2000 px wide.";
@@ -58,6 +66,7 @@ const TAGS = list(`
   feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile
   feTurbulence`);
 const TEXT_TAGS = list("text tspan textPath");
+const LINKING_TAGS = list("use textPath pattern filter linearGradient radialGradient");
 
 const ATTRIBUTES = list(`
   id class x y x1 y1 x2 y2 cx cy r rx ry fx fy fr width height d points pathLength viewBox
@@ -80,8 +89,15 @@ const PROPERTIES = list(`
   font font-family font-size font-style font-weight font-variant font-stretch letter-spacing word-spacing
   text-anchor text-decoration dominant-baseline alignment-baseline baseline-shift writing-mode direction
   transform-origin`);
+const COLOURS = list("fill stroke color stop-color flood-color lighting-color");
 const FUNCTIONS = list(`
-  url rgb rgba hsl hsla matrix translate translatex translatey scale scalex scaley rotate skewx skewy`);
+  url rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix light-dark
+  matrix translate translatex translatey scale scalex scaley rotate skewx skewy`);
+// A part's place and size, which CSS may set too.
+const GEOMETRY = list("x y cx cy r rx ry width height");
+const SIZED_TAGS = list("rect circle ellipse image use svg");
+// CSS we don't copy, though it changes the drawing.
+const SEEN_STYLES = list("d transform-box rotate translate scale mask-image");
 
 // Left out with everything inside; the ones named here would have been seen.
 const LEFT_OUT: Readonly<Record<string, string>> = {
@@ -92,6 +108,9 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
   set: "its animation",
   video: "a video",
 };
+const LINKED_PART = "a part linked from another file";
+const SOME_RULES = "some style rules";
+const OWN_FONT = "its own font";
 
 const ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
@@ -193,7 +212,7 @@ function readTags(text: string): Raw {
 
 const EMBEDDED = /^data:image\/(?:png|jpe?g|webp|gif)(?:;[\w=-]+)*;base64,[a-z\d+/=\s]*$/i;
 const INSIDE = /^#[^\s"'()<>\\&]+$/;
-const LINK = /url\(\s*(["']?)([^"')]*)\1\s*\)/gi;
+const LINK = /url\(([^()]*)\)/gi;
 
 // The value if it can only mean something inside the file. A backslash can spell out a hidden link.
 function safeValue(value: string): string | undefined {
@@ -201,17 +220,120 @@ function safeValue(value: string): string | undefined {
   if (!value.includes("(")) return value.trim();
   if (value.length > MAX_VALUE) return undefined;
   let safe = true;
-  const tidy = value.replace(LINK, (_, _quote, target: string) => {
-    if (!INSIDE.test(target.trim())) safe = false;
-    return `url(${target.trim()})`;
+  const tidy = value.replace(LINK, (_, inside: string) => {
+    const target = inside
+      .trim()
+      .replace(/^(["'])(.*)\1$/, "$2")
+      .trim();
+    if (!INSIDE.test(target)) safe = false;
+    return `url(${target})`;
   });
-  for (const [, name] of tidy.matchAll(/([\w-]*)\(/g))
+  for (const [, name] of tidy.matchAll(/(?<![\w-])([\w-]*)\(/g))
     if (!FUNCTIONS.has(name!.toLowerCase())) safe = false;
   // Every url( must have been read as one above.
   const links = tidy.match(/url\(/gi)?.length ?? 0;
   return safe && links === (tidy.match(/url\(#[^\s"'()]+\)/g)?.length ?? 0)
     ? tidy.trim()
     : undefined;
+}
+
+/** A custom property: its value if the file only ever gives it one, and whether the whole file has it. */
+type Variables = ReadonlyMap<string, { value: string | undefined; onRoot: boolean }>;
+/** Where a value stands: the block's own custom properties, and whether nothing can override them. */
+interface Block {
+  readonly own: ReadonlyMap<string, string>;
+  readonly isInline: boolean;
+}
+
+function variablesOf(css: string): Map<string, string> {
+  const own = new Map<string, string>();
+  if (!css.includes("--")) return own;
+  for (const part of css.split(/[;{}]/)) {
+    const colon = part.indexOf(":");
+    const name = part.slice(0, Math.max(0, colon)).trim();
+    if (name.startsWith("--"))
+      own.set(
+        name,
+        part
+          .slice(colon + 1)
+          .replace(IMPORTANT, "")
+          .trim(),
+      );
+  }
+  return own;
+}
+
+function closingBracket(text: string, from: number): number {
+  let depth = 1;
+  for (let i = from; i < text.length; i++)
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")" && --depth === 0) return i;
+  return -1;
+}
+
+// The value with each var() filled in, or undefined. `unsure` is called when it may be another one.
+function withoutVariables(
+  value: string,
+  { own, isInline }: Block,
+  variables: Variables,
+  unsure: () => void,
+): string | undefined {
+  let text = value;
+  for (let step = 0; step < 20; step++) {
+    const at = text.search(/(?<![\w-])var\(/i);
+    if (at < 0) return text;
+    const end = closingBracket(text, at + 4);
+    if (end < 0) return undefined;
+    const inside = text.slice(at + 4, end);
+    const comma = inside.indexOf(",");
+    const name = (comma < 0 ? inside : inside.slice(0, comma)).trim();
+    const known = variables.get(name);
+    const mine = own.get(name);
+    let found = known && (known.onRoot || mine !== undefined) ? known.value : undefined;
+    if (isInline && mine !== undefined) found = mine;
+    // A link must stand in the value itself, never come in from elsewhere.
+    if (found !== undefined && /url\(|\\/i.test(found)) found = undefined;
+    if (known && found === undefined) unsure();
+    found ??= comma < 0 ? undefined : inside.slice(comma + 1);
+    if (found === undefined) return undefined;
+    text = `${text.slice(0, at)} ${found} ${text.slice(end + 1)}`;
+    if (text.length > value.length + MAX_FILLED) return undefined;
+  }
+  return undefined;
+}
+
+function lostAs(name: string, value: string): string {
+  if (/url\(\s*["']?[^\s"'#]/i.test(value)) return LINKED_PART;
+  if (COLOURS.has(name)) return "a colour it can't read";
+  if (/^(?:clip-path|mask|filter)/.test(name)) return "a clip or filter it can't read";
+  if (/transform|^(?:rotate|translate|scale)$/i.test(name)) return "a move or turn it can't read";
+  return "a size or setting it can't read";
+}
+
+const PLAIN_CALC = /(?<![\w-])calc\(\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)[a-z%]*)\s*\)/gi;
+
+/** The value as it may be copied; what is lost with it goes in `lost`. */
+function readValue(
+  name: string,
+  value: string,
+  block: Block,
+  variables: Variables,
+  lost: Set<string>,
+): string | undefined {
+  let plain: string | undefined = value;
+  if (value.includes("(") && value.length <= MAX_VALUE)
+    plain = withoutVariables(value, block, variables, () => lost.add(lostAs(name, value)))?.replace(
+      PLAIN_CALC,
+      "$1",
+    );
+  const safe = plain === undefined ? undefined : safeValue(plain);
+  // Emptied by its variables, not by the file.
+  if (safe || (safe === "" && !value.includes("("))) return safe;
+  lost.add(lostAs(name, plain ?? value));
+  if ((name !== "fill" && name !== "stroke") || !plain || plain.includes("\\")) return undefined;
+  // "url(other.svg#a) red" asks for red when the link can't be had.
+  const instead = plain.length <= MAX_VALUE && plain.match(/^\s*url\([^()]*\)([^]+)$/i)?.[1];
+  return (instead && safeValue(instead)) || undefined;
 }
 
 const mayDiffer = (name: string, value: string): string | undefined =>
@@ -221,19 +343,33 @@ const mayDiffer = (name: string, value: string): string | undefined =>
       ? "lines of fixed width"
       : undefined;
 
-function declarations(css: string, missing: Set<string>): SvgDeclaration[] {
+const IMPORTANT = /!\s*important\s*$/i;
+
+function declarations(
+  css: string,
+  isInline: boolean,
+  variables: Variables,
+  missing: Set<string>,
+  lost: Set<string>,
+  keepsGeometry: () => boolean,
+): SvgDeclaration[] {
+  const block = { own: variablesOf(css), isInline };
   return css.split(";").flatMap((part): SvgDeclaration[] => {
     const colon = part.indexOf(":");
     if (colon < 0) return [];
     const name = part.slice(0, colon).trim().toLowerCase();
-    if (!PROPERTIES.has(name) && name !== "transform") return [];
-    const important = /!\s*important\s*$/i;
     const raw = part.slice(colon + 1);
-    const value = safeValue(raw.replace(important, ""));
+    const bare = raw.replace(IMPORTANT, "").trim();
+    if (!bare) return [];
+    if (SEEN_STYLES.has(name) && !/^(?:none|auto|initial|unset)$/i.test(bare))
+      lost.add(lostAs(name, bare));
+    if (!PROPERTIES.has(name) && name !== "transform" && !(GEOMETRY.has(name) && keepsGeometry()))
+      return [];
+    const value = readValue(name, bare, block, variables, lost);
     if (!value) return [];
     const differs = mayDiffer(name, value);
     if (differs) missing.add(differs);
-    return [[name, value, important.test(raw)]];
+    return [[name, value, IMPORTANT.test(raw)]];
   });
 }
 
@@ -241,10 +377,11 @@ function declarations(css: string, missing: Set<string>): SvgDeclaration[] {
 const START = /\s*@[^{;]*;/y;
 const SELECTOR = /^[\w\u0080-\uffff\s.#>*-]+$/;
 
-// Plain rules only: rules under an @ (imports, fonts, screen sizes, dark mode) are left out.
-function rulesIn(css: string, missing: Set<string>): SvgRule[] {
-  const text = css.replace(/\/\*[^]*?(?:\*\/|$)/g, " ").replace(/<!--|-->/g, " ");
-  const rules: SvgRule[] = [];
+const withoutComments = (css: string) =>
+  css.replace(/\/\*[^]*?(?:\*\/|$)/g, " ").replace(/<!--|-->/g, " ");
+
+// Each rule, and each @ rule with everything inside it.
+function* blocksIn(text: string): Generator<{ head: string; body: string }> {
   for (let i = 0; i < text.length;) {
     START.lastIndex = i;
     if (START.exec(text)?.[0].endsWith(";")) {
@@ -253,22 +390,113 @@ function rulesIn(css: string, missing: Set<string>): SvgRule[] {
     }
     const brace = text.indexOf("{", i);
     if (brace < 0) break;
-    if (/^\s*@/.test(text.slice(i, brace))) {
-      let depth = 1;
-      for (i = brace + 1; i < text.length && depth > 0; i++)
-        if (text[i] === "{") depth++;
-        else if (text[i] === "}") depth--;
-      continue;
-    }
-    const close = text.indexOf("}", brace);
-    const style = declarations(text.slice(brace + 1, close < 0 ? undefined : close), missing);
-    if (style.length > 0)
-      for (const selector of text.slice(i, brace).split(","))
-        if (SELECTOR.test(selector)) rules.push({ selector: selector.trim(), style });
-    if (rules.length > MAX_RULES) throw new SvgError(COMPLEX);
+    const head = text.slice(i, brace).trim();
+    let close = text.indexOf("}", brace);
+    if (head.startsWith("@"))
+      for (let depth = 1, at = brace + 1; at <= text.length && depth > 0; at++) {
+        close = at;
+        if (text[at] === "{") depth++;
+        else if (text[at] === "}") depth--;
+      }
+    yield { head, body: text.slice(brace + 1, close < 0 ? undefined : close) };
     i = close < 0 ? text.length : close + 1;
   }
+}
+
+// Print and dark mode change nothing in a plain drawing, nor does what only a pointer sets off.
+const isUnseen = (atRule: string) =>
+  /^@media\s+(?:only\s+)?print\b[^,]*$/i.test(atRule) ||
+  (/prefers-color-scheme\s*:\s*dark/i.test(atRule) && !/,|\b(?:not|or)\b/i.test(atRule));
+const isUnseenPart = (selector: string) =>
+  /::|:(?:hover|active|focus|visited|target)/i.test(selector) && !/:not\(/i.test(selector);
+
+const setsSomething = (body: string) =>
+  body.split(/[;{}]/).some((part) => {
+    const name = part
+      .slice(0, Math.max(0, part.indexOf(":")))
+      .trim()
+      .toLowerCase();
+    return (
+      PROPERTIES.has(name) || GEOMETRY.has(name) || name === "transform" || name.startsWith("--")
+    );
+  });
+
+// Plain rules only: rules under an @ (imports, fonts, screen sizes, dark mode) are left out.
+function rulesIn(
+  css: string,
+  variables: Variables,
+  missing: Set<string>,
+  lost: Set<string>,
+  isForRoot: (selector: string) => boolean,
+): SvgRule[] {
+  const text = withoutComments(css);
+  if (/@import\b/i.test(text)) lost.add("a linked style sheet");
+  if (/@font-face\b/i.test(text)) lost.add(OWN_FONT);
+  const rules: SvgRule[] = [];
+  for (const { head, body } of blocksIn(text)) {
+    if (head.startsWith("@")) {
+      if (/^@(?:-\w+-)?keyframes\b/i.test(head)) lost.add("its animation");
+      else if (!/^@font-face\b/i.test(head) && !isUnseen(head) && setsSomething(body))
+        lost.add(SOME_RULES);
+      continue;
+    }
+    const all = head
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const selectors = all.filter((s) => SELECTOR.test(s));
+    const isSeen = all.some((s) => !isUnseenPart(s));
+    const style = declarations(
+      body,
+      false,
+      variables,
+      isSeen ? missing : new Set(),
+      isSeen ? lost : new Set(),
+      () => {
+        // The drawing's own size is set when it is placed.
+        if (isSeen && !(selectors.length > 0 && selectors.every(isForRoot))) lost.add(SOME_RULES);
+        return false;
+      },
+    );
+    const isRefused = all.some((s) => !SELECTOR.test(s) && !isUnseenPart(s));
+    if ((style.length > 0 && isRefused) || (body.includes("{") && setsSomething(body)))
+      lost.add(SOME_RULES);
+    if (style.length > 0) for (const selector of selectors) rules.push({ selector, style });
+    if (rules.length > MAX_RULES) throw new SvgError(COMPLEX);
+  }
   return rules;
+}
+
+const textIn = (node: Raw) => node.children.filter((c) => typeof c === "string").join("");
+
+function variablesIn(root: Raw, bare: (name: string) => string): Variables {
+  const found = new Map<string, { value: string | undefined; onRoot: boolean }>();
+  const add = (css: string, onRoot: boolean) => {
+    for (const [name, value] of variablesOf(css)) {
+      const known = found.get(name);
+      if (!known) found.set(name, { value, onRoot });
+      else {
+        if (known.value !== value) known.value = undefined;
+        known.onRoot ||= onRoot;
+      }
+    }
+  };
+  const walk = (node: Raw) => {
+    add(node.at.get("style") ?? "", node === root);
+    if (bare(node.name) === "style") {
+      const text = withoutComments(textIn(node));
+      if (text.includes("--"))
+        for (const { head, body } of blocksIn(text))
+          if (!isUnseen(head))
+            add(
+              body,
+              head.split(",").some((s) => /^(?::root|svg|\*)$/i.test(s.trim())),
+            );
+    }
+    for (const child of node.children) if (typeof child !== "string") walk(child);
+  };
+  walk(root);
+  return found;
 }
 
 const cssOf = (style: readonly SvgDeclaration[]) =>
@@ -446,6 +674,13 @@ export function cleanSvg(text: string): CleanSvg {
   if (bare(raw.name) !== "svg") throw damaged();
 
   const missing = new Set<string>();
+  // Named last: how it looks, after what isn't there at all.
+  const lost = new Set<string>();
+  const variables = variablesIn(raw, bare);
+  const isForRoot = (selector: string) =>
+    ruleFinder([{ selector, style: [] }])({ tag: "svg", at: raw.at, style: [], children: [] })
+      .length > 0;
+  let hasText = false;
   const byId = new Map<string, SvgNode>();
   const rules: SvgRule[] = [];
 
@@ -453,26 +688,34 @@ export function cleanSvg(text: string): CleanSvg {
     const link = value.trim();
     if (INSIDE.test(link)) return link;
     const isPicture = tag === "image" || tag === "feImage";
-    if (isPicture && EMBEDDED.test(link)) return link.replace(/\s+/g, "");
+    if (isPicture && EMBEDDED.test(link)) {
+      const picture = link.replace(/\s+/g, "");
+      const size = pictureSize(picture.slice(picture.indexOf(",") + 1));
+      if (size && size.width * size.height > MAX_PICTURE_PIXELS) missing.add(SVG_LARGE_PICTURE);
+      return picture;
+    }
     if (isPicture && link)
       missing.add(link.startsWith("data:") ? "an embedded picture" : "a linked picture");
-    else if (tag === "use" && link) missing.add("a part linked from another file");
+    else if (LINKING_TAGS.has(tag) && link) missing.add(LINKED_PART);
     return undefined;
   };
 
   const clean = (node: Raw, tag: string): SvgNode => {
     const at = new Map<string, string>();
     let style: SvgDeclaration[] = [];
+    const block = { own: variablesOf(node.at.get("style") ?? ""), isInline: true };
     for (const [name, value] of node.at) {
-      if (name === "style") style = declarations(value, missing);
-      else if (name === "href" || name === "xlink:href") {
+      if (name === "style") {
+        const isSized = node !== raw && SIZED_TAGS.has(tag);
+        style = declarations(value, true, variables, missing, lost, () => isSized);
+      } else if (name === "href" || name === "xlink:href") {
         const href = at.has("href") ? undefined : hrefOf(tag, value);
         if (href) at.set("href", href);
       } else if (name === "id" || name === "class") {
         if (!/[<>"'&\\]/.test(value)) at.set(name, value.trim());
       } else if (name === "xml:space") at.set(name, value === "preserve" ? value : "default");
       else if (ATTRIBUTES.has(name) || PROPERTIES.has(name)) {
-        const safe = safeValue(value);
+        const safe = readValue(name, value, block, variables, lost);
         if (safe === undefined) continue;
         // Each octave doubles the work, and past ten none can be seen.
         at.set(name, name === "numOctaves" ? String(Math.min(10, Number(safe) || 1)) : safe);
@@ -485,6 +728,7 @@ export function cleanSvg(text: string): CleanSvg {
     const id = at.get("id");
     if (id && !byId.has(id)) byId.set(id, made);
     const isText = TEXT_TAGS.has(tag);
+    hasText ||= isText;
     const tagged = node.children.filter((c) => typeof c !== "string");
     // Illustrator offers its own data first, then the drawing for everyone else.
     const chosen =
@@ -501,15 +745,14 @@ export function cleanSvg(text: string): CleanSvg {
       const name = bare(child.name);
       const known = name === "a" ? (isText ? "tspan" : "g") : name;
       if (known === "style")
-        rules.push(
-          ...rulesIn(child.children.filter((c) => typeof c === "string").join(""), missing),
-        );
+        rules.push(...rulesIn(textIn(child), variables, missing, lost, isForRoot));
       else if (TAGS.has(known)) made.children.push(clean(child, known));
       else if (LEFT_OUT[known]) missing.add(LEFT_OUT[known]);
     }
     return made;
   };
   const root = clean(raw, "svg");
+  if (!hasText) lost.delete(OWN_FONT);
   const size = sizeOf(root);
   checkUnfolded(root, byId, rules, Math.max(size.viewBox[2], size.viewBox[3]));
 
@@ -526,7 +769,7 @@ export function cleanSvg(text: string): CleanSvg {
     rules,
     byId,
     ...size,
-    missing: [...missing],
+    missing: [...new Set([...missing, ...lost])],
     toText: (width = size.width, height = size.height) => {
       const at = new Map(root.at)
         .set("width", String(width))
