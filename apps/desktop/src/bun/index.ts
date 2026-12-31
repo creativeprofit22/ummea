@@ -104,6 +104,7 @@ const rpc = BrowserView.defineRPC<ShellRPC>(
     }),
     account,
     projects,
+    mediaImported: (event) => rpc.send.mediaImported(event),
     runs,
     keys: createProviderKeys({ secrets, log }),
     log,

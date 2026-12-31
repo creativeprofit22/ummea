@@ -42,6 +42,12 @@ export type MediaImported = {
   notes: string[];
 };
 
+/** How a mediaImport ended; error when the whole import failed and nothing was added. */
+export type MediaImportEvent = { importId: string; projectId: string } & (
+  | MediaImported
+  | { error: string }
+);
+
 /** One part of a run; costMicroUsd is an estimate at API list prices. */
 export type RunTotals = { turns: number; costMicroUsd: number; durationMs: number };
 
@@ -106,9 +112,10 @@ export type ShellRPC = {
         params: { projectId: string; name: string; baseRevision: number };
         response: ProjectOpened;
       };
+      /** Answers at once; the outcome comes as mediaImported with the same importId. */
       mediaImport: {
         params: { projectId: string; paths: string[]; baseRevision?: number };
-        response: MediaImported;
+        response: { importId: string };
       };
       startRun: { params: { projectId: string; brief: string }; response: { runId: string } };
       cancelRun: { params: { runId: string }; response: undefined };
@@ -136,6 +143,7 @@ export type ShellRPC = {
       claudeSignInDone: ClaudeSignInResult;
       claudeStatusChanged: ClaudeStatus;
       runEvent: RunEvent;
+      mediaImported: MediaImportEvent;
     };
   }>;
 };

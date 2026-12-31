@@ -3,8 +3,9 @@ import { mkdirSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { LottieAnimation } from "@napi-rs/canvas";
 import { inputPath, type AssetSource, type MediaInfo, type Project } from "@ummea/core";
+import { errorText } from "@ummea/agent";
 import type { Log } from "./ffmpeg";
-import type { MediaImported, ProjectSummary } from "../shared/rpc-schema";
+import type { MediaImported, MediaImportEvent, ProjectSummary } from "../shared/rpc-schema";
 import type { Actor, Journal, Snapshot } from "./journal";
 import { isSvg, prepareSvg, type PreparedSvg } from "./svg-import";
 
@@ -28,6 +29,8 @@ export interface ImportOptions {
   source?: AssetSource;
   // Where an SVG's picture is written; without it SVGs are refused.
   mediaDir?: string;
+  // Stops the import between SVGs and before anything is added.
+  signal?: AbortSignal;
   log: Log;
 }
 
@@ -73,6 +76,7 @@ async function preparedSvgs(options: ImportOptions, failed: MediaImported["faile
   const made = new Map<string, PreparedSvg>();
   // One at a time: each is drawn at full size in memory.
   for (const path of new Set(options.paths.filter(isSvg))) {
+    options.signal?.throwIfAborted();
     try {
       checkFile(path);
       if (!options.mediaDir) throw new Error("an SVG can't be added this way; use a PNG");
@@ -115,6 +119,12 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   const failed: MediaImported["failed"] = [];
   const svgs = await preparedSvgs(options, failed);
   const names = new Map([...svgs.values()].map((svg) => [svg.path, svg.name]));
+  // Same-named copies of one drawing share a picture, so a picture can stand for several given files.
+  const givenBy = new Map<string, string[]>();
+  for (const [given, svg] of svgs) {
+    const key = samePath(svg.path);
+    givenBy.set(key, [...(givenBy.get(key) ?? []), given]);
+  }
   const known = new Map(project.assets.map((a) => [samePath(a.path), a]));
   const reused: Asset[] = [];
   const fresh: string[] = [];
@@ -135,13 +145,19 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
     else fresh.push(path);
   }
   const probed = await Promise.allSettled(fresh.map((path) => probeOne(path, options.probe)));
+  options.signal?.throwIfAborted();
   const added: ImportedAsset[] = [];
   probed.forEach((result, i) => {
     if (result.status === "fulfilled") {
       if (options.source) result.value.source = { ...options.source };
       result.value.name = names.get(result.value.path) ?? result.value.name;
       added.push(result.value);
-    } else failed.push({ path: fresh[i]!, reason: reasonOf(result.reason) });
+    } else {
+      const path = fresh[i]!;
+      const reason = reasonOf(result.reason);
+      for (const given of givenBy.get(samePath(path)) ?? [path])
+        failed.push({ path: given, reason });
+    }
   });
   let revision: number;
   if (added.length === 0) revision = journal.load(projectId).revision;
@@ -158,7 +174,11 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   options.log(
     `import done in ${Math.round(performance.now() - started)} ms (added ${added.length}, reused ${reused.length}, failed ${failed.length})`,
   );
-  return { revision, added, reused, failed, notes: [...svgs.values()].map((svg) => svg.note) };
+  const imported = new Set([...added, ...reused].map((a) => samePath(a.path)));
+  const notes = [...svgs.values()]
+    .filter((svg) => imported.has(samePath(svg.path)))
+    .map((svg) => svg.note);
+  return { revision, added, reused, failed, notes };
 }
 
 export interface ProjectStore {
@@ -171,6 +191,13 @@ export interface ProjectStore {
     paths: readonly string[],
     baseRevision?: number,
   ): Promise<MediaImported>;
+  // Refuses an unknown project at once; everything later, errors included, goes to `done`.
+  startImport(
+    projectId: string,
+    paths: readonly string[],
+    baseRevision: number | undefined,
+    done: (event: MediaImportEvent) => void,
+  ): { importId: string };
 }
 
 export interface ProjectStoreOptions {
@@ -197,7 +224,7 @@ const folderName = (name: string, id: string) => {
 
 export function createProjectStore(options: ProjectStoreOptions): ProjectStore {
   const { journal, log } = options;
-  return {
+  const store: ProjectStore = {
     create: (name) => {
       const id = crypto.randomUUID();
       const sequenceId = crypto.randomUUID();
@@ -255,5 +282,29 @@ export function createProjectStore(options: ProjectStoreOptions): ProjectStore {
         ...(baseRevision === undefined ? {} : { baseRevision }),
         log,
       }),
+    startImport: (projectId, paths, baseRevision, done) => {
+      journal.folder(projectId);
+      const importId = crypto.randomUUID();
+      const ids = { importId, projectId };
+      const play = async () => {
+        let event: MediaImportEvent;
+        try {
+          event = { ...ids, ...(await store.import(projectId, paths, baseRevision)) };
+        } catch (error) {
+          const message = errorText(error);
+          log(`import ${importId} failed: ${message}`);
+          event = { ...ids, error: message };
+        }
+        try {
+          done(event);
+        } catch (error) {
+          log(`import ${importId} result not delivered: ${errorText(error)}`);
+        }
+      };
+      // Next tick, so the caller has the importId before any result, however fast.
+      setTimeout(() => void play(), 0);
+      return { importId };
+    },
   };
+  return store;
 }

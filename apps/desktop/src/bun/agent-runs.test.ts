@@ -146,6 +146,7 @@ function setup(
         log,
       }),
       projects,
+      mediaImported: unused,
       runs,
       keys: createProviderKeys({
         secrets: createSecrets("test", memoryStore()),

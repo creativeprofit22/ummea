@@ -315,6 +315,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
           runId: ctx.runId,
           ...(baseRevision === undefined ? {} : { baseRevision }),
           mediaDir: join(ctx.projectFolder ?? join(ctx.appDataDir, "imported"), "media"),
+          signal,
           log: ctx.log,
         });
         const seconds = (us?: number) => (us ? ` ${round2(us / 1e6)} s` : "");

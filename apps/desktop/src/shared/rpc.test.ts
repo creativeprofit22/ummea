@@ -17,7 +17,7 @@ import {
   statusState,
   type AccountState,
 } from "../views/main/handlers";
-import type { ShellRPC, ViewReady } from "./rpc-schema";
+import type { MediaImportEvent, ShellRPC, ViewReady } from "./rpc-schema";
 
 type Handler = (message: unknown) => void;
 
@@ -38,6 +38,7 @@ const video = { url: "views://main/sample.mp4" };
 function setup() {
   const ready = mock((_ready: ViewReady) => {});
   const viewError = mock((_error: string) => {});
+  const imported = mock((_event: MediaImportEvent) => {});
   const logs: string[] = [];
   const bun = defineElectrobunRPC<ShellRPC, "bun">(
     "bun",
@@ -53,6 +54,7 @@ function setup() {
         log: () => {},
       }),
       projects: {} as ProjectStore,
+      mediaImported: () => {},
       runs: {} as RunManager,
       keys: {} as ProviderKeys,
       log: (line) => logs.push(line),
@@ -60,12 +62,16 @@ function setup() {
   );
   const view = defineElectrobunRPC<ShellRPC, "webview">(
     "webview",
-    shellViewRPCConfig({ onClaudeSignInDone: () => {}, onClaudeStatusChanged: () => {} }),
+    shellViewRPCConfig({
+      onClaudeSignInDone: () => {},
+      onClaudeStatusChanged: () => {},
+      onMediaImported: imported,
+    }),
   );
   const [a, b] = linkedTransports();
   bun.setTransport(a);
   view.setTransport(b);
-  return { view, ready, viewError, logs };
+  return { bun, view, ready, viewError, imported, logs };
 }
 
 test("window asks the main process for the sample video", async () => {
@@ -87,6 +93,14 @@ test("viewReady reaches the main process; malformed ones are dropped with a log 
     videoOk: false,
     error: "MEDIA_ERR_SRC_NOT_SUPPORTED (4): x",
   });
+});
+
+test("a pushed import result reaches the window", async () => {
+  const { bun, imported } = setup();
+  const event = { importId: "i", projectId: "p", error: "Project changed" };
+  bun.send.mediaImported(event);
+  await Bun.sleep(0);
+  expect(imported.mock.calls).toEqual([[event]]);
 });
 
 test("startup bench fails loudly when the video failed", () => {
@@ -146,6 +160,7 @@ test("the window waits longer than Claude Code's own command limit", () => {
   const config = shellViewRPCConfig({
     onClaudeSignInDone: () => {},
     onClaudeStatusChanged: () => {},
+    onMediaImported: () => {},
   });
   expect(config.maxRequestTime ?? 1000).toBeGreaterThan(COMMAND_TIMEOUT_MS);
 });

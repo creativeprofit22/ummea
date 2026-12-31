@@ -1,5 +1,10 @@
 import type { ElectrobunRPCConfig } from "electrobun/rpc";
-import type { ClaudeSignInResult, ClaudeStatus, ShellRPC } from "../../shared/rpc-schema";
+import type {
+  ClaudeSignInResult,
+  ClaudeStatus,
+  MediaImportEvent,
+  ShellRPC,
+} from "../../shared/rpc-schema";
 
 export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -96,6 +101,7 @@ export const codeFailed =
 export function shellViewRPCConfig(deps: {
   onClaudeSignInDone: (result: ClaudeSignInResult) => void;
   onClaudeStatusChanged: (status: ClaudeStatus) => void;
+  onMediaImported: (event: MediaImportEvent) => void;
 }): ElectrobunRPCConfig<ShellRPC, "webview"> {
   return {
     // Electrobun's 1 s default is shorter than claude-code.ts's 30 s limit on each Claude Code step.
@@ -105,6 +111,7 @@ export function shellViewRPCConfig(deps: {
       messages: {
         claudeSignInDone: (result) => deps.onClaudeSignInDone(result),
         claudeStatusChanged: (status) => deps.onClaudeStatusChanged(status),
+        mediaImported: (event) => deps.onMediaImported(event),
       },
     },
   };

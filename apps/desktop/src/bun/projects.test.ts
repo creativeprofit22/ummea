@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "@ummea/core";
@@ -166,6 +166,102 @@ describe("project store", () => {
       log,
     });
     expect(result.failed).toEqual([{ path: clip, reason: "ffprobe said no" }]);
+  });
+
+  test("an SVG whose picture can't be probed fails under its given path, without a note", async () => {
+    const { project } = store.create("SVG");
+    const drawing = (path: string, side: number) => {
+      writeFileSync(
+        path,
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="${side}" height="${side}"/></svg>`,
+      );
+      return path;
+    };
+    mkdirSync(join(dir, "copy"));
+    const good = drawing(join(dir, "good.svg"), 20);
+    const bad = drawing(join(dir, "bad.svg"), 10);
+    const copy = drawing(join(dir, "copy", "bad.svg"), 10);
+    const add = (paths: string[], fails: (path: string) => boolean) =>
+      importMedia({
+        journal,
+        projectId: project.id,
+        paths,
+        probe: async (path) => {
+          if (fails(path)) throw new Error("ffprobe said no");
+          return { durationUs: null, video: { width: 2048, height: 2048 }, audio: [] } as never;
+        },
+        mediaDir: join(dir, "svg-media"),
+        actor: "user",
+        log,
+      });
+    const reason = "ffprobe said no";
+
+    expect(await add([bad], () => true)).toMatchObject({
+      added: [],
+      failed: [{ path: bad, reason }],
+      notes: [],
+    });
+
+    const mixed = await add([good, bad, copy], (path) => path.includes("bad-"));
+    expect(mixed.added.map((a) => a.name)).toEqual(["good.svg"]);
+    expect(mixed.failed).toEqual([
+      { path: bad, reason },
+      { path: copy, reason },
+    ]);
+    expect(mixed.notes).toEqual([expect.stringMatching(/^good\.svg: /)]);
+
+    const again = await add([good], () => true);
+    expect(again.reused).toHaveLength(1);
+    expect(again.notes).toEqual(mixed.notes);
+  });
+
+  test("a stop between SVGs ends the import: no more are drawn and nothing is added", async () => {
+    const { project, revision } = store.create("Stopped");
+    const mediaDir = join(dir, "stopped-media");
+    const paths = ["one", "two", "three"].map((name) => {
+      const path = join(dir, `${name}.svg`);
+      writeFileSync(
+        path,
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="20" height="20"/></svg>',
+      );
+      return path;
+    });
+    const stop = new AbortController();
+    const importing = importMedia({
+      journal,
+      projectId: project.id,
+      paths,
+      probe: () => Promise.reject(new Error("probed")),
+      mediaDir,
+      actor: "agent",
+      signal: stop.signal,
+      log: () => stop.abort(new Error("stopped")),
+    });
+    await expect(importing).rejects.toThrow("stopped");
+    expect(readdirSync(mediaDir).sort()).toEqual([
+      expect.stringMatching(/^one-[\da-f]{8}\.png$/),
+      expect.stringMatching(/^one-[\da-f]{8}\.svg$/),
+    ]);
+    expect(journal.load(project.id).revision).toBe(revision);
+  });
+
+  test("a stop while probing adds nothing", async () => {
+    const { project, revision } = store.create("Stopped probe");
+    const stop = new AbortController();
+    const importing = importMedia({
+      journal,
+      projectId: project.id,
+      paths: [still],
+      probe: async () => {
+        stop.abort(new Error("stopped"));
+        return { durationUs: null, video: { width: 64, height: 32 }, audio: [] } as never;
+      },
+      actor: "agent",
+      signal: stop.signal,
+      log,
+    });
+    await expect(importing).rejects.toThrow("stopped");
+    expect(journal.load(project.id).revision).toBe(revision);
   });
 
   test("a Lottie .json imports as a lottie asset without FFmpeg; other JSON fails", async () => {

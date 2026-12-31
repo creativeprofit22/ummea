@@ -13,6 +13,8 @@ const rpc = Electroview.defineRPC<ShellRPC>(
   shellViewRPCConfig({
     onClaudeSignInDone: (result) => signInDone(result),
     onClaudeStatusChanged: (status) => statusChanged(status),
+    // Nothing imports from the window yet; the import control (Roadmap UX-3) listens here.
+    onMediaImported: () => {},
   }),
 );
 new Electroview({ rpc });

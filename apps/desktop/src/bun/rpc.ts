@@ -4,6 +4,7 @@ import { z } from "zod";
 import type {
   ClaudeSignInResult,
   ClaudeStatus,
+  MediaImportEvent,
   SampleVideo,
   ShellRPC,
   ViewReady,
@@ -155,6 +156,7 @@ type ShellDeps = {
   onViewError: (error: string) => void;
   account: ClaudeAccount;
   projects: ProjectStore;
+  mediaImported: (event: MediaImportEvent) => void;
   runs: RunManager;
   keys: ProviderKeys;
   log: (line: string) => void;
@@ -269,7 +271,8 @@ export function shellBunRPCConfig(deps: ShellDeps): ElectrobunRPCConfig<ShellRPC
             deps.projects.rename(projectId, name, baseRevision);
             return deps.projects.open(projectId);
           },
-          mediaImport: (p) => deps.projects.import(p.projectId, p.paths, p.baseRevision),
+          mediaImport: (p) =>
+            deps.projects.startImport(p.projectId, p.paths, p.baseRevision, deps.mediaImported),
           startRun: (p) => deps.runs.start(p.projectId, p.brief),
           cancelRun: (p) => {
             deps.runs.cancel(p.runId);
