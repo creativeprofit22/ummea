@@ -34,9 +34,9 @@ export const transformSchema = z
     rotationZMilliDegrees: int.min(-360_000_000).max(360_000_000).optional(),
     // How far along its path a graphics item is: 1000 = the end, or one lap. Absent = 0, the start.
     pathPermille: int.min(-1_000_000).max(1_000_000).optional(),
-    // How far gradient textures' colours have moved along their angle, or outwards, and strokeColors
-    // along their outline: 1000 = one loop
-    // through every colour and back to the first. Absent = 0, as listed.
+    // How far gradient textures' colours have moved along their angle, or outwards, strokeColors along
+    // their outline, and a shadow's colors clockwise round the layer: 1000 = one loop through every
+    // colour and back to the first. Absent = 0, as listed.
     flowPermille: int.min(-1_000_000).max(1_000_000).optional(),
     // Multiplies the strength of every glow the item's layers have; absent = 1000, as set.
     glowPermille: int.min(0).max(4_000).optional(),
