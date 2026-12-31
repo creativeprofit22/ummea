@@ -1,4 +1,9 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [".gg/**", "bun.lock", "packages/core/vendor/**"]
+  "ignorePatterns": [
+    ".gg/**",
+    "bun.lock",
+    "packages/core/vendor/**",
+    "apps/desktop/assets/icons/**"
+  ]
 }

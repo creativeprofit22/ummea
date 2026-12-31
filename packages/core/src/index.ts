@@ -16,6 +16,7 @@ export {
 } from "./texture";
 export { edgeField, edgePixels, type EdgeField } from "./edge-light";
 export { drawShape, layerBounds } from "./draw-shape";
+export { findIcon, iconLayers, type IconLook, type IconMatch, type IconSet } from "./icon";
 export {
   fromLinear,
   glowGrain,
@@ -222,5 +223,6 @@ export {
 } from "./tone-score";
 export { EXIT_DIRECTIONS, type PictureSizes } from "./motion-exits";
 export { MOTION_PATTERN_NAMES, motionPatternCommands } from "./motion-vocabulary";
+export { layerColorSchema } from "./item-fields";
 export { deviceLayers, deviceSchema, deviceScreen, type Device } from "./device";
 export { pastScreen } from "./device-screen";
