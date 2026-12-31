@@ -166,7 +166,7 @@ export { copiesOf } from "./repeat";
 export { inDepthOrder } from "./depth-order";
 export { timelineNotes } from "./timeline-notes";
 export { IDENTITY_TRANSFORM, sampleKeyframes, transformAt } from "./keyframes";
-export { EASING_HELP, easingSpec } from "./motion";
+export { easingSpec } from "./motion";
 export { PUNCH_IN, punchInCommands } from "./punch-in";
 export { motionChoiceSchema, motionPresetCommands } from "./motion-presets";
 export { BUNDLED_FONT_FAMILIES } from "./type-scale";
