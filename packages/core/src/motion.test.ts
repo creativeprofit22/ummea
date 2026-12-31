@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   cubicBezier,
+  EASING_HELP,
   EASINGS,
   type Ease,
   easingExpression,
@@ -54,6 +55,14 @@ describe("easings", () => {
       if (c === undefined) throw new Error(`no fixture for ${name}`);
       for (const [t, want] of c.points) expect(Math.abs(e(t) - want)).toBeLessThanOrEqual(1e-3);
     }
+  });
+
+  test("the help says gentle and strong are springs that overshoot, by the real amounts", () => {
+    const percent = (name: string) => Math.round((peak(resolve(name)) - 1) * 100);
+    expect([percent("gentle"), percent("strong")]).toEqual([16, 31]);
+    expect(EASING_HELP).toContain(
+      "gentle and strong are springs that overshoot, by about 16% and 31%, not soft moves",
+    );
   });
 
   test("endpoints: every curve type maps 0→0 and 1→1", () => {
