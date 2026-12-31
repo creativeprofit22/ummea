@@ -1,6 +1,6 @@
 # A library of patterns the agent can combine (PATTERN-R1)
 
-Decision research (`/steroids`, then `/research2` decision mode), 2026-12-29, on commit 3aced5b. Nothing is built. Trial, videos and frames: git-ignored `.gg/runs/pattern-r1/`.
+Decision research (`/steroids`, then `/research2` decision mode), 2026-12-29, on commit 3aced5b. Built, tried and taken out again on 2026-12-31: see section 10. The first trial's videos (`.gg/runs/pattern-r1/`) are gone.
 
 ## 1. Decision (2026-12-29, experimental)
 
@@ -118,7 +118,7 @@ Eight records from seven unlike clips: 21 (glossy product film), 08 (flat data s
 - **How:** 1. Add things faster than they can be read. 2. Let them crowd the one thing that will stay. 3. One small, exact action. 4. Everything else goes at once, towards or away from it. 5. Leave the space bare before anything new comes.
 - **Numbers:** build 4.3 s (1.5–5 ours), clear 0.35 s, bare 0.15 s in a quick piece (measured); 0.8–1.5 s in a quiet one (ours).
 - **Build with:** many short items or `repeat`, all ending on or just after the action's frame.
-- **Pairs with:** resist-release, close-then-whole. **Clashes with:** leave-a-trace (it would erase the record).
+- **Pairs with:** resist-release, close-then-whole. **Clashes with:** none noted. **Deliberate contrast with:** leave-a-trace (fill, clear, let the marks remain).
 - **Opposite:** one-carrier (never crowded).
 - **Use when** the subject removes a burden, or a loss should be felt. **Avoid when** the crowd itself must be read.
 - **Seen in:** 20, 2.9–7.6 s (chosen for its sound); 21, 20.6–21.6 s. **Sound:** one click on the action, then a drop (not listened to).
@@ -166,7 +166,7 @@ Eight records from seven unlike clips: 21 (glossy product film), 08 (flat data s
 - **How:** 1. Something moves steadily. 2. What it did stays: a line, a mark, a row. 3. The view goes with it, so the past slides away but does not vanish. 4. At the end, stop the mover and let the trace be the picture.
 - **Numbers:** 9 s in the clip, 3–5 s in a short piece (ours); the mover stays mostly in the leading half of the frame, on a hairline (by eye).
 - **Build with:** `path` plus `drawPermille` on the same keys; `repeat` with `delayFrames` for marks; long soft moves.
-- **Pairs with:** one-carrier, close-then-whole. **Clashes with:** full-then-empty.
+- **Pairs with:** one-carrier, close-then-whole. **Clashes with:** none noted. **Deliberate contrast with:** full-then-empty (fill, clear, let the marks remain).
 - **Opposite:** resist-release (all effort, nothing left behind).
 - **Use when** habit, memory, distance or work adds up. **Avoid when** only the result matters.
 - **Seen in:** 18, 13–23 s (movement only). **Sound:** one long, even tone (ours, not listened to).
@@ -266,7 +266,7 @@ About 14% dearer. $16.21 in all, no paid images. The "with" agents also wrote ab
 - Eight videos, two briefs, one model. If the order were pure luck, both "with" ideas would come first on both briefs about one time in 36 for one judge. Two judges looking at the same videos are not two tests.
 - **We cannot say the records did it.** The "with" agent also got more text and an instruction to design first, and in all four runs it opened `art-direction`, which no "without" run did.
 - Judged from frames, not live playback. Nobody listened; the videos are silent.
-- The owner has seen the videos but has not picked between with and without. To watch: `.gg/runs/pattern-r1/sbs/stool.mp4` and `room.mp4`, labelled.
+- The owner has seen the videos but has not picked between with and without. The videos are gone.
 
 **The owner's view (2026-12-29):** the videos look "a bit rough". Some patterns show what we could do, but this is not production grade; it is fine as research or foundations. This is about the videos as a whole, so it settles no record.
 
@@ -323,7 +323,7 @@ All seen in the local index, code only (P6 as a search excerpt): it holds no Mar
 
 ## 9. Recommended build phases
 
-Listed only. No phase is drafted; PLAN-1 decides.
+Written on 2026-12-29. Phases 1 and 2 were done together as PATTERN-1 and gave no gain (section 10), so the rest have no library to build on.
 
 1. **Ship the small library.** The eight records, the method with the changes in section 5, and `patterns` with `pick` in `read_craft_doc`. One short pointer in the prompt. _Done when_ both trial briefs have been built again with the real tool. _Drop if_ the owner sees no gain in the side-by-side videos.
 2. **Break the sameness.** Two new briefs, two videos each, with the "start from a different record" advice. _Drop the advice if_ the pairs are still twins; then try leaving out the record used last.
@@ -335,3 +335,46 @@ Listed only. No phase is drafted; PLAN-1 decides.
 **Not recommended:** picking by code, similarity search, tags, a novelty score, or a library past 40 records before the first ten have earned their place.
 
 **Finish is a separate problem.** In the first stool video, the self-check fixed two overlapping words but left others as intended crowding, and it missed the empty last frame. Written advice on finishing touches (CRAFT-3) was tried and dropped, so look at the patterns themselves first.
+
+## 10. PATTERN-1: built, tried, taken out (2026-12-31)
+
+**Result: no gain by the rule set beforehand.** The library was built, proven in the built app, and removed. Nothing from it ships. `.gg/runs/pattern-1/library.patch` holds all of it, tests included.
+
+**The agent does not open patterns by itself.** Two cheap probes on a throwaway brief, each stopped at its first edit:
+
+| Delivery                                                   | What the agent opened          |
+| ---------------------------------------------------------- | ------------------------------ |
+| A prompt line asking for `patterns`                        | Only `motion-and-graphics`     |
+| Method and index returned along with `motion-and-graphics` | The same; it opened no records |
+
+The owner then chose to have `motion-and-graphics` return the method and all eight records. So this trial tests "patterns in view", not the agent choosing from an index.
+
+**Setup.** Two new silent 8 s briefs: "Tandem", a lively language evening, and a quiet night when a river stops rising. Three videos each through the app's own build and self-check: one without patterns (original prompt and tools, checked by fingerprint), one with, and a second with, made in a project already holding the first. Model `claude-sonnet-5-5`, no paid images, no hand edits, no crashes or reruns.
+
+**The owner's order,** labels random, key closed until the picks were in:
+
+| Brief     | Best          | Middle        | Last          | Said to be alike                     |
+| --------- | ------------- | ------------- | ------------- | ------------------------------------ |
+| Tandem    | Without       | Patterns, 2nd | Patterns, 1st | Without and 1st, "only in concept"   |
+| The river | Patterns, 2nd | Patterns, 1st | Without       | The two pattern videos, "in concept" |
+
+- **The rule:** a gain needed "without" last on at least one brief and first on neither. It came first on Tandem, which the owner called "much better" than the first pattern video.
+- **Not a clear loss either.** Patterns took the top two places on the river. Together with section 6, the fair reading is "helps sometimes, not reliably".
+- **The "different record" line** would have gone anyway: the two river pattern videos share a concept, a hand's width marked under a lit doorstep. The brief's own words, "one hand below the doorstep", pull that way.
+
+**What was opened:** `motion-and-graphics` once in all six, 26,531 characters without patterns and 36,479 with. No agent named a pattern in its written replies, so we cannot say which, if any, it used.
+
+**Cost, list price:** six videos $3.91, average $0.67 without and $0.64 with; two probes $0.68; built-app test $0.02. The six took 23 minutes.
+
+**Sizes with the library in:** prompt 6,000 of 6,000 characters (5,999 without), tool list 49,525 of 60,000 (49,398 without).
+
+**Built app:** in a copy of the build with the same main program, the agent opened the index and two records and quoted them word for word, with the project unchanged. The window has no way to start a run yet, so the copy's window got one test button.
+
+**Limits**
+
+- Two briefs, one model, one owner. Luck alone passes the rule about one time in three.
+- Prompt lines were trimmed to make room, so patterns are not the only difference.
+- The second pattern video could see the first, so it differs by more than one line of advice.
+- The first shuffle showed its order to the agent running the trial through file dates. It was reshuffled before the owner looked.
+
+**Before trying again:** solve delivery first. Advice the agent must choose to open is not opened, and advice always in view did not reliably help.
