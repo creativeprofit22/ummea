@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 0.5,
+    "shotDefaultS": 1.5,
+    "shotMaxS": 4,
+    "hookFirstMotionS": 0.3,
+    "hookFirstWordS": 0.6,
+    "hookFirstCutS": 1.5
+  },
   "type": {
     "roles": {
       "display": "Bricolage Grotesque",
@@ -44,7 +52,9 @@
     "moveSeconds": 0.5,
     "gapSeconds": 0.08,
     "overlap": 0.6,
-    "easing": "bouncy",
+    "arriveEasing": "bouncy",
+    "leaveEasing": "cubicBezier(0.3,0,0.8,0.15)",
+    "travelEasing": "easeInOut",
     "holdShare": 0.1,
     "open": "build",
     "change": "cut"

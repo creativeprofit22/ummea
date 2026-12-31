@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 3,
+    "shotDefaultS": 6,
+    "shotMaxS": 14,
+    "hookFirstMotionS": 1,
+    "hookFirstWordS": 2,
+    "hookFirstCutS": 6
+  },
   "type": {
     "roles": {
       "display": "Instrument Serif",
@@ -41,7 +49,9 @@
     "moveSeconds": 1.4,
     "gapSeconds": 0.3,
     "overlap": 0.4,
-    "easing": "gentle",
+    "arriveEasing": "easeOut",
+    "leaveEasing": "easeIn",
+    "travelEasing": "easeInOut",
     "holdShare": 0.45,
     "open": "build",
     "change": "wipe"

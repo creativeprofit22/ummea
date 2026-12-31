@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 1,
+    "shotDefaultS": 2.5,
+    "shotMaxS": 6,
+    "hookFirstMotionS": 0.4,
+    "hookFirstWordS": 0.9,
+    "hookFirstCutS": 2.5
+  },
   "type": {
     "roles": {
       "display": "Archivo",
@@ -36,5 +44,11 @@
     "wordEasing": "snappy",
     "wordInFrames": 4
   },
-  "motion": { "entrance": "tiltIn", "exit": "none" }
+  "motion": { "entrance": "tiltIn", "exit": "none" },
+  "motionFeel": {
+    "moveSeconds": 0.45,
+    "arriveEasing": "snappy",
+    "leaveEasing": "cubicBezier(0.3,0,0.8,0.15)",
+    "travelEasing": "easeInOut"
+  }
 }

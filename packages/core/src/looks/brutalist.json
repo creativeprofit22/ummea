@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 0.4,
+    "shotDefaultS": 1.2,
+    "shotMaxS": 3.5,
+    "hookFirstMotionS": 0.2,
+    "hookFirstWordS": 0.5,
+    "hookFirstCutS": 1.2
+  },
   "type": {
     "roles": {
       "display": "Anton",
@@ -46,7 +54,9 @@
     "moveSeconds": 0.35,
     "gapSeconds": 0.07,
     "overlap": 0.3,
-    "easing": "snappy",
+    "arriveEasing": "snappy",
+    "leaveEasing": "cubicBezier(0.7,0,0.84,0)",
+    "travelEasing": "snappy",
     "holdShare": 0,
     "open": "snap",
     "change": "cut"

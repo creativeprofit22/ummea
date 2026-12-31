@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 2,
+    "shotDefaultS": 4.5,
+    "shotMaxS": 10,
+    "hookFirstMotionS": 0.7,
+    "hookFirstWordS": 1.5,
+    "hookFirstCutS": 4.5
+  },
   "type": {
     "roles": {
       "display": "Instrument Serif",
@@ -37,5 +45,11 @@
     "wordEasing": "gentle",
     "wordInFrames": 8
   },
-  "motion": { "entrance": "rockSlide", "exit": "none" }
+  "motion": { "entrance": "rockSlide", "exit": "none" },
+  "motionFeel": {
+    "moveSeconds": 0.9,
+    "arriveEasing": "easeOut",
+    "leaveEasing": "easeIn",
+    "travelEasing": "easeInOut"
+  }
 }

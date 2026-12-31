@@ -10,6 +10,7 @@ import {
   projectStyle,
   resolveStylePreset,
 } from "./index";
+import before from "./style-preset.fixtures.json";
 import { LOOKS, stylePresetSchema, type StylePresetOverrides } from "./style-preset";
 import { LOOK_NAMES } from "./timeline";
 
@@ -306,8 +307,8 @@ describe("looks", () => {
       const look = lookPreset(name);
       expect(stylePresetSchema.parse(look)).toEqual(look);
       // Each look sets every group the look.md table names; the STYLE-2 ones set the new four too.
-      const first = ["captionLook", "colour", "layout", "motion", "type"];
-      const added = ["density", "motionFeel", "shape", "texture"];
+      const first = ["captionLook", "colour", "layout", "motion", "motionFeel", "pacing", "type"];
+      const added = ["density", "shape", "texture"];
       const groups = FIRST_LOOKS.includes(name) ? first : [...first, ...added];
       expect(Object.keys(LOOKS[name]).sort()).toEqual(groups.sort());
     }
@@ -330,7 +331,13 @@ describe("looks", () => {
       expect(grain).toEqual(DEFAULT_STYLE_PRESET.grain);
       // The default blur was 8 samples when these were pinned.
       expect(style.motion.blurSamples).toBe("auto");
-      const json = JSON.stringify({ ...style, motion: { ...style.motion, blurSamples: 8 } });
+      const json = JSON.stringify({
+        ...style,
+        // Each look got its own of these two later; both only shape new edits.
+        pacing: DEFAULT_STYLE_PRESET.pacing,
+        motionFeel: before.motionFeelBeforePace2[name as keyof typeof pinned],
+        motion: { ...style.motion, blurSamples: 8 },
+      });
       expect({ name, hash: createHash("sha256").update(json).digest("hex").slice(0, 16) }).toEqual({
         name,
         hash,
@@ -338,11 +345,25 @@ describe("looks", () => {
     }
   });
 
-  test("the first five looks take the default new groups", () => {
+  test("each look paces and eases in its own way, fast ones faster than calm ones", () => {
+    const looks = LOOK_NAMES.map((name) => ({ name, ...lookPreset(name) }));
+    const own = looks.map(({ pacing, motionFeel }) => JSON.stringify([pacing, motionFeel]));
+    expect(new Set(own).size).toBe(LOOK_NAMES.length);
+    for (const { pacing, motionFeel } of looks) {
+      expect(pacing).not.toEqual(DEFAULT_STYLE_PRESET.pacing);
+      const { arriveEasing, leaveEasing, travelEasing } = motionFeel;
+      expect([arriveEasing, leaveEasing, travelEasing]).not.toContain(undefined);
+      expect(leaveEasing).not.toBe(arriveEasing!);
+    }
+    const [punch, gallery] = [lookPreset("punch"), lookPreset("gallery")];
+    expect(punch.pacing.shotDefaultS).toBeLessThan(gallery.pacing.shotDefaultS / 2);
+    expect(punch.motionFeel.moveSeconds!).toBeLessThan(gallery.motionFeel.moveSeconds! / 2);
+  });
+
+  test("the first five looks take the default shape, texture and density", () => {
     for (const name of FIRST_LOOKS) {
-      const { motionFeel, shape, texture, density } = lookPreset(name);
-      expect({ motionFeel, shape, texture, density }).toEqual({
-        motionFeel: {},
+      const { shape, texture, density } = lookPreset(name);
+      expect({ shape, texture, density }).toEqual({
         shape: DEFAULT_STYLE_PRESET.shape,
         texture: DEFAULT_STYLE_PRESET.texture,
         density: DEFAULT_STYLE_PRESET.density,
@@ -368,7 +389,7 @@ describe("looks", () => {
     const look = lookPreset("punch");
     expect(look.type.roles.display).toBe("Anton");
     expect(look.type.roles.text).toBe(DEFAULT_STYLE_PRESET.type.roles.text);
-    expect(look.pacing).toEqual(DEFAULT_STYLE_PRESET.pacing);
+    expect(look.mix).toEqual(DEFAULT_STYLE_PRESET.mix);
 
     const project: StylePresetOverrides = {
       colour: { palette: { accent: "#111111" } },

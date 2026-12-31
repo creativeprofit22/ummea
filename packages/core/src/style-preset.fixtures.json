@@ -1,0 +1,44 @@
+{
+  "motionFeelBeforePace2": {
+    "punch": {},
+    "brutalist": {
+      "moveSeconds": 0.35,
+      "gapSeconds": 0.07,
+      "overlap": 0.3,
+      "easing": "snappy",
+      "holdShare": 0,
+      "open": "snap",
+      "change": "cut"
+    },
+    "collage": {
+      "moveSeconds": 0.5,
+      "gapSeconds": 0.08,
+      "overlap": 0.6,
+      "easing": "bouncy",
+      "holdShare": 0.1,
+      "open": "build",
+      "change": "cut"
+    },
+    "playful": {},
+    "tech": {},
+    "relay": {
+      "moveSeconds": 0.4,
+      "gapSeconds": 0.13,
+      "overlap": 0.67,
+      "easing": "easeOut",
+      "open": "build",
+      "change": "morph"
+    },
+    "warm": {},
+    "editorial": {},
+    "gallery": {
+      "moveSeconds": 1.4,
+      "gapSeconds": 0.3,
+      "overlap": 0.4,
+      "easing": "gentle",
+      "holdShare": 0.45,
+      "open": "build",
+      "change": "wipe"
+    }
+  }
+}

@@ -10,9 +10,14 @@ import {
   DEFAULT_STYLE_PRESET,
   deviceLayers,
   drawGraphicsFrame,
+  applyCommands,
   isGradient,
   leaderAttacher,
+  lookPreset,
+  motionPatternCommands,
   NO_MOTION_BLUR,
+  projectSchema,
+  projectStyle,
   textureTile,
   type OverlayItem,
   type TexturePaint,
@@ -20,6 +25,7 @@ import {
 
 type GraphicsLayer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
 type TextTexture = Extract<GraphicsLayer, { kind: "text" }>["texture"];
+import before from "../../../../packages/core/src/style-preset.fixtures.json";
 import { registerFonts } from "./render-fonts";
 import { blurSummer, type BlurSample, graphicsFrames } from "./render-graphics";
 import { itemKey, withHeldAt } from "./render-graphics-items";
@@ -2010,4 +2016,107 @@ describe("enlarged layers are as sharp as those drawn at that size", () => {
       const { grown, atSize } = await widths(null);
       expect(Math.abs(grown - atSize)).toBeLessThan(0.25);
     });
+});
+
+test("a project made before each look had its own pacing opens and draws the same", async () => {
+  const { pacing } = DEFAULT_STYLE_PRESET;
+  const patterns = ["build", "snap", "drift", "morph"] as const;
+  const square = (r: number): [number, number][] => [
+    [500 - r, 500 - r],
+    [500 + r, 500 - r],
+    [500 + r, 500 + r],
+    [500 - r, 500 + r],
+  ];
+  for (const [look, motionFeel] of Object.entries(before.motionFeelBeforePace2)) {
+    const items = patterns.map((name, i) => ({
+      id: id(30 + i),
+      kind: "graphics",
+      range: { in: t(0), out: t(90) },
+      transform: { ...IDENTITY, positionXPermille: -300 + i * 200 },
+      layers: [
+        {
+          kind: "rect",
+          box: { xPermille: 420, yPermille: 300, widthPermille: 160, heightPermille: 400 },
+          color: "surface",
+        },
+        {
+          kind: "text",
+          box: { xPermille: 430, yPermille: 310, widthPermille: 140, heightPermille: 90 },
+          text: name,
+          color: "ink",
+          role: "display",
+          step: 0,
+        },
+        {
+          kind: "shape",
+          geometry: { type: "polygon", points: square(40) },
+          morphTo: { type: "polygon", points: square(70) },
+          stroke: "accent",
+          strokeWidthPermille: 10,
+        },
+      ],
+    }));
+    const open = (project: object) => projectSchema.parse(JSON.parse(JSON.stringify(project)));
+    const plain = open({
+      id: id(1),
+      name: "old",
+      assets: [],
+      look,
+      // What the look itself held back then, on top of what it holds now.
+      style: { pacing, motionFeel },
+      sequences: [
+        {
+          id: id(2),
+          name: "s",
+          rate: { numerator: 30, denominator: 1 },
+          width: 320,
+          height: 180,
+          audioSampleRate: 48_000,
+          tracks: items.map((item, i) => ({ id: id(20 + i), kind: "graphics", items: [item] })),
+        },
+      ],
+      activeSequenceId: id(2),
+    });
+    // An old look had no job easings, so only its own easing may shape these moves.
+    const now = lookPreset(look);
+    const old = { ...now, pacing, motionFeel } as typeof now;
+    const saved = open(
+      patterns.reduce(
+        (p, name, i) =>
+          applyCommands(p, motionPatternCommands(p.sequences[0]!, [id(30 + i)], name, {}, old))
+            .project,
+        plain,
+      ),
+    );
+    expect(projectStyle(saved).pacing).toEqual(pacing);
+    const frames = async (style: typeof old) => {
+      const drawn: string[] = [];
+      for (const startFrame of [2, 8, 30, 89]) {
+        const { value } = await graphicsFrames({
+          items: saved.sequences[0]!.tracks.flatMap((track) => track.items) as OverlayItem[],
+          startFrame,
+          endFrame: startFrame + 1,
+          width: 320,
+          height: 180,
+          style,
+          blur: NO_MOTION_BLUR,
+          fps: 30,
+        }).frames.next();
+        drawn.push(Bun.hash(value!).toString());
+      }
+      return drawn;
+    };
+    const wanted = await frames(old);
+    expect(new Set(wanted).size).toBeGreaterThan(2);
+    expect({ look, frames: await frames(now) }).toEqual({ look, frames: wanted });
+    const { style: _style, ...lookOnly } = saved;
+    expect({ look, frames: await frames(projectStyle(lookOnly) as typeof old) }).toEqual({
+      look,
+      frames: wanted,
+    });
+    expect({ look, frames: await frames(projectStyle(saved) as typeof old) }).toEqual({
+      look,
+      frames: wanted,
+    });
+  }
 });

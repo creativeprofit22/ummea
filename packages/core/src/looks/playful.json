@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 0.7,
+    "shotDefaultS": 2,
+    "shotMaxS": 5,
+    "hookFirstMotionS": 0.3,
+    "hookFirstWordS": 0.8,
+    "hookFirstCutS": 2
+  },
   "type": {
     "roles": {
       "display": "Bricolage Grotesque",
@@ -37,5 +45,11 @@
     "wordEasing": "bouncy",
     "wordInFrames": 6
   },
-  "motion": { "entrance": "pop", "exit": "none" }
+  "motion": { "entrance": "pop", "exit": "none" },
+  "motionFeel": {
+    "moveSeconds": 0.5,
+    "arriveEasing": "bouncy",
+    "leaveEasing": "cubicBezier(0.36,0,0.66,-0.15)",
+    "travelEasing": "easeInOut"
+  }
 }

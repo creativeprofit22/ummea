@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 0.5,
+    "shotDefaultS": 1.5,
+    "shotMaxS": 4,
+    "hookFirstMotionS": 0.2,
+    "hookFirstWordS": 0.5,
+    "hookFirstCutS": 1.5
+  },
   "type": {
     "roles": {
       "display": "Anton",
@@ -35,5 +43,11 @@
     "wordEasing": "bouncy",
     "wordInFrames": 5
   },
-  "motion": { "entrance": "slam", "exit": "none" }
+  "motion": { "entrance": "slam", "exit": "none" },
+  "motionFeel": {
+    "moveSeconds": 0.4,
+    "arriveEasing": "cubicBezier(0.22,1,0.36,1)",
+    "leaveEasing": "cubicBezier(0.7,0,0.84,0)",
+    "travelEasing": "easeInOut"
+  }
 }

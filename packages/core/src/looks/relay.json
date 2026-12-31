@@ -1,4 +1,12 @@
 {
+  "pacing": {
+    "shotMinS": 2,
+    "shotDefaultS": 5,
+    "shotMaxS": 12,
+    "hookFirstMotionS": 0.5,
+    "hookFirstWordS": 1,
+    "hookFirstCutS": 5
+  },
   "type": {
     "roles": { "display": "Inter", "text": "Inter", "accent": "Inter", "mono": "Inter" },
     "ratio": 1.5,
@@ -35,7 +43,9 @@
     "moveSeconds": 0.4,
     "gapSeconds": 0.13,
     "overlap": 0.67,
-    "easing": "easeOut",
+    "arriveEasing": "easeOut",
+    "leaveEasing": "cubicBezier(0.3,0,0.8,0.15)",
+    "travelEasing": "easeOut",
     "open": "build",
     "change": "morph"
   },
