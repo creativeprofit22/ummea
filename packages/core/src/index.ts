@@ -149,6 +149,7 @@ export {
   projectStyle,
   resolveStylePreset,
   stylePresetSchema,
+  withoutJobEasings,
 } from "./style-preset";
 export { grainPlate, grainPlateSize } from "./grain";
 export {

@@ -4,6 +4,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
 import {
+  applyCommands,
   DEFAULT_STYLE_PRESET,
   lookPreset,
   motionBlurFrom,
@@ -489,6 +490,85 @@ describe("project style overrides", () => {
     expect(style.pacing.shotDefaultS).toBe(2);
     expect(style.colour.palette.bg).toBe("#102030");
     expect(style.type.roles.display).toBe(lookPreset("punch").type.roles.display);
+  });
+
+  test("a partial shot-length override that was valid over the defaults resolves on every look", () => {
+    const values = [undefined, 0.3, 2, 5, 8];
+    let checked = 0;
+    for (const look of LOOK_NAMES) {
+      const own = lookPreset(look).pacing;
+      for (const shotMinS of values)
+        for (const shotDefaultS of values)
+          for (const shotMaxS of values) {
+            const set = Object.fromEntries(
+              Object.entries({ shotMinS, shotDefaultS, shotMaxS }).filter(([, v]) => v),
+            );
+            const ordered = (p: typeof own) =>
+              p.shotMinS <= p.shotDefaultS && p.shotDefaultS <= p.shotMaxS;
+            const resolve = () => projectStyle({ look, style: { pacing: set } }).pacing;
+            if (ordered({ ...own, ...set })) {
+              expect(resolve()).toEqual({ ...own, ...set });
+            } else if (ordered({ ...DEFAULT_STYLE_PRESET.pacing, ...set })) {
+              const pacing = resolve();
+              expect(pacing).toMatchObject(set);
+              expect(ordered(pacing)).toBe(true);
+              checked++;
+            } else {
+              expect(resolve).toThrow(/shotMinS/);
+            }
+          }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  test("only the look's clashing shot lengths move, and only as far as needed", () => {
+    const shots = (look: string, pacing: object) => {
+      const p = projectStyle({ look, style: { pacing } }).pacing;
+      return [p.shotMinS, p.shotDefaultS, p.shotMaxS];
+    };
+    expect(shots("punch", { shotDefaultS: 5 })).toEqual([0.5, 5, 5]);
+    expect(shots("punch", { shotMinS: 2 })).toEqual([2, 2, 4]);
+    expect(shots("gallery", { shotMaxS: 5 })).toEqual([3, 5, 5]);
+    expect(shots("gallery", { shotDefaultS: 2 })).toEqual([2, 2, 14]);
+  });
+
+  test("a later layer never moves a shot length an earlier layer set", () => {
+    const layers = [{ pacing: { shotDefaultS: 5 } }, { pacing: { shotMaxS: 4 } }];
+    expect(() => resolveStylePreset(layers)).toThrow(/shotMinS/);
+    expect(() => resolveStylePreset(layers, lookPreset("punch"))).toThrow(/shotMinS/);
+  });
+
+  test("an old punch project with one saved shot length still takes unrelated edits", () => {
+    const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const project: Parameters<typeof applyCommands>[0] = {
+      id: uuid(1),
+      name: "old",
+      assets: [],
+      look: "punch",
+      style: { pacing: { shotDefaultS: 5 } },
+      sequences: [
+        {
+          id: uuid(2),
+          name: "s",
+          rate: { numerator: 30, denominator: 1 },
+          width: 1920,
+          height: 1080,
+          audioSampleRate: 48_000,
+          tracks: [],
+        },
+      ],
+      activeSequenceId: uuid(2),
+    };
+    const { project: edited } = applyCommands(project, [
+      {
+        type: "addTrack",
+        sequenceId: uuid(2),
+        index: 0,
+        track: { id: uuid(3), kind: "graphics", items: [] },
+      },
+    ]);
+    expect(edited.sequences[0]!.tracks).toHaveLength(1);
+    expect(edited.style).toEqual({ pacing: { shotDefaultS: 5 } });
   });
 
   test("bad values and unknown keys are errors", () => {

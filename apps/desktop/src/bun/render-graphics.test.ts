@@ -2118,5 +2118,12 @@ test("a project made before each look had its own pacing opens and draws the sam
       look,
       frames: wanted,
     });
+    // One saved shot length: 5 clashes with the fast looks, 2 with the slow ones.
+    for (const shotDefaultS of [5, 2]) {
+      const partial = open({ ...saved, style: { pacing: { shotDefaultS }, motionFeel } });
+      const style = projectStyle(partial) as typeof old;
+      expect(style.pacing.shotDefaultS).toBe(shotDefaultS);
+      expect({ look, frames: await frames(style) }).toEqual({ look, frames: wanted });
+    }
   }
 });

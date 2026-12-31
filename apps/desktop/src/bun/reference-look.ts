@@ -1,6 +1,7 @@
 // Reference measure → style preset draft, plus the diff and merge used to layer it over a project's style.
 import {
   stylePresetSchema,
+  withoutJobEasings,
   type ReadonlyStylePreset,
   type StylePresetOverrides,
 } from "@ummea/core";
@@ -175,11 +176,17 @@ export function diffStyle(draft: Tree, current: Tree | ReadonlyStylePreset): Tre
   return out;
 }
 
-// Deep merge for layering a draft over a project's saved style; b wins.
+// Deep merge for layering a draft over a project's saved style; b wins. As when styles resolve, a single
+// motion easing in b means every job, so it replaces a's job easings.
 export function mergeStyle(a: Tree, b: Tree): Tree {
   const out: Tree = { ...a };
-  for (const [key, value] of Object.entries(b))
-    out[key] = isTree(value) && isTree(out[key]) ? mergeStyle(out[key] as Tree, value) : value;
+  for (const [key, value] of Object.entries(b)) {
+    const saved = out[key];
+    if (isTree(value) && isTree(saved)) {
+      const allJobs = key === "motionFeel" && (value.easing ?? null) !== null;
+      out[key] = mergeStyle(allJobs ? withoutJobEasings(saved) : saved, value);
+    } else out[key] = value;
+  }
   return out;
 }
 

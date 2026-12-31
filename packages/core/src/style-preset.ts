@@ -33,7 +33,7 @@ const pacingSchema = z
     hookFirstCutS: seconds,
   })
   .strict()
-  .refine((p) => p.shotMinS <= p.shotDefaultS && p.shotDefaultS <= p.shotMaxS, {
+  .refine(shotsInOrder, {
     message: "pacing needs shotMinS <= shotDefaultS <= shotMaxS",
   });
 
@@ -174,6 +174,19 @@ const motionFeelSchema = z
     change: z.enum(["wipe", "morph", "cut"]).optional(),
   })
   .strict();
+
+const JOB_EASINGS = [
+  "arriveEasing",
+  "leaveEasing",
+  "travelEasing",
+] as const satisfies readonly (keyof z.infer<typeof motionFeelSchema>)[];
+export type JobEasing = (typeof JOB_EASINGS)[number];
+
+export function withoutJobEasings<T extends object>(feel: T): Omit<T, JobEasing> {
+  const rest: T & { [K in JobEasing]?: unknown } = { ...feel };
+  for (const key of JOB_EASINGS) delete rest[key];
+  return rest;
+}
 
 const dashLength = z.number().min(0).max(1_000);
 
@@ -376,7 +389,11 @@ export function resolveStylePreset(
 ): StylePreset {
   if (!Array.isArray(overrides)) return resolveLayer(overrides as StylePresetOverrides, base);
   let style: ReadonlyStylePreset = base;
-  for (const layer of overrides) style = resolveLayer(layer, style);
+  let set: PacingOverrides = {};
+  for (const layer of overrides as readonly StylePresetOverrides[]) {
+    set = { ...set, ...defined(layer.pacing) };
+    style = resolveLayer(layer, style, mergePacing(base.pacing, set));
+  }
   return resolveLayer({}, style);
 }
 
@@ -399,12 +416,40 @@ function mergeFeel(
   base: ReadonlyStylePreset["motionFeel"],
   overrides: StylePresetOverrides["motionFeel"],
 ): StylePreset["motionFeel"] {
-  if (overrides?.easing === undefined) return { ...base, ...defined(overrides) };
-  const { arriveEasing: _a, leaveEasing: _l, travelEasing: _t, ...shared } = base;
-  return { ...shared, ...defined(overrides) };
+  const below = overrides?.easing === undefined ? base : withoutJobEasings(base);
+  return { ...below, ...defined(overrides) };
 }
 
-function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset): StylePreset {
+type PacingOverrides = Partial<StylePreset["pacing"]>;
+
+function shotsInOrder(p: { shotMinS: number; shotDefaultS: number; shotMaxS: number }): boolean {
+  return p.shotMinS <= p.shotDefaultS && p.shotDefaultS <= p.shotMaxS;
+}
+
+// Projects saved when every look shared the default pacing may set one shot length that clashes with
+// the look's own; then the look's lengths give way, never the saved one.
+function mergePacing(
+  base: ReadonlyStylePreset["pacing"],
+  overrides: PacingOverrides | undefined,
+): StylePreset["pacing"] {
+  const set = defined(overrides);
+  const merged = { ...base, ...set };
+  if (shotsInOrder(merged) || !shotsInOrder({ ...DEFAULT_STYLE_PRESET.pacing, ...set })) {
+    return merged;
+  }
+  const lengths = [set.shotMinS, set.shotDefaultS, set.shotMaxS].filter((s) => s !== undefined);
+  const shotMinS = set.shotMinS ?? Math.min(base.shotMinS, ...lengths);
+  const shotMaxS = set.shotMaxS ?? Math.max(base.shotMaxS, ...lengths);
+  const shotDefaultS =
+    set.shotDefaultS ?? Math.min(Math.max(base.shotDefaultS, shotMinS), shotMaxS);
+  return { ...merged, shotMinS, shotDefaultS, shotMaxS };
+}
+
+function resolveLayer(
+  overrides: StylePresetOverrides,
+  base: ReadonlyStylePreset,
+  pacing = mergePacing(base.pacing, overrides.pacing),
+): StylePreset {
   const unknown = Object.keys(overrides).filter((k) => !Object.hasOwn(DEFAULT_STYLE_PRESET, k));
   if (unknown.length > 0) {
     throw new Error(
@@ -412,7 +457,7 @@ function resolveLayer(overrides: StylePresetOverrides, base: ReadonlyStylePreset
     );
   }
   const merged = {
-    pacing: { ...base.pacing, ...defined(overrides.pacing) },
+    pacing,
     caption: { ...base.caption, ...defined(overrides.caption) },
     captionLook: { ...base.captionLook, ...defined(overrides.captionLook) },
     mix: { ...base.mix, ...defined(overrides.mix) },

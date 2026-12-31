@@ -539,6 +539,20 @@ describe("edit tools", () => {
       isError: true,
     });
     expect(style()).toEqual(full);
+
+    // One easing means every job, so it replaces the saved job easings the edit doesn't set itself.
+    const feel = () => style()?.motionFeel;
+    const jobs = { arriveEasing: "bouncy", leaveEasing: "bouncy" };
+    await edit(set({ motionFeel: { ...jobs, moveSeconds: 0.4 } }));
+    await edit(set({ motionFeel: { easing: "linear" } }));
+    expect(feel()).toEqual({ moveSeconds: 0.4, easing: "linear" });
+    await call("undo", {});
+    expect(feel()).toEqual({ ...jobs, moveSeconds: 0.4 });
+    await edit(set({ motionFeel: { easing: "linear", leaveEasing: "easeIn" } }));
+    expect(feel()).toEqual({ moveSeconds: 0.4, easing: "linear", leaveEasing: "easeIn" });
+    await edit(set({ motionFeel: { travelEasing: "easeOut" } }));
+    await edit(set({ motionFeel: { easing: null } }));
+    expect(feel()).toEqual({ moveSeconds: 0.4, leaveEasing: "easeIn", travelEasing: "easeOut" });
     journal.close();
   });
 

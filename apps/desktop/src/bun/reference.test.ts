@@ -17,6 +17,7 @@ import {
   kmeansLab,
   lookDraft,
   mergeStyle,
+  patchStyle,
   measureRange,
   measureReference,
   mergeCuts,
@@ -996,6 +997,17 @@ describe("lookDraft", () => {
       pacing: { shotMinS: 0.5, shotDefaultS: 2 },
       mix: { duckUnderVoDb: 9 },
     });
+  });
+
+  test("a drafted easing replaces the saved job easings, and still does when the draft is saved", () => {
+    const saved = {
+      motionFeel: { arriveEasing: "bouncy", leaveEasing: "bouncy", moveSeconds: 0.4 },
+    };
+    const draft = mergeStyle(saved, { motionFeel: { easing: "linear", leaveEasing: "easeIn" } });
+    const want = { motionFeel: { easing: "linear", leaveEasing: "easeIn", moveSeconds: 0.4 } };
+    expect(draft).toEqual(want);
+    expect(patchStyle(saved, draft)).toEqual(want);
+    expect(saved.motionFeel.arriveEasing).toBe("bouncy");
   });
 });
 
