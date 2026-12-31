@@ -10,6 +10,7 @@ import {
   refineKeys,
   type THRESHOLD,
 } from "./reference-element-motion";
+import type { Move } from "./reference-moves";
 import { colourTable, createRegionFinder, root, type Region } from "./reference-regions";
 import { createShadingReader } from "./reference-shading";
 import { createShapeReader } from "./reference-shape";
@@ -76,6 +77,8 @@ export type Element = {
   // Degrees at atS, from an off-centre mark (360) or the long axis (180); absent = not measured.
   rotation?: number;
   motions?: Motion[];
+  // Close readings only: each separate move and its speed curve.
+  moves?: Move[];
 };
 export type ShotElements = { shot: number; startS: number; endS: number; elements: Element[] };
 export type ElementColour = { hex: string; lab: Lab; role?: string };
@@ -84,6 +87,8 @@ export type SurfaceReading = { strokeWidthPermille?: number; grain?: true };
 
 // What the agent reads: `shots` without the tracking detail, and how many of `total` were left out.
 export type ShapeList = { shots: ShotElements[]; total: number; leftOut: number };
+// A ranged list also carries moves; `movesLeftOut` counts the listed shapes whose moves did not fit.
+export type RangeList = ShapeList & { movesLeftOut: number };
 
 const visibleIn = (startS: number, endS: number) => (e: Element) =>
   e.toS >= startS && e.fromS < endS;
@@ -107,7 +112,9 @@ function perStretch(shot: ShotElements, n: number): ShotElements {
 const compact = (shots: ShotElements[]): ShotElements[] =>
   shots.map((s) => ({
     ...s,
-    elements: s.elements.map(({ rotation: _rotation, motions: _motions, ...e }) => e),
+    elements: s.elements.map(
+      ({ rotation: _rotation, motions: _motions, moves: _moves, ...e }) => e,
+    ),
   }));
 
 type Limits = { count: number; chars: number };
@@ -213,11 +220,36 @@ const fewerKeys = (shots: ShotElements[]): ShotElements[] =>
   }));
 
 // Every shape visible from startS to endS inclusive (measureRange reads a frame at endS), up to the limits; a list too long loses keys before shapes.
-export function rangeElements(shots: ShotElements[], startS: number, endS: number): ShapeList {
-  const visible = compact(onlyThose(shots, (e) => e.toS >= startS && e.fromS <= endS));
-  return shapeList(fits(visible) ? visible : fewerKeys(visible), (some, _faint, limits) =>
+// Moves then take only the room that is left, biggest shapes first, so they never cost a shape its place.
+export function rangeElements(shots: ShotElements[], startS: number, endS: number): RangeList {
+  const inside = onlyThose(shots, (e) => e.toS >= startS && e.fromS <= endS);
+  const visible = compact(inside);
+  const short = fits(visible) ? visible : fewerKeys(visible);
+  const list = shapeList(short, (some, _faint, limits) =>
     fits(some, limits) ? some : biggestThatFit(some, limits),
   );
+  const measured = inside.flatMap((s) => s.elements);
+  const movesOf = new Map(short.flatMap((s) => s.elements).map((e, i) => [e, measured[i]!.moves]));
+  const moving = list.shots
+    .flatMap((s) => s.elements)
+    .filter((e) => movesOf.get(e))
+    .sort((a, b) => b.area - a.area);
+  const kept = new Set<Element>();
+  let room = MAX_LISTED_CHARS - charsOf(list.shots);
+  for (const e of moving) {
+    const chars = `,"moves":${JSON.stringify(movesOf.get(e))}`.length;
+    if (chars > room) continue;
+    room -= chars;
+    kept.add(e);
+  }
+  return {
+    ...list,
+    shots: list.shots.map((s) => ({
+      ...s,
+      elements: s.elements.map((e) => (kept.has(e) ? { ...e, moves: movesOf.get(e)! } : e)),
+    })),
+    movesLeftOut: moving.length - kept.size,
+  };
 }
 
 // The short stretch most shapes live in, for the agent to read next: up to BUSY_S, or half the span. Each

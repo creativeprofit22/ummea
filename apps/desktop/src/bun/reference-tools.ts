@@ -38,6 +38,7 @@ import {
   topElements,
   type Easing,
 } from "./reference-elements";
+import { EDITOR_EASING } from "./reference-moves";
 import { compareInPlace, IN_PLACE_UNREAD, listInPlace } from "./reference-still-notes";
 import {
   MEDIA_TOOL_TIMEOUT_MS,
@@ -57,15 +58,6 @@ import {
 const MOTION_GUIDE_NOTE =
   "Before building: read_craft_doc motion-and-graphics covers moving things together (follow), paths, repeats and shapes with several forms.";
 
-// Measured easing labels as keyframe descriptors. No curve or spring matches bounce, so it stays a label.
-const EDITOR_EASING: Record<Easing, string> = {
-  linear: "linear",
-  "ease-in": "easeIn",
-  "ease-out": "easeOut",
-  "ease-in-out": "easeInOut",
-  "back-out": "cubicBezier(0.34,1.56,0.64,1)",
-  bounce: "bounce",
-};
 const editorEasing = <T extends { easing?: Easing }>(item: T) => ({
   ...item,
   ...(item.easing && { easing: EDITOR_EASING[item.easing] }),
@@ -129,9 +121,9 @@ function elementFields(
   range: (TimeWindow & RangeReading) | undefined,
   notes: string[],
 ) {
-  const { shots, total, leftOut } = range
+  const { shots, total, leftOut, movesLeftOut } = range
     ? rangeElements(range.elements, range.startS, range.endS)
-    : topElements(measure.elements ?? []);
+    : { ...topElements(measure.elements ?? []), movesLeftOut: 0 };
   if (range?.reduced)
     notes.push(
       `Long range: shapes read at ${range.rate} frames a second; pass a shorter range for finer steps.`,
@@ -145,6 +137,10 @@ function elementFields(
       : "the biggest that fit are listed.";
     notes.push(`${leftOut} of ${total} shapes left out; ${advice}`);
   }
+  if (movesLeftOut)
+    notes.push(
+      `No room for the moves of ${movesLeftOut} listed shapes; pass a shorter range to see them.`,
+    );
   return {
     elements: shots.map((s) => ({
       ...s,
@@ -328,7 +324,7 @@ export function createReferenceTools(
   const draftLook = defineTool({
     name: "draft_look",
     description:
-      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds: re-reads shapes closely there, fromS/toS cut to it, camera moves whole-film, plus inPlace: drift after landing, colour travel, background change, and notRead; faint = seen by a shadow or line, whose box and colour it gives; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
+      "Reference video (absolute path) to a style draft: changed preset fields, plus a contact sheet for type and caption choices. elements: true adds shots' shapes and camera moves (box or scale/x/y, timing, permille; degrees; count = grid dots; range = seconds: re-reads shapes closely there, fromS/toS cut to it, camera moves whole-film, plus each shape's separate moves (reach = % of its time at 20/50/80% of its distance; misfit = gap from the nearest easing) and inPlace: drift after landing, colour travel, background change, and notRead; faint = seen by a shadow or line, whose box and colour it gives; camera null = unmeasured; bounce is no keyframe easing). Apply: edit_timeline setProperty project key style.",
     parameters: z.object({
       path: z.string().min(1),
       elements: z.boolean().optional(),

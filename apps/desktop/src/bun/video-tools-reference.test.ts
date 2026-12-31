@@ -484,7 +484,7 @@ describe("video tools: references", () => {
   }, 30_000);
 
   test("draft_look with a range returns the one move inside it, start to end", async () => {
-    const moves = join(dir, "three-moves.mp4");
+    const moves3 = join(dir, "three-moves.mp4");
     const { ffmpeg: exe } = await resolveTools(DEFAULT_BUILD, toolsDir);
     // Right at 0.3-0.7 s, down at 1.4-1.8 s, left at 2.5-2.9 s.
     const go = (from: number) => `min(max((t-${from})/0.4\\,0)\\,1)`;
@@ -506,18 +506,18 @@ describe("video tools: references", () => {
         "-preset",
         "ultrafast",
         "-y",
-        moves,
+        moves3,
       ],
       { label: "three moves fixture" },
     );
     const { call, journal } = setup({ referenceDecode: "cpu" });
     const { content } = await call("draft_look", {
-      path: moves,
+      path: moves3,
       range: { startS: 1.3, endS: 1.9 },
     });
     type Key = { t: number; box: number[] };
     const { elements, inPlace, notRead } = JSON.parse(content) as {
-      elements: { elements: { keys: Key[] }[] }[];
+      elements: { elements: { keys: Key[]; moves: object[] }[] }[];
       inPlace: unknown[];
       notRead: string;
     };
@@ -525,7 +525,11 @@ describe("video tools: references", () => {
     expect(inPlace).toEqual([]);
     expect(notRead).toContain("can't be seen");
     // The biggest is the square; blended edges may add thin shades of their own.
-    const { keys } = elements[0]!.elements[0]!;
+    const { keys, moves } = elements[0]!.elements[0]!;
+    expect(moves).toEqual([expect.objectContaining({ of: "position", easing: "linear" })]);
+    expect((moves[0] as { misfit: number }).misfit).toBeLessThanOrEqual(0.02);
+    const film = await call("draft_look", { path: moves3, elements: true });
+    expect(film.content).not.toContain('"moves"');
     for (const { t } of keys) {
       expect(t).toBeGreaterThanOrEqual(1.3);
       expect(t).toBeLessThanOrEqual(1.9);

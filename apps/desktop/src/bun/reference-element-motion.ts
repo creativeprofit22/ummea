@@ -9,6 +9,7 @@ import type {
   Faint,
   Motion,
 } from "./reference-elements";
+import { readMoves } from "./reference-moves";
 import type { Sample, Track } from "./reference-tracks";
 
 const ROTATE_SHARE = 0.8;
@@ -31,7 +32,7 @@ type Box2 = [number, number];
 
 // CSS/Penner back-out overshoot and bounce.
 const BACK = 1.70158;
-function bounce(u: number): number {
+export function bounce(u: number): number {
   const [n, d] = [7.5625, 2.75];
   if (u < 1 / d) return n * u * u;
   if (u < 2 / d) return n * (u - 1.5 / d) ** 2 + 0.75;
@@ -129,7 +130,7 @@ export function createElementBuilder(options: {
   height: number;
   rate: number;
   colours: ElementColour[];
-  // More keys where the box bends.
+  // More keys where the box bends, and the separate moves.
   close?: boolean;
 }) {
   const { width: w, height: h, rate, colours, close } = options;
@@ -305,6 +306,14 @@ export function createElementBuilder(options: {
     if (motions.length) out.motions = motions;
     const easing = easingFrom(motions);
     if (easing) out.easing = easing;
+    if (close) {
+      const moves = readMoves(
+        s.map((x) => x.box),
+        s.map((x) => x.f / rate),
+        { width: w, height: h, turning: motions.some((m) => m.channel === "rotation") },
+      );
+      if (moves.length) out.moves = moves;
+    }
     return out;
   }
 

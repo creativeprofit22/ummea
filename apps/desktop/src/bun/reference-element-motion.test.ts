@@ -83,6 +83,26 @@ describe("createElementBuilder", () => {
     expect(zigzag).toHaveLength(12);
   });
 
+  test("only a close reading lists the separate moves", () => {
+    const xs = [100, 100, 200, 300, 400, 500, 400, 300, 200, 200, 200, 200];
+    const moving = samples(xs.length, (f) => ({ box: [xs[f]!, 100, xs[f]! + 100, 200] }));
+    const close = createElementBuilder({ ...options, close: true });
+    const [far, near] = [build, close].map((b) => b({ colour: 0, shot: 0, samples: moving }));
+    expect(far).not.toHaveProperty("moves");
+    expect(near!.moves).toMatchObject([
+      { of: "position", fromS: 0.1, toS: 0.5, by: [400, 0], easing: "linear", misfit: 0 },
+      { of: "position", fromS: 0.5, toS: 0.8, by: [-300, 0], easing: "linear", misfit: 0 },
+    ]);
+    // A turning shape's box grows and shrinks by itself, so its size is left out.
+    const turning = samples(10, (f) => ({
+      box: [100, 100, 200 + f * 10, 200],
+      mark: [f * 20, 10],
+    }));
+    expect(close({ colour: 0, shot: 0, samples: turning }).moves?.map((m) => m.of)).toEqual([
+      "position",
+    ]);
+  });
+
   test("a faint shape takes its band's colour at its largest frame, not a swatch", () => {
     const band = samples(4, (f) => ({ area: f === 2 ? 20_000 : 10_000, hex: `#00000${f}` }));
     const out = build({ colour: 0, shot: 0, samples: band }, "darker");

@@ -291,6 +291,15 @@ test("scene cuts and references cached before the look-alike cut finder are read
     expect(CACHE_FILES[part]).not.toBe(old[part]);
 });
 
+// Regression: ranged reads gained speed curves in a reference-*.ts file, so older references are measured again.
+test("references cached before the speed curves are read again", () => {
+  const old = cacheFiles({ ...CACHE_INPUTS, reference: 20 });
+  expect(REFERENCE_VERSION).toBeGreaterThan(20);
+  for (const part of ["reference", "referenceCuda", "referenceElements"] as const)
+    expect(CACHE_FILES[part]).not.toBe(old[part]);
+  expect(CACHE_FILES.video).toBe(old.video);
+});
+
 test("aborting during the probe throws a neutral cancellation, not a transcript error", async () => {
   const abort = new AbortController();
   let reached!: () => void;

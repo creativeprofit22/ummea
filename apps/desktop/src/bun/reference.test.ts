@@ -1536,6 +1536,45 @@ describe("flat-colour elements", () => {
     }
   });
 
+  test("a range's moves take only the room left, biggest shapes first, and never cost a shape", () => {
+    const move = {
+      of: "position",
+      fromS: 10.123,
+      toS: 10.456,
+      by: [310, -120],
+      reach: [54, 80, 93],
+      easing: "easeIn",
+      misfit: 0.11,
+    } as const;
+    const keys: ElementKey[] = [{ t: 10.123, box: [101, 202, 303, 404] }];
+    const film = (count: number, moves: number) => {
+      const shot = shotOf(0, 0, 4, count, () => [0, 2], keys);
+      return [
+        { ...shot, elements: shot.elements.map((e) => ({ ...e, moves: Array(moves).fill(move) })) },
+      ];
+    };
+    const roomy = rangeElements(film(10, 2), 0, 2);
+    expect(roomy.movesLeftOut).toBe(0);
+    expect(roomy.shots).toEqual(film(10, 2));
+    const crowded = rangeElements(film(120, 2), 0, 2);
+    const [listed] = crowded.shots;
+    expect(chars(crowded.shots)).toBeLessThanOrEqual(MAX_LISTED_CHARS);
+    const withMoves = listed!.elements.filter((e) => e.moves);
+    expect(withMoves.length).toBeGreaterThan(0);
+    expect(crowded.movesLeftOut).toBe(listed!.elements.length - withMoves.length);
+    expect(crowded.movesLeftOut).toBeGreaterThan(0);
+    const areas = (some: typeof withMoves) => some.map((e) => e.area);
+    expect(Math.min(...areas(withMoves))).toBeGreaterThanOrEqual(
+      Math.max(...areas(listed!.elements.filter((e) => !e.moves))),
+    );
+    // The shapes themselves are the ones a list without moves would hold.
+    const plain = rangeElements(film(120, 0), 0, 2).shots[0]!.elements;
+    expect(listed!.elements.map(({ moves: _moves, ...e }) => e)).toEqual(
+      plain.map(({ moves: _moves, ...e }) => e),
+    );
+    expect(topElements(film(3, 2)).shots[0]!.elements.some((e) => e.moves)).toBe(false);
+  });
+
   test("a close reading keeps a shape seen in every frame of a shot of two", () => {
     const frames = [square(40), square(60), background, background];
     const read = (close: boolean) => {

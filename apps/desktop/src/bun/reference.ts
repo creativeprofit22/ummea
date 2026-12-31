@@ -93,7 +93,7 @@ export {
 
 // Part of the reference cache name: bump when the filter, sampling or any maths changes here, in a reference-*.ts
 // file imported above, or in the files those are built from (such as reference-shading.ts).
-export const REFERENCE_VERSION = 20;
+export const REFERENCE_VERSION = 21;
 // A cuda run with no progress for this long is treated as failed and retried on the CPU.
 const CUDA_STALL_MS = 15_000;
 

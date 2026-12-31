@@ -83,6 +83,9 @@ const onReferenceClock = (
       ...(e.motions && {
         motions: e.motions.map((m) => ({ ...m, fromS: at(m.fromS), toS: at(m.toS) })),
       }),
+      ...(e.moves && {
+        moves: e.moves.map((m) => ({ ...m, fromS: at(m.fromS), toS: at(m.toS) })),
+      }),
     })),
   }));
 
