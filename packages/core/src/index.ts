@@ -212,7 +212,7 @@ export {
   stretchAudio,
   stretchNote,
 } from "./stretch";
-export type { ToneReading } from "./audio-analysis";
+export type { ToneReading, Voicing } from "./audio-analysis";
 export {
   FooteSegmenter,
   ONSET_DETECTOR_VERSION,
@@ -233,12 +233,15 @@ export {
   barUs,
   barsFit,
   chordTones,
+  homeFor,
   itemFrameAt,
   layoutSounds,
   nearestShift,
+  notesOutsideKey,
   pitchIndex,
   soundCommands,
   toneFitsKey,
+  tuneTargets,
 } from "./sound-cues";
 export type { ToneScoreWord } from "./tone-score";
 export {

@@ -3,7 +3,8 @@
 // the best correlation, clamped to 0..1.
 import { roundHalfAway } from "./spectrum";
 
-const KEY_CHROMA_HIGH_HZ = 2_000;
+// Highest peak read for key and voicing.
+export const PEAK_HIGH_HZ = 2_000;
 
 // Krumhansl–Kessler probe-tone ratings, tonic first.
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -36,19 +37,20 @@ export function pitchClass(hz: number): number {
   return (((roundHalfAway(midi) % 12) + 12) % 12) | 0;
 }
 
-// Adds one frame's spectral peaks up to 2000 Hz to `chroma`. Each peak's frequency is refined by a
-// parabola through its log power; it weighs the log of its magnitude relative to the loudest peak.
-export function addFrameChroma(
-  chroma: Float64Array,
+// level: magnitude relative to the frame's loudest peak.
+export type FramePeak = { hz: number; level: number };
+
+// Each peak's frequency, refined by a parabola through its log power, lowest first.
+export function framePeaks(
   power: Float64Array,
-  peaks: number[],
+  bins: number[],
   size: number,
   rate: number,
-): void {
+): FramePeak[] {
   let loudest = 0;
-  for (const bin of peaks) loudest = Math.max(loudest, power[bin]!);
-  if (loudest <= 0) return;
-  for (const bin of peaks) {
+  for (const bin of bins) loudest = Math.max(loudest, power[bin]!);
+  if (loudest <= 0) return [];
+  return bins.map((bin) => {
     const left = power[bin - 1]!;
     const centre = power[bin]!;
     const right = power[bin + 1]!;
@@ -60,11 +62,17 @@ export function addFrameChroma(
       const curve = a - 2 * b + c;
       if (curve < 0) offset = Math.min(0.5, Math.max(-0.5, (0.5 * (a - c)) / curve));
     }
-    const hz = ((bin + offset) * rate) / size;
-    if (hz > KEY_CHROMA_HIGH_HZ) continue;
+    return { hz: ((bin + offset) * rate) / size, level: Math.sqrt(centre / loudest) };
+  });
+}
+
+// Adds one frame's spectral peaks up to 2000 Hz to `chroma`, weighted by the log of their level.
+export function addFrameChroma(chroma: Float64Array, peaks: readonly FramePeak[]): void {
+  for (const { hz, level } of peaks) {
+    if (hz > PEAK_HIGH_HZ) continue;
     // Log compression keeps one loud note from drowning the rest.
     const pc = pitchClass(hz);
-    chroma[pc] = chroma[pc]! + Math.log(1 + 100 * Math.sqrt(centre / loudest));
+    chroma[pc] = chroma[pc]! + Math.log(1 + 100 * level);
   }
 }
 

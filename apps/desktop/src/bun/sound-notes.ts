@@ -4,10 +4,13 @@ import {
   PITCH_CLASSES,
   barUs,
   chordTones,
+  homeFor,
   itemAssetId,
   nearestShift,
+  notesOutsideKey,
   pitchIndex,
   toneFitsKey,
+  tuneTargets,
   type KeyLike,
   type Sequence,
   type SoundCue,
@@ -34,11 +37,15 @@ export type Song = {
 
 const mod12 = (n: number) => ((n % 12) + 12) % 12;
 export const signedSt = (n: number) => `${n > 0 ? "+" : ""}${n} st`;
+// The whole-semitone shift, or null when it lands between two notes (over 10 cents off).
+const wholeShift = (n: number) => (Math.abs(n - Math.round(n)) > 0.1 ? null : Math.round(n));
 const sure = (tone: ToneReading | null) =>
   tone?.class === "tonal" && tone.key && tone.key.confidence >= MIN_KEY_CONFIDENCE
     ? tone.key
     : null;
 export const unclearKey = `No clear key measured for the song (confidence below ${MIN_KEY_CONFIDENCE})`;
+export const unclearVoicing = (label: string, mode: KeyLike["mode"]) =>
+  `${label}: one note or a chord is unclear; tuned as a ${mode} chord.`;
 const keyText = (key: KeyLike) => `${key.tonic} ${key.mode}`;
 export const frameUsOf = (sequence: Sequence) =>
   (1e6 * sequence.rate.denominator) / sequence.rate.numerator;
@@ -75,11 +82,19 @@ export function keyNote(
   measured: ToneReading | null,
 ): string | null {
   const own = sure(sound.tone);
-  if (!own || cue.semitones === 0) return null;
+  const shift = wholeShift(cue.semitones);
+  if (!own || !shift) return null;
   const target = {
-    tonic: PITCH_CLASSES[mod12(pitchIndex(own.tonic)! + cue.semitones)]!,
+    tonic: PITCH_CLASSES[mod12(pitchIndex(own.tonic)! + shift)]!,
     mode: own.mode,
   };
+  if (sound.tone?.voicing === "note") {
+    // One note has no mode, so only the note itself is compared.
+    const got = sure(measured);
+    return !got || got.tonic === target.tonic
+      ? null
+      : `${cueLabel(cue)}: measured ${got.tonic} after the shift, wanted ${target.tonic} (wrong_key).`;
+  }
   const fit = toneFitsKey(target, measured);
   // Noise or an unsure reading of a short, trimmed sound is not a miss.
   if (fit !== "wrong_key" && fit !== "wrong_mode") return null;
@@ -126,34 +141,50 @@ export function findItem(sequence: Sequence, itemId: string): TimelineItem {
 export const withNotes = (text: string, notes: readonly string[]) =>
   notes.length ? `${text}\nNotes:\n${notes.join("\n")}` : text;
 
-// Shift to the nearest chord tone of the song key; an explicit `semitones` wins.
+// Why an explicit shift may sound wrong in the song's key, or null when it fits.
+function shiftNote(key: KeyLike, tone: ToneReading, own: KeyLike, semitones: number) {
+  const tonic = pitchIndex(own.tonic)!;
+  const fit = nearestShift(tonic, tuneTargets(key, own.mode, tone.voicing)).semitones;
+  const pc = mod12(tonic + Math.round(semitones));
+  const name = PITCH_CLASSES[pc]!;
+  if (wholeShift(semitones) === null)
+    return `${signedSt(semitones)} lands between two notes (nearest ${name}); ${signedSt(fit)} would fit ${keyText(key)}.`;
+  if (tone.voicing === "note") {
+    const tones = chordTones(key);
+    return tones.includes(pc)
+      ? null
+      : `${name} is not a chord tone of ${keyText(key)} (${tones.map((t) => PITCH_CLASSES[t]).join(" ")}); ${signedSt(fit)} would be.`;
+  }
+  const outside = notesOutsideKey(pc, own.mode, key);
+  if (outside.length === 0) return null;
+  const home = PITCH_CLASSES[homeFor(key, own.mode)];
+  return `${name} ${own.mode} has notes outside ${keyText(key)} (${outside.map((n) => PITCH_CLASSES[n]).join(" ")}); ${signedSt(fit)} (${home} ${own.mode}) would fit.`;
+}
+
+// Shift that keeps the sound in the song's key; an explicit `semitones` wins.
 export function tune(
-  sound: SoundInfo,
+  sound: Pick<SoundInfo, "tone">,
   key: KeyLike | null,
   semitones: number | undefined,
   label: string,
   notes: string[],
 ): number {
-  const own = sure(sound.tone);
+  const { tone } = sound;
+  const own = sure(tone);
   if (semitones !== undefined) {
-    if (key && own) {
-      const pc = mod12(pitchIndex(own.tonic)! + semitones);
-      const tones = chordTones(key);
-      if (!tones.includes(pc))
-        notes.push(
-          `${label}: ${PITCH_CLASSES[pc]} is not a chord tone of ${keyText(key)} (${tones.map((t) => PITCH_CLASSES[t]).join(" ")}); ${signedSt(nearestShift(pitchIndex(own.tonic)!, tones).semitones)} would be.`,
-        );
-    }
+    const note = key && tone && own && shiftNote(key, tone, own, semitones);
+    if (note) notes.push(`${label}: ${note}`);
     return semitones;
   }
   if (!key) return 0;
-  if (!own) {
+  if (!tone || !own) {
     notes.push(
-      sound.tone?.class === "noise"
+      tone?.class === "noise"
         ? `${label}: noise, not tuned.`
         : `${label}: no clear key, not tuned; pass semitones to tune it.`,
     );
     return 0;
   }
-  return nearestShift(pitchIndex(own.tonic)!, chordTones(key)).semitones;
+  if (tone.voicing === "unclear") notes.push(unclearVoicing(label, own.mode));
+  return nearestShift(pitchIndex(own.tonic)!, tuneTargets(key, own.mode, tone.voicing)).semitones;
 }

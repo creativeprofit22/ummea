@@ -3,7 +3,7 @@
 // @7de30c35 packages/video-produce/src/sfx-cues.ts (cueSpan, layoutSfxCues) and
 // packages/video-music/src/tone-score.ts (toneFitsKey, relativeKey). Pure and deterministic.
 import { derivedItemId, type Command } from "./commands";
-import { PITCH_CLASSES, type KeyMode, type PitchClass } from "./audio-analysis";
+import { PITCH_CLASSES, type KeyMode, type PitchClass, type Voicing } from "./audio-analysis";
 import { sequenceUs, type FrameRate } from "./time";
 import type { Sequence } from "./timeline";
 import type { TimelineItem } from "./timeline-items";
@@ -108,6 +108,25 @@ export type KeyLike = { tonic: PitchClass | string; mode: KeyMode };
 export function chordTones(key: KeyLike): number[] {
   const t = pitchIndex(key.tonic) ?? 0;
   return [t, mod12(t + (key.mode === "minor" ? 3 : 4)), mod12(t + 7)];
+}
+
+// Root of the chord that belongs to the song whatever else plays: its home chord for a sound of the
+// same mode, the relative key's for the other.
+export function homeFor(key: KeyLike, mode: KeyMode): number {
+  const home = mode === key.mode ? key : (relativeKey(key) ?? key);
+  return pitchIndex(home.tonic) ?? 0;
+}
+
+// Where a sound's main note may go: one note to any chord tone, a chord (or a maybe-chord) only
+// where all its notes stay in the key.
+export const tuneTargets = (key: KeyLike, mode: KeyMode, voicing: Voicing | null): number[] =>
+  voicing === "note" ? chordTones(key) : [homeFor(key, mode)];
+
+// The notes of the major or minor chord on `root` that the song's scale lacks.
+export function notesOutsideKey(root: number, mode: KeyMode, key: KeyLike): number[] {
+  const major = homeFor(key, "major");
+  const scale = [0, 2, 4, 5, 7, 9, 11].map((n) => mod12(major + n));
+  return chordTones({ tonic: PITCH_CLASSES[mod12(root)]!, mode }).filter((n) => !scale.includes(n));
 }
 
 // Shortest signed move from a sound's tonic to a pitch class, -6..+5.

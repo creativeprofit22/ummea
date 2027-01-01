@@ -1,13 +1,15 @@
 // Tone score: a melody of tonal sound effects on the song's measured beats, tuned to the key's
 // tonic triad, placed in the voice's phrase gaps and kept off stressed words. Adapted from
 // supa-video-produzah @7de30c35 packages/video-music/src/tone-score.ts. Pure and deterministic.
+import type { KeyMode, Voicing } from "./audio-analysis";
 import { median } from "./ducking";
 import {
   BEATS_PER_BAR,
   MIN_KEY_CONFIDENCE,
   chordTones,
+  nearestShift,
   pitchIndex,
-  tuneSemitones,
+  tuneTargets,
   type KeyLike,
 } from "./sound-cues";
 
@@ -46,7 +48,8 @@ export type ToneCandidate = {
   durationUs: number;
   tone: {
     class: "tonal" | "noise";
-    key: { tonic: string; confidence: number } | null;
+    key: { tonic: string; mode: KeyMode; confidence: number } | null;
+    voicing: Voicing | null;
   } | null;
 };
 
@@ -57,7 +60,7 @@ export type ToneScoreNote = {
   frame: number;
   semitones: number;
   role: ToneScoreRole;
-  // Pitch class it is tuned to, 0 = C.
+  // Pitch class its main note is tuned to, 0 = C.
   pitchClass: number;
   // Inside a speech phrase: the tool plays it quieter.
   underSpeech: boolean;
@@ -129,9 +132,10 @@ export function stressedWords(words: readonly ToneScoreWord[]): ToneScoreWord[] 
   return [...stressed].sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
 }
 
-type Usable = { id: string; tonic: number };
+// targets: the pitch classes its main note may take in the song's key.
+type Usable = { id: string; tonic: number; targets: number[] };
 
-function usableCandidates(candidates: readonly ToneCandidate[]) {
+function usableCandidates(candidates: readonly ToneCandidate[], songKey: KeyLike) {
   const melody: Usable[] = [];
   const texture: Usable[] = [];
   for (const c of [...candidates].sort((a, b) => a.id.localeCompare(b.id))) {
@@ -139,8 +143,9 @@ function usableCandidates(candidates: readonly ToneCandidate[]) {
     if (c.tone?.class !== "tonal" || !key || key.confidence < MIN_KEY_CONFIDENCE) continue;
     const tonic = pitchIndex(key.tonic);
     if (tonic === null) continue;
-    if (c.durationUs < TONE_SCORE_MELODY_MAX_US) melody.push({ id: c.id, tonic });
-    else if (c.durationUs >= TONE_SCORE_TEXTURE_MIN_US) texture.push({ id: c.id, tonic });
+    const usable = { id: c.id, tonic, targets: tuneTargets(songKey, key.mode, c.tone.voicing) };
+    if (c.durationUs < TONE_SCORE_MELODY_MAX_US) melody.push(usable);
+    else if (c.durationUs >= TONE_SCORE_TEXTURE_MIN_US) texture.push(usable);
   }
   return { melody, texture };
 }
@@ -148,8 +153,9 @@ function usableCandidates(candidates: readonly ToneCandidate[]) {
 // Short tonal sounds (under 1.5 s) play melody notes walking the tonic triad and resolving to the
 // tonic; long ones (2 s or more) play a texture on each section's first free downbeat, tuned to
 // the tonic, and the melody waits one bar after it. Notes go on gap pulses first, under speech only
-// on downbeats, and never from 80 ms before a stressed word through its end. The sound needing
-// the smallest shift wins, ties taken round robin by id.
+// on downbeats, and never from 80 ms before a stressed word through its end. Of the sounds that can
+// play the wanted note in key (all of them when none can), the smallest shift wins, ties taken round
+// robin by id; a chord that cannot play it plays its home chord instead.
 export function planToneScore(input: {
   grid: readonly GridPulse[];
   key: KeyLike;
@@ -159,7 +165,7 @@ export function planToneScore(input: {
   notesPerBar?: number;
 }): ToneScore {
   const perBar = Math.min(BEATS_PER_BAR, Math.max(1, Math.round(input.notesPerBar ?? 2)));
-  const pool = usableCandidates(input.candidates);
+  const pool = usableCandidates(input.candidates, input.key);
   const phrases = speechPhrases(input.words);
   const stressed = stressedWords(input.words);
   const inPhrase = (atUs: number) => phrases.some((p) => atUs >= p.startUs && atUs <= p.endUs);
@@ -171,12 +177,16 @@ export function planToneScore(input: {
   const notes: ToneScoreNote[] = [];
   const turns: Record<ToneScoreRole, number> = { melody: 0, texture: 0 };
 
-  const place = (role: ToneScoreRole, pulse: GridPulse, pitchClass: number) => {
+  const place = (role: ToneScoreRole, pulse: GridPulse, wanted: number) => {
     if (notes.length >= TONE_SCORE_MAX_NOTES) {
       skipped.overCap++;
       return false;
     }
-    const shifts = pool[role].map((c) => ({ ...c, semitones: tuneSemitones(c.tonic, pitchClass) }));
+    const reaching = pool[role].filter((c) => c.targets.includes(wanted));
+    const shifts = (reaching.length > 0 ? reaching : pool[role]).map((c) => ({
+      id: c.id,
+      ...nearestShift(c.tonic, reaching.length > 0 ? [wanted] : c.targets),
+    }));
     const best = Math.min(...shifts.map((c) => Math.abs(c.semitones)));
     const tied = shifts.filter((c) => Math.abs(c.semitones) === best);
     const chosen = tied[turns[role]++ % tied.length]!;
@@ -185,7 +195,7 @@ export function planToneScore(input: {
       frame: pulse.frame,
       semitones: chosen.semitones,
       role,
-      pitchClass,
+      pitchClass: chosen.pitchClass,
       underSpeech: inPhrase(pulse.atUs),
     });
     return true;

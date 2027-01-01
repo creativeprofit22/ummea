@@ -10,7 +10,7 @@ import {
   type TimelineItem,
   type ToneReading,
 } from "@ummea/core";
-import { CHANNELS, RATE, dMinorPad, firstSeconds } from "@ummea/core/test-signals";
+import { CHANNELS, RATE, dMinorPad, firstSeconds, noteSound } from "@ummea/core/test-signals";
 import { openJournal, type Journal } from "./journal";
 import { CACHE_FILES, analyseMedia, sourceDigest } from "./media-cache";
 import { floatWav } from "./render-stretch";
@@ -25,6 +25,7 @@ import {
   songPlayback,
   songTempo,
 } from "./sound-tools";
+import { tune } from "./sound-notes";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -32,6 +33,7 @@ const rate = { numerator: 30, denominator: 1 };
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
 const us = (f: number) => framesToMicroseconds(f, rate, "nearestTiesAwayFromZero");
 const [PROJECT, SEQ, SONG, HIT, PAD, VOICE] = [id(99), id(10), id(1), id(2), id(3), id(4)];
+const [CHORD, NOTE, WIDE] = [id(5), id(6), id(7)];
 const [SONG_TRACK, FX_TRACK, SONG_ITEM] = [id(21), id(22), id(31)];
 
 let dir: string;
@@ -58,6 +60,19 @@ beforeAll(async () => {
   writeWav(paths.hit, hit);
   paths.pad = join(dir, "pad.wav");
   writeWav(paths.pad, firstSeconds(pad, 2.2));
+  paths.chord = join(dir, "chord.wav");
+  // A C major hit with a C2 bass, after 0.3 s of silence so its attack is found.
+  const late = (sound: Float32Array) => {
+    const out = new Float32Array(Math.round(0.3 * RATE) * CHANNELS + sound.length);
+    out.set(sound, out.length - sound.length);
+    return out;
+  };
+  writeWav(paths.chord, late(noteSound([36, 48, 52, 55], { decay: 0.4 })));
+  paths.note = join(dir, "note.wav");
+  writeWav(paths.note, late(noteSound([62], { decay: 0.4 })));
+  // So widely spread that it may be one note.
+  paths.wide = join(dir, "wide.wav");
+  writeWav(paths.wide, late(noteSound([48, 67, 76], { decay: 0.4 })));
   paths.song = join(dir, "song.wav");
   writeWav(paths.song, new Float32Array(8 * RATE * CHANNELS));
 }, 60_000);
@@ -71,6 +86,9 @@ function startProject(): Project {
       { id: SONG, name: "song", path: paths.song!, media: "audio" },
       { id: HIT, name: "hit", path: paths.hit!, media: "audio" },
       { id: PAD, name: "pad", path: paths.pad!, media: "audio" },
+      { id: CHORD, name: "chord", path: paths.chord!, media: "audio" },
+      { id: NOTE, name: "note", path: paths.note!, media: "audio" },
+      { id: WIDE, name: "wide", path: paths.wide!, media: "audio" },
     ],
     sequences: [
       {
@@ -103,14 +121,19 @@ function startProject(): Project {
   };
 }
 
-async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j, project = startProject()) {
+async function setup(
+  keyConfidence = 0.9,
+  wrap = (j: Journal) => j,
+  project = startProject(),
+  songIn: { tonic: string; mode: "major" | "minor" } = { tonic: "C", mode: "major" },
+) {
   const journal = openJournal(":memory:");
   journal.createProject(project);
   const work = mkdtempSync(join(dir, "run-"));
   // One analysis and stretch cache for the file, so each sound is analysed once.
   const cacheDir = join(dir, "cache");
   const lines: string[] = [];
-  // The song's analysis is cached: 120 BPM in C major, a beat every 0.5 s, a downbeat every 2 s.
+  // The song's analysis is cached: 120 BPM in `songIn`, a beat every 0.5 s, a downbeat every 2 s.
   const songCache = join(cacheDir, await sourceDigest(paths.song!));
   mkdirSync(songCache, { recursive: true });
   const beats = Array.from({ length: 16 }, (_, i) => i / 2);
@@ -123,7 +146,7 @@ async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j, project = st
     JSON.stringify({
       tone: {
         class: "tonal",
-        key: { tonic: "C", mode: "major", confidence: keyConfidence },
+        key: { ...songIn, confidence: keyConfidence },
         tempo: { bpm: 120, confidence: 0.9 },
       },
       onsetsUs: [],
@@ -165,7 +188,7 @@ async function setup(keyConfidence = 0.9, wrap = (j: Journal) => j, project = st
 const base = { sequenceId: SEQ, trackId: FX_TRACK, musicItemId: SONG_ITEM };
 
 describe("place_sounds", () => {
-  test("a hit snapped to a beat lands its attack in the beat frame, tuned to a chord tone", async () => {
+  test("a hit snapped to a beat lands its attack in the beat frame, tuned to the song", async () => {
     const { call, fx, lines, transientOf, journal } = await setup();
     const out = await call("place_sounds", {
       ...base,
@@ -175,8 +198,8 @@ describe("place_sounds", () => {
     expect(out.isError).toBeUndefined();
     const [item] = fx();
     if (item?.kind !== "audio") throw new Error("no audio item");
-    // D minor to C major's nearest chord tone: down 2 to C (ties go to the root).
-    expect(item.pitchSemitones).toBe(-2);
+    // A D minor chord in C major goes to the relative minor: down 5 to A minor.
+    expect(item.pitchSemitones).toBe(-5);
     const transient = await transientOf(paths.hit!);
     const at = us(item.range.in.value) + transient - us(item.sourceIn.value);
     // Beat 1.5 s is frame 45.
@@ -185,6 +208,23 @@ describe("place_sounds", () => {
     expect(out.content).toContain(`f45 ${HIT} item ${item.id}`);
     expect(out.content).not.toContain("attack measured");
     expect(lines.some((l) => /^sound measure done in \d+ ms$/.test(l))).toBe(true);
+    journal.close();
+  }, 30_000);
+
+  test("a major chord in a minor song moves to the relative major, not to a clashing chord", async () => {
+    const { call, fx, journal } = await setup(0.9, undefined, undefined, {
+      tonic: "E",
+      mode: "minor",
+    });
+    const out = await call("place_sounds", { ...base, sounds: [{ assetId: CHORD, frame: 30 }] });
+    expect(out.isError).toBeUndefined();
+    const [item] = fx();
+    if (item?.kind !== "audio") throw new Error("no audio item");
+    // C major down 5 to G major; the nearest chord tone (B) would add a D# outside E minor.
+    expect({ shift: item.pitchSemitones, notes: out.content.split("Notes:")[1] }).toEqual({
+      shift: -5,
+      notes: undefined,
+    });
     journal.close();
   }, 30_000);
 
@@ -199,7 +239,7 @@ describe("place_sounds", () => {
     expect(item.timeRatio).toBeCloseTo(2 / 2.2, 6);
     expect(item.range.out.value - item.range.in.value).toBe(60);
     expect(out.content).not.toContain("not whole bars");
-    // Measured after the stretch: C minor, the target (D minor down 2), so no key note.
+    // Measured after the stretch: A minor, the target (D minor down 5), so no key note.
     expect(out.content).not.toContain("re-measure failed");
     expect(out.content).not.toContain("after the shift");
     journal.close();
@@ -215,7 +255,9 @@ describe("place_sounds", () => {
       ],
     });
     expect(out.isError).toBeUndefined();
-    expect(out.content).toContain("D# is not a chord tone of C major (C E G); -2 st would be.");
+    expect(out.content).toContain(
+      "D# minor has notes outside C major (D# F# A#); -5 st (A minor) would fit.",
+    );
     expect(fx()).toHaveLength(2);
     // place_sounds accepts the same gain floor as the timeline (-96 dB), not a stricter one.
     expect(fx().map((i) => ("gainMilliDecibels" in i ? i.gainMilliDecibels : null))).toContain(
@@ -313,6 +355,21 @@ describe("score_tones", () => {
     journal.close();
   }, 30_000);
 
+  test("one-note sounds walk the chord tones; a chord-only melody says it cannot", async () => {
+    const flat = "Every melody sound is a chord, so the melody stays on one or two notes";
+    const unclear = `${WIDE}: one note or a chord is unclear; tuned as a major chord.`;
+    const { call, fx, journal } = await setup();
+    const shifts = () => new Set(fx().map((i) => (i.kind === "audio" ? i.pitchSemitones : null)));
+    const walk = await call("score_tones", { ...base, assetIds: [NOTE], toFrame: 120 });
+    expect(shifts()).toEqual(new Set([-2, 2, 5]));
+    expect(walk.content).not.toContain(flat);
+    await call("undo", {});
+    const chords = await call("score_tones", { ...base, assetIds: [HIT, WIDE], toFrame: 120 });
+    expect(chords.content.split(flat)).toHaveLength(2);
+    expect(chords.content.split(unclear)).toHaveLength(2);
+    journal.close();
+  }, 30_000);
+
   test("a stretched, trimmed voice keeps notes off its stressed words", async () => {
     const path = join(dir, "voice.wav");
     writeWav(path, new Float32Array(3 * RATE * CHANNELS));
@@ -355,7 +412,7 @@ describe("score_tones", () => {
     });
     expect(out.isError).toBeUndefined();
     // Beats f60 and f75 fall on "mountain".
-    const cues = [...out.content.matchAll(/^f(\d+) /gm)].map((m) => Number(m[1]));
+    const cues = [...out.content.matchAll(/^f(\d+) \S+ item /gm)].map((m) => Number(m[1]));
     expect(cues).toEqual([0, 15, 30, 45, 90, 105, 120, 135]);
     expect(out.content).toContain("Beats left empty: 2 on stressed words, 0 under speech");
     journal.close();
@@ -437,6 +494,73 @@ describe("re-measure notes", () => {
     expect(keyNote(up2, { tone: dMinor }, reading("E", "major"))).toBe(
       "f30 hit: measured E major after the shift, wanted E minor (wrong_mode).",
     );
+    // One note has no mode, so only its name counts.
+    const one = { tone: { ...dMinor, voicing: "note" as const } };
+    expect(keyNote(up2, one, reading("E", "major"))).toBeNull();
+    expect(keyNote(up2, one, reading("F", "major"))).toBe(
+      "f30 hit: measured F after the shift, wanted E (wrong_key).",
+    );
+    expect(keyNote(cue({ semitones: 1.5 }), { tone: dMinor }, dMinor)).toBeNull();
+  });
+});
+
+describe("tune", () => {
+  const eMinor = { tonic: "E", mode: "minor" as const };
+  const run = (
+    voicing: ToneReading["voicing"],
+    semitones?: number,
+    key: typeof eMinor | null = eMinor,
+    over: Partial<ToneReading> = {},
+  ) => {
+    const tone: ToneReading = {
+      class: "tonal",
+      key: { tonic: "C", mode: "major", confidence: 0.9 },
+      voicing,
+      tempo: null,
+      ...over,
+    };
+    const notes: string[] = [];
+    return [tune({ tone }, key, semitones, "f1 x", notes), ...notes];
+  };
+
+  test("automatic: a note to the nearest chord tone, a chord to its home, unclear with a note", () => {
+    expect(run("note")).toEqual([-1]);
+    expect(run("chord")).toEqual([-5]);
+    expect(run("unclear")).toEqual([
+      -5,
+      "f1 x: one note or a chord is unclear; tuned as a major chord.",
+    ]);
+  });
+
+  test("explicit: kept as given, with a note only when it clashes", () => {
+    expect(run("chord", 0)).toEqual([0]);
+    expect(run("note", -1)).toEqual([-1]);
+    const clash = "f1 x: B major has notes outside E minor (D#); -5 st (G major) would fit.";
+    expect(run("chord", -1)).toEqual([-1, clash]);
+    expect(run("unclear", -1)).toEqual([-1, clash]);
+    expect(run("note", 2)).toEqual([
+      2,
+      "f1 x: D is not a chord tone of E minor (E G B); -1 st would be.",
+    ]);
+  });
+
+  test("explicit: a shift between two notes says so", () => {
+    expect(run("chord", -4.6)).toEqual([
+      -4.6,
+      "f1 x: -4.6 st lands between two notes (nearest G); -5 st would fit E minor.",
+    ]);
+    expect(run("chord", -4.95)).toEqual([-4.95]);
+  });
+
+  test("noise, an unsure key and a song without a key are not tuned", () => {
+    const noise = { class: "noise", key: null } as const;
+    expect(run(null, undefined, eMinor, noise)).toEqual([0, "f1 x: noise, not tuned."]);
+    expect(run("chord", undefined, eMinor, { key: null })).toEqual([
+      0,
+      "f1 x: no clear key, not tuned; pass semitones to tune it.",
+    ]);
+    expect(run("chord", undefined, null)).toEqual([0]);
+    expect(run("chord", 3, null)).toEqual([3]);
   });
 });
 

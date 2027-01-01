@@ -225,3 +225,38 @@ export function sectionedTrack(parts: [Part, number][]): Float32Array {
   });
   return out;
 }
+
+export type NoteSound = {
+  seconds?: number;
+  // Partials per note, at 1/n.
+  partials?: number;
+  // Seconds to fall to 1/e; held when left out.
+  decay?: number;
+  // String stiffness: partial n sits at n·sqrt(1 + stretch·n²).
+  stretch?: number;
+  // Notes start one after another, evenly spread, instead of together.
+  arpeggio?: boolean;
+};
+
+// MIDI notes (fractions allowed) with a 5 ms attack, as a note or chord sound effect.
+export function noteSound(
+  notes: number[],
+  { seconds = 0.6, partials = 4, decay, stretch = 0, arpeggio = false }: NoteSound = {},
+): Float32Array {
+  const out = new Float64Array(frames(seconds));
+  const each = arpeggio ? Math.floor(out.length / notes.length) : out.length;
+  notes.forEach((note, k) => {
+    const from = arpeggio ? k * each : 0;
+    for (let n = 1; n <= partials; n++) {
+      const hz = midiHz(note) * n * Math.sqrt(1 + stretch * n * n);
+      if (hz >= RATE / 2) break;
+      const w = (2 * Math.PI * hz) / RATE;
+      for (let i = 0; i < each; i++) {
+        const s = i / RATE;
+        const level = Math.min(s / 0.005, 1) * (decay ? Math.exp(-s / decay) : 1);
+        out[from + i] = out[from + i]! + (0.1 / n) * level * Math.sin(w * i);
+      }
+    }
+  });
+  return stereo(out);
+}

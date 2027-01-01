@@ -4,13 +4,17 @@ import {
   barsFit,
   chordTones,
   cueSpan,
+  homeFor,
   layoutSounds,
   nearestShift,
+  notesOutsideKey,
   relativeKey,
   soundCommands,
   toneFitsKey,
+  tuneTargets,
   type SoundPlacement,
 } from "./sound-cues";
+import { PITCH_CLASSES } from "./audio-analysis";
 import { framesToMicroseconds, type FrameRate } from "./time";
 import type { Project } from "./timeline";
 
@@ -114,6 +118,26 @@ describe("conform", () => {
     expect(nearestShift(4, cMajor)).toEqual({ semitones: 0, pitchClass: 4 }); // on E already
     // D is two from C and from E: the root wins the tie.
     expect(nearestShift(2, cMajor)).toEqual({ semitones: -2, pitchClass: 0 });
+  });
+
+  test("chords go to the home chord of their own mode, single notes to any chord tone", () => {
+    const eMinor = { tonic: "E", mode: "minor" as const };
+    const cMajor = { tonic: "C", mode: "major" as const };
+    expect([homeFor(eMinor, "minor"), homeFor(eMinor, "major")]).toEqual([4, 7]);
+    expect([homeFor(cMajor, "major"), homeFor(cMajor, "minor")]).toEqual([0, 9]);
+    expect(tuneTargets(eMinor, "major", "note")).toEqual([4, 7, 11]);
+    expect(tuneTargets(eMinor, "major", "chord")).toEqual([7]);
+    expect(tuneTargets(eMinor, "major", "unclear")).toEqual([7]);
+    expect(tuneTargets(eMinor, "minor", "chord")).toEqual([4]);
+  });
+
+  test("a tuned chord is inside the key in all 24 keys", () => {
+    for (const tonic of PITCH_CLASSES)
+      for (const mode of ["major", "minor"] as const)
+        for (const own of ["major", "minor"] as const)
+          expect(notesOutsideKey(homeFor({ tonic, mode }, own), own, { tonic, mode })).toEqual([]);
+    // B major in E minor adds D#.
+    expect(notesOutsideKey(11, "major", { tonic: "E", mode: "minor" })).toEqual([3]);
   });
 
   test("key fit reads relative keys, wrong modes and noise", () => {

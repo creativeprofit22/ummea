@@ -34,8 +34,14 @@ const words = [
 const tonal = (id: string, tonic: string, durationUs: number): ToneCandidate => ({
   id,
   durationUs,
-  tone: { class: "tonal", key: { tonic, confidence: 0.8 } },
+  tone: { class: "tonal", key: { tonic, mode: "major", confidence: 0.8 }, voicing: "note" },
 });
+const chord = (id: string, tonic: string, mode: "major" | "minor", durationUs = 400_000) =>
+  ({
+    id,
+    durationUs,
+    tone: { class: "tonal", key: { tonic, mode, confidence: 0.8 }, voicing: "chord" },
+  }) satisfies ToneCandidate;
 const melody = [tonal("m1", "D", 400_000), tonal("m2", "E", 400_000)];
 
 describe("speech", () => {
@@ -132,14 +138,50 @@ describe("planToneScore", () => {
     ).toEqual([]);
   });
 
+  test("a chord-only melody stays on the chords that fit the key", () => {
+    const score = plan({ candidates: [chord("c1", "D", "major"), chord("c2", "D", "minor")] });
+    // C major (-2) is nearer than A minor (-5), and only it reaches a wanted note.
+    expect(
+      new Set(score.notes.map((n) => `${n.candidateId} ${n.semitones} ${n.pitchClass}`)),
+    ).toEqual(new Set(["c1 -2 0"]));
+    const minor = plan({ candidates: [chord("c2", "D", "minor")] });
+    expect(minor.notes.length).toBe(score.notes.length);
+    expect(minor.notes.every((n) => n.semitones === -5 && n.pitchClass === 9)).toBe(true);
+  });
+
+  test("a chord that needs no shift does not flatten the melody of a one-note sound", () => {
+    const score = plan({ candidates: [chord("c1", "C", "major"), tonal("m1", "D", 400_000)] });
+    expect(score.notes.slice(0, 3).map((n) => [n.candidateId, n.pitchClass])).toEqual([
+      ["c1", 0],
+      ["m1", 4],
+      ["m1", 7],
+    ]);
+  });
+
+  test("a chord texture goes to the home chord of its own mode", () => {
+    const pitch = (mode: "major" | "minor", song: Parameters<typeof planToneScore>[0]["key"]) =>
+      plan({ key: song, candidates: [chord("t1", "D", mode, 3_000_000)] }).notes[0]!.pitchClass;
+    expect([pitch("major", key), pitch("minor", key)]).toEqual([0, 9]);
+    const eMinor = { tonic: "E", mode: "minor" as const };
+    expect([pitch("major", eMinor), pitch("minor", eMinor)]).toEqual([7, 4]);
+  });
+
   test("equal input gives equal output, and noise or unsure sounds are never used", () => {
     const candidates = [
       ...melody,
-      { id: "n1", durationUs: 300_000, tone: { class: "noise" as const, key: null } },
+      {
+        id: "n1",
+        durationUs: 300_000,
+        tone: { class: "noise" as const, key: null, voicing: null },
+      },
       {
         id: "u1",
         durationUs: 300_000,
-        tone: { class: "tonal" as const, key: { tonic: "C", confidence: 0.2 } },
+        tone: {
+          class: "tonal" as const,
+          key: { tonic: "C", mode: "major" as const, confidence: 0.2 },
+          voicing: "note" as const,
+        },
       },
     ];
     const a = plan({ candidates });

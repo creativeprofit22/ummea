@@ -25,7 +25,14 @@ import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
 import type { ViewFramesDeps } from "./frame-tools";
 import { createSoundMeasure } from "./sound-measure";
-import { frameUsOf, tune, unclearKey, withNotes, type SoundInfo } from "./sound-notes";
+import {
+  frameUsOf,
+  tune,
+  unclearKey,
+  unclearVoicing,
+  withNotes,
+  type SoundInfo,
+} from "./sound-notes";
 import { createSoundReaders } from "./sound-read";
 import { MEDIA_TOOL_TIMEOUT_MS, uuid, type VideoToolsContext } from "./video-shared";
 
@@ -206,10 +213,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         candidates: [...info.values()].map((s) => ({
           id: s.assetId,
           durationUs: s.durationUs,
-          tone: s.tone && {
-            class: s.tone.class,
-            key: s.tone.key && { tonic: s.tone.key.tonic, confidence: s.tone.key.confidence },
-          },
+          tone: s.tone,
         })),
         ...(args.notesPerBar ? { notesPerBar: args.notesPerBar } : {}),
       });
@@ -222,6 +226,16 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
       if (onStress + underSpeech + overCap > 0)
         notes.push(
           `Beats left empty: ${onStress} on stressed words, ${underSpeech} under speech, ${overCap} over the ${TONE_SCORE_MAX_NOTES}-note cap.`,
+        );
+      const voicingOf = (assetId: string) => info.get(assetId)?.tone?.voicing;
+      for (const assetId of new Set(score.notes.map((n) => n.candidateId))) {
+        const key = info.get(assetId)?.tone?.key;
+        if (key && voicingOf(assetId) === "unclear") notes.push(unclearVoicing(assetId, key.mode));
+      }
+      const melody = score.notes.filter((n) => n.role === "melody");
+      if (melody.length > 0 && melody.every((n) => voicingOf(n.candidateId) !== "note"))
+        notes.push(
+          "Every melody sound is a chord, so the melody stays on one or two notes; add a one-note sound for more.",
         );
       const placements = score.notes.map((n): SoundPlacement => {
         const sound = info.get(n.candidateId)!;
