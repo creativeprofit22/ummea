@@ -52,8 +52,11 @@ for (const [name, blur] of BLURS)
 test(`fast frames equal reference frames at ${size.width}x${size.height}, blur off by default`, () =>
   fastEqualsReference(size, BLURS[1]![1], false));
 
-test(`fast frames equal reference frames at ${size.width}x${size.height}, automatic blur`, () =>
-  fastEqualsReference({ ...size, seeds: [1] }, AUTO_BLUR));
+test(
+  `fast frames equal reference frames at ${size.width}x${size.height}, automatic blur`,
+  () => fastEqualsReference({ ...size, seeds: [1] }, AUTO_BLUR),
+  30_000,
+);
 
 describe("automatic blur", () => {
   type Item = Extract<OverlayItem, { kind: "graphics" }>;

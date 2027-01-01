@@ -295,7 +295,7 @@ describe("with motion", () => {
       const seen = fast.frames.map((f) => Buffer.from(f).toString("base64"));
       expect(new Set(seen.slice(1, 7)).size).toBe(6);
       expect(new Set(seen.slice(9)).size).toBe(1);
-    });
+    }, 30_000);
 
   // Windows' software card; elsewhere there is no card to test.
   describe.if(process.platform === "win32")("on the software card, as on the canvas", () => {

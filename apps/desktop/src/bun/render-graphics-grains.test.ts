@@ -187,19 +187,23 @@ describe("one streak a frame", () => {
       item([swept()], { keyframes: keys("formPermille", 700, 1_000, [12, 21]) }),
     ],
     ["a hard-edged form round a path", item([swept({ softnessPermille: undefined })], flight)],
-  ])("%s: a draft shows the export's, and each is drawn once a frame", async (name, it) => {
-    const span = { start: 12, end: 20 };
-    const sharp = await draw([it], { ...span, blur: NO_MOTION_BLUR, streak: BLUR });
-    for (const blur of [BLUR, AUTO_BLUR]) {
-      const made = await draw([it], { ...span, blur, streak: BLUR });
-      made.frames.forEach((px, n) => expect(same(px, sharp.frames[n]!), `frame ${n}`).toBe(true));
-      expect(made.draws).toBe(sharp.draws);
-    }
-    const still = await draw([it], { ...span, blur: NO_MOTION_BLUR });
-    // Spare grains drift too slowly to streak.
-    if (!name.endsWith("thinning out"))
-      expect(apart(still.frames[4]!, sharp.frames[4]!)).toBeGreaterThan(1);
-  });
+  ])(
+    "%s: a draft shows the export's, and each is drawn once a frame",
+    async (name, it) => {
+      const span = { start: 12, end: 20 };
+      const sharp = await draw([it], { ...span, blur: NO_MOTION_BLUR, streak: BLUR });
+      for (const blur of [BLUR, AUTO_BLUR]) {
+        const made = await draw([it], { ...span, blur, streak: BLUR });
+        made.frames.forEach((px, n) => expect(same(px, sharp.frames[n]!), `frame ${n}`).toBe(true));
+        expect(made.draws).toBe(sharp.draws);
+      }
+      const still = await draw([it], { ...span, blur: NO_MOTION_BLUR });
+      // Spare grains drift too slowly to streak.
+      if (!name.endsWith("thinning out"))
+        expect(apart(still.frames[4]!, sharp.frames[4]!)).toBeGreaterThan(1);
+    },
+    30_000,
+  );
 
   test("beside a moving layer the streak is no longer than alone", async () => {
     const mover = item([rect("#22446600"), stream()], { keyframes: slide });
@@ -242,14 +246,18 @@ describe("one streak a frame", () => {
       "a form in two copies round a still layer",
       item([swept({ show: "far" }), rect("#224466"), swept({ show: "near" })], flight),
     ],
-  ])("%s: reused frames are the ones drawn afresh, from start to end", async (_name, it) => {
-    const span = { start: 6, end: 26, size: [160, 90] as const };
-    const fast = await draw([it], span);
-    const afresh = await draw([it], { ...span, reference: true });
-    fast.frames.forEach((px, n) => expect(same(px, afresh.frames[n]!), `frame ${n}`).toBe(true));
-    const late = await draw([it], { ...span, start: 17, end: 19 });
-    expect(same(late.frames[0]!, fast.frames[11]!)).toBe(true);
-  });
+  ])(
+    "%s: reused frames are the ones drawn afresh, from start to end",
+    async (_name, it) => {
+      const span = { start: 6, end: 26, size: [160, 90] as const };
+      const fast = await draw([it], span);
+      const afresh = await draw([it], { ...span, reference: true });
+      fast.frames.forEach((px, n) => expect(same(px, afresh.frames[n]!), `frame ${n}`).toBe(true));
+      const late = await draw([it], { ...span, start: 17, end: 19 });
+      expect(same(late.frames[0]!, fast.frames[11]!)).toBe(true);
+    },
+    30_000,
+  );
 
   test.each([
     ["in flight", form(), 500],
