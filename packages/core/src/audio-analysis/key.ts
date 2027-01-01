@@ -67,11 +67,17 @@ export function framePeaks(
 }
 
 // Adds one frame's spectral peaks up to 2000 Hz to `chroma`, weighted by the log of their level.
-export function addFrameChroma(chroma: Float64Array, peaks: readonly FramePeak[]): void {
+// detune: semitones the sound plays off A = 440 Hz, taken out before naming its notes.
+export function addFrameChroma(
+  chroma: Float64Array,
+  peaks: readonly FramePeak[],
+  detune = 0,
+): void {
+  const inTune = 2 ** (-detune / 12);
   for (const { hz, level } of peaks) {
     if (hz > PEAK_HIGH_HZ) continue;
     // Log compression keeps one loud note from drowning the rest.
-    const pc = pitchClass(hz);
+    const pc = pitchClass(hz * inTune);
     chroma[pc] = chroma[pc]! + Math.log(1 + 100 * level);
   }
 }

@@ -32,10 +32,16 @@ export type SoundInfo = {
 export type Song = {
   frames: { beats: number[]; downbeats: number[]; sections: number[] };
   key: KeyLike | null;
+  // Semitones the song plays above (+) or below (-) `key`'s notes, -0.5..0.5; 0 without a key.
+  detune: number;
   tempoBpm: number | null;
 };
 
 const mod12 = (n: number) => ((n % 12) + 12) % 12;
+// Semitones without floating-point noise (to 0.001 st).
+const tidySt = (n: number) => Number(n.toFixed(3)) + 0;
+export const detuned = (semitones: number, detune: number) =>
+  detune === 0 ? semitones : tidySt(semitones + detune);
 export const signedSt = (n: number) => `${n > 0 ? "+" : ""}${n} st`;
 // The whole-semitone shift, or null when it lands between two notes (over 10 cents off).
 const wholeShift = (n: number) => (Math.abs(n - Math.round(n)) > 0.1 ? null : Math.round(n));
@@ -76,13 +82,22 @@ export function attackNote(
   return `${cueLabel(cue)}: attack measured ${Math.round((attackUs - expectUs) / 1000)} ms off the cue; move frame or pick a sharper sound.`;
 }
 
+// The whole-note shift a sound aims for and how far off standard tuning it then plays. A whole
+// shift given against a detuned song is taken as it is.
+export function aimedShift(semitones: number, detune: number) {
+  const shift = wholeShift(detuned(semitones, -detune));
+  return shift === null ? { shift: wholeShift(semitones), detune: 0 } : { shift, detune };
+}
+
+// `measured` is read with aimedShift's detune taken out.
 export function keyNote(
   cue: SoundCue,
   sound: Pick<SoundInfo, "tone">,
   measured: ToneReading | null,
+  detune = 0,
 ): string | null {
   const own = sure(sound.tone);
-  const shift = wholeShift(cue.semitones);
+  const { shift } = aimedShift(cue.semitones, detune);
   if (!own || !shift) return null;
   const target = {
     tonic: PITCH_CLASSES[mod12(pitchIndex(own.tonic)! + shift)]!,
@@ -107,10 +122,12 @@ export function songAssetId(item: TimelineItem): string | null {
   return item.kind === "audio" || item.kind === "video" ? itemAssetId(item) : null;
 }
 
-// How the item replays its song: whole-semitone pitch shift and time stretch.
-export function songPlayback(item: TimelineItem): { shift: number; ratio: number } {
-  if (item.kind !== "audio") return { shift: 0, ratio: 1 };
-  return { shift: Math.round(item.pitchSemitones ?? 0), ratio: item.timeRatio ?? 1 };
+// How the item replays its song: whole-semitone pitch shift, what is left of it, and time stretch.
+export function songPlayback(item: TimelineItem): { shift: number; detune: number; ratio: number } {
+  if (item.kind !== "audio") return { shift: 0, detune: 0, ratio: 1 };
+  const semitones = item.pitchSemitones ?? 0;
+  const shift = Math.round(semitones);
+  return { shift, detune: tidySt(semitones - shift), ratio: item.timeRatio ?? 1 };
 }
 
 // The song's key as heard after the item's shift, or null when the reading is unsure.
@@ -142,13 +159,22 @@ export const withNotes = (text: string, notes: readonly string[]) =>
   notes.length ? `${text}\nNotes:\n${notes.join("\n")}` : text;
 
 // Why an explicit shift may sound wrong in the song's key, or null when it fits.
-function shiftNote(key: KeyLike, tone: ToneReading, own: KeyLike, semitones: number) {
+function shiftNote(
+  key: KeyLike,
+  tone: ToneReading,
+  own: KeyLike,
+  semitones: number,
+  detune: number,
+) {
+  // The shift measured from the song's own notes, and the fitting one as the agent must pass it.
+  const heard = detuned(semitones, -detune);
   const tonic = pitchIndex(own.tonic)!;
-  const fit = nearestShift(tonic, tuneTargets(key, own.mode, tone.voicing)).semitones;
-  const pc = mod12(tonic + Math.round(semitones));
+  const nearest = nearestShift(tonic, tuneTargets(key, own.mode, tone.voicing)).semitones;
+  const fit = detuned(nearest, detune);
+  const pc = mod12(tonic + Math.round(heard));
   const name = PITCH_CLASSES[pc]!;
-  if (wholeShift(semitones) === null)
-    return `${signedSt(semitones)} lands between two notes (nearest ${name}); ${signedSt(fit)} would fit ${keyText(key)}.`;
+  if (wholeShift(heard) === null)
+    return `${signedSt(semitones)} lands between two notes${detune ? ` of the song, which plays ${signedSt(detune)} off` : ""} (nearest ${name}); ${signedSt(fit)} would fit ${keyText(key)}.`;
   if (tone.voicing === "note") {
     const tones = chordTones(key);
     return tones.includes(pc)
@@ -168,11 +194,12 @@ export function tune(
   semitones: number | undefined,
   label: string,
   notes: string[],
+  detune = 0,
 ): number {
   const { tone } = sound;
   const own = sure(tone);
   if (semitones !== undefined) {
-    const note = key && tone && own && shiftNote(key, tone, own, semitones);
+    const note = key && tone && own && shiftNote(key, tone, own, semitones, detune);
     if (note) notes.push(`${label}: ${note}`);
     return semitones;
   }
@@ -186,5 +213,6 @@ export function tune(
     return 0;
   }
   if (tone.voicing === "unclear") notes.push(unclearVoicing(label, own.mode));
-  return nearestShift(pitchIndex(own.tonic)!, tuneTargets(key, own.mode, tone.voicing)).semitones;
+  const targets = tuneTargets(key, own.mode, tone.voicing);
+  return detuned(nearestShift(pitchIndex(own.tonic)!, targets).semitones, detune);
 }

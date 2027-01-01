@@ -72,14 +72,16 @@ export function createSoundReaders(ctx: VideoToolsContext, analyse: ViewFramesDe
       list.map(frameAt).filter((f): f is number => f !== null);
     const played = music && !isPartError(music) ? music : null;
     const tone = played?.tone ?? null;
-    const { shift, ratio } = songPlayback(item);
+    const { shift, detune, ratio } = songPlayback(item);
+    const key = songKey(tone, shift);
     return {
       frames: {
         beats: mapped(beats.beats),
         downbeats: mapped(beats.downbeats),
         sections: played ? mapped(played.sectionsUs.map((us) => us / 1e6)) : [],
       },
-      key: songKey(tone, shift),
+      key,
+      detune: key ? detune : 0,
       tempoBpm: songTempo(beats.tempoBpm, tone, ratio),
     };
   };

@@ -26,6 +26,7 @@ import { failed, guarded } from "./agent-tools";
 import type { ViewFramesDeps } from "./frame-tools";
 import { createSoundMeasure } from "./sound-measure";
 import {
+  detuned,
   frameUsOf,
   tune,
   unclearKey,
@@ -139,7 +140,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
           frame = grid.reduce((a, b) => (Math.abs(b - s.frame) < Math.abs(a - s.frame) ? b : a));
         const kind: SoundKind = s.kind ?? (sound.durationUs >= PAD_MIN_US ? "pad" : "hit");
         const label = `f${frame} ${s.assetId}`;
-        const semitones = tune(sound, song?.key ?? null, s.semitones, label, notes);
+        const semitones = tune(sound, song?.key ?? null, s.semitones, label, notes, song?.detune);
         let timeRatio = 1;
         if (kind === "pad" || s.bars !== undefined) {
           if (song?.tempoBpm)
@@ -245,7 +246,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
           cueFrame: n.frame,
           transientUs: sound.transientUs,
           durationUs: sound.durationUs,
-          semitones: n.semitones,
+          semitones: detuned(n.semitones, song.detune),
           ...(n.role === "texture" && song.tempoBpm
             ? { timeRatio: barsFit(sound.durationUs, song.tempoBpm).timeRatio }
             : {}),

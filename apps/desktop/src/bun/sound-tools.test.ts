@@ -271,6 +271,22 @@ describe("place_sounds", () => {
     journal.close();
   }, 30_000);
 
+  test("a short low chord shifted by hand measures in the key it was moved to", async () => {
+    const path = join(dir, "low.wav");
+    writeWav(path, noteSound([48, 52, 55], { decay: 0.4 }));
+    const project = startProject();
+    project.assets.push({ id: id(8), name: "low", path, media: "audio" });
+    const { call, lines, journal } = await setup(0.9, undefined, project);
+    const out = await call("place_sounds", {
+      ...base,
+      sounds: [{ assetId: id(8), frame: 30, semitones: -1 }],
+    });
+    expect(lines.some((l) => l.startsWith("sound measure done"))).toBe(true);
+    expect(out.content).not.toContain("re-measure failed");
+    expect(out.content).not.toContain("after the shift");
+    journal.close();
+  }, 30_000);
+
   test("a user edit made during the analysis makes the placement stale, adding nothing", async () => {
     let edited = false;
     // The user renames the project right after the tool reads the timeline.
@@ -415,6 +431,49 @@ describe("score_tones", () => {
     const cues = [...out.content.matchAll(/^f(\d+) \S+ item /gm)].map((m) => Number(m[1]));
     expect(cues).toEqual([0, 15, 30, 45, 90, 105, 120, 135]);
     expect(out.content).toContain("Beats left empty: 2 on stressed words, 0 under speech");
+    // The hit at f0 is cut to 8 frames; its correct shift must not read as a miss.
+    expect(out.content).not.toContain("after the shift");
+    journal.close();
+  }, 30_000);
+});
+
+describe("a song shifted by part of a semitone", () => {
+  const songAt = (pitchSemitones: number) => {
+    const project = startProject();
+    const item = project.sequences[0]!.tracks[0]!.items[0]!;
+    if (item.kind !== "audio") throw new Error("no audio item");
+    item.pitchSemitones = pitchSemitones;
+    return project;
+  };
+  const shiftsOf = (items: TimelineItem[]) =>
+    items.map((i) => (i.kind === "audio" ? i.pitchSemitones : null));
+
+  test("place_sounds: automatic shifts follow it, and only a clashing explicit one is noted", async () => {
+    const { call, fx, journal } = await setup(0.9, undefined, songAt(0.5));
+    const place = (semitones?: number) =>
+      call("place_sounds", {
+        ...base,
+        sounds: [{ assetId: CHORD, frame: 30, ...(semitones === undefined ? {} : { semitones }) }],
+      });
+    for (const semitones of [undefined, 0.5]) {
+      const out = await place(semitones);
+      expect(shiftsOf(fx())).toEqual([0.5]);
+      expect(out.content).not.toContain("Notes:");
+      await call("undo", {});
+    }
+    const clash = await place(1);
+    expect(shiftsOf(fx())).toEqual([1]);
+    expect(clash.content).toContain(
+      "+1 st lands between two notes of the song, which plays -0.5 st off (nearest D); +0.5 st would fit C# major.",
+    );
+    journal.close();
+  }, 30_000);
+
+  test("score_tones: every shift carries the remainder", async () => {
+    const { call, fx, journal } = await setup(0.9, undefined, songAt(0.4));
+    const out = await call("score_tones", { ...base, assetIds: [NOTE], toFrame: 120 });
+    expect(new Set(shiftsOf(fx()))).toEqual(new Set([-1.6, 2.4, 5.4]));
+    expect(out.content).not.toContain("after the shift");
     journal.close();
   }, 30_000);
 });
@@ -447,7 +506,12 @@ describe("an unsure song key", () => {
 describe("re-measure notes", () => {
   const frameUs = 1e6 / 30;
   // 120 BPM: a bar is 2 s, 60 frames.
-  const song = { frames: { beats: [], downbeats: [], sections: [] }, key: null, tempoBpm: 120 };
+  const song = {
+    frames: { beats: [], downbeats: [], sections: [] },
+    key: null,
+    detune: 0,
+    tempoBpm: 120,
+  };
   const cue = (over: Partial<SoundCue> = {}) =>
     ({
       cueFrame: 30,
@@ -502,6 +566,20 @@ describe("re-measure notes", () => {
     );
     expect(keyNote(cue({ semitones: 1.5 }), { tone: dMinor }, dMinor)).toBeNull();
   });
+
+  test("keyNote: a detuned song's shift is checked against the whole note it aims for", () => {
+    const wrong = "f30 hit: measured G minor after the shift, wanted E minor (wrong_key).";
+    const g = reading("G", "minor");
+    expect(keyNote(cue({ semitones: 1.5 }), { tone: dMinor }, g, -0.5)).toBe(wrong);
+    expect(
+      keyNote(cue({ semitones: 1.5 }), { tone: dMinor }, reading("E", "minor"), -0.5),
+    ).toBeNull();
+    expect(keyNote(cue({ semitones: 2.2 }), { tone: dMinor }, reading("F", "minor"), 0.2)).toBe(
+      "f30 hit: measured F minor after the shift, wanted E minor (wrong_key).",
+    );
+    // A whole shift is still checked as given.
+    expect(keyNote(cue({ semitones: 2 }), { tone: dMinor }, g, -0.5)).toBe(wrong);
+  });
 });
 
 describe("tune", () => {
@@ -552,6 +630,29 @@ describe("tune", () => {
     expect(run("chord", -4.95)).toEqual([-4.95]);
   });
 
+  test("a detuned song: shifts and suggestions carry its remainder", () => {
+    const at = (voicing: ToneReading["voicing"], semitones: number | undefined, detune: number) => {
+      const tone: ToneReading = {
+        class: "tonal",
+        key: { tonic: "C", mode: "major", confidence: 0.9 },
+        voicing,
+        tempo: null,
+      };
+      const notes: string[] = [];
+      return [tune({ tone }, eMinor, semitones, "f1 x", notes, detune), ...notes];
+    };
+    expect(at("chord", undefined, 0.4)).toEqual([-4.6]);
+    expect(at("chord", -4.6, 0.4)).toEqual([-4.6]);
+    expect(at("chord", -0.6, 0.4)).toEqual([
+      -0.6,
+      "f1 x: B major has notes outside E minor (D#); -4.6 st (G major) would fit.",
+    ]);
+    expect(at("note", 2.4, 0.4)).toEqual([
+      2.4,
+      "f1 x: D is not a chord tone of E minor (E G B); -0.6 st would be.",
+    ]);
+  });
+
   test("noise, an unsure key and a song without a key are not tuned", () => {
     const noise = { class: "noise", key: null } as const;
     expect(run(null, undefined, eMinor, noise)).toEqual([0, "f1 x: noise, not tuned."]);
@@ -582,14 +683,15 @@ describe("song reading", () => {
   });
 
   test("songPlayback: audio rounds its shift and keeps its stretch; video plays as is", () => {
-    expect(songPlayback(audio())).toEqual({ shift: 0, ratio: 1 });
+    expect(songPlayback(audio())).toEqual({ shift: 0, detune: 0, ratio: 1 });
     expect(songPlayback(audio({ pitchSemitones: 2.4, timeRatio: 0.5 }))).toEqual({
       shift: 2,
+      detune: 0.4,
       ratio: 0.5,
     });
     expect(
       songPlayback({ kind: "video", source: asset, pitchSemitones: 3 } as unknown as TimelineItem),
-    ).toEqual({ shift: 0, ratio: 1 });
+    ).toEqual({ shift: 0, detune: 0, ratio: 1 });
   });
 
   test("songKey: a sure tonal reading moves by the shift, wrapping the octave", () => {

@@ -37,10 +37,12 @@ type FrameStats = {
 };
 
 // Reads interleaved f32 audio (the first TONE_MAX_SECONDS); null when the sound is silent.
+// detune: semitones the sound is known to play off A = 440 Hz; its key is then named without them.
 export function readTone(
   samples: Float32Array,
   channels: number,
   sampleRate: number,
+  detune = 0,
 ): ToneReading | null {
   const signal = prepare(samples, channels, sampleRate);
   if (!signal) return null;
@@ -52,7 +54,7 @@ export function readTone(
     const peaks = framePeaks(power, bins, FRAME_SIZE, signal.rate);
     const share = peakShare(power, low, high, bins);
     const chroma = new Float64Array(12);
-    addFrameChroma(chroma, peaks);
+    addFrameChroma(chroma, peaks, detune);
     stats.push({ energy, peakShare: share, chroma, voicing: frameVoicing(peaks, share) });
   });
   const loudest = stats.reduce((max, frame) => Math.max(max, frame.energy), 0);

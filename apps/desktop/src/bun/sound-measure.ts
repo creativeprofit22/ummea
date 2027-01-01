@@ -15,6 +15,7 @@ import { analyseMusic } from "./audio-analysis";
 import { elapsed, toolsFor } from "./ffmpeg";
 import { prepareStretch } from "./render-stretch";
 import {
+  aimedShift,
   attackNote,
   barNote,
   cueLabel,
@@ -86,6 +87,7 @@ export function createSoundMeasure(ctx: VideoToolsContext) {
     sound: SoundInfo,
     job: NonNullable<ReturnType<typeof audioStretchJob>>,
     sequence: Sequence,
+    detune: number,
     tools: Awaited<ReturnType<typeof toolsFor>>,
     notes: string[],
     signal?: AbortSignal,
@@ -108,6 +110,7 @@ export function createSoundMeasure(ctx: VideoToolsContext) {
       notes.push(...prepared.notes);
       const measured = await analyseMusic(tools.ffmpeg, prepared.stretched.get(item.id)!, {
         tmpDir: os.tmpdir(),
+        detune: aimedShift(cue.semitones, detune).detune,
         log: ctx.log,
         ...(signal ? { signal } : {}),
         ...(ctx.run ? { run: ctx.run } : {}),
@@ -115,7 +118,7 @@ export function createSoundMeasure(ctx: VideoToolsContext) {
       const expectUs = cue.transientAtUs - Math.round(cue.startFrame * frameUs);
       const found = [
         attackNote(cue, sound, measured.onsetsUs[0], expectUs, frameUs),
-        keyNote(cue, sound, measured.tone),
+        keyNote(cue, sound, measured.tone, detune),
       ];
       for (const note of found) if (note) notes.push(note);
     } catch (error) {
@@ -155,7 +158,7 @@ export function createSoundMeasure(ctx: VideoToolsContext) {
         continue;
       }
       seen.add(combo);
-      await measureCue(cue, item, sound, job, sequence, tools, notes, signal);
+      await measureCue(cue, item, sound, job, sequence, song?.detune ?? 0, tools, notes, signal);
     }
     if (skipped)
       notes.push(
