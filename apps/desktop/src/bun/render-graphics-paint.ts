@@ -16,7 +16,6 @@ import {
   edgeField,
   edgePixels,
   type FadeDrawer,
-  formCount,
   type FormDots,
   formDots,
   type FormDrawer,
@@ -265,15 +264,20 @@ export async function formDotFinder(
         ? undefined
         : ((flowPermille % 1000) + 1000) % 1000;
     const kept = flow === undefined ? known : flowed;
-    const key = `${flow}|${JSON.stringify(layer)}`;
+    // Both copies of a layer share its dots.
+    const key = `${flow}|${JSON.stringify({ ...layer, show: undefined })}`;
     let dots = kept.get(key);
     if (dots) kept.delete(key);
     else
-      dots = formDots(layer, (target) => {
-        const points = placesOn(target, formCount(layer), layer.seed);
-        if (flow === undefined || !flows(target)) return points;
-        return recolour(points, pictureOf(target, flow));
-      });
+      dots = formDots(
+        layer,
+        (target, count) => {
+          const points = placesOn(target, count, layer.seed);
+          if (flow === undefined || !flows(target)) return points;
+          return recolour(points, pictureOf(target, flow));
+        },
+        width / height,
+      );
     // The latest used last, so the first is the one to drop.
     kept.set(key, dots);
     if (flowed.size > FLOWED_MAX) flowed.delete(flowed.keys().next().value!);

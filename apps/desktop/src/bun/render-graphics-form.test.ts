@@ -78,6 +78,16 @@ const form = (over: Partial<FormLayer> = {}): FormLayer => ({
   to: logo,
   ...over,
 });
+// Down from the top right, past all of the word's box.
+const swoop = {
+  points: [
+    [1_050, -50, 200],
+    [300, 200, 900],
+    [750, 420, 500],
+    [150, 600, 200],
+    [900, 620, 300],
+  ],
+} satisfies FormLayer["path"];
 const item = (layers: Layer[], formPermille?: number, extra: Partial<Item> = {}): Item => ({
   id: id(1),
   kind: "graphics",
@@ -140,10 +150,14 @@ const ends: [string, End][] = [
 
 describe("landing", () => {
   // Every dot has landed at 920 and the real layer is not over them yet.
-  test.each(ends)("the dots alone cover %s and stay on it", async (_name, to) => {
+  // Along a path there are fewer.
+  const landings = (["", " off a path"] as const).flatMap((way) =>
+    ends.map(([name, to]) => [name, way, to, way ? { path: swoop } : {}] as const),
+  );
+  test.each(landings)("the dots alone cover %s and stay on it%s", async (_n, _w, to, over) => {
     const size = [1_920, 1_080] as const;
     const real = await still(to as Layer, undefined, { size });
-    const dots = await still(form({ from: loose, to }), 920, { size });
+    const dots = await still(form({ from: loose, to, ...over }), 920, { size });
     let [solid, covered, past, off] = [0, 0, 0, 0];
     for (let i = 3; i < real.length; i += 4) {
       if (Math.abs(real[i]! - dots[i]!) > 16) off++;
@@ -206,6 +220,37 @@ describe("landing", () => {
     expect(same(await still(form({ from: loose, to: end }), 1_000), real)).toBe(true);
     expect(same(await still(form({ from: loose, to: end })), real)).toBe(true);
     expect(same(await still(form({ from: end, to: loose }), 0), real)).toBe(true);
+  });
+
+  test.each(ends)("along a path too: %s rests as the plain layer", async (_name, end) => {
+    const real = await still(end as Layer);
+    const path = { path: swoop, lingerPermille: 300, softnessPermille: 600 };
+    expect(same(await still(form({ from: loose, to: end, ...path }), 1_000), real)).toBe(true);
+    expect(same(await still(form({ from: end, ...path }), 0), real)).toBe(true);
+    for (const at of [0, 1_000]) {
+      const near = await still(form({ from: end, to: end, ...path, show: "near" }), at);
+      expect(near.some((v) => v > 0)).toBe(false);
+    }
+  });
+
+  test("spare dots thin out over the whole word, which is there from the swap's end", async () => {
+    const layer = form({ from: loose, to: word, path: swoop, lingerPermille: 300 });
+    const real = await still(word);
+    // The word is white, and so are they: only what lies outside it can change.
+    const beside = async (permille: number) => {
+      const px = await still(layer, permille);
+      let n = 0;
+      for (let i = 3; i < px.length; i += 4) {
+        expect(px[i]!).toBeGreaterThanOrEqual(real[i]! - 1);
+        if (px[i]! > real[i]! + 8) n++;
+      }
+      return n;
+    };
+    const left = [];
+    for (const at of [780, 830, 880, 930, 980]) left.push(await beside(at));
+    expect(left[0]).toBeGreaterThan(300);
+    for (let n = 1; n < left.length; n++) expect(left[n]).toBeLessThan(left[n - 1]!);
+    expect(await beside(1_000)).toBe(0);
   });
 
   test("the last and first steps change no pixel abruptly", async () => {

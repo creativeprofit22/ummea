@@ -157,7 +157,8 @@ const in3d = (item: GraphicsItem, t: Transform) =>
 
 // The layers that put something on screen; none for an item too faint or fully masked away. A partly
 // open mask or partly drawn stroke counts as showing, unless it has slid off its line's ends. Letters
-// that rise are clear at 0; the other moves show there. A form at rest on a loose end draws nothing.
+// that rise are clear at 0; the other moves show there. A form at rest on a loose end draws nothing, nor
+// does its near copy on any.
 function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
   const masked = item.mask && !item.maskInvert && (t.maskScalePermille ?? 1000) <= 0;
   if (masked || t.opacityPermille < MIN_OPACITY_PERMILLE) return [];
@@ -169,6 +170,7 @@ function shownLayers(item: GraphicsItem, t: Transform): GraphicsLayer[] {
       return (t.lettersPermille ?? 1000) > 0;
     if (isForm(layer)) {
       const formed = t.formPermille ?? 1000;
+      if (layer.show === "near") return formed > 0 && formed < 1000;
       if (formed <= 0) return isTarget(layer.from);
       return formed < 1000 || isTarget(layer.to);
     }

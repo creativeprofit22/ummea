@@ -3,9 +3,10 @@
 import { type FormEnd, type FormLayer, isTarget } from "./form-ends";
 import { type FlownGrain, partOfShutter } from "./grain-streak";
 import { hash32, PARTICLE_LIVE_MAX, unit } from "./particles";
+import { type PathFlight, pathFlights, sweeps } from "./path-form";
 
 // Red, green, blue and alpha, 0 to 255.
-type Rgba = readonly [number, number, number, number];
+export type Rgba = readonly [number, number, number, number];
 // A dot resting on a target: x and y of the frame's width and height, r of its height. At rest it shows the
 // target within restR, so that the dots together show all of it.
 export type FormPoint = { x: number; y: number; r: number; restR: number; colour: Rgba };
@@ -259,6 +260,8 @@ export type FormDots = {
   looseFrom: boolean;
   looseTo: boolean;
   seeThrough: boolean;
+  // Instead of dots, on a path.
+  flights?: PathFlight[];
 };
 
 // A solid end's outline is see-through too, but only the smallest dots sit on it, and a stray larger one
@@ -269,7 +272,15 @@ const isSeeThrough = (points: readonly FormPoint[]): boolean =>
   points.every((p) => p.colour[3] < 255) ||
   points.filter((p) => p.r > EDGE_DOT && p.colour[3] < 255).length > STRAY_SHARE * points.length;
 
-export const formCount = (layer: FormLayer): number => layer.count ?? PARTICLE_LIVE_MAX;
+// Along a path more begin to blur together.
+const PATH_COUNT = 2_000;
+export const formCount = (layer: FormLayer): number =>
+  layer.count ?? (layer.path ? PATH_COUNT : PARTICLE_LIVE_MAX);
+
+// The share of a path form's grains that settle beside the finished layer and thin out.
+const SPARE = 0.18;
+const spareCount = (layer: FormLayer): number =>
+  layer.lingerPermille ? Math.min(formCount(layer) - 1, Math.round(SPARE * formCount(layer))) : 0;
 
 const lerp = (a: number, b: number, s: number) => a + (b - a) * s;
 const smooth = (s: number) => s * s * (3 - 2 * s);
@@ -291,16 +302,21 @@ const placeIn = (
       };
 
 // Each dot's two ends and its way between them. Dots are paired left to left, loosely, and leave and land
-// in that order, so the swarm streams from one end to the other.
+// in that order, so the swarm streams from one end to the other. points finds so many places on an end, and
+// aspect is the frame's width over its height.
 export function formDots(
   layer: FormLayer,
-  points: (end: Extract<FormEnd, { kind: "text" | "rect" | "shape" }>) => FormPoint[],
+  points: (
+    end: Extract<FormEnd, { kind: "text" | "rect" | "shape" }>,
+    count: number,
+  ) => FormPoint[],
+  aspect: number,
 ): FormDots {
   const { seed, from, to } = layer;
   const count = formCount(layer);
-  const ranked = (end: FormEnd, salt: number) => {
+  const ranked = (end: FormEnd, salt: number, places = count) => {
     if (!isTarget(end)) return undefined;
-    const all = points(end);
+    const all = points(end, places);
     const xs = all.map((p) => p.x);
     const wide = Math.max(...xs) - Math.min(...xs);
     return all
@@ -309,11 +325,27 @@ export function formDots(
       .map(({ point }) => point);
   };
   const starts = ranked(from, SALT.pairFrom);
-  const lands = ranked(to, SALT.pairTo);
+  const spare = spareCount(layer);
+  const lands = ranked(to, SALT.pairTo, count - spare);
   const loose = (end: FormEnd, other: FormPoint, i: number): FormPoint => {
     if (isTarget(end)) throw new Error("A loose end has no picture");
     return { ...other, ...placeIn(end, unit(seed, i, SALT.looseX), unit(seed, i, SALT.looseY)) };
   };
+  const seeThrough = [starts, lands].some((end) => end && isSeeThrough(end));
+  const ends = { looseFrom: !starts, looseTo: !lands, seeThrough };
+  if (sweeps(layer)) {
+    const sides = {
+      count,
+      spare,
+      from: (i: number, land: number) => starts?.[i] ?? loose(from, lands![land]!, i),
+      to: (i: number, land: number) => lands?.[land] ?? loose(to, starts![i]!, i),
+    };
+    return {
+      dots: [],
+      ...ends,
+      flights: pathFlights(layer, sides, aspect, formFlown(layer, 1000)),
+    };
+  }
   const all = (starts ?? lands)!;
   const middle = all.reduce((sum, p) => sum + p.r, 0) / all.length;
   const dots = Array.from({ length: count }, (_, i): FormDot => {
@@ -334,16 +366,15 @@ export function formDots(
       flight: hash32(seed, i, SALT.colour),
     };
   });
-  const seeThrough = [starts, lands].some((end) => end && isSeeThrough(end));
-  return { dots, looseFrom: !starts, looseTo: !lands, seeThrough };
+  return { dots, ...ends };
 }
 
 // The share of the flight at each real end in which the dots, all at rest there, swap with the real layer.
 export const FORM_SWAP = 0.08;
 
-const flightOf = ({ from, to }: Pick<FormLayer, "from" | "to">) => ({
+const flightOf = ({ from, to, lingerPermille }: FormLayer) => ({
   first: isTarget(from) ? FORM_SWAP : 0,
-  last: isTarget(to) ? 1 - FORM_SWAP : 1,
+  last: lingerPermille ? 1 - lingerPermille / 1000 : isTarget(to) ? 1 - FORM_SWAP : 1,
 });
 
 // How far the swarm has flown, on past 0 and 1 while it swaps with a real end.
@@ -353,16 +384,24 @@ export function formFlown(layer: FormLayer, permille: number): number {
 }
 
 // What a form shows at formPermille: how far the dots are, and how much of a real end is laid over them.
+// thinned: the share of lingerPermille gone, all dots but the spare ones having landed.
 export function formStage(
-  { from, to }: FormLayer,
+  layer: FormLayer,
   permille: number,
-): { flown: number; real?: { end: FormEnd; share: number } } {
+): { flown: number; thinned: number; real?: { end: FormEnd; share: number } } {
   const f = clamp(permille / 1000);
-  const { first, last } = flightOf({ from, to });
+  const { from, to, lingerPermille } = layer;
+  const { first, last } = flightOf(layer);
   const flown = clamp((f - first) / (last - first));
-  if (f < first) return { flown, real: { end: from, share: smooth(1 - f / FORM_SWAP) } };
-  if (f > last) return { flown, real: { end: to, share: smooth(1 - (1 - f) / FORM_SWAP) } };
-  return { flown };
+  if (f < first)
+    return { flown, thinned: 0, real: { end: from, share: smooth(1 - f / FORM_SWAP) } };
+  if (f <= last) return { flown, thinned: 0 };
+  if (!lingerPermille)
+    return { flown, thinned: 0, real: { end: to, share: smooth(1 - (1 - f) / FORM_SWAP) } };
+  const swapped = clamp((f - last) / Math.min(FORM_SWAP, 1 - last));
+  // Sums of thousandths fall a hair short of a whole swap.
+  const share = swapped > 1 - 1e-9 ? 1 : smooth(swapped);
+  return { flown, thinned: (f - last) / (1 - last), real: { end: to, share } };
 }
 
 // Whether dots show at formPermille, rather than one end alone.

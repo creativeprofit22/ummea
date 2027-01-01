@@ -9,6 +9,7 @@ import { drawGraphicsFrame } from "./draw";
 import { panelMatrix } from "./follow";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { projectPanel } from "./panel";
+import type { ParticlesLayer } from "./particles";
 import { DEFAULT_STYLE_PRESET } from "./style-preset";
 import { gradientFill, isGradient } from "./texture";
 import type { GraphicsLayer } from "./timeline";
@@ -455,6 +456,37 @@ describe("layers drawn on the screen", () => {
     const past = { kind: "particles", shape: "form", seed: 1, from: area, to: words };
     const phone = { kind: "phone" as const };
     expect(pastScreen([past as GraphicsLayer], deviceScreen(phone, WIDE), WIDE, type)).toEqual([0]);
+  });
+
+  test("a form along a path is sized and placed with the screen", () => {
+    const area = { kind: "area" as const, box: box(0, 0, 1_000, 1_000) };
+    const points: [number, number, number][] = [
+      [0, 0, 0],
+      [1_000, 1_000, 900],
+    ];
+    const plain = { kind: "particles" as const, shape: "form" as const, seed: 1, from: area };
+    const layer = { ...plain, to: fill(box(250, 250, 500, 100)), path: { points } };
+    const [formed, same, stream] = own(
+      layer,
+      { ...layer, spreadPermille: 60, sizePermille: [4, 28] },
+      {
+        kind: "particles",
+        shape: "dot",
+        seed: 1,
+        path: { points },
+        ratePerSecond: 20,
+        lifetimeMs: 1_000,
+        sizePermille: [4, 28],
+        opacityPermille: [1_000, 0],
+        colors: ["ink"],
+      },
+    );
+    const { path, spreadPermille, sizePermille } = stream as ParticlesLayer;
+    expect(formed).toMatchObject({ path: path!, spreadPermille: spreadPermille!, sizePermille });
+    expect(same).toEqual(formed!);
+    expect(path!.points[0]![0]).toBeGreaterThan(0);
+    expect(sizePermille[1]).toBeLessThan(28);
+    expect(graphicsLayerSchema.safeParse(formed).error).toBeUndefined();
   });
 
   test("a stream along a path is sized and placed with the screen", () => {

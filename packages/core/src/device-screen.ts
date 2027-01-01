@@ -2,9 +2,10 @@
 import { roundedOutline, type Rect } from "./device-outline";
 import { followsPath, layerBounds, shapePoints3d } from "./draw-shape";
 import { type FormEnd, isForm, solidLayers } from "./form-ends";
-import { graphicsLayerSchema } from "./graphics-layer";
+import { graphicsLayerSchema, type StreamPath } from "./graphics-layer";
 import { boxCorners } from "./panel";
 import { followsCurve, sourced } from "./particles";
+import { PATH_SIZES } from "./path-form";
 import { PATH_SPREAD } from "./path-stream";
 import type { GraphicsLayer } from "./timeline";
 import { morphForms, type FillTexture } from "./timeline-items";
@@ -212,9 +213,21 @@ export function onScreen(
     // Cut away whole: kept where it is, off the screen.
     return (fitted ?? { ...end, box: boxInFrame(frame, area((end as RectLayer).box)) }) as FormEnd;
   };
+  const alongPath = (path: StreamPath, spread = PATH_SPREAD, sizes: readonly number[]) => ({
+    path: {
+      ...path,
+      points: path.points.map(([x, y, near]): [number, number, number] => [...place(x, y), near]),
+    },
+    spreadPermille: length(spread),
+    sizePermille: sizes.map(some) as Pair,
+  });
   const fit = (raw: GraphicsLayer): GraphicsLayer[] => {
     const l = filled(raw);
-    if (isForm(l)) return [{ ...l, from: fitEnd(l.from), to: fitEnd(l.to) }];
+    if (isForm(l)) {
+      const { path, spreadPermille, sizePermille = PATH_SIZES } = l;
+      const along = path && alongPath(path, spreadPermille, sizePermille);
+      return [{ ...l, ...along, from: fitEnd(l.from), to: fitEnd(l.to) }];
+    }
     switch (l.kind) {
       case "rect": {
         const radius = length(l.radiusPermille ?? 0);
@@ -261,20 +274,8 @@ export function onScreen(
           },
         ];
       case "particles": {
-        if (followsCurve(l)) {
-          const points = l.path.points.map(([x, y, near]): [number, number, number] => [
-            ...place(x, y),
-            near,
-          ]);
-          return [
-            {
-              ...l,
-              path: { ...l.path, points },
-              spreadPermille: length(l.spreadPermille ?? PATH_SPREAD),
-              sizePermille: l.sizePermille.map(some) as Pair,
-            },
-          ];
-        }
+        if (followsCurve(l))
+          return [{ ...l, ...alongPath(l.path, l.spreadPermille, l.sizePermille) }];
         const { source, speedPermille } = sourced(l);
         return [
           {

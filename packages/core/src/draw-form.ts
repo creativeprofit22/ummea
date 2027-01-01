@@ -4,6 +4,7 @@ import { strokeSpill } from "./draw-shape";
 import { type FormLayer, type FormTarget, isTarget } from "./form-ends";
 import type { FlownGrain } from "./grain-streak";
 import { formAt, formGrains, formStage } from "./particle-form";
+import { pathGrains, pathRests, sweeps } from "./path-form";
 import { parseColour } from "./texture";
 
 type FormScene = {
@@ -52,18 +53,35 @@ export function drawForm(
 ): void {
   if (formed <= 0 || formed >= 1000) {
     const end = formed <= 0 ? drawn.from : drawn.to;
-    if (isTarget(end)) drawEnd(ctx, end);
+    // At rest all of it is the far copy's.
+    if (isTarget(end) && layer.show !== "near") drawEnd(ctx, end);
     return;
   }
   if (!form) throw new Error("Particles that form a layer need a form drawer");
   const { flown, real } = formStage({ ...layer, ...drawn }, formed);
   const colours = layer.colors?.map((c) => parseColour(c, palette));
   const swirl = (layer.swirlPermille ?? 1000) / 1000;
+  const swarm = form.dots(layer, flow);
+  const drawFlying = () =>
+    grains?.(([open, close]) => {
+      const soft = (layer.softnessPermille ?? 0) / 1000;
+      return sweeps(layer)
+        ? pathGrains(layer, swarm, open, close, colours, width, height)
+        : formGrains(swarm, open, close, swirl, colours, soft, width, height);
+    });
+  if (layer.show === "near") return drawFlying();
+  // The swap is over, with only spare dots left.
+  if (real?.share === 1 && isTarget(real.end)) {
+    drawEnd(ctx, real.end);
+    return drawFlying();
+  }
   // One path and one fill per colour, so thousands of dots cost a few fills.
   const fills = new Map<string, SwarmDot[]>();
   const resting = { from: [] as SwarmDot[], to: [] as SwarmDot[] };
-  const swarm = form.dots(layer, flow);
-  for (const dot of formAt(swarm, flown, swirl, colours, width, height)) {
+  const placed = sweeps(layer)
+    ? pathRests(swarm, flown, width, height)
+    : formAt(swarm, flown, swirl, colours, width, height);
+  for (const dot of placed) {
     if (dot.rests) {
       resting[dot.rests].push(dot);
       continue;
@@ -87,11 +105,6 @@ export function drawForm(
     return [{ key, dots, paint: (c) => drawEnd(c, bare as FormTarget) }];
   });
   const seeThrough = swarm.seeThrough || colours?.some(([, , , a]) => a < 255);
-  const drawFlying = () =>
-    grains?.(([open, close]) => {
-      const soft = (layer.softnessPermille ?? 0) / 1000;
-      return formGrains(swarm, open, close, swirl, colours, soft, width, height);
-    });
   if (!real && !seeThrough && form.swarm?.(ctx, layer, rests, [...fills.values()].flat()))
     return drawFlying();
   const drawDots = (c: Canvas2D) => {

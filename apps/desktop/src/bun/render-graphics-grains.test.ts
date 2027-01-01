@@ -95,6 +95,25 @@ const form = (extra: object = {}): Layer =>
     count: 900,
     ...extra,
   }) as Layer;
+// Off one word, round the frame and onto another, which spare grains then cling to.
+const swept = (extra: object = {}): Layer =>
+  form({
+    from: { ...word, text: "Velora", color: "#36c5ff", box: box(100, 0, 800, 300) },
+    path: {
+      points: [
+        [150, 300, 300],
+        [500, 50, 100],
+        [900, 400, 1_000],
+        [500, 800, 600],
+        [50, 450, 200],
+      ],
+      closed: true,
+    },
+    sizePermille: [8, 50],
+    lingerPermille: 300,
+    count: 350,
+    ...extra,
+  });
 const item = (layers: Layer[], extra: Partial<Item> = {}, transform: object = {}): Item => ({
   id: id(1),
   kind: "graphics",
@@ -161,9 +180,14 @@ describe("one streak a frame", () => {
     ["dots", item([stream()])],
     ["leaves", item([leaves()])],
     ["dots on a sliding item", item([stream()], { keyframes: slide })],
-    ["a form in flight", item([form()], flight)],
+    ["a form in flight", item([form({ count: 300 })], flight)],
     ["leaves round a path", item([around({ shape: "leaf" })], { keyframes: slide })],
-  ])("%s: a draft shows the export's, and each is drawn once a frame", async (_name, it) => {
+    [
+      "a form round a path, thinning out",
+      item([swept()], { keyframes: keys("formPermille", 700, 1_000, [12, 21]) }),
+    ],
+    ["a hard-edged form round a path", item([swept({ softnessPermille: undefined })], flight)],
+  ])("%s: a draft shows the export's, and each is drawn once a frame", async (name, it) => {
     const span = { start: 12, end: 20 };
     const sharp = await draw([it], { ...span, blur: NO_MOTION_BLUR, streak: BLUR });
     for (const blur of [BLUR, AUTO_BLUR]) {
@@ -172,7 +196,9 @@ describe("one streak a frame", () => {
       expect(made.draws).toBe(sharp.draws);
     }
     const still = await draw([it], { ...span, blur: NO_MOTION_BLUR });
-    expect(apart(still.frames[4]!, sharp.frames[4]!)).toBeGreaterThan(1);
+    // Spare grains drift too slowly to streak.
+    if (!name.endsWith("thinning out"))
+      expect(apart(still.frames[4]!, sharp.frames[4]!)).toBeGreaterThan(1);
   });
 
   test("beside a moving layer the streak is no longer than alone", async () => {
@@ -194,8 +220,11 @@ describe("one streak a frame", () => {
 
   test.each<[string, Item]>([
     ["a slide", item([stream({ ratePerSecond: 30 })], { keyframes: slide })],
-    ["a flight", item([form()], flight)],
-    ["a slide in flight", item([form()], { keyframes: [...slide, ...flight.keyframes] })],
+    ["a flight", item([form({ count: 300 })], flight)],
+    [
+      "a slide in flight",
+      item([form({ count: 300 })], { keyframes: [...slide, ...flight.keyframes] }),
+    ],
     [
       "leaves by a still word",
       item([word, leaves({ ratePerSecond: 20 })], { keyframes: keys("opacityPermille", 0, 1_000) }),
@@ -208,6 +237,11 @@ describe("one streak a frame", () => {
         around({ shape: "leaf", emitMs: 400, show: "near" }),
       ]),
     ],
+    ["a form round a path that lingers briefly", item([swept({ lingerPermille: 40 })], flight)],
+    [
+      "a form in two copies round a still layer",
+      item([swept({ show: "far" }), rect("#224466"), swept({ show: "near" })], flight),
+    ],
   ])("%s: reused frames are the ones drawn afresh, from start to end", async (_name, it) => {
     const span = { start: 6, end: 26, size: [160, 90] as const };
     const fast = await draw([it], span);
@@ -217,11 +251,13 @@ describe("one streak a frame", () => {
     expect(same(late.frames[0]!, fast.frames[11]!)).toBe(true);
   });
 
-  test("a form held part-way is drawn once", async () => {
-    const { draws } = await draw([item([form()], {}, { formPermille: 500 })], {
-      start: 4,
-      end: 10,
-    });
+  test.each([
+    ["in flight", form(), 500],
+    ["round a path", swept(), 500],
+    ["swapping", swept(), 720],
+    ["thinning out", swept(), 850],
+  ])("a form held part-way is drawn once: %s", async (_name, layer, formPermille) => {
+    const { draws } = await draw([item([layer], {}, { formPermille })], { start: 4, end: 10 });
     expect(draws).toBe(1);
   });
 });
@@ -233,6 +269,24 @@ describe("round a path", () => {
     // Laid on in two goes, colours round twice.
     expect(apart(await one([item(halves)]), whole, 3)).toBe(0);
     for (const half of halves) expect(inked(await one([item([half])]))).toBeLessThan(inked(whole));
+  });
+
+  test.each([
+    ["at rest on the old word", 0],
+    ["as the old word swaps", 40],
+    ["in flight", 400],
+    ["landing", 600],
+    ["as the new word swaps", 740],
+    ["thinning out", 850],
+    ["at rest on the new word", 1_000],
+  ])("a form's two copies over each other are the whole form: %s", async (_name, formPermille) => {
+    const at = (...layers: Layer[]) => one([item(layers, {}, { formPermille })]);
+    const whole = await at(swept());
+    const [far, near] = [swept({ show: "far" }), swept({ show: "near" })];
+    expect(inked(whole)).toBeGreaterThan(1_000);
+    expect(apart(await at(far, near), whole, 3)).toBe(0);
+    if (formPermille === 400) expect(inked(await at(near))).toBeGreaterThan(200);
+    if (formPermille < 80 || formPermille > 700) expect(inked(await at(near))).toBe(0);
   });
 
   test("an item between the copies hides the far ones and not the near", async () => {
@@ -345,6 +399,31 @@ describe.if(process.platform === "win32")("the software card", () => {
           TURN,
         ),
       ],
+    ],
+    ["a form round a path", [backdrop, item([swept()], flight)]],
+    ["a form thinning out", [backdrop, item([swept()], flight)], { start: 21, size: [960, 540] }],
+    ["a form's near copy, glowing", [item([swept({ show: "near", glow })], flight)]],
+    ["a glowing form thinning out", [item([swept({ glow })], flight)], { start: 21 }],
+    ["a form on a path behind a mask", [item([swept()], { ...flight, mask: OVAL })]],
+    ["a fading form on a path", [backdrop, item([swept()], flight, { opacityPermille: 400 })]],
+    [
+      "a fading form thinning out",
+      [backdrop, item([swept()], flight, { opacityPermille: 400 })],
+      { start: 21 },
+    ],
+    [
+      "a form on a path on a tilted item",
+      [
+        backdrop,
+        item([swept({ show: "far" }), rect("#ff5a36"), swept({ show: "near" })], flight, TURN),
+      ],
+    ],
+    [
+      "a form on a path out of focus",
+      softly([
+        { ...backdrop, depthPermille: 0 },
+        item([swept()], { ...flight, depthPermille: -300 }),
+      ]),
     ],
     [
       "a path out of focus",

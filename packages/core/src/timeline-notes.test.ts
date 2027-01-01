@@ -311,6 +311,20 @@ describe("timelineNotes: a part outside its changing host", () => {
     expect(notes(form(real, loose, 0))).toEqual([hostNote("0-6")]);
     expect(notes(form(real, loose, 999))).toEqual([hostNote("0-6")]);
     expect(notes(form(real, loose, 1_000))).toEqual([]);
+    // A near copy shows only what flies.
+    const points: [number, number, number][] = [
+      [350, 450, 900],
+      [650, 550, 900],
+    ];
+    const near = (formed: number) => {
+      const part = form(real, real, formed);
+      return notes({
+        ...part,
+        layers: part.layers.map((l) => ({ ...l, path: { points }, show: "near" }) as typeof l),
+      });
+    };
+    expect([0, 1_000].map(near)).toEqual([[], []]);
+    expect(near(500)).toEqual([hostNote("0-6")]);
   });
 
   test("only the layers that draw count towards a part's reach", () => {

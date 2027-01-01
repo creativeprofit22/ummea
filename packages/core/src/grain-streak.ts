@@ -1,7 +1,6 @@
 // Soft particles drawn once per frame, each as one streak over its travel while the shutter is open
 // (docs/research/vfx.md, SWARM-R1). The canvas and the graphics card both paint from `Grain` with the
 // maths here; the card's shader repeats it (render-graphics-card-grains.ts), so change both.
-import { isForm } from "./form-ends";
 import type { GraphicsLayer } from "./timeline";
 
 type Pt = readonly [number, number];
@@ -11,8 +10,7 @@ export type Affine = { a: number; b: number; c: number; d: number; e: number; f:
 // Whether a layer's particles are drawn as grains, not averaged over blur moments.
 export const isStreaked = (layer: GraphicsLayer): boolean =>
   layer.kind === "particles" &&
-  (layer.softnessPermille !== undefined ||
-    (!isForm(layer) && (layer.shape === "leaf" || layer.path !== undefined)));
+  (layer.softnessPermille !== undefined || layer.shape === "leaf" || layer.path !== undefined);
 
 // A grain in its item's own pixels, from where the shutter first sees it to where it last does. began and
 // ended are those times as shares of the shutter; all of it for one that holds still, as its item may move.

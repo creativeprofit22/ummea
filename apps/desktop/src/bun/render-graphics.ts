@@ -151,14 +151,15 @@ export function graphicsFrames({
   const drawn = items.map((i) => ({ range: i.range, copies: copiesOf(i) }));
   const showsAt = ({ range }: Pick<OverlayItem, "range">, frame: number) =>
     range.in.value <= frame && frame < range.out.value;
-  // Whether a form's dots fly in these times, but not as they swap with a real end.
+  // Whether a form's dots fly or thin out in these times, but not as they only swap with a real end.
   const flies = (i: OverlayItem, times: readonly number[], soft: boolean) => {
     if (i.kind !== "graphics") return false;
     const forms = i.layers.filter(isForm).filter((l) => isStreaked(l) === soft);
     if (!forms.length) return false;
     const flown = (at: number) => {
       const { formPermille = 1000 } = transformAt(i, at);
-      return forms.map((l) => formStage(l, formPermille).flown).join();
+      const stages = forms.map((l) => formStage(l, formPermille));
+      return stages.map(({ flown, thinned }) => flown + thinned).join();
     };
     return flown(times[0]!) !== flown(times.at(-1)!);
   };

@@ -1,12 +1,12 @@
 // Grains that flow along a drawn curve, each placed from its own seeded numbers and the time alone, so any
 // frame can be drawn first (docs/research/vfx.md, SWARM-R1). One nearness per grain, 0 far to 1 near, sets its
-// size, softness and streak.
+// size, softness and streak. Forms on a path (path-form.ts) share the curve, the tube round it and the copies.
 import type { StreamPath } from "./graphics-layer";
 import type { FlownGrain } from "./grain-streak";
 import type { PathStream } from "./particles";
 import { SMOOTH_STEPS, smoothCurve } from "./smooth-curve";
 
-type Pt = readonly [number, number];
+export type Pt = readonly [number, number];
 
 // The nearest part is crossed this many times faster than the farthest.
 const NEAR_SPEED = 14;
@@ -37,10 +37,15 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
 // Lengths are in frame heights. at[i] is the share of a life gone at point i, along[i] the share of the
 // curve's length.
-type Course = { points: [number, number, number][]; at: number[]; along: number[]; length: number };
+export type Course = {
+  points: [number, number, number][];
+  at: number[];
+  along: number[];
+  length: number;
+};
 const courses = new WeakMap<StreamPath, Map<number, Course>>();
 
-function courseOf(path: StreamPath, aspect: number): Course {
+export function courseOf(path: StreamPath, aspect: number): Course {
   let kept = courses.get(path);
   if (!kept) courses.set(path, (kept = new Map()));
   const known = kept.get(aspect);
@@ -71,16 +76,27 @@ function courseOf(path: StreamPath, aspect: number): Course {
   return course;
 }
 
-// Where the curve is once this share of a life has gone: x, y, nearness and the share of its length.
-function courseAt({ points, at, along }: Course, share: number): [number, number, number, number] {
-  let [low, high] = [0, at.length - 1];
+// The step of a rising list a value falls in, and how far through it.
+function stepOf(list: readonly number[], value: number): [low: number, high: number, u: number] {
+  let [low, high] = [0, list.length - 1];
   while (high - low > 1) {
     const mid = (low + high) >> 1;
-    if (at[mid]! <= share) low = mid;
+    if (list[mid]! <= value) low = mid;
     else high = mid;
   }
-  const span = at[high]! - at[low]!;
-  const u = span > 0 ? clamp((share - at[low]!) / span) : 0;
+  const span = list[high]! - list[low]!;
+  return [low, high, span > 0 ? clamp((value - list[low]!) / span) : 0];
+}
+
+// The share of a life gone at this share of the curve's length.
+export function timeAt({ at, along }: Course, share: number): number {
+  const [low, high, u] = stepOf(along, share);
+  return at[low]! + (at[high]! - at[low]!) * u;
+}
+
+// Where the curve is once this share of a life has gone: x, y, nearness and the share of its length.
+function courseAt({ points, at, along }: Course, share: number): [number, number, number, number] {
+  const [low, high, u] = stepOf(at, share);
   const mix = (a: number, b: number) => a + (b - a) * u;
   const [p, q] = [points[low]!, points[high]!];
   return [mix(p[0], q[0]), mix(p[1], q[1]), mix(p[2], q[2]), mix(along[low]!, along[high]!)];
@@ -96,15 +112,25 @@ type Flight = {
   times: Pt;
 };
 
-export function pathPlacer(
-  layer: PathStream,
-  width: number,
-  height: number,
+// The stream's width round its curve. Lengths are in frame heights.
+export type Tube = {
+  course: Course;
+  half: number;
+  // A grain's lasting place across the stream, in half widths.
+  placeOf: (own: Flight["own"]) => Pt;
+  // Where that place is once this share of a life has gone, the waves having moved on for so long.
+  at: (share: number, seconds: number, place: Pt) => Pt;
+  nearAt: (share: number, own: Flight["own"]) => number;
+};
+
+export function tubeOf(
+  path: StreamPath,
+  spreadPermille: number | undefined,
+  aspect: number,
   shared: (salt: number) => number,
-): (flight: Flight) => PathGrain {
-  const { path, sizePermille: sizes } = layer;
-  const course = courseOf(path, width / height);
-  const half = (layer.spreadPermille ?? PATH_SPREAD) / 1000;
+): Tube {
+  const course = courseOf(path, aspect);
+  const half = (spreadPermille ?? PATH_SPREAD) / 1000;
   // Whole waves, so a closed path has no seam.
   const waves = Math.max(1, Math.round(course.length / WAVE_LENGTH));
   const starts = [0, 1, 2, 3].map((n) => shared(SALT.wave + n) * TAU);
@@ -118,41 +144,71 @@ export function pathPlacer(
       reach * (wave(2, waves, WAVE_SECONDS, x) + wave(3, 2 * waves, WAVE_SECONDS / 2, x)),
     ];
   };
+  return {
+    course,
+    half,
+    placeOf: (own) => {
+      const turn = own(SALT.turn) * TAU;
+      const most = 1 - Math.exp(-((STRAY / MIDST) ** 2) / 2);
+      const out = MIDST * Math.sqrt(-2 * Math.log(1 - own(SALT.out) * most));
+      return [Math.cos(turn) * out, Math.sin(turn) * out];
+    },
+    at: (share, seconds, place) => {
+      const [x, y, , along] = courseAt(course, share);
+      const [dx, dy] = sway(along, seconds, place);
+      return [x + place[0] * half + dx, y + place[1] * half + dy];
+    },
+    nearAt: (share, own) => clamp(courseAt(course, share)[2] + DEPTH * (2 * own(SALT.depth) - 1)),
+  };
+}
+
+// In pixels.
+export const radiusAt = (sizes: readonly [number, number], near: number, height: number): number =>
+  (sizes[0] * (sizes[1] / sizes[0]) ** near * height) / 2000;
+// Of the layer's own.
+export const softAt = (near: number): number => FAR_SOFTNESS + (1 - FAR_SOFTNESS) * near;
+
+// The part of its travel a grain shows, about the middle of it.
+export function shownTravel(from: Pt, to: Pt, near: number): { from: Pt; to: Pt } {
+  const cut = (1 - (FAR_STREAK + (1 - FAR_STREAK) * clamp(near / FULL_STREAK))) / 2;
+  const [dx, dy] = [(to[0] - from[0]) * cut, (to[1] - from[1]) * cut];
+  return { from: [from[0] + dx, from[1] + dy], to: [to[0] - dx, to[1] - dy] };
+}
+
+export function pathPlacer(
+  layer: PathStream,
+  width: number,
+  height: number,
+  shared: (salt: number) => number,
+): (flight: Flight) => PathGrain {
+  const { path, spreadPermille, sizePermille: sizes } = layer;
+  const tube = tubeOf(path, spreadPermille, width / height, shared);
   return ({ own, life, ages, times }) => {
     const joins = path.closed ? own(SALT.joins) : 0;
     const shareAt = (age: number) => {
       const gone = joins + clamp(age / life);
       return path.closed ? gone % 1 : gone;
     };
-    const turn = own(SALT.turn) * TAU;
-    const most = 1 - Math.exp(-((STRAY / MIDST) ** 2) / 2);
-    const out = MIDST * Math.sqrt(-2 * Math.log(1 - own(SALT.out) * most));
-    const place: Pt = [Math.cos(turn) * out, Math.sin(turn) * out];
+    const place = tube.placeOf(own);
     const at = (age: number, seconds: number): Pt => {
-      const [x, y, , along] = courseAt(course, shareAt(age));
-      const [dx, dy] = sway(along, seconds, place);
-      return [(x + place[0] * half + dx) * height, (y + place[1] * half + dy) * height];
+      const [x, y] = tube.at(shareAt(age), seconds, place);
+      return [x * height, y * height];
     };
-    const middle = courseAt(course, shareAt((ages[0] + ages[1]) / 2));
-    const near = clamp(middle[2] + DEPTH * (2 * own(SALT.depth) - 1));
-    const [from, to] = [at(ages[0], times[0]), at(ages[1], times[1])];
-    const cut = (1 - (FAR_STREAK + (1 - FAR_STREAK) * clamp(near / FULL_STREAK))) / 2;
-    const [dx, dy] = [(to[0] - from[0]) * cut, (to[1] - from[1]) * cut];
+    const near = tube.nearAt(shareAt((ages[0] + ages[1]) / 2), own);
     return {
-      from: [from[0] + dx, from[1] + dy],
-      to: [to[0] - dx, to[1] - dy],
-      r: (sizes[0] * (sizes[1] / sizes[0]) ** near * height) / 2000,
-      soft: ((layer.softnessPermille ?? 0) / 1000) * (FAR_SOFTNESS + (1 - FAR_SOFTNESS) * near),
+      ...shownTravel(at(ages[0], times[0]), at(ages[1], times[1]), near),
+      r: radiusAt(sizes, near, height),
+      soft: ((layer.softnessPermille ?? 0) / 1000) * softAt(near),
       near,
     };
   };
 }
 
 // Far ones first. Every grain is placed before any is left out, so the two copies of a layer share them out.
-export function inDepth(
-  placed: readonly { grain: FlownGrain; near: number }[],
+export function inDepth<Colour>(
+  placed: readonly { grain: FlownGrain<Colour>; near: number }[],
   show: PathStream["show"],
-): FlownGrain[] {
+): FlownGrain<Colour>[] {
   return [...placed]
     .sort((a, b) => a.near - b.near)
     .filter(({ near }) => show === undefined || near >= NEAR === (show === "near"))

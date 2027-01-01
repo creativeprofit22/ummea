@@ -3,6 +3,7 @@ import type { FormLayer } from "./form-ends";
 import { placeGrains } from "./grain-streak";
 import {
   formAt,
+  formCount,
   formDots,
   formFlown,
   formGrains,
@@ -73,6 +74,15 @@ describe("dots on a target", () => {
   });
 });
 
+test("a count left out is 2,000 along a path and 3,000 without, and a given one is kept", () => {
+  const layer = { kind: "particles", shape: "form" } as FormLayer;
+  const path = { points: [] };
+  expect(formCount(layer)).toBe(3_000);
+  expect(formCount({ ...layer, path })).toBe(2_000);
+  for (const count of [1, 2_500, 3_000])
+    for (const l of [layer, { ...layer, path }]) expect(formCount({ ...l, count })).toBe(count);
+});
+
 describe("the flight", () => {
   const word = { kind: "text", box: {}, text: "Go", color: "#ffffff" };
   const bar = { kind: "rect", box: {}, color: "#ffffff" };
@@ -91,12 +101,15 @@ describe("the flight", () => {
       ...over,
     }) as unknown as FormLayer;
   const dotsOf = (l: FormLayer) =>
-    formDots(l, (end) =>
-      pickPoints(
-        picture((x, y) => inside(x, y) && (end.kind === "text") === x < 120),
-        60,
-        9,
-      )!,
+    formDots(
+      l,
+      (end, count) =>
+        pickPoints(
+          picture((x, y) => inside(x, y) && (end.kind === "text") === x < 120),
+          count,
+          9,
+        )!,
+      W / H,
     );
   const at = (
     l: FormLayer,

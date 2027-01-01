@@ -688,8 +688,8 @@ export function cardStacker(
       if (c.globalAlpha === 0) return;
       const index = item.layers.indexOf(layer);
       endSheetBefore(index);
-      // What the canvas drew of this form lies below its dots in flight.
-      if (isForm(layer) && swarmed !== index) endSheet();
+      // What the canvas drew of this form lies below its dots in flight; a near copy draws nothing there.
+      if (isForm(layer) && layer.show !== "near" && swarmed !== index) endSheet();
       done = index + 1;
       const { data, box } = packGrains(field, room.margin);
       const buffer = card.buffer({ size: data.byteLength, usage: BUFFER.VERTEX | BUFFER.COPY_DST });

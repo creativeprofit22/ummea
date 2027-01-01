@@ -393,6 +393,34 @@ const pathProblem = ({ points, closed }: StreamPath): string | undefined => {
     return "a closed path needs at least 3 points at different places; add one or leave out closed";
   return undefined;
 };
+const pathSpreadSchema = z.number().min(0).max(1_000).describe("path: half width");
+const pathShowSchema = z
+  .enum(["far", "near"])
+  .describe(
+    "path: only grains under near 450, or the rest; one copy of the layer below an item and one above it",
+  );
+type Refuse = (path: PropertyKey[], message: string) => void;
+type OnPath = { path?: StreamPath | undefined; sizePermille?: readonly number[] | undefined };
+// What a stream and a form alike can't do with a path, or without one.
+function checkPath<L extends OnPath>(l: L, needPath: readonly (keyof L)[], refuse: Refuse): void {
+  if (!l.path) {
+    for (const field of needPath)
+      if (l[field] !== undefined)
+        refuse(
+          [field],
+          `${String(field)} only works with a path; add path, or leave out ${String(field)}`,
+        );
+    return;
+  }
+  const problem = pathProblem(l.path);
+  if (problem) refuse(["path"], problem);
+  const none = l.sizePermille?.indexOf(0) ?? -1;
+  if (none >= 0)
+    refuse(
+      ["sizePermille", none],
+      "beside a path sizes go [far, near] and grow by multiplying, so neither can be 0; use 1 or more",
+    );
+}
 // Seeded particles: the same seed and settings draw the same frame every time.
 const streamLayerSchema = z
   .object({
@@ -406,13 +434,8 @@ const streamLayerSchema = z
       .optional(),
     path: streamPathSchema.optional(),
     // Of frame height. The stream thins out towards it, and a few grains stray past.
-    spreadPermille: z.number().min(0).max(1_000).describe("path: half width").optional(),
-    show: z
-      .enum(["far", "near"])
-      .describe(
-        "path: only grains under near 450, or the rest; one copy of the layer below an item and one above it",
-      )
-      .optional(),
+    spreadPermille: pathSpreadSchema.optional(),
+    show: pathShowSchema.optional(),
     ratePerSecond: z.number().min(1).max(2_000),
     lifetimeMs: int.min(50).max(10_000),
     // Each particle's life varies by up to this share either way.
@@ -464,15 +487,12 @@ const streamLayerSchema = z
     message: "glass shards all start at once; leave out emitMs",
   })
   .superRefine((l, ctx) => {
-    const refuse = (path: PropertyKey[], message: string) =>
-      ctx.addIssue({ code: "custom", path, message });
+    const refuse: Refuse = (path, message) => ctx.addIssue({ code: "custom", path, message });
     if (!l.path) {
       const missing = SOURCED.filter((field) => l[field] === undefined);
       if (missing.length)
         refuse([missing[0]!], `a stream needs ${missing.join(", ")}, or a path to follow`);
-      for (const field of ["spreadPermille", "show"] as const)
-        if (l[field] !== undefined)
-          refuse([field], `${field} only works with a path; add path, or leave out ${field}`);
+      checkPath(l, ["spreadPermille", "show"], refuse);
       return;
     }
     for (const [field, why] of Object.entries(PATH_REFUSED))
@@ -480,14 +500,7 @@ const streamLayerSchema = z
         refuse([field], `${field} does nothing beside a path: ${why}; leave out ${field}`);
     if (!SOFT_SHAPES.includes(l.shape))
       refuse(["shape"], "only dot and leaf follow a path; use one of those, or leave out path");
-    const problem = pathProblem(l.path);
-    if (problem) refuse(["path"], problem);
-    const none = l.sizePermille.indexOf(0);
-    if (none >= 0)
-      refuse(
-        ["sizePermille", none],
-        "beside a path sizes go [far, near] and grow by multiplying, so neither can be 0; use 1 or more",
-      );
+    checkPath(l, [], refuse);
   });
 
 const FORM_REFUSED = {
@@ -504,7 +517,6 @@ const formEndSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("area"), box: boxSchema }).strict(),
   z.object({ kind: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
 ]);
-const STREAM_ONLY: readonly string[] = ["path", "spreadPermille", "emitMs", "show"];
 // Seeded dots that fly from one place to another as the item's formPermille goes from 0 to 1000.
 const formLayerSchema = z
   .object(
@@ -521,6 +533,24 @@ const formLayerSchema = z
         .max(PARTICLE_LIVE_MAX, { error: `over ${PARTICLE_LIVE_MAX} particles; lower count` })
         .optional(),
       swirlPermille: int.min(0).max(3_000).describe("0 = straight, 1000 = natural").optional(),
+      path: streamPathSchema
+        .describe(
+          "smooth curve of [x, y, near 0 to 1000] the dots sweep along, its second half past all of to; replaces swirl",
+        )
+        .optional(),
+      spreadPermille: pathSpreadSchema.optional(),
+      sizePermille: z
+        .tuple([z.number().min(0).max(200), z.number().min(0).max(200)])
+        .describe("path: [far, near]")
+        .optional(),
+      show: pathShowSchema.optional(),
+      lingerPermille: int
+        .min(0)
+        .max(500)
+        .describe(
+          "path: last share of formPermille, when stray grains by the finished layer thin out",
+        )
+        .optional(),
       softnessPermille: softnessSchema.optional(),
       colors: z
         .array(layerColorSchema)
@@ -532,16 +562,26 @@ const formLayerSchema = z
     },
     {
       error: (issue) => {
-        const field =
-          issue.code === "unrecognized_keys" && issue.keys.find((k) => STREAM_ONLY.includes(k));
-        return field
-          ? `${field} works on streams only, not on a form; leave it out, or use shape "dot" or "leaf"`
+        return issue.code === "unrecognized_keys" && issue.keys.includes("emitMs")
+          ? 'emitMs works on streams only, not on a form; leave it out, or use shape "dot" or "leaf"'
           : undefined;
       },
     },
   )
   .strict()
   .superRefine((l, ctx) => {
+    const refuse: Refuse = (path, message) => ctx.addIssue({ code: "custom", path, message });
+    checkPath(l, ["spreadPermille", "sizePermille", "show", "lingerPermille"], refuse);
+    if (l.path && l.swirlPermille !== undefined)
+      refuse(
+        ["swirlPermille"],
+        "swirlPermille does nothing beside a path: the path's points say where grains go; leave out swirlPermille",
+      );
+    if (l.path && l.lingerPermille && (l.to.kind === "area" || l.to.kind === "line"))
+      refuse(
+        ["lingerPermille"],
+        "lingerPermille needs a real layer for its grains to cling to; make to a text, shape or rect, or leave out lingerPermille",
+      );
     const ends = [l.from, l.to];
     if (ends.every((e) => e.kind === "area" || e.kind === "line"))
       ctx.addIssue({

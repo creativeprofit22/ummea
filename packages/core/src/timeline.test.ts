@@ -1921,17 +1921,14 @@ describe("a stream along a path", () => {
     expect(issues(with_({ ...grains, ...over }))).toEqual([{ path: [...at, ...path], message }]);
   });
 
-  test.each([
-    ["path", { points }],
-    ["spreadPermille", 9],
-    ["emitMs", 9],
-    ["show", "far"],
-  ])("%s on a form says it is for streams", (field, value) => {
+  test("emitMs on a form says it is for streams", () => {
     const to = { kind: "rect", box, color: "accent" };
     const form = { kind: "particles", shape: "form", seed: 1, from: { kind: "area", box }, to };
     expect(projectSchema.safeParse(with_(form)).success).toBe(true);
-    const message = `${field as string} works on streams only, not on a form; leave it out, or use shape "dot" or "leaf"`;
-    expect(issues(with_({ ...form, [field as string]: value }))).toEqual([{ path: at, message }]);
+    const message =
+      'emitMs works on streams only, not on a form; leave it out, or use shape "dot" or "leaf"';
+    for (const over of [{}, { path: { points } }])
+      expect(issues(with_({ ...form, ...over, emitMs: 9 }))).toEqual([{ path: at, message }]);
   });
 });
 
@@ -1947,6 +1944,14 @@ describe("particles that form a layer", () => {
     strokeWidthPermille: 5,
   };
   const form = { kind: "particles", shape: "form", seed: 1, from: area, to: word };
+  const path = {
+    points: [
+      [0, 100, 300],
+      [1_000, 600, 900],
+    ],
+  };
+  const only = (field: string) =>
+    `${field} only works with a path; add path, or leave out ${field}`;
   const at = ["sequences", 0, "tracks", 4, "items", 0];
   const with_ = (over: Loose, value = 0) =>
     mutate((p) => {
@@ -1967,6 +1972,10 @@ describe("particles that form a layer", () => {
         colors: ["accent", "each"],
       },
       { from: word, to: area, glow: { strengthPermille: 1_000, reachPermille: 40 } },
+      { path },
+      { path: { points: [...path.points, [0, 900, 0]], closed: true }, show: "near" },
+      { path, spreadPermille: 0, sizePermille: [3, 40], show: "far", lingerPermille: 500 },
+      { path, to: area, from: word, lingerPermille: 0 },
     ]) {
       const project = with_(over) as Loose;
       if (over.colors)
@@ -2011,6 +2020,34 @@ describe("particles that form a layer", () => {
       { to: { ...word, text: "{each}" } },
       ["to", "text"],
       "{each} does nothing in a form's to; write the text out",
+    ],
+    [
+      "swirl beside a path",
+      { path, swirlPermille: 0 },
+      ["swirlPermille"],
+      "swirlPermille does nothing beside a path: the path's points say where grains go; leave out swirlPermille",
+    ],
+    ["a width alone", { spreadPermille: 9 }, ["spreadPermille"], only("spreadPermille")],
+    ["sizes alone", { sizePermille: [4, 9] }, ["sizePermille"], only("sizePermille")],
+    ["show alone", { show: "far" }, ["show"], only("show")],
+    ["lingering alone", { lingerPermille: 0 }, ["lingerPermille"], only("lingerPermille")],
+    [
+      "a size of 0",
+      { path, sizePermille: [0, 9] },
+      ["sizePermille", 0],
+      "beside a path sizes go [far, near] and grow by multiplying, so neither can be 0; use 1 or more",
+    ],
+    [
+      "a path that stays put",
+      { path: { points: [path.points[0], path.points[0]] } },
+      ["path"],
+      "the path has no length; give it points at different places",
+    ],
+    [
+      "nothing to cling to",
+      { path, from: word, to: line, lingerPermille: 1 },
+      ["lingerPermille"],
+      "lingerPermille needs a real layer for its grains to cling to; make to a text, shape or rect, or leave out lingerPermille",
     ],
   ])("%s is refused with the fix named", (_name, over, path, message) => {
     expect(issues(with_(over))).toEqual([{ path: [...at, "layers", 0, ...path], message }]);
