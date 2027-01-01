@@ -12,7 +12,7 @@ Defaults, not rules. The user's choice wins.
 ## Arc
 
 - Give each beat an energy (0 calm to 1 excited), mood (-1 dark to 1 bright) and tension (0 resolved to 1 unbearable); music, sound and cutting follow.
-- If parts feel different or work may span runs, save it as the sequence's `plan` with `setProperty` (key, tempo, notes optional): `{"leads":"voice","key":{"tonic":"D","mode":"minor"},"tempoBpm":92,"parts":[{"startFrame":0,"endFrame":90,"energy":0.7,"mood":-0.4,"tension":0.6,"note":"hook: the problem"}]}`. Skip it for a short idea, small fix or single mood. Set it again after cuts that leave music uncut.
+- If parts feel different or work may span runs, save it as the sequence's `plan` with `setProperty` (key, tempo, notes optional): `{"leads":"voice","key":{"tonic":"D","mode":"minor"},"tempoBpm":92,"parts":[{"startFrame":0,"endFrame":90,"energy":0.7,"mood":-0.4,"tension":0.6,"note":"hook: the problem"}]}`. Skip it for a short idea, small fix or single mood. Set it again after a cut that leaves any track with items uncut (music, captions, graphics).
 - A common shape: hook, pain that builds, one still turn, release, payoff. Contrast raises intensity, sameness lowers it (Bruce Block, _The Visual Story_; checked).
 - Shot size, depth, tone, colour, camera and cuts rise with the story; fix where they stay flat.
 - The turn is the hinge: often the one place a pattern breaks (no cuts, no music, held uncomfortably long; Robert McKee; unverified: from memory).
