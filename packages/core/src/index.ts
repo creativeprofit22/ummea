@@ -116,7 +116,6 @@ export {
   type FormPoint,
   formCount,
   formDots,
-  formFlown,
   formStage,
   pickPoints,
   recolour,
