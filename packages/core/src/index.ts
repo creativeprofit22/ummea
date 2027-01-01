@@ -244,6 +244,18 @@ export {
   toneFitsKey,
   tuneTargets,
 } from "./sound-cues";
+export type { KeyQuery, LibraryKind, SearchableSound, SoundQuery } from "./sound-search";
+export {
+  LIBRARY_KINDS,
+  SOUND_MAX_NAME_CHARS,
+  SOUND_MAX_WORDS,
+  guessKind,
+  parseKey,
+  searchSounds,
+  soundName,
+  soundTags,
+  tidyWords,
+} from "./sound-search";
 export type { ToneScoreWord } from "./tone-score";
 export {
   TONE_SCORE_MAX_NOTES,
