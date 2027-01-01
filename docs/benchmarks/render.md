@@ -3195,3 +3195,41 @@ The code changed since a stopped run, so this run started fresh.
 Bent is the faster one because of the line drawn on each card: in 3D it is drawn again for every blur moment, on a drum
 it is part of the card's picture. In a first version counting a bent item's blur moments took most of its time
 (`renderMs=6619`, one run); a smaller grid and skipping lines that can't matter fixed that.
+
+## Focus along a bend (BEND-2, 2026-12-31)
+
+[`render-focus-bend.json`](../../.gg/bench/render-focus-bend.json): cards with the camera's focus on, bent and tilted,
+before against after (`--panels {item} --focus on`). `UMMEA_BASE_DIR` is a copy of `2e57adf` with its own install and
+the newer `render-graphics-bench.ts` copied in, so both draw the same scenes.
+
+```
+**No clear answer: after is between 31% higher and 10% lower on renderMs than before (not sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 10 s | ❔ not sure (−31 to 10%) |
+| bent | 5.77 s | 🔴 **18% higher** (before 4.9 s) |
+| tilted | 15 s | ⚪ about even (before 15 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 11 s | 11 s |
+| CPU time | 13 s | 13 s |
+| Peak memory | 1,330 MB | 1,354 MB |
+
+Stopped after 10 of 10 runs.
+3 runs re-done because the machine was busy.
+```
+
+The tilted cards, whose way of drawing did not change, are about even. The bent ones are slower, as expected: before, a bent card had one even
+blur; now each pixel works out its own and the card mixes more blurred copies. That is the likely cause, not measured
+on its own. The tested row covers both items
+together and gives no clear answer.

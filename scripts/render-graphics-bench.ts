@@ -9,7 +9,8 @@
 // .gg/bench/render-textures.json runs it on a copy of the code before the change and on this one.
 // --panels tilted|flat|bent renders two seconds of cards turned in 3D, the same cards flat (SCENE-1), or turned
 // and bent round a drum (BEND-1); .gg/bench/render-scene.json and render-bent.json race them. With --focus on|off the tilted cards stand at two depths under
-// a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those. --glow
+// a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those; render-focus-bend.json races it, tilted and
+// bent, against an older checkout (BEND-2). --glow
 // renders a second of a sliding ring and a turning card, with and without their glow (GFX-25), and prints the
 // difference as BENCH glowMs=. --form n renders n dots swirling from one word into another (FX-10);
 // .gg/bench/render-form.json races the card against the CPU. With --soft the dots are soft streaks (FX-11);
@@ -751,10 +752,10 @@ const shapesProject: Project = {
 
 // --panels tilted (SCENE-1): two seconds at 1920x1080 of two shadowed cards, each with text, a gradient
 // picture and a drawn line, sliding and turning in 3D, one with a badge following it. --panels flat
-// slides the same cards without the turn, --panels bent bends the turned ones (BEND-1). --focus on|off (SCENE-3): the tilted cards at two depths under
-// a camera; on, its focus goes from the near one to the far one.
+// slides the same cards without the turn, --panels bent bends the turned ones (BEND-1). --focus on|off (SCENE-3): the tilted cards, or the bent
+// ones with --panels bent (BEND-2), at two depths under a camera; on, its focus goes from the near one to the far one.
 const focus = arg("--focus");
-const panels = focus ? "tilted" : arg("--panels");
+const panels = arg("--panels") ?? (focus && "tilted");
 const CAMERA = {
   zPermille: 100,
   ...(focus === "on" && {
@@ -1013,7 +1014,10 @@ if (process.argv.includes("--glow")) {
 const [scenes, name] = swarm
   ? [formProject(Number(swarm)), `-form-${swarm}`]
   : panels
-    ? [panelsProject, focus ? `-focus-${focus}` : `-panels-${panels}`]
+    ? [
+        panelsProject,
+        `${focus ? `-focus-${focus}` : ""}${focus && panels === "tilted" ? "" : `-panels-${panels}`}`,
+      ]
     : shapes
       ? [shapesProject, `-shapes-${shapes}`]
       : textures

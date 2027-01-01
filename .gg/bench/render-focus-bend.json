@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "before", "command": "bash", "args": ["-c", "cd \"${UMMEA_BASE_DIR:?set it to a checkout of 2e57adf with the newer render-graphics-bench.ts copied in}\" && bun scripts/render-graphics-bench.ts --panels {item} --focus on"] },
+    { "name": "after", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --panels {item} --focus on"] }
+  ],
+  "items": ["bent", "tilted"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

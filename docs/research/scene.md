@@ -420,12 +420,35 @@ card's shader in `render-graphics-bend.ts`. What the text above leaves open:
 - **Shapes and a moving mask are painted into the flat picture,** so draw-on, morph and mask size are in its key
   (`drawingKey`). A still mask (`maskStill`) cuts the frame, unbent.
 - **Upright followers** are hidden once their point passes the drum's edge.
-- **Focus blur is even over the item,** by its middle, until BEND-2.
+- **Focus blur was even over the item,** by its middle, until BEND-2.
 - **Exits** slide what lies on a drum round it. When it would pass the back first, the error says to move the leader.
 - **Largest radius:** ±100,000 is still slightly curved, 0.12 to 0.19% of pixels over 8 against a flat tilt at 1080p.
 - **Checked:** 44 unbent scenes byte-identical to `e29b80e` on the processor, the software card and a GTX 1080, so
   the recipe stays at 85. 11 bent scenes, card against processor, are inside the limit on both cards.
 - **Speed:** [render.md](../benchmarks/render.md), BEND-1.
+
+**BEND-2 as built:** focus along the curve, the notes and the craft section "Round a drum" in
+[motion-and-graphics.md](../craft/motion-and-graphics.md), with the agent's videos in `.gg/runs/bend-2/`.
+
+- **Focus:** each pixel's line of sight meets the drum at a known distance, and the blur depends on nothing else. So
+  `focusOf` gives a `FocusCurve` for what lies on a drum under the camera, and `softnessAt` in `bend.ts` the blur at a pixel; the
+  card's shader has the same formula. No mesh, no further pictures.
+- **Past the drum's edge** the line of sight hits nothing, so it counts as far as where it passes closest: no jump at
+  the edge, where blurred colour still spreads outwards.
+- **A drum is shallow:** the sides of a wall at 1900 lie about a fifth of a frame height behind its middle. It takes a
+  `blurPermille` of 80 to 150 to soften them, against 15 for flat items at depths.
+- **Still even:** upright followers.
+- **Notes:** `in3d` in `timeline-notes.ts` also asks `isBent`; an item with its own bend and no camera was still measured
+  flat. Upright followers are flat on screen and still measured.
+- **The agent's videos** (2026-12-31): a loud wall of words in three attempts, a calm row of cards in two. It opened the
+  guide and used a clear leader, sliders and soft sides every time, from briefs that named no fields. What it got wrong
+  the first time went into the section, and the next attempt had it right: rows that crawled, a curve too slight, one
+  flower in twelve colours, rows shrunk to fit their boxes. Left in the last wall: some rows end inside the frame for the first
+  second, as double spaces were counted as letters. The section now says so; no run has tried that line.
+- **Checked:** the 44 unbent scenes byte-identical to `2e57adf` on the processor, the software card and a GTX 1080. Six
+  bent scenes with focus at 1920x1080: no pixel over 8 apart between the GTX 1080 and the processor.
+- **Speed:** bent scenes with focus take a little longer, tilted ones about the same; numbers in
+  [render.md](../benchmarks/render.md#focus-along-a-bend-bend-2-2026-12-31).
 
 ## Bend sources
 
