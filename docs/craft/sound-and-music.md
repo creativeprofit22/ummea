@@ -10,7 +10,7 @@ Defaults, not rules. The user's choice wins.
 ## Music plan
 
 - Split the music into sections that follow groups of story beats, and let the arc set the music:
-  - Mood sets mode: positive leans lydian or major, negative leans dorian or minor.
+  - Mood sets mode: positive leans lydian or major, negative leans dorian or minor. A saved `plan`'s `key` takes only `major` or `minor` (save lydian as major, dorian as minor; the exact mode can go in a part's `note`) and sharp names (A#, not Bb).
   - Energy sets tempo, density and dynamics.
   - Tension sets dissonance, how often chords change, and whether cadences resolve or stay open.
 - These mappings are supa's own design, not from a reference.
