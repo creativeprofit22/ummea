@@ -340,6 +340,50 @@ describe("video tools", () => {
     expect(sheet.content).toBe(`No contact sheet (${reason}). Try seconds instead.`);
   });
 
+  test("measure compares a draft with its plan, and changes nothing without one", async () => {
+    const { journal, call } = setup();
+    const part = (startFrame: number, endFrame: number, energy: number) => ({
+      startFrame,
+      endFrame,
+      energy,
+      mood: 0,
+      tension: 0,
+    });
+    const measure = async (source: object) => {
+      const result = await call("measure", { source });
+      expect(result.isError).toBeUndefined();
+      return JSON.parse(result.content) as { plan?: { about: string; parts: string[] } };
+    };
+    const setPlan = (parts: object[]) =>
+      call("edit_timeline", {
+        commands: [
+          {
+            type: "setProperty",
+            target: "sequence",
+            id: SEQ,
+            key: "plan",
+            value: { leads: "picture", parts },
+          },
+        ],
+      });
+    await call("edit_timeline", { commands: placeClip() });
+    const before = await measure({ kind: "draft" });
+    expect(Object.keys(before)).toEqual(["durationS", "loudness", "silences", "cuts", "notes"]);
+    expect((await setPlan([])).isError).toBeUndefined();
+    expect(await measure({ kind: "draft" })).toEqual(before);
+
+    await setPlan([part(0, 15, 0.2), part(15, 30, 0.8), part(30, 60, 0.3)]);
+    const { plan, ...rest } = await measure({ kind: "draft" });
+    expect(rest).toEqual(before);
+    expect(plan!.about).toContain("not feeling");
+    expect(plan!.parts).toHaveLength(3);
+    expect(plan!.parts[0]).toMatch(/^f0-15: plan 0\.20; 0\.00 cuts\/s, .*movement \d+\.\d$/);
+    expect(plan!.parts[1]).toMatch(/^f15-30: plan 0\.80, rises; .*activity /);
+    expect(plan!.parts[2]).toBe("f30-60: plan 0.30; after the draft's end, not measured");
+    expect(await measure({ kind: "asset", assetId: CLIP })).not.toHaveProperty("plan");
+    journal.close();
+  }, 30_000);
+
   test("undo reverts this run's steps and stops at the user's edit", async () => {
     const { journal, call } = setup();
     const edit = (actor: "user" | "agent", label: string, name: string, runId?: string) =>

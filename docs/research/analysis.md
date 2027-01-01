@@ -312,3 +312,23 @@ With a `range`, `draft_look` lists each shape's separate `moves`: distance, `rea
 **Limits:** it can only time what the tracker follows. Gradients, a jump of more than a quarter of the frame in one frame, and shapes that touch or pass close by give pieces or moves that did not happen. A spring with its own overshoot reads as a run and a give-back, not as one easing. Kept in git-ignored `.gg/runs/read-3/`.
 
 **Cost:** tool list 49,025 to 49,148 characters (limit 60,000). Moves use only the room shapes leave inside the same 28,000; the fullest stretch tried (21, 18.5-20.4 s) came to 27,907. Without a range nothing is added. `REFERENCE_VERSION` is 21, so each reference is measured once more.
+
+## ARC-2 result (2027-01-01): a draft's activity beside its plan
+
+**Kept.** `measure` on a draft whose sequence has a plan adds one line per part: cut rate, loudness and movement beside the planned energy, and whether activity rises, falls or stays level. Advice only; no score. Code: `plan-energy.ts`. Method from diffusion-studio-2 (`emotion_edit.py`, `emotion-rules.ts` at 9186df4), with each reading scaled to the video's own range instead of its fixed short-video scales.
+
+**Trial.** Parts and moves were written down from frames every 0.25 s and a sound level trace before `measure` was run, with the removal rule fixed first.
+
+| Video                                          | Clear moves | Matched | Unclear moves (both noted as level) |
+| ---------------------------------------------- | ----------- | ------- | ----------------------------------- |
+| Harrow Bay (16 s, drawn graphics, song)        | 3           | 3       | 0                                   |
+| Reference clip 04 (52.8 s, photos and screens) | 6           | 6       | 2, read as level                    |
+
+**Limits**
+
+- One model wrote the notes and the code, and could not hear the sound. Two videos are a check, not a success rate.
+- Single readings can mislead where the joined direction does not. In 04 the quick sliding colour cards read as less movement than the part before (2.4 against 5.7), since frame pairs across a cut are left out; the cut rate carried the rise.
+- Loudness barely helped: 04 is evenly loud, and Harrow Bay's loudest single hit is in a part that reads quieter on average.
+- Movement is lightness change, so fades, flashes and wipes count. Filmed footage, talking heads and parts under 3 s were not tried.
+
+Notes, script and output: git-ignored `.gg/runs/arc-2/`.

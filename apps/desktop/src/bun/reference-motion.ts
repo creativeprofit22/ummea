@@ -102,30 +102,38 @@ export function shotStats(shots: number[]): ShotStats {
 const crossesCut = (cuts: number[], t0: number, t1: number) =>
   cuts.some((c) => c > t0 - CUT_MARGIN_S && c <= t1 + CUT_MARGIN_S);
 
-// Mean |ΔL*| per frame pair, averaged per shot then over shots, so one long slow card can't outweigh many fast shots;
-// pairs that cross a cut measure the edit, not motion.
-export function motionEnergy(rgb: Uint8Array, rate: number, cuts: number[]): Energy {
+// Mean |ΔL*| of each pair of neighbouring frames; null across a cut, where it measures the edit, not motion.
+export function motionSteps(rgb: Uint8Array, rate: number, cuts: number[]): (number | null)[] {
   const frames = Math.floor(rgb.length / FRAME_BYTES);
   const px = FRAME_SIDE * FRAME_SIDE;
   let prev = new Float32Array(px);
   let cur = new Float32Array(px);
-  const shots = new Map<number, { total: number; pairs: number }>();
+  const steps: (number | null)[] = [];
   for (let f = 0; f < frames; f++) {
     const base = f * FRAME_BYTES;
     for (let p = 0; p < px; p++)
       cur[p] = lightness(rgb[base + p * 3]!, rgb[base + p * 3 + 1]!, rgb[base + p * 3 + 2]!);
-    const t0 = (f - 1) / rate;
-    const t1 = f / rate;
-    if (f > 0 && !crossesCut(cuts, t0, t1)) {
+    if (f > 0 && crossesCut(cuts, (f - 1) / rate, f / rate)) steps.push(null);
+    else if (f > 0) {
       let sum = 0;
       for (let p = 0; p < px; p++) sum += Math.abs(cur[p]! - prev[p]!);
-      const shot = cuts.filter((c) => c <= t0).length;
-      const acc = shots.get(shot) ?? { total: 0, pairs: 0 };
-      acc.total += sum / px;
-      acc.pairs++;
-      shots.set(shot, acc);
+      steps.push(sum / px);
     }
     [prev, cur] = [cur, prev];
+  }
+  return steps;
+}
+
+// Steps averaged per shot then over shots, so one long slow card can't outweigh many fast shots.
+export function motionEnergy(rgb: Uint8Array, rate: number, cuts: number[]): Energy {
+  const shots = new Map<number, { total: number; pairs: number }>();
+  for (const [i, step] of motionSteps(rgb, rate, cuts).entries()) {
+    if (step === null) continue;
+    const shot = cuts.filter((c) => c <= i / rate).length;
+    const acc = shots.get(shot) ?? { total: 0, pairs: 0 };
+    acc.total += step;
+    acc.pairs++;
+    shots.set(shot, acc);
   }
   let total = 0;
   for (const { total: t, pairs } of shots.values()) total += t / pairs;

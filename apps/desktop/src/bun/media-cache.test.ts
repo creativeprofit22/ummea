@@ -136,6 +136,17 @@ test("each part runs once per source; the second call reads the cache", async ()
   expect(second).toEqual(first);
 });
 
+test("cuts and movement come from one video pass, read back from the cache", async () => {
+  const both = await analyseMedia(source, options({ parts: ["sceneCuts", "motion"] }));
+  expect(runs).toEqual(["analyse video"]);
+  expect(both.sceneCuts).toHaveLength(2);
+  expect(both.motion).toEqual({ rate: 4, steps: [] });
+  const again = await analyseMedia(source, options({ parts: ["motion"] }));
+  expect(runs).toEqual(["analyse video"]);
+  expect(again.motion).toEqual(both.motion);
+  expect(again.sceneCuts).toBeUndefined();
+});
+
 test("concurrent calls share one run per part", async () => {
   await Promise.all([analyseMedia(source, options()), analyseMedia(source, options())]);
   expect(runs.filter((r) => r === "analyse audio")).toHaveLength(1);
@@ -187,6 +198,11 @@ test("unknown length: timed parts fail without running or caching, untimed parts
   const out = await analyseMedia(source, options({ probe: async () => unknown }));
   expect(out.transcript).toEqual({ error: "duration_unknown" });
   expect(out.contactSheet).toEqual({ error: "duration_unknown" });
+  const timed = await analyseMedia(
+    source,
+    options({ probe: async () => unknown, parts: ["motion"] }),
+  );
+  expect(timed.motion).toEqual({ error: "duration_unknown" });
   expect(out.sceneCuts).toHaveLength(2);
   expect(fetches).toBe(0);
   expect(runs).not.toContain("extract flac");

@@ -1,5 +1,6 @@
 export { framesToMicroseconds, framesToSeconds } from "./time";
 export type { Keyframe, Project, Sequence, Track } from "./timeline";
+export type { SequencePlan } from "./sequence-plan";
 export type { AssetSource, FillTexture, TimelineItem } from "./timeline-items";
 export { shapeGeometrySchema } from "./timeline-items";
 export type { ShapeLayer } from "./draw-shape";

@@ -128,6 +128,7 @@ describe("passes with a recorded runner", () => {
     });
     expect(calls[0]).toContain("scale=320:-2,scdet=threshold=6");
     expect(out.sceneCuts.map((c) => c.t)).toEqual([1, 2]);
+    expect(out.motion).toBeUndefined();
   });
 
   test("shot cuts keep hard and gradual boundaries, not soft ones", () => {
@@ -209,11 +210,18 @@ describe("frames with the pinned FFmpeg", () => {
 
   test("video pass finds the wipe and dissolve as gradual cuts, so pacing sees three shots' edges", async () => {
     const durationS = 9;
-    const { sceneCuts } = await analyseVideo(tools.ffmpeg, transitions, { durationS, tmpDir: dir });
+    const options = { durationS, tmpDir: dir };
+    const { sceneCuts, motion } = await analyseVideo(tools.ffmpeg, transitions, options);
     expect(sceneCuts.filter((c) => c.kind === "hard").map((c) => c.t)).toEqual([2]);
     expect(sceneCuts.filter((c) => c.kind === "gradual")).toHaveLength(2);
     const shots = shotCuts(sceneCuts, durationS);
     expect(shots).toHaveLength(3);
+    // Still plates: nothing moves before the wipe, and the pair across the hard cut is left out.
+    expect(motion!.rate).toBe(4);
+    expect(Math.abs(motion!.steps.length - 35)).toBeLessThanOrEqual(1);
+    expect(motion!.steps.slice(0, 6)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(motion!.steps.slice(7, 9)).toContain(null);
+    expect(Math.max(...motion!.steps.map((s) => s ?? 0))).toBeGreaterThan(3);
     expect(Math.abs(shots[1]! - 4.5)).toBeLessThan(0.6);
     expect(Math.abs(shots[2]! - 7)).toBeLessThan(0.6);
     expect(readdirSync(dir).filter((f) => f.startsWith("video-"))).toEqual([]);

@@ -16,6 +16,7 @@ import {
   analyseVideo,
   contactSheet,
   type Loudness,
+  type Motion,
   type Runner,
   type SceneCut,
   type Silence,
@@ -51,6 +52,7 @@ export type Part =
   | "silences"
   | "loudness"
   | "sceneCuts"
+  | "motion"
   | "contactSheet"
   | "music"
   | "beats";
@@ -73,6 +75,7 @@ export type MediaAnalysis = {
   silences?: Silence[] | PartError;
   loudness?: Loudness | PartError;
   sceneCuts?: SceneCut[] | PartError;
+  motion?: Motion | PartError;
   contactSheet?: { path: string } | PartError;
   music?: MusicAnalysis | PartError;
   beats?: Beats | PartError;
@@ -364,8 +367,8 @@ function audioPart(ctx: PartContext) {
   });
 }
 
-function sceneCutsPart(ctx: PartContext) {
-  const { tools, path, dir, run, durationS, assumeBt709 } = ctx;
+function videoPart(ctx: PartContext) {
+  const { tools, path, dir, run, durationS, assumeBt709, want, result } = ctx;
   return cachedPart(ctx, {
     name: "sceneCuts",
     file: "video",
@@ -380,7 +383,12 @@ function sceneCutsPart(ctx: PartContext) {
         signal,
         log,
       }),
-  }).then((v) => void (ctx.result.sceneCuts = "error" in v ? v : v.sceneCuts));
+  }).then((v) => {
+    const failed = "error" in v;
+    if (want.has("sceneCuts")) result.sceneCuts = failed ? v : v.sceneCuts;
+    if (want.has("motion"))
+      result.motion = failed ? v : (v.motion ?? { error: "duration_unknown" });
+  });
 }
 
 function musicPart(ctx: PartContext) {
@@ -443,7 +451,7 @@ function contactSheetPart(ctx: PartContext) {
 const PARTS: { parts: Part[]; start: (ctx: PartContext) => Promise<void> }[] = [
   { parts: ["transcript"], start: transcriptPart },
   { parts: ["silences", "loudness"], start: audioPart },
-  { parts: ["sceneCuts"], start: sceneCutsPart },
+  { parts: ["sceneCuts", "motion"], start: videoPart },
   { parts: ["music"], start: musicPart },
   { parts: ["beats"], start: beatsPart },
   { parts: ["contactSheet"], start: contactSheetPart },

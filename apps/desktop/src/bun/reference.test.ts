@@ -22,6 +22,7 @@ import {
   measureReference,
   mergeCuts,
   motionEnergy,
+  motionSteps,
   parseMetadataCuts,
   referenceArgs,
   referenceDecode,
@@ -317,6 +318,17 @@ test("fast half-second shots before a long still card read as high energy", () =
   const energy = motionEnergy(rgb, rate, cuts);
   expect(energy.level).toBe("high");
   expect(motionEnergy(rgb, rate, cuts)).toEqual(energy);
+});
+
+test("motion steps give each frame pair's change, and null across a cut", () => {
+  const greys = [0, 0, 255, 255, 0];
+  const rgb = Uint8Array.from(
+    { length: greys.length * 64 * 64 * 3 },
+    (_, i) => greys[Math.floor(i / (64 * 64 * 3))]!,
+  );
+  const steps = motionSteps(rgb, 4, [0.4]);
+  expect(steps.map((s) => s && Math.round(s))).toEqual([0, null, 0, 100]);
+  expect(motionSteps(new Uint8Array(0), 4, [])).toEqual([]);
 });
 
 describe("gradual scene changes", () => {

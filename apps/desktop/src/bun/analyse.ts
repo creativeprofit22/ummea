@@ -11,6 +11,7 @@ import {
   findGradual,
   framesFilter,
   mergeCuts,
+  motionSteps,
   sampleRate,
 } from "./reference";
 import { findsMatchedCuts, readMatchedCuts } from "./reference-cuts";
@@ -31,6 +32,8 @@ export type Loudness = {
 // gradual: a wipe, slide or dissolve found the way references find them (reference.ts findGradual); score 0.
 // hard with score 0: a cut between look-alike scenes that scdet missed (reference-cuts.ts).
 export type SceneCut = { t: number; score: number; kind: "hard" | "soft" | "gradual" };
+// Mean lightness change between neighbouring sampled frames (`rate` a second); null across a shot edge.
+export type Motion = { rate: number; steps: (number | null)[] };
 
 // Scale options: JPEG readers assume BT.601, but HD video would keep BT.709 and its colours shift.
 // Without accurate_rnd, converting while shrinking darkens by up to 7 levels.
@@ -190,12 +193,12 @@ export function shotCuts(cuts: SceneCut[], durationS: number): number[] {
   );
 }
 
-// Without a duration and a scratch folder only scdet runs: no look-alike or gradual cuts.
+// Without a duration and a scratch folder only scdet runs: no look-alike or gradual cuts, no motion.
 export async function analyseVideo(
   ffmpeg: string,
   source: string,
   options: VideoPassOptions & { durationS?: number | null; tmpDir?: string } = {},
-): Promise<{ sceneCuts: SceneCut[] }> {
+): Promise<{ sceneCuts: SceneCut[]; motion?: Motion }> {
   const { run = runFfmpeg, signal, log, durationS, tmpDir, assumeBt709 } = options;
   const sink = stderrSink();
   const scdet = `scale=320:-2,scdet=threshold=${SOFT_CUT_SCORE}`;
@@ -241,12 +244,17 @@ export async function analyseVideo(
     );
     const hard = cuts.filter((c) => c.kind === "hard").map((c) => c.t);
     const rgb = new Uint8Array(readFileSync(frames));
-    const gradual = findGradual(rgb, sampleRate(durationS), hard).map((t): SceneCut => ({
+    const rate = sampleRate(durationS);
+    const gradual = findGradual(rgb, rate, hard).map((t): SceneCut => ({
       t,
       score: 0,
       kind: "gradual",
     }));
-    return { sceneCuts: [...cuts, ...gradual].sort((a, b) => a.t - b.t) };
+    const sceneCuts = [...cuts, ...gradual].sort((a, b) => a.t - b.t);
+    const steps = motionSteps(rgb, rate, shotCuts(sceneCuts, durationS)).map(
+      (s) => s && Math.round(s * 100) / 100,
+    );
+    return { sceneCuts, motion: { rate, steps } };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

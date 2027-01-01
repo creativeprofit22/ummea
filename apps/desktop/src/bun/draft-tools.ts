@@ -6,12 +6,14 @@ import {
   timelineNotes,
   type Project,
   type ReadonlyStylePreset,
+  type Sequence,
 } from "@ummea/core";
 import { z } from "zod";
 import { guarded } from "./agent-tools";
 import { shotCuts } from "./analyse";
 import { draftSheet, sheetFrames, type ViewFramesDeps } from "./frame-tools";
 import type { MediaAnalysis } from "./media-cache";
+import { planEnergy } from "./plan-energy";
 import { exportBlursGraphics } from "./render";
 import {
   MEDIA_TOOL_TIMEOUT_MS,
@@ -61,6 +63,26 @@ export function notesFor(
   return notes;
 }
 
+// The plan's parts beside what the draft does in them; undefined without parts to compare.
+function planLines(sequence: Sequence | null, result: MediaAnalysis) {
+  const parts = sequence?.plan?.parts;
+  if (!sequence || !parts?.length) return undefined;
+  const { loudness, motion, sceneCuts, durationS } = result;
+  const noSound = isPartError(loudness)
+    ? loudness.error === "no_audio"
+    : loudness?.integratedLufs === null;
+  return planEnergy(parts, {
+    rate: fps(sequence),
+    endFrame: sequenceEndFrame(sequence),
+    cutsS:
+      sceneCuts && !isPartError(sceneCuts) && durationS !== null
+        ? shotCuts(sceneCuts, durationS)
+        : null,
+    loudness: noSound ? "no sound" : loudness && !isPartError(loudness) ? loudness.shortTerm : null,
+    motion: motion && !isPartError(motion) ? motion : null,
+  });
+}
+
 export interface DraftToolsDeps extends Pick<ViewFramesDeps, "analyse" | "draft" | "load"> {
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
 }
@@ -77,7 +99,7 @@ export function createDraftTools(
   const measure = defineTool({
     name: "measure",
     description:
-      "Measure the draft (rendered first if needed) or an asset: loudness, silences and scene cuts, with style preset advice.",
+      "Measure the draft (rendered first if needed) or an asset: loudness, silences and scene cuts, with style preset advice; on a draft with a plan, how each part's activity compares.",
     parameters: z.object({ source: sourceSchema }),
     effect: "read",
     tier: "auto",
@@ -86,14 +108,20 @@ export function createDraftTools(
       guarded(async () => {
         let path: string;
         let rate: number | null = null;
+        let planned: Sequence | null = null;
         if (source.kind === "draft") {
           const d = await draft(source.sequenceId, signal);
           path = d.path;
           rate = fps(d.sequence);
+          if (d.sequence.plan?.parts.length) planned = d.sequence;
         } else {
           path = pickAsset(load().project, source.assetId).path;
         }
-        const result = await analyse(path, ["loudness", "silences", "sceneCuts"], signal);
+        const result = await analyse(
+          path,
+          ["loudness", "silences", "sceneCuts", ...(planned ? (["motion"] as const) : [])],
+          signal,
+        );
         const at = (t: number) => (rate === null ? `${t}s` : `${t}s/f${Math.round(t * rate)}`);
         const out: Record<string, unknown> = { durationS: result.durationS };
         const { loudness, silences, sceneCuts } = result;
@@ -114,6 +142,8 @@ export function createDraftTools(
         const durationS = result.durationS;
         const shots = durationS === null ? [] : shotCuts(cuts, durationS);
         out.notes = notesFor(styleOf(load().project), result, shots, durationS);
+        const plan = planLines(planned, result);
+        if (plan) out.plan = plan;
         return JSON.stringify(out);
       }),
   });

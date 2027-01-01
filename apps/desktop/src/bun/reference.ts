@@ -77,6 +77,7 @@ export {
   findGradual,
   mergeCuts,
   motionEnergy,
+  motionSteps,
   parseMetadataCuts,
   shotLengths,
   shotStats,
