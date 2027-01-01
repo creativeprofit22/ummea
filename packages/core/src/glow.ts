@@ -181,10 +181,11 @@ function furthestStep(
   if (poses.some((t) => REDRAWS.some((k) => t[k] !== first![k]))) return undefined;
   const fades = poses.map((t) => t.opacityPermille);
   if (Math.max(...fades) - Math.min(...fades) > FADES) return undefined;
+  const morph = first!.morphPermille ?? 0;
   // On a drum a layer's middle can go faster than its ends.
   const points = isBent(item)
-    ? spotsOn(layers, width, height).map(([x, y]): Pt3 => [x, y, 0])
-    : panelPoints(layers, width, height, first!.morphPermille ?? 0);
+    ? spotsOn(layers, width, height, morph).map(([x, y]): Pt3 => [x, y, 0])
+    : panelPoints(layers, width, height, morph);
   let most = 0;
   let before: ReturnType<typeof projectPanel>;
   for (const [n, t] of poses.entries()) {

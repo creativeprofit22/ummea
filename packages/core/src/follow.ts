@@ -35,7 +35,7 @@ import type {
   Transform,
   TransformProperty,
 } from "./timeline";
-import { hasDepth, type Follow, type PathTravel } from "./timeline-items";
+import { hasDepth, MORPH_FORMS_MAX, type Follow, type PathTravel } from "./timeline-items";
 
 // What a pose needs of an item. Its leader, with its own leader and so on, is attached for drawing.
 export type Leader = Turnable & {
@@ -343,9 +343,15 @@ export const inPicture = (item: Leader, layer: GraphicsLayer): boolean =>
 const ACROSS = 24;
 const DOWN = 8;
 // Places all over the layers' boxes, as a drum enlarges them by a different amount at each.
-export const spotsOn = (layers: readonly GraphicsLayer[], width: number, height: number): Pt[] =>
+export const spotsOn = (
+  layers: readonly GraphicsLayer[],
+  width: number,
+  height: number,
+  morph = 0,
+): Pt[] =>
   layers.flatMap((layer) => {
-    const [a, b, , d] = boxCorners(layer, layerBounds(layer, width, height)) as [Pt, Pt, Pt, Pt];
+    const box = layerBounds(layer, width, height, morph);
+    const [a, b, , d] = boxCorners(layer, box) as [Pt, Pt, Pt, Pt];
     return Array.from({ length: (ACROSS + 1) * (DOWN + 1) }, (_, n): Pt => {
       const [u, v] = [(n % (ACROSS + 1)) / ACROSS, Math.floor(n / (ACROSS + 1)) / DOWN];
       const at = (k: 0 | 1) => a[k] + (b[k] - a[k]) * u + (d[k] - a[k]) * v;
@@ -361,13 +367,20 @@ export function panelMagnification(item: Leader, width: number, height: number):
     (l) => l.kind !== "shape" || (bent && inPicture(item, l)),
   );
   const points = panelPoints(flat, width, height, 0);
-  const spots = bent ? spotsOn(flat, width, height) : [];
+  let spots: Pt[] = [];
+  let spotsMorph: number | undefined;
   const end = item.range.out.value;
   const still = !item.keyframes?.length && !item.drift && !leaderMoves(item);
   let most = 0;
   const start = item.shownFrom ?? item.range.in.value;
   for (let frame = Math.min(start, end - 1); frame < end; frame++) {
-    const matrix = panelMatrix(item, transformAt(item, frame), frame, width, height);
+    const t = transformAt(item, frame);
+    const matrix = panelMatrix(item, t, frame, width, height);
+    if (bent) {
+      const morph = Math.min(MORPH_FORMS_MAX * 1000, Math.max(0, t.morphPermille ?? 0));
+      if (morph !== spotsMorph) spots = spotsOn(flat, width, height, morph);
+      spotsMorph = morph;
+    }
     const here = isBentMatrix(matrix)
       ? magnificationOnDrum(spots, matrix, width, height)
       : magnification(points, matrix);

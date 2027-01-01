@@ -309,6 +309,68 @@ describe("what lies on the drum", () => {
     expect(momentsOf(240, 520)).toBe(small);
   });
 
+  describe("a shape that morphs to a wider form", () => {
+    const polygon = (from: number, to: number) => ({
+      type: "polygon" as const,
+      points: [
+        [from, 400],
+        [to, 400],
+        [to, 600],
+        [from, 600],
+      ] as [number, number][],
+    });
+    const [small, wide] = [polygon(450, 550), polygon(50, 950)];
+    const glow = { strengthPermille: 1_000, reachPermille: 200 };
+    const shape = (geometry: typeof wide, morphTo?: typeof wide): GraphicsLayer[] => [
+      {
+        kind: "shape",
+        geometry,
+        stroke: "#ffffff",
+        strokeWidthPermille: 4,
+        fill: "#ffffff",
+        glow,
+        ...(morphTo ? { morphTo } : {}),
+      },
+    ];
+    const bent = (layers: GraphicsLayer[], morphPermille?: number, keyframes?: Keyframe[]) =>
+      item(1, morphPermille === undefined ? {} : { morphPermille }, {
+        bendPermille: -900,
+        layers,
+        ...(keyframes ? { keyframes } : {}),
+      });
+    const most = (it: GraphicsItem) => panelMagnification(it, W, H);
+    const plain = most(bent(shape(wide)));
+
+    test("is painted as large as the form it shows", () => {
+      expect(plain).toBeGreaterThan(most(bent(shape(small))) + 0.1);
+      expect(most(bent(shape(small, wide), 1_000))).toBeCloseTo(plain, 9);
+      // Past its last form it stays on it.
+      expect(most(bent(shape(small, wide), 5_000))).toBeCloseTo(plain, 9);
+      for (const [from, to] of [
+        [0, 1_000],
+        [1_000, 0],
+      ] as const) {
+        const keyed = bent(shape(small, wide), undefined, keys("morphPermille", from, to));
+        expect(most(keyed)).toBeGreaterThanOrEqual(plain - 1e-9);
+      }
+    });
+
+    test("keeps as many moments of its light as that form", () => {
+      const turn: Keyframe[] = [
+        { property: "rotationYMilliDegrees", frame: 0, value: 0, easing: "linear" },
+        { property: "rotationYMilliDegrees", frame: 29, value: 160_000 },
+      ];
+      const times = Array.from({ length: 32 }, (_, n) => 10 + n / 64);
+      const momentsOf = (layers: GraphicsLayer[], morph?: number) => {
+        const it = attach([bent(layers, morph, turn)]);
+        return glowMoments(glowSteps([it])[0]!, times, glowRoom([it], W, H)).length;
+      };
+      const want = momentsOf(shape(wide));
+      expect(want).toBeGreaterThan(momentsOf(shape(small)));
+      expect(momentsOf(shape(small, wide), 1_000)).toBe(want);
+    });
+  });
+
   test("the camera's focus softens it evenly, by its middle", () => {
     const camera: Camera = { focusPermille: 0, blurPermille: 20 };
     const lineOf = (items: GraphicsItem[]) => {
