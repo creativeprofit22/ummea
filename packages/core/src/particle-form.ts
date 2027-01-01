@@ -1,6 +1,7 @@
 // Dots that fly from one word, shape or picture to another. Where each is comes from the seed, its index
 // and how far the flight has gone, so any frame can be drawn by itself. Places are shares of the frame.
 import { type FormEnd, type FormLayer, isTarget } from "./form-ends";
+import { type FlownGrain, partOfShutter } from "./grain-streak";
 import { hash32, PARTICLE_LIVE_MAX, unit } from "./particles";
 
 // Red, green, blue and alpha, 0 to 255.
@@ -340,14 +341,24 @@ export function formDots(
 // The share of the flight at each real end in which the dots, all at rest there, swap with the real layer.
 export const FORM_SWAP = 0.08;
 
+const flightOf = ({ from, to }: Pick<FormLayer, "from" | "to">) => ({
+  first: isTarget(from) ? FORM_SWAP : 0,
+  last: isTarget(to) ? 1 - FORM_SWAP : 1,
+});
+
+// How far the swarm has flown, on past 0 and 1 while it swaps with a real end.
+export function formFlown(layer: FormLayer, permille: number): number {
+  const { first, last } = flightOf(layer);
+  return (clamp(permille / 1000) - first) / (last - first);
+}
+
 // What a form shows at formPermille: how far the dots are, and how much of a real end is laid over them.
 export function formStage(
   { from, to }: FormLayer,
   permille: number,
 ): { flown: number; real?: { end: FormEnd; share: number } } {
   const f = clamp(permille / 1000);
-  const first = isTarget(from) ? FORM_SWAP : 0;
-  const last = isTarget(to) ? 1 - FORM_SWAP : 1;
+  const { first, last } = flightOf({ from, to });
   const flown = clamp((f - first) / (last - first));
   if (f < first) return { flown, real: { end: from, share: smooth(1 - f / FORM_SWAP) } };
   if (f > last) return { flown, real: { end: to, share: smooth(1 - (1 - f) / FORM_SWAP) } };
@@ -361,6 +372,8 @@ export const formFlies = (permille: number): boolean => permille > 0 && permille
 const LOOP = { x: 1.4, y: 0.75 };
 const COLOUR_STEPS = 16;
 const FADE_STEPS = 32;
+// The share of a dot's way over which its edge softens, and hardens again.
+const SOFTENS = 0.25;
 
 // Every dot in pixels once the swarm has flown this far, 0 to 1. colours replace the dots' own midway.
 // rests: the real end it has not left yet, or has landed on, which it then shows.
@@ -372,32 +385,86 @@ export function formAt(
   width: number,
   height: number,
 ): { x: number; y: number; r: number; colour: Rgba; rests?: "from" | "to" }[] {
-  return dots.map(({ from, to, delay, span, reach, angle, turn, midSize, flight }) => {
-    const u = clamp((flown - delay) / span);
-    const e = smooth(u);
-    // Nothing at either end, and no speed there, so a dot eases out of its place and into the next.
-    const away = Math.sin(Math.PI * u) ** 2;
-    const out = away * swirl * reach * height;
-    const a = angle + turn * u;
-    // Most of the way in its new colour, as two far apart are muddy between.
-    const step = (s: number) => Math.round(s * COLOUR_STEPS) / COLOUR_STEPS;
-    const [blend, own] = [step(clamp(e * 1.5)), step(clamp(away * 1.6))];
-    const mid = colours && colours[flight % colours.length]!;
-    const fade = (looseFrom ? clamp(u / 0.25) : 1) * (looseTo ? clamp((1 - u) / 0.35) : 1);
-    const at = (n: 0 | 1 | 2 | 3) => {
-      const between = lerp(from.colour[n], to.colour[n], blend);
-      return Math.round(mid ? lerp(between, mid[n], own) : between);
-    };
-    const rests = u === 0 && !looseFrom ? "from" : u === 1 && !looseTo ? "to" : undefined;
-    return {
-      ...(rests && { rests }),
-      x: lerp(from.x, to.x, e) * width + LOOP.x * out * Math.cos(a),
-      y: lerp(from.y, to.y, e) * height + LOOP.y * out * Math.sin(a),
-      r:
-        (rests
-          ? (rests === "from" ? from : to).restR
-          : lerp(lerp(from.r, to.r, e), midSize, away)) * height,
-      colour: [at(0), at(1), at(2), at(3) * (Math.round(fade * FADE_STEPS) / FADE_STEPS)],
-    };
-  });
+  return dots.map((dot) =>
+    dotAt(
+      dot,
+      clamp((flown - dot.delay) / dot.span),
+      { looseFrom, looseTo },
+      swirl,
+      colours,
+      width,
+      height,
+    ),
+  );
+}
+
+// The dots in flight at some time between two shares of the flight, as the shutter opens and closes. Their
+// soft edge narrows to nothing at both ends, where they become the real layer's.
+export function formGrains(
+  swarm: FormDots,
+  open: number,
+  close: number,
+  swirl: number,
+  colours: readonly Rgba[] | undefined,
+  softness: number,
+  width: number,
+  height: number,
+): FlownGrain<Rgba>[] {
+  const out: FlownGrain<Rgba>[] = [];
+  for (const dot of swarm.dots) {
+    const [u0, u1] = [(open - dot.delay) / dot.span, (close - dot.delay) / dot.span];
+    const [low, high] = [Math.min(u0, u1), Math.max(u0, u1)];
+    if (high <= 0 || low >= 1) continue;
+    const [from, to] = [clamp(u0), clamp(u1)];
+    const at = (u: number) => dotAt(dot, u, swarm, swirl, colours, width, height);
+    const [start, middle, end] = [at(from), at((from + to) / 2), at(to)];
+    const easing = smooth(clamp(Math.min(from + to, 2 - from - to) / 2 / SOFTENS));
+    out.push({
+      from: [start.x, start.y],
+      to: [end.x, end.y],
+      // Counted from the shutter's opening whichever way they fly.
+      ...(u1 >= u0 ? partOfShutter(u0, u1, from, to) : partOfShutter(-u0, -u1, -from, -to)),
+      r: middle.r,
+      colour: middle.colour,
+      opacity: 1,
+      soft: softness * easing,
+    });
+  }
+  return out;
+}
+
+// One dot in pixels, u of its own way along.
+function dotAt(
+  { from, to, reach, angle, turn, midSize, flight }: FormDot,
+  u: number,
+  { looseFrom, looseTo }: Pick<FormDots, "looseFrom" | "looseTo">,
+  swirl: number,
+  colours: readonly Rgba[] | undefined,
+  width: number,
+  height: number,
+): { x: number; y: number; r: number; colour: Rgba; rests?: "from" | "to" } {
+  const e = smooth(u);
+  // Nothing at either end, and no speed there, so a dot eases out of its place and into the next.
+  const away = Math.sin(Math.PI * u) ** 2;
+  const out = away * swirl * reach * height;
+  const a = angle + turn * u;
+  // Most of the way in its new colour, as two far apart are muddy between.
+  const step = (s: number) => Math.round(s * COLOUR_STEPS) / COLOUR_STEPS;
+  const [blend, own] = [step(clamp(e * 1.5)), step(clamp(away * 1.6))];
+  const mid = colours && colours[flight % colours.length]!;
+  const fade = (looseFrom ? clamp(u / 0.25) : 1) * (looseTo ? clamp((1 - u) / 0.35) : 1);
+  const at = (n: 0 | 1 | 2 | 3) => {
+    const between = lerp(from.colour[n], to.colour[n], blend);
+    return Math.round(mid ? lerp(between, mid[n], own) : between);
+  };
+  const rests = u === 0 && !looseFrom ? "from" : u === 1 && !looseTo ? "to" : undefined;
+  return {
+    ...(rests && { rests }),
+    x: lerp(from.x, to.x, e) * width + LOOP.x * out * Math.cos(a),
+    y: lerp(from.y, to.y, e) * height + LOOP.y * out * Math.sin(a),
+    r:
+      (rests ? (rests === "from" ? from : to).restR : lerp(lerp(from.r, to.r, e), midSize, away)) *
+      height,
+    colour: [at(0), at(1), at(2), at(3) * (Math.round(fade * FADE_STEPS) / FADE_STEPS)],
+  };
 }

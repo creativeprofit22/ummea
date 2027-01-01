@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "before", "command": "bash", "args": ["-c", "cd \"${UMMEA_BASE_DIR:?set it to a checkout of d771141}\" && bun scripts/render-graphics-bench.ts --form {item}"] },
+    { "name": "after", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --form {item} --soft"] }
+  ],
+  "items": ["3000", "750"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

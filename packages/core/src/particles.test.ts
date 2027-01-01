@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hash32, particlesAt, unit, type ParticlesLayer } from "./particles";
+import { hash32, particlesAt, streamGrains, unit, type ParticlesLayer } from "./particles";
 
 const embers: ParticlesLayer = {
   kind: "particles",
@@ -195,5 +195,69 @@ test("smoke centres stay near the source, carried by drift and sway", () => {
       expect(p.x).toBeLessThanOrEqual(600 + reach);
       expect(p.y).toBeGreaterThanOrEqual(700 - reach);
       expect(p.y).toBeLessThanOrEqual(750 + reach);
+    }
+});
+
+const dust: ParticlesLayer = { ...embers, shape: "dot", softnessPermille: 500 };
+
+test("a grain runs from where its dot is as the shutter opens to where it is as it closes", () => {
+  const [open, close] = [2, 2 + 1 / 60];
+  const grains = streamGrains(dust, open, close, 1920, 1080);
+  const [starts, ends] = [open, close].map((s) => particlesAt(dust, s, 1920, 1080));
+  const whole = grains.filter((g) => g.began === 0 && g.ended === 1);
+  expect(whole.length).toBeGreaterThan(50);
+  for (const { from, to } of whole) {
+    expect(starts!.some((p) => Math.hypot(p.x - from[0], p.y - from[1]) < 1e-6)).toBe(true);
+    expect(ends!.some((p) => Math.hypot(p.x - to[0], p.y - to[1]) < 1e-6)).toBe(true);
+  }
+});
+
+test("with no shutter the grains are the dots", () => {
+  const dots = particlesAt(dust, 2, 1920, 1080);
+  const grains = streamGrains(dust, 2, 2, 1920, 1080);
+  expect(grains.map((g) => [...g.from, g.r * 2, g.colour, g.opacity])).toEqual(
+    dots.map((p) => [p.x, p.y, p.size, p.colour, p.opacity]),
+  );
+  expect(grains.every((g) => g.from.join() === g.to.join())).toBe(true);
+});
+
+test("a grain born or dying while the shutter is open covers only the time it lives", () => {
+  const one: ParticlesLayer = {
+    ...dust,
+    ratePerSecond: 1,
+    lifetimeMs: 500,
+    lifetimeSpreadPermille: 0,
+    speedPermille: 100,
+    speedSpreadPermille: 0,
+    spreadDeg: 0,
+    gravityPermille: 0,
+    driftPermille: 0,
+  };
+  // Born at 1 s, gone at 1.5 s, going 100 pixels a second.
+  const [born] = streamGrains(one, 0.9, 1.1, 1000, 1000);
+  expect([born!.began, born!.ended].map((n) => n.toFixed(6))).toEqual(["0.500000", "1.000000"]);
+  expect(born!.to[0] - born!.from[0]).toBeCloseTo(10, 6);
+  const [dying] = streamGrains(one, 1.4, 1.8, 1000, 1000);
+  expect([dying!.began, dying!.ended].map((n) => n.toFixed(6))).toEqual(["0.000000", "0.250000"]);
+  expect(dying!.to[0] - dying!.from[0]).toBeCloseTo(10, 6);
+  expect(streamGrains(one, 1.5, 1.9, 1000, 1000)).toEqual([]);
+  // Before the item starts nothing lives.
+  expect(streamGrains(one, -0.2, -0.1, 1000, 1000)).toEqual([]);
+  expect(streamGrains(one, -0.1, 0.1, 1000, 1000)).toHaveLength(1);
+});
+
+test("leaves turn and tumble by seed and age, whatever is drawn first", () => {
+  const leaves: ParticlesLayer = { ...dust, shape: "leaf" };
+  const at = (f: number, layer = leaves) => streamGrains(layer, f / 30, (f + 0.5) / 30, 1920, 1080);
+  const alone = at(45);
+  for (let f = 60; f >= 0; f--) at(f);
+  expect(at(45)).toEqual(alone);
+  expect(at(45, { ...leaves, seed: 8 })).not.toEqual(alone);
+  expect(alone.some((g) => Math.abs(g.turn![1] - g.turn![0]) > 0.05)).toBe(true);
+  expect(alone.some((g) => Math.abs(g.flat![1] - g.flat![0]) > 0.02)).toBe(true);
+  for (const { flat } of alone)
+    for (const share of flat!) {
+      expect(share).toBeGreaterThanOrEqual(0.2 - 1e-9);
+      expect(share).toBeLessThanOrEqual(1);
     }
 });

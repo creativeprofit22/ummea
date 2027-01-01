@@ -24,6 +24,16 @@ export function blurOffsets(blur: MotionBlur): number[] {
   );
 }
 
+// When the shutter opens and closes round a frame.
+export const shutterAt = (
+  { samples, shutter, start }: MotionBlur,
+  frame: number,
+): readonly [open: number, close: number] => {
+  if (samples <= 1) return [frame, frame];
+  const open = start === "frame" ? frame : frame - shutter / 2;
+  return [open, open + shutter];
+};
+
 // A form's dots cross tens of pixels while the shutter is open: with fewer moments each leaves a row of
 // beads, not a streak.
 const FORM_SAMPLES = 24;

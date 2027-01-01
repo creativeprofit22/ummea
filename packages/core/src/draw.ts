@@ -1,13 +1,14 @@
 // Draws graphics and caption items onto any Canvas 2D context, at whatever size the canvas is.
 import type { CaptionLook } from "./caption-style";
 import { drawCaption } from "./draw-caption";
-import { drawLayer, type LayerScene } from "./draw-layer";
+import { drawLayer, type GrainMoment, type LayerScene } from "./draw-layer";
 import { clipToMask, layerBounds, strokeDraw, withFixedStroke } from "./draw-shape";
 import type {
   Canvas2D,
   FadeDrawer,
   FocusBlur,
   FormDrawer,
+  GrainDrawer,
   LottieDrawer,
   LottieLayer,
   OverlayItem,
@@ -26,6 +27,7 @@ import {
   type Placement,
 } from "./follow";
 import { isForm } from "./form-ends";
+import { type Affine, isStreaked, multiply } from "./grain-streak";
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
 import {
   everTurns,
@@ -53,6 +55,8 @@ export type {
   FadeDrawer,
   FocusBlur,
   FormDrawer,
+  GrainDrawer,
+  ParticleLayer,
   RestingDots,
   LottieDrawer,
   LottieLayer,
@@ -136,7 +140,9 @@ export function drawGraphicsFrame(
 }
 
 // Anything left out takes the default style; lottie, paint, group, panel, focus,
-// fade and form are the desktop's drawing helpers. focusFrame is when the camera's focus is read, frame without it.
+// fade, form and grains are the desktop's drawing helpers. focusFrame is when the camera's focus is read, frame
+// without it. shutter gives the frames it is open from and to for an item's soft particles, which are drawn over
+// all of it whatever frame is; without it they don't streak.
 export interface DrawOptions {
   font?: string;
   frame?: number;
@@ -152,6 +158,8 @@ export interface DrawOptions {
   focus?: FocusBlur;
   fade?: FadeDrawer;
   form?: FormDrawer;
+  grains?: GrainDrawer;
+  shutter?: (item: OverlayItem) => readonly [open: number, close: number];
 }
 
 // drawGraphicsFrame without the clear: draws over what the canvas already holds.
@@ -175,6 +183,8 @@ export function drawGraphicsItems(
     focus,
     fade,
     form,
+    grains,
+    shutter,
   }: DrawOptions = {},
 ): void {
   const host: ItemHost = {
@@ -194,6 +204,8 @@ export function drawGraphicsItems(
     focus,
     fade,
     form,
+    grains,
+    openFrames: shutter,
     shadowScale: 1,
   };
   for (const item of items.flatMap(copiesOf)) {
@@ -218,7 +230,9 @@ interface ItemHost extends Omit<
   | "drawStart"
   | "view"
   | "stretch"
+  | "shutter"
 > {
+  openFrames: DrawOptions["shutter"];
   frame: number | undefined;
   focusFrame: number | undefined;
   captionLook: Readonly<CaptionLook>;
@@ -249,7 +263,8 @@ function drawFaded(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHo
   const { opacityPermille } = t;
   const partly = opacityPermille > 0 && opacityPermille < 1000;
   // Dots overlap each other too.
-  const dots = formFlies(t.formPermille ?? 1000) && item.layers.some(isForm);
+  const dots =
+    (formFlies(t.formPermille ?? 1000) && item.layers.some(isForm)) || item.layers.some(isStreaked);
   const several = item.layers.length > 1 || dots;
   if (!host.fade || !partly || !several) return drawInFocus(ctx, item, t, host);
   const solid = { ...t, opacityPermille: 1000 };
@@ -257,20 +272,69 @@ function drawFaded(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHo
 }
 
 function drawInFocus(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
-  if (isPanel(item)) return drawPanel(ctx, item, t, host);
+  const shutter = item.layers.some(isStreaked) ? shutterOf(ctx, item, host) : undefined;
+  if (isPanel(item)) return drawPanel(ctx, item, t, host, shutter);
   placeItem(ctx, item, t, host);
   if (item.maskStill || clipToMask(ctx, item, t, host.width, host.height))
-    drawLayers(ctx, item, t, host);
+    drawLayers(ctx, item, t, host, shutter);
+}
+
+const placementMatrix = (all: readonly Placement[], width: number, height: number): Affine =>
+  all.reduce(
+    (m, p) => {
+      const [cos, sin] = [Math.cos(p.radians), Math.sin(p.radians)];
+      const [a, b, c, d] = [cos * p.scaleX, sin * p.scaleX, -sin * p.scaleY, cos * p.scaleY];
+      const [x, y] = [width / 2, height / 2];
+      return multiply(m, { a, b, c, d, e: p.x - a * x - c * y, f: p.y - b * x - d * y });
+    },
+    { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
+  );
+
+// Where the item's particles are as the shutter opens and closes. ctx is not moved to the item yet.
+function shutterOf(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): LayerScene["shutter"] {
+  const { width, height, frame, openFrames } = host;
+  if (!ctx.getTransform) throw new Error("Soft particles need a canvas that tells its transform");
+  const onCanvas = ctx.getTransform();
+  const start = item.range.in;
+  const momentAt = (layer: GraphicsLayer, at: number | undefined): GrainMoment | undefined => {
+    const t = at === undefined ? item.transform : transformAt(item, at);
+    const flat = placements(item, t, at, width, height);
+    let placed = placementMatrix(flat, width, height);
+    if (underCamera(item)) {
+      const facing = facingEye(layer, flat, panelMatrix(item, t, at, width, height), width, height);
+      if (!facing) return undefined;
+      placed = multiply(facing, placed);
+    }
+    return {
+      seconds:
+        at === undefined ? 0 : ((at - start.value) * start.rateDenominator) / start.rateNumerator,
+      formed: t.formPermille ?? 1000,
+      toPicture: multiply(onCanvas, placed),
+    };
+  };
+  return (layer) => {
+    const [opens, closes] =
+      frame === undefined ? [undefined, undefined] : (openFrames?.(item) ?? [frame, frame]);
+    const open = momentAt(layer, opens);
+    const close = opens === closes ? open : momentAt(layer, closes);
+    return open && close && [open, close];
+  };
 }
 
 // An item whose layers tilt together. Runs of flat layers go to the host as one picture each; shapes
 // between them are projected point by point, and particles stay flat.
-function drawPanel(ctx: Canvas2D, item: PanelItem, t: Transform, host: ItemHost): void {
+function drawPanel(
+  ctx: Canvas2D,
+  item: PanelItem,
+  t: Transform,
+  host: ItemHost,
+  shutter: LayerScene["shutter"],
+): void {
   const { width, height, frame } = host;
   const matrix = panelMatrix(item, t, frame, width, height);
   if (!item.maskStill && !clipToMask(ctx, item, t, width, height, matrix)) return;
   ctx.globalAlpha = t.opacityPermille / 1000;
-  const flat = layerScene(item, t, host, () => matrix.stretch);
+  const flat = layerScene(item, t, host, () => matrix.stretch, shutter);
   const own = liesOnPlane(item) ? undefined : panelView(item, t, width, height);
   // A shape turned on its own is placed by ctx, which shadows ignore.
   const scene = { ...flat, view: own ?? matrix, shadowScale: own ? matrix.stretch : 1 };
@@ -327,17 +391,39 @@ function faceEye(
   matrix: PanelMatrix,
   { width, height }: ItemHost,
 ): boolean {
-  const b = layerBounds(layer, width, height);
-  const middle: Pt3 = [b.x + b.width / 2, b.y + b.height / 2, 0];
-  const [x, y, w] = throughPanel(matrix, middle);
-  if (w < matrix.nearest) return false;
-  const steps = flat.map((placement) => ({ placement, view: undefined }));
-  const [flatX, flatY] = throughPanel(matrixOf(steps, width, height), middle);
+  const way = wayToEye(layer, flat, matrix, width, height);
+  if (!way) return false;
+  const { x, y, w, flatX, flatY } = way;
   ctx.save();
   ctx.translate(x / w, y / w);
   ctx.scale(1 / w, 1 / w);
   ctx.translate(-flatX, -flatY);
   return true;
+}
+
+// The layer's middle through the matrix, and as placed flat; undefined behind the eye.
+function wayToEye(
+  layer: GraphicsLayer,
+  flat: readonly Placement[],
+  matrix: PanelMatrix,
+  width: number,
+  height: number,
+) {
+  const b = layerBounds(layer, width, height);
+  const middle: Pt3 = [b.x + b.width / 2, b.y + b.height / 2, 0];
+  const [x, y, w] = throughPanel(matrix, middle);
+  if (w < matrix.nearest) return undefined;
+  const steps = flat.map((placement) => ({ placement, view: undefined }));
+  const [flatX, flatY] = throughPanel(matrixOf(steps, width, height), middle);
+  return { x, y, w, flatX, flatY };
+}
+
+// What faceEye does to ctx, as a matrix.
+function facingEye(...from: Parameters<typeof wayToEye>): Affine | undefined {
+  const way = wayToEye(...from);
+  if (!way) return undefined;
+  const { x, y, w, flatX, flatY } = way;
+  return { a: 1 / w, b: 0, c: 0, d: 1 / w, e: (x - flatX) / w, f: (y - flatY) / w };
 }
 
 function placeItem(ctx: Canvas2D, item: OverlayItem, t: Transform, host: ItemHost): void {
@@ -346,13 +432,19 @@ function placeItem(ctx: Canvas2D, item: OverlayItem, t: Transform, host: ItemHos
   ctx.globalAlpha = t.opacityPermille / 1000;
 }
 
-function drawLayers(ctx: Canvas2D, item: GraphicsItem, t: Transform, host: ItemHost): void {
+function drawLayers(
+  ctx: Canvas2D,
+  item: GraphicsItem,
+  t: Transform,
+  host: ItemHost,
+  shutter: LayerScene["shutter"],
+): void {
   const stretch = () =>
     placements(item, t, host.frame, host.width, host.height).reduce(
       (by, p) => by * stretchOf(p),
       1,
     );
-  const scene = layerScene(item, t, host, stretch);
+  const scene = layerScene(item, t, host, stretch, shutter);
   const view = itemView(item, t, host.width, host.height, scene.morph);
   forEachLayer(item, t, stretch, (layer, draw) => drawLayer(ctx, layer, { ...scene, view }, draw));
 }
@@ -383,6 +475,7 @@ function layerScene(
   t: Transform,
   host: ItemHost,
   stretch: () => number,
+  shutter: LayerScene["shutter"],
 ): LayerScene {
   const start = item.range.in;
   const relFrame = host.frame === undefined ? 0 : host.frame - start.value;
@@ -400,5 +493,6 @@ function layerScene(
     drawStart: t.drawStartPermille,
     view: undefined,
     stretch,
+    shutter,
   };
 }

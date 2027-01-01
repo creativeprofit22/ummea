@@ -87,6 +87,8 @@ export type {
   FadeDrawer,
   FocusBlur,
   FormDrawer,
+  GrainDrawer,
+  ParticleLayer,
   RestingDots,
   LottieDrawer,
   LottieLayer,
@@ -97,12 +99,24 @@ export type {
   TexturePaint,
 } from "./draw";
 export type { ParticlesLayer } from "./particles";
+export {
+  type Back,
+  type Grain,
+  GRAIN_MATHS,
+  grainCover,
+  type GrainField,
+  grainReach,
+  isStreaked,
+  partsOf,
+  widestPixel,
+} from "./grain-streak";
 export { type FormLayer, type FormTarget, isForm, isTarget } from "./form-ends";
 export {
   type FormDots,
   type FormPoint,
   formCount,
   formDots,
+  formFlown,
   formStage,
   pickPoints,
   recolour,

@@ -3095,3 +3095,38 @@ run; other programs were using the machine, more so in the second:
 The before/after run of `render-graphics.json` was not completed: the owner dropped it for its length while other
 terminals were in use, and it had printed no result. Its scene has no halo. Whether existing graphics render as fast as
 before is therefore not measured; 680 frames without a halo are byte-identical to the old code's.
+
+## FX-11: soft, streaked grains (2027-01-01)
+
+[`render-soft.json`](../../.gg/bench/render-soft.json), on the GTX 1080: FX-10's scene, 1.5 seconds at 1920x1080 with n
+dots swirling from one word into another. Before is a checkout of `d771141`, whose hard dots are averaged over at least
+24 moments; after draws each dot once as a soft streak (`--soft`). So it compares the two looks, not the same picture.
+Needs `UMMEA_BASE_DIR` set to that checkout, with its own install.
+
+```
+**after is 18–38% lower on renderMs than before (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 3.39 s | 🟢 **18–38% lower** (1.2–1.6x faster) |
+| 3000 | 3.93 s | 🟢 **34% lower** (1.5x faster) (before 6 s) |
+| 750 | 2.84 s | 🟢 **18% lower** (1.2x faster) (before 3.46 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 5.38 s | 4.07 s |
+| CPU time | 7.29 s | 5.68 s |
+| Peak memory | 1,202 MB | 1,098 MB |
+
+Stopped after 10 of 10 runs.
+```
+
+Without a card (`UMMEA_GPU=off`), one run at 3,000 and not a `/bench` run: `renderMs=21016`.

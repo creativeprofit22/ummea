@@ -345,6 +345,18 @@ and 2 to 3 for the turning card (three runs):
 
 Results: FX-10 in [render.md](../benchmarks/render.md).
 
+## Built: soft, streaked grains (FX-11)
+
+- One draw call per layer: a rectangle per grain, along its travel, in which each pixel works out how long the grain
+  covers it while the shutter is open. Core works out every grain once; the CPU paints from the same numbers.
+- On any item without a mask, as the card has no clip shape; those are painted by the CPU and stamped through the mask.
+- Card against CPU, on the software card: within the 0.5% limit for discs, leaves, forms, uneven and mirrored items,
+  glow, focus blur, fades, masks and tilted items.
+- Dots at rest in letters are drawn as in FX-10. At 320x180 their edges put 1.1% of pixels over 8/255, soft or not; at
+  960x540 it is 0.05%.
+
+Results: FX-11 in [render.md](../benchmarks/render.md).
+
 ## Not tested
 
 - A real driver crash or reset; only a destroyed device was tried.

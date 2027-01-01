@@ -2,7 +2,8 @@
 import type { Canvas2D, FormDrawer, Palette, RestingDots, SwarmDot } from "./draw-types";
 import { strokeSpill } from "./draw-shape";
 import { type FormLayer, type FormTarget, isTarget } from "./form-ends";
-import { formAt, formStage } from "./particle-form";
+import type { FlownGrain } from "./grain-streak";
+import { formAt, formGrains, formStage } from "./particle-form";
 import { parseColour } from "./texture";
 
 type FormScene = {
@@ -17,7 +18,11 @@ type FormScene = {
   count: number;
   letters: number;
   form: FormDrawer | undefined;
+  // Paints soft dots in flight over the whole shutter, given how far they have flown as it opens and closes.
+  grains?: ((flown: (flownAt: FlownAt) => FlownGrain<Colour>[]) => void) | undefined;
 };
+type Colour = SwarmDot["colour"];
+type FlownAt = readonly [open: number, close: number];
 
 // The canvas draws small circles unevenly, up to a tenth too small, so dots are shapes of twelve sides, as
 // large as the circle they stand for: truer, and the same as the graphics card's.
@@ -42,7 +47,7 @@ export function drawForm(
   ctx: Canvas2D,
   layer: FormLayer,
   drawn: Pick<FormLayer, "from" | "to">,
-  { width, height, palette, formed, flow, count, letters, form }: FormScene,
+  { width, height, palette, formed, flow, count, letters, form, grains }: FormScene,
   drawEnd: (c: Canvas2D, end: FormTarget) => void,
 ): void {
   if (formed <= 0 || formed >= 1000) {
@@ -64,7 +69,7 @@ export function drawForm(
       continue;
     }
     const [r, g, b, a] = dot.colour;
-    if (a < 1) continue;
+    if (a < 1 || grains) continue;
     const key = `rgba(${r},${g},${b},${a / 255})`;
     const list = fills.get(key);
     if (list) list.push(dot);
@@ -82,7 +87,13 @@ export function drawForm(
     return [{ key, dots, paint: (c) => drawEnd(c, bare as FormTarget) }];
   });
   const seeThrough = swarm.seeThrough || colours?.some(([, , , a]) => a < 255);
-  if (!real && !seeThrough && form.swarm?.(ctx, layer, rests, [...fills.values()].flat())) return;
+  const drawFlying = () =>
+    grains?.(([open, close]) => {
+      const soft = (layer.softnessPermille ?? 0) / 1000;
+      return formGrains(swarm, open, close, swirl, colours, soft, width, height);
+    });
+  if (!real && !seeThrough && form.swarm?.(ctx, layer, rests, [...fills.values()].flat()))
+    return drawFlying();
   const drawDots = (c: Canvas2D) => {
     const fill = (style: unknown, dots: readonly SwarmDot[]) => {
       c.fillStyle = style;
@@ -93,7 +104,10 @@ export function drawForm(
     for (const { key, paint, dots } of rests) fill(form.picture(c, key, paint), dots);
     for (const [colour, list] of fills) fill(colour, list);
   };
-  if (!real || !isTarget(real.end)) return drawDots(ctx);
-  const { end, share } = real;
-  form.mix(ctx, share, drawDots, (c) => drawEnd(c, end));
+  if (!real || !isTarget(real.end)) drawDots(ctx);
+  else {
+    const { end, share } = real;
+    form.mix(ctx, share, drawDots, (c) => drawEnd(c, end));
+  }
+  drawFlying();
 }

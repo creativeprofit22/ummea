@@ -8,6 +8,7 @@ import {
   hasGradient,
   isForm,
   isPanel,
+  isStreaked,
   leaderKey,
   leaderMoves,
   transformAt,
@@ -26,8 +27,8 @@ const lottieLayers = (i: OverlayItem): LottieLayer[] =>
   i.kind === "graphics" ? i.layers.filter((l) => l.kind === "lottie") : [];
 
 // A form's particles hold still while its formPermille does, which is keyed like any other.
-const hasStream = (i: OverlayItem) =>
-  i.kind === "graphics" && i.layers.some((l) => l.kind === "particles" && !isForm(l));
+const isStream = (l: Layer) => l.kind === "particles" && !isForm(l);
+const hasStream = (i: OverlayItem) => i.kind === "graphics" && i.layers.some(isStream);
 
 type Layer = Extract<OverlayItem, { kind: "graphics" }>["layers"][number];
 // A panel's shadows are inside its picture, which coverage only outlines, but for its shapes' halos.
@@ -91,17 +92,29 @@ export const moving = (i: OverlayItem) =>
   lottieLayers(i).length > 0 ||
   hasStream(i);
 
+// Whether anything but soft particles moves, which streak whether or not the rest is blurred.
+export const movesUnstreaked = (i: OverlayItem): boolean => {
+  if (i.kind !== "graphics" || !i.layers.some(isStreaked)) return moving(i);
+  const layers = i.layers.filter((l) => !(isStream(l) && isStreaked(l)));
+  if (layers.length === 0 && !i.mask) return false;
+  const flies = layers.some((l) => isForm(l) && !isStreaked(l));
+  const keyframes = i.keyframes?.filter((k) => flies || k.property !== "formPermille");
+  return moving({ ...i, layers, keyframes });
+};
+
 // The Lottie frame a layer shows relFrame sequence frames into its item.
 export type LottieAt = (layer: LottieLayer, relFrame: number) => number;
 
 // Equal keys draw equal pixels: keyed transforms, its leaders' poses, counted numbers, gradient flow, glow strength, caption word state (highlight, eases), Lottie
-// frames and particle time (particles change every frame). The camera's focus is read at focusFrame.
+// frames and particle time (particles change every frame). The camera's focus is read at focusFrame, the output
+// frame. shutter is when it is open from and to for soft particles, which show all of it whatever frame is.
 export const itemKey = (
   i: OverlayItem,
   frame: number,
   focusFrame: number,
   look: Readonly<CaptionLook>,
   lottieAt: LottieAt,
+  shutter: readonly [open: number, close: number],
 ) => {
   let key =
     i.keyframes?.length || i.drift
@@ -118,7 +131,14 @@ export const itemKey = (
   const glow = glowOf(i);
   if (glow !== undefined) key += `!${glow}`;
   for (const l of lottieLayers(i)) key += `~${lottieAt(l, frame - i.range.in.value)}`;
-  if (hasStream(i)) key += `*${frame - i.range.in.value}`;
+  if (i.kind !== "graphics") return key;
+  const start = i.range.in.value;
+  if (i.layers.some((l) => isStream(l) && !isStreaked(l))) key += `*${frame - start}`;
+  if (i.layers.some(isStreaked)) {
+    if (i.layers.some((l) => isStream(l) && isStreaked(l))) key += `**${focusFrame - start}`;
+    for (const at of shutter)
+      key += `>${Object.values(transformAt(i, at)).join(":")}${leaderKey(i, at, focusFrame)}`;
+  }
   return key;
 };
 

@@ -41,7 +41,7 @@ import { gradeLut } from "./render-grade";
 import { grainFile } from "./render-grain";
 import { graphicsFrames, stackedFrames } from "./render-graphics";
 import { usesCard } from "./render-graphics-card";
-import { moving, withoutHeld } from "./render-graphics-items";
+import { movesUnstreaked, moving, withoutHeld } from "./render-graphics-items";
 import { type Calibration, measure } from "./render-measure";
 import { ms, type RenderOptions, STALL_MS } from "./render-shared";
 import { prepareStretch } from "./render-stretch";
@@ -174,12 +174,22 @@ export async function draftEncoder(
   return { encoder: "libx264", build: DEFAULT_BUILD };
 }
 
+// Drafts streak soft particles as their export will, so both show the same.
+export function streakFor(
+  options: BlurOptions,
+  style: ReadonlyStylePreset,
+  items: readonly OverlayItem[],
+) {
+  return graphicsBlurFor({ ...options, quality: "export" }, style, items);
+}
+
 // Whether anything of these kinds moves while the shutter is open, so its frames are averaged.
 function blursInMotion(
   sequence: Sequence,
   options: BlurOptions,
   style: ReadonlyStylePreset,
   kinds: readonly OverlayItem["kind"][],
+  moves = moving,
 ): boolean {
   const withLeader = leaderAttacher(
     sequence.tracks.flatMap((t) => t.items),
@@ -195,13 +205,13 @@ function blursInMotion(
     (i.kind === "graphics" ? i.motionBlur : undefined) ?? blurByDefault;
   return (
     blur.samples > 1 &&
-    items.some((i) => kinds.includes(i.kind) && blurred(i) && moving(withoutHeld(withLeader(i))))
+    items.some((i) => kinds.includes(i.kind) && blurred(i) && moves(withoutHeld(withLeader(i))))
   );
 }
 
-// Whether an export would blur a moving graphic that a draft shows sharp.
+// Whether an export would blur a moving graphic that a draft shows sharp. Soft particles streak in both.
 export const exportBlursGraphics = (sequence: Sequence, style: ReadonlyStylePreset): boolean =>
-  blursInMotion(sequence, { quality: "export" }, style, ["graphics"]);
+  blursInMotion(sequence, { quality: "export" }, style, ["graphics"], movesUnstreaked);
 
 // Whether any of its frames are put together on the graphics card. For a draft without
 // exportBlur it is usesCard alone. Names the draft.
@@ -223,12 +233,14 @@ async function encodeOnce(
   const threads = Math.max(1, Math.floor(os.availableParallelism() / 2));
   const g = plan.graphics;
   const blur = g && graphicsBlurFor(options, style, g.items);
+  const streak = g && streakFor(options, style, g.items);
   const source =
-    g && blur
+    g && blur && streak
       ? stackedFrames(
           g.layers.map((items, k) =>
             graphicsFrames({
               ...blur,
+              streak,
               items,
               light: g.lights[k],
               startFrame: g.startFrame,

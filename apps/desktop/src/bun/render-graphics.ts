@@ -15,6 +15,8 @@ import {
   inDepthOrder,
   formStage,
   isForm,
+  isStreaked,
+  leaderKey,
   type MotionBlur,
   type OverlayItem,
   type PanelDrawer,
@@ -33,6 +35,7 @@ import {
   heldTime,
   type Rect,
   sampleGroups,
+  shutterAt,
 } from "./render-graphics-blur";
 import { cardDraw, cardPainter, cardReader, cardStacker, needsCard } from "./render-graphics-card";
 import { cardLight } from "./render-graphics-card-light";
@@ -47,6 +50,7 @@ import {
   texturePainter,
 } from "./render-graphics-paint";
 import { focusPainter } from "./render-graphics-focus";
+import { grainPainter } from "./render-graphics-grains";
 import { blackFrame, type KeyOf, lightPainter, type SourceTimes } from "./render-graphics-light";
 import { panelPainter, panelPictures } from "./render-graphics-panel";
 
@@ -75,7 +79,7 @@ type FrameKeys = {
   times: readonly number[];
 };
 
-type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade" | "focus"> & {
+type OwnDrawers = Pick<DrawOptions, "paint" | "panel" | "fade" | "focus" | "grains"> & {
   swarm?: FormDrawer["swarm"];
 };
 
@@ -103,6 +107,7 @@ export function graphicsFrames({
   alwaysSnapshot = false,
   everyMoment = false,
   blurByDefault = true,
+  streak = { blur, blurByDefault },
   card = null,
   light = false,
 }: {
@@ -127,6 +132,8 @@ export function graphicsFrames({
   everyMoment?: boolean;
   // Whether captions, and graphics items without their own motionBlur, are blurred.
   blurByDefault?: boolean;
+  // The blur whose shutter soft particles streak over; a draft's is its export's, though all else is sharp.
+  streak?: { blur: MotionBlur; blurByDefault: boolean };
   // Null draws everything on the CPU.
   card?: Card | null;
   // Each frame is followed by one as large of the light its glowing layers give off, on black.
@@ -145,13 +152,35 @@ export function graphicsFrames({
   const showsAt = ({ range }: Pick<OverlayItem, "range">, frame: number) =>
     range.in.value <= frame && frame < range.out.value;
   // Whether a form's dots fly in these times, but not as they swap with a real end.
-  const flies = (i: OverlayItem, times: readonly number[]) => {
-    if (i.kind !== "graphics" || !i.layers.some(isForm)) return false;
+  const flies = (i: OverlayItem, times: readonly number[], soft: boolean) => {
+    if (i.kind !== "graphics") return false;
+    const forms = i.layers.filter(isForm).filter((l) => isStreaked(l) === soft);
+    if (!forms.length) return false;
     const flown = (at: number) => {
       const { formPermille = 1000 } = transformAt(i, at);
-      return i.layers.map((l) => (isForm(l) ? formStage(l, formPermille).flown : 0)).join();
+      return forms.map((l) => formStage(l, formPermille).flown).join();
     };
     return flown(times[0]!) !== flown(times.at(-1)!);
+  };
+  const shutterOf = (i: OverlayItem, frame: number) => {
+    const streaks = (i.kind === "graphics" ? i.motionBlur : undefined) ?? streak.blurByDefault;
+    return streaks ? shutterAt(streak.blur, frame) : ([frame, frame] as const);
+  };
+  // The one time an item is drawn at when nothing but its soft particles changes in the shutter, which show
+  // all of it already. A mask or a real layer that moves still blurs.
+  const heldAt = (i: OverlayItem, frame: number): number | undefined => {
+    if (i.kind !== "graphics" || i.mask) return undefined;
+    const layers = i.layers.slice(...((i as { part?: [number, number] }).part ?? []));
+    if (!layers.length || !layers.every(isStreaked)) return undefined;
+    const [open, close] = shutterOf(i, frame);
+    if (layers.some(isForm)) {
+      const poseAt = (at: number) => {
+        const { formPermille: _flown, ...pose } = transformAt(i, at);
+        return Object.values(pose).join() + leaderKey(i, at, frame);
+      };
+      if (!flies(i, [open, close], true) || poseAt(open) !== poseAt(close)) return undefined;
+    }
+    return (open + close) / 2;
   };
   const momentsOfFrame = (frame: number): FrameMoments => {
     const usual = frameMoments(blur, frame, new Map()).times;
@@ -160,8 +189,10 @@ export function graphicsFrames({
       if (!showsAt(one, frame) || sharp(one.copies[0]!)) continue;
       const needs = one.copies.map((i) =>
         Math.max(
-          flies(i, usual) ? formBlur(blur).samples : blur.samples,
-          blur.most && moving(i) ? blurNeed(i, usual, blur.most, { width, height }, style) : 0,
+          flies(i, usual, false) ? formBlur(blur).samples : blur.samples,
+          blur.most && moving(i) && heldAt(i, frame) === undefined
+            ? blurNeed(i, usual, blur.most, { width, height }, style)
+            : 0,
         ),
       );
       // Copies that glow can share one light, so they share their moments.
@@ -177,6 +208,8 @@ export function graphicsFrames({
     return moments;
   };
   const timeOf = (i: OverlayItem, at: number, frame: number) => {
+    const held = heldAt(i, frame);
+    if (held !== undefined) return held;
     if (sharp(i)) return frame;
     if (at === frame || !blurs) return at;
     const { times, ownOf } = momentsAt(frame);
@@ -185,6 +218,7 @@ export function graphicsFrames({
   async function* frames() {
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext("2d");
+    const grains = grainPainter();
     const { lottieAt, drawLottie } = lottiePlayer(lottie, fps);
     const shadowGroup = shadowStamp();
     const fade = fadePainter();
@@ -250,8 +284,10 @@ export function graphicsFrames({
         paint,
         group: shadowGroup,
         panel,
-        focus: focus((i) => itemKey(i, at, frame, captionLook, lottieAt)),
+        focus: focus((i) => itemKey(i, at, frame, captionLook, lottieAt, shutterOf(i, frame))),
         fade,
+        grains,
+        shutter: (i) => shutterOf(i, frame),
         form: swarm ? { ...form, swarm } : form,
         ...own,
       });
@@ -267,7 +303,8 @@ export function graphicsFrames({
       own?: OwnDrawers,
       ...sized: [size?: { width: number; height: number }, painters?: Painters]
     ) => {
-      if (at === frame) return drawAt(c, shown, at, frame, own, ...sized);
+      if (at === frame && !shown.some((i) => heldAt(i, frame) !== undefined))
+        return drawAt(c, shown, at, frame, own, ...sized);
       for (let a = 0; a < shown.length;) {
         const time = timeOf(shown[a]!, at, frame);
         let b = a + 1;
@@ -387,8 +424,10 @@ export function graphicsFrames({
 
     // Last key per item id, so an item counts as still only once it held for a frame.
     const lastKey = new Map<string, string>();
+    const keyOf: KeyOf = (i, at, frame) =>
+      itemKey(i, timeOf(i, at, frame), frame, captionLook, lottieAt, shutterOf(i, frame));
     const keysAt = (shown: readonly OverlayItem[], at: number, frame: number) =>
-      shown.map((i) => itemKey(i, timeOf(i, at, frame), frame, captionLook, lottieAt));
+      shown.map((i) => keyOf(i, at, frame));
 
     // Keys at the output frame, or per blur sample when keyed values change inside the shutter.
     const frameKeys = (shown: readonly OverlayItem[], frame: number): FrameKeys => {
@@ -517,8 +556,6 @@ export function graphicsFrames({
         frame: number,
         own: OwnDrawers = {},
       ) => drawItems(c, shown, at, frame, own, room, painters);
-      const keyOf: KeyOf = (i, at, frame) =>
-        itemKey(i, timeOf(i, at, frame), frame, captionLook, lottieAt);
       const sourceTimes: SourceTimes = (step, times) => {
         const own = times.length > 1 ? momentsAt(drawing).ownOf(step.source[0]!.id) : times;
         return everyMoment ? own : glowMoments(step, own, room);

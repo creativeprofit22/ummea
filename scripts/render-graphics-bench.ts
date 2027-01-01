@@ -12,7 +12,8 @@
 // a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those. --glow
 // renders a second of a sliding ring and a turning card, with and without their glow (GFX-25), and prints the
 // difference as BENCH glowMs=. --form n renders n dots swirling from one word into another (FX-10);
-// .gg/bench/render-form.json races the card against the CPU. Fixtures are built once, outside the timing.
+// .gg/bench/render-form.json races the card against the CPU. With --soft the dots are soft streaks (FX-11);
+// .gg/bench/render-soft.json races those against an older checkout's hard ones. Fixtures are built once, outside the timing.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -943,7 +944,15 @@ const formProject = (count: number): Project => {
     range: range(0, 45),
     transform,
     layers: [
-      { kind: "particles", shape: "form", seed: 7, count, from: word("Brindle", "#ffffff"), to },
+      {
+        kind: "particles",
+        shape: "form",
+        seed: 7,
+        count,
+        from: word("Brindle", "#ffffff"),
+        to,
+        ...(process.argv.includes("--soft") && { softnessPermille: 600 }),
+      },
     ],
     keyframes: [
       { property: "formPermille", frame: 0, value: 0, easing: "linear" },

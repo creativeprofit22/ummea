@@ -1780,6 +1780,35 @@ describe("particle layers", () => {
       },
     ]);
   });
+
+  test("dots and leaves can be soft; a project without softness stays as written", () => {
+    for (const over of [
+      { shape: "dot", softnessPermille: 0 },
+      { shape: "leaf", softnessPermille: 1_000 },
+      { shape: "leaf" },
+      { shape: "dot" },
+    ]) {
+      const [, , layer] = (projectSchema.parse(withParticles(over)) as Loose).sequences[0].tracks[4]
+        .items[0].layers;
+      expect(layer).toEqual({ ...particles, ...over });
+    }
+  });
+
+  test.each(["streak", "shard", "lightning", "glass", "smoke"])(
+    "softness on %s is refused",
+    (shape) => {
+      const area = {
+        type: "area",
+        box: { xPermille: 0, yPermille: 0, widthPermille: 9, heightPermille: 9 },
+      };
+      expect(issues(withParticles({ shape, source: area, softnessPermille: 0 }))).toEqual([
+        {
+          path: ["sequences", 0, "tracks", 4, "items", 0, "layers", 2, "softnessPermille"],
+          message: "softnessPermille only works on dot and leaf; use one of those, or leave it out",
+        },
+      ]);
+    },
+  );
 });
 
 describe("particles that form a layer", () => {
@@ -1810,6 +1839,7 @@ describe("particles that form a layer", () => {
         to: { ...drop, strokeFixed: true },
         count: 3_000,
         swirlPermille: 0,
+        softnessPermille: 600,
         colors: ["accent", "each"],
       },
       { from: word, to: area, glow: { strengthPermille: 1_000, reachPermille: 40 } },

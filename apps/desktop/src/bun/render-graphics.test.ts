@@ -925,7 +925,10 @@ describe("texture fills", () => {
 
     test("the item key follows the flow, and only where a gradient shows it", () => {
       const keyAt = (item: OverlayItem, frame: number) =>
-        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0);
+        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0, [
+          frame,
+          frame,
+        ]);
       expect(keyAt(sky(), 1)).not.toBe(keyAt(sky(), 2));
       expect(keyAt(sky(), 9)).toBe(keyAt(sky(), 10));
       const plain = sky({ layers: [{ kind: "rect", box: full, color: "#ffffff" }] });
@@ -934,7 +937,10 @@ describe("texture fills", () => {
 
     test("the item key follows the glow's strength, and only where a layer glows", () => {
       const keyAt = (item: OverlayItem, frame: number) =>
-        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0);
+        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0, [
+          frame,
+          frame,
+        ]);
       const swell = [
         { property: "glowPermille" as const, frame: 0, value: 0, easing: "linear" },
         { property: "glowPermille" as const, frame: 8, value: 2_000 },
@@ -980,7 +986,10 @@ describe("texture fills", () => {
         ...extra,
       });
       const keyAt = (item: OverlayItem, frame: number) =>
-        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0);
+        itemKey(withHeldAt(item, frame), frame, frame, DEFAULT_STYLE_PRESET.captionLook, () => 0, [
+          frame,
+          frame,
+        ]);
       const strokeFade = { startPermille: 600, endPermille: 200 };
 
       for (const [name, transform, layer] of [

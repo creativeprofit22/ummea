@@ -5,7 +5,7 @@ import { particlesAt, type Particle, type ParticlesLayer } from "./particles";
 
 const OPACITY_STEPS = 32;
 
-function particlePath(ctx: Canvas2D, p: Particle, shape: "dot" | "streak" | "shard") {
+function particlePath(ctx: Canvas2D, p: Particle, shape: "dot" | "leaf" | "streak" | "shard") {
   const c = Math.cos(p.angle);
   const s = Math.sin(p.angle);
   if (shape === "dot") {
@@ -24,6 +24,7 @@ function particlePath(ctx: Canvas2D, p: Particle, shape: "dot" | "streak" | "sha
     ctx.closePath();
     return;
   }
+  if (shape === "leaf") throw new Error("Leaves are drawn as grains");
   // Uneven triangle, so spinning shards glint rather than look like stamps.
   for (const [k, [turn, r]] of [
     [0, 0.7],

@@ -16,6 +16,7 @@ import {
   RENDER_RECIPE_VERSION,
   STRETCH_ENGINE_SHA256,
   STRETCH_RECIPE_VERSION,
+  isStreaked,
   projectStyle,
   renderSize,
   resolveSequence,
@@ -76,6 +77,15 @@ export const NOT_IN_DRAFTS: readonly string[] = [
   "density",
 ];
 
+// Whether soft particles show, which streak by the style's motion in every draft.
+export const hasStreaks = (sequence: Sequence): boolean =>
+  sequence.tracks.some(
+    (t) =>
+      t.kind !== "audio" &&
+      !t.hidden &&
+      t.items.some((i) => i.kind === "graphics" && i.layers.some(isStreaked)),
+  );
+
 // Sorted keys, so two equal styles built in a different order share a draft.
 function canonical(_key: string, value: unknown) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
@@ -90,11 +100,14 @@ export function draftName(
   recipe: readonly unknown[] = recipeFor(),
   range: FrameRange | null = null,
   blur = false,
+  streaks = false,
 ) {
   const read = Object.entries(style).filter(
-    ([group]) => !NOT_IN_DRAFTS.includes(group) || (blur && group === "motion"),
+    ([group]) => !NOT_IN_DRAFTS.includes(group) || ((blur || streaks) && group === "motion"),
   );
-  const key = JSON.stringify([...recipe, Object.fromEntries(read)], canonical);
+  // With both the style's motion is read, so the plain one says so to keep them apart.
+  const marks = streaks && !blur ? ["streaks"] : [];
+  const key = JSON.stringify([...recipe, ...marks, Object.fromEntries(read)], canonical);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
   const span = range ? `-f${range.inFrame}-${range.outFrame}` : "";
   return `r${revision}-${sequenceId}-${hash}${span}`;
@@ -274,7 +287,7 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
       if (inFrame === 0 && outFrame === end) range = null;
     }
     const nameBy = (made: MadeWith) =>
-      draftName(revision, sequence.id, style, recipeFor(made), range, blur);
+      draftName(revision, sequence.id, style, recipeFor(made), range, blur, hasStreaks(sequence));
     const pathBy = (made: MadeWith) => join(dir, `${nameBy(made)}.mp4`);
     const path = pathBy(expected);
     const size = renderSize(sequence.width, sequence.height, "draft");
@@ -349,7 +362,8 @@ export function createDraftRenderer(deps: DraftRendererDeps) {
     // Read once, so the drafts looked for are the ones drawn.
     const made = await madeWith(snapshot, sequence, false);
     const style = deps.style ?? projectStyle(project);
-    const base = draftName(revision, sequence.id, style, recipeFor(made));
+    const streaks = hasStreaks(sequence);
+    const base = draftName(revision, sequence.id, style, recipeFor(made), null, false, streaks);
 
     let plan: { group: readonly number[]; range: FrameRange }[] = [];
     if (!existsSync(join(dir, `${base}.mp4`))) {

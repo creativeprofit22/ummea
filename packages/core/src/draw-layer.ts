@@ -26,6 +26,7 @@ import { drawText, needsSave } from "./draw-text";
 import type {
   Canvas2D,
   FormDrawer,
+  GrainDrawer,
   LottieDrawer,
   LottieLayer,
   Palette,
@@ -34,6 +35,10 @@ import type {
 } from "./draw-types";
 import { isForm } from "./form-ends";
 import type { ReadonlyStylePreset } from "./style-preset";
+import { type Affine, type FlownGrain, isStreaked, placeGrains } from "./grain-streak";
+import { formFlown } from "./particle-form";
+import { streamGrains } from "./particles";
+import { parseColour } from "./texture";
 import type { GraphicsLayer } from "./timeline";
 
 type TypeStyle = ReadonlyStylePreset["type"];
@@ -60,6 +65,10 @@ export interface LayerScene {
   travel: number;
   formed: number;
   form: FormDrawer | undefined;
+  grains: GrainDrawer | undefined;
+  // The item as the shutter opens and closes, for a layer whose particles streak; undefined when it is behind
+  // the eye at either.
+  shutter: ((layer: GraphicsLayer) => readonly [GrainMoment, GrainMoment] | undefined) | undefined;
   drawStart: number | undefined;
   view: ShapeView | undefined;
   paint: TexturePaint | undefined;
@@ -69,6 +78,9 @@ export interface LayerScene {
   // How many times its size the item is drawn.
   stretch: () => number;
 }
+
+// toPicture takes the item's own pixels to those of what is drawn on. formed is its formPermille.
+export type GrainMoment = { seconds: number; formed: number; toPicture: Affine };
 
 // draw is the layer's own stroke progress, 0..1000.
 export function drawLayer(
@@ -101,16 +113,48 @@ export function drawLayer(
       from: withFixedStroke(layer.from, scene.stretch),
       to: withFixedStroke(layer.to, scene.stretch),
     };
-    drawForm(ctx, layer, drawn, scene, (c, end) => drawLayer(c, end, resting, 1000));
+    const grains: Parameters<typeof drawForm>[3]["grains"] = (flownAt) =>
+      drawGrains(ctx, layer, scene, ([open, close]) =>
+        flownAt([formFlown(layer, open.formed), formFlown(layer, close.formed)]),
+      );
+    const soft = isStreaked(layer) ? { ...scene, grains } : { ...scene, grains: undefined };
+    drawForm(ctx, layer, drawn, soft, (c, end) => drawLayer(c, end, resting, 1000));
     return;
   }
   if (layer.kind === "particles") {
+    if (isStreaked(layer)) {
+      const colours = new Map(layer.colors.map((c) => [c, parseColour(c, palette)]));
+      drawGrains(ctx, layer, scene, ([open, close]) =>
+        streamGrains(layer, open.seconds, close.seconds, width, height).map((g) => ({
+          ...g,
+          colour: colours.get(g.colour)!,
+        })),
+      );
+      return;
+    }
     drawParticles(ctx, layer, scene.seconds, width, height, palette);
     return;
   }
   const box = layerBox(layer, width, height);
   if (layer.kind === "lottie") drawLottie(ctx, layer, box, scene);
   else drawFilledLayer(ctx, layer, box, scene);
+}
+
+function drawGrains(
+  ctx: Canvas2D,
+  layer: Extract<GraphicsLayer, { kind: "particles" }>,
+  { grains, shutter }: LayerScene,
+  flown: (
+    moments: readonly [GrainMoment, GrainMoment],
+  ) => FlownGrain<readonly [number, number, number, number]>[],
+): void {
+  if (!grains || !shutter) throw new Error("Soft particles and leaves need a grain drawer");
+  const moments = shutter(layer);
+  if (!moments || ctx.globalAlpha === 0) return;
+  const [open, close] = moments;
+  const softness = (layer.softnessPermille ?? 0) / 1000;
+  const field = placeGrains(flown(moments), open.toPicture, close.toPicture, softness);
+  if (field?.grains.length) grains(ctx, layer, field);
 }
 
 function drawShadowedShape(

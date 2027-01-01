@@ -2,6 +2,7 @@
 import type { EdgePath, EdgeStroke } from "./edge-light";
 import type { FocusLine, Leader } from "./follow";
 import type { FormLayer } from "./form-ends";
+import type { GrainField } from "./grain-streak";
 import type { PanelMatrix } from "./panel";
 import type { FormDots } from "./particle-form";
 import type { Copy } from "./repeat";
@@ -168,6 +169,10 @@ export type RestingDots = {
   paint: (c: Canvas2D) => void;
   dots: readonly SwarmDot[];
 };
+// Draws soft particles as streaks, bottom first, with ctx's opacity. They are in ctx's own pixels, before its
+// transform. Injected by the host, like LottieDrawer.
+export type GrainDrawer = (ctx: Canvas2D, layer: ParticleLayer, field: GrainField) => void;
+export type ParticleLayer = Extract<GraphicsLayer, { kind: "particles" }>;
 export type FormDrawer = {
   picture: (ctx: Canvas2D, key: string, paint: (c: Canvas2D) => void) => unknown;
   swarm?: (

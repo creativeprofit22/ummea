@@ -8,15 +8,18 @@ import {
   type FocusBlur,
   type FormDrawer,
   hasGlow,
+  type GrainDrawer,
   isForm,
   isFlat,
   isPanel,
+  isStreaked,
   leaderAttacher,
   type OverlayItem,
   type Panel,
   type PanelDrawer,
   type RestingDots,
   type Sequence,
+  widestPixel,
 } from "@ummea/core";
 import {
   BUFFER,
@@ -31,6 +34,7 @@ import {
 import type { GraphicsStats } from "./render-graphics";
 import { drawnBox, inside, type Rect } from "./render-graphics-blur";
 import { cardFocus } from "./render-graphics-card-focus";
+import { GRAIN_LAYOUT, GRAIN_SHADER, packGrains } from "./render-graphics-card-grains";
 import { moving } from "./render-graphics-items";
 import { cleared } from "./render-graphics-paint";
 import { type Flat, type Mat3, PICTURE_BYTES, type PanelPictures } from "./render-graphics-panel";
@@ -53,8 +57,13 @@ const cardBlurs = (item: OverlayItem): boolean =>
 const cardSwarms = (item: OverlayItem): boolean =>
   item.kind === "graphics" && item.layers.some(isForm) && !item.mask && !isPanel(item);
 
+// Whether the card paints the item's soft particles.
+const cardGrains = (item: OverlayItem): boolean =>
+  item.kind === "graphics" && item.layers.some(isStreaked) && !item.mask;
+
 // Whether every frame the item shows in goes to the card, so it never changes looks part-way.
-export const needsCard = (item: OverlayItem): boolean => cardTilts(item) || everBlurs(item);
+export const needsCard = (item: OverlayItem): boolean =>
+  cardTilts(item) || everBlurs(item) || cardGrains(item);
 
 // Whether any of a sequence, or the light it gives off, is drawn on the card, motion blur apart. The whole sequence, so a range draft
 // agrees with it.
@@ -152,7 +161,7 @@ fn cover_of(one: Dot) -> f32 {
   if (sum.a <= 0) { return vec4f(0); }
   return vec4f(sum.rgb / sum.a, sum.a / (255 * piece.opacity));
 }
-`;
+${GRAIN_SHADER}`;
 // Settings are read at steps of this many bytes, from buffers holding this many.
 const SETTINGS_BYTES = 256;
 const SETTINGS_KEPT = 64;
@@ -201,27 +210,24 @@ function passesFor({ device }: Card) {
       fragment: { module, entryPoint, targets: [target] },
       primitive: { topology: blended ? "triangle-strip" : "triangle-list" },
     });
+  const dotLayout: GPUVertexBufferLayout = {
+    arrayStride: DOT_BYTES,
+    stepMode: "instance",
+    attributes: [
+      { shaderLocation: 0, offset: 0, format: "float32x3" },
+      { shaderLocation: 1, offset: 12, format: "unorm8x4" },
+    ],
+  };
   const dots = (
     entryPoint: string,
     bindGroupLayouts: GPUBindGroupLayout[],
     target: GPUColorTargetState,
+    corner = "dot_corner",
+    each = dotLayout,
   ) =>
     device.createRenderPipeline({
       layout: device.createPipelineLayout({ bindGroupLayouts }),
-      vertex: {
-        module,
-        entryPoint: "dot_corner",
-        buffers: [
-          {
-            arrayStride: DOT_BYTES,
-            stepMode: "instance",
-            attributes: [
-              { shaderLocation: 0, offset: 0, format: "float32x3" },
-              { shaderLocation: 1, offset: 12, format: "unorm8x4" },
-            ],
-          },
-        ],
-      },
+      vertex: { module, entryPoint: corner, buffers: [each] },
       fragment: { module, entryPoint, targets: [target] },
       primitive: { topology: "triangle-strip" },
     });
@@ -235,6 +241,7 @@ function passesFor({ device }: Card) {
     place: pipeline("place", [picture], stacked, true),
     tilt: pipeline("tilt", [picture], stacked, true),
     dots: dots("dot_fill", [settings], stacked),
+    grains: dots("grain_fill", [settings], stacked, "grain_corner", GRAIN_LAYOUT),
     // The strongest wins, so dots that overlap don't thicken a soft edge.
     resting: dots("dot_show", [settings, picture], {
       format: FORMAT,
@@ -292,7 +299,9 @@ type Swarm = {
   opacity: number;
   on?: Held;
 };
-type Part = Piece | Swarm;
+// Soft particles; back takes a step in pixels to their own space.
+type Streaks = { grains: GPUBuffer; count: number; box: Rect; opacity: number; back: number[] };
+type Part = Piece | Swarm | Streaks;
 type Group = { group: Part[]; box: Rect; opacity: number };
 type Step = Part | Group;
 // What a run of items, or one tilted item, puts on the frame while its key holds.
@@ -320,6 +329,7 @@ export type CardDrawItems = (
     fade?: FadeDrawer;
     focus?: FocusBlur;
     swarm?: NonNullable<FormDrawer["swarm"]>;
+    grains?: GrainDrawer;
   },
 ) => void;
 
@@ -335,7 +345,7 @@ type Cover = (
 function runsOf(shown: readonly OverlayItem[], samples: readonly CardSample[]): Run[] {
   const runs: (Run & { kind: string })[] = [];
   const kinds = shown.map((item, n) => {
-    if (cardTilts(item) || cardBlurs(item)) return "own";
+    if (cardTilts(item) || cardBlurs(item) || cardGrains(item)) return "own";
     if (samples.some(({ keys }) => keys[n] !== samples[0]!.keys[n]))
       return cardSwarms(item) ? "own" : "changing";
     return moving(item) ? "held" : "still";
@@ -627,6 +637,8 @@ export function cardStacker(
       block.sheets.push(made.on);
       into.push({ ...made, opacity: faded?.opacity ?? 1 });
     };
+    // The last form whose dots the card drew, not the canvas.
+    let swarmed = -1;
     const swarm: NonNullable<FormDrawer["swarm"]> = (c, layer, resting, flying) => {
       // The card has no clip shape.
       if (item.mask) return false;
@@ -634,8 +646,9 @@ export function cardStacker(
       // Only round dots.
       if (Math.abs(m.a - m.d) > 1e-6 || Math.abs(m.b + m.c) > 1e-6) return false;
       const dots = [...resting.flatMap((r) => r.dots), ...flying];
-      if (c.globalAlpha === 0 || dots.length === 0) return true;
       const index = item.layers.indexOf(layer);
+      swarmed = index;
+      if (c.globalAlpha === 0 || dots.length === 0) return true;
       endSheetBefore(index);
       done = index + 1;
       const size = Math.hypot(m.a, m.b);
@@ -671,9 +684,30 @@ export function cardStacker(
       if (flying.length) into.push(swarmOf(first, flying.length, c.globalAlpha));
       return true;
     };
+    const grains: GrainDrawer = (c, layer, field) => {
+      if (c.globalAlpha === 0) return;
+      const index = item.layers.indexOf(layer);
+      endSheetBefore(index);
+      // What the canvas drew of this form lies below its dots in flight.
+      if (isForm(layer) && swarmed !== index) endSheet();
+      done = index + 1;
+      const { data, box } = packGrains(field, room.margin);
+      const buffer = card.buffer({ size: data.byteLength, usage: BUFFER.VERTEX | BUFFER.COPY_DST });
+      device.queue.writeBuffer(buffer, 0, data);
+      block.swarms.push(buffer);
+      const { a, b, c: across, d } = field.back;
+      into.push({
+        grains: buffer,
+        count: field.grains.length,
+        box,
+        opacity: c.globalAlpha,
+        back: [a, across, 0, b, d, 0, widestPixel(field.back), 0, 1],
+      });
+    };
     drawItems(ctx, items, at, frame, {
       fade,
       swarm,
+      ...(cardGrains(item) ? { grains } : {}),
       ...(cardTilts(item) ? { panel } : {}),
       ...(cardBlurs(item) ? { focus: soften } : {}),
     });
@@ -687,7 +721,14 @@ export function cardStacker(
     { w, h, margin }: Room = whole,
     from?: readonly [number, number],
   ) => {
-    const { place, tilt, dots, resting } = passesHere();
+    const { place, tilt, dots, resting, grains } = passesHere();
+    if ("grains" in part) {
+      pass.setPipeline(grains);
+      set(pass, [0, 0, 0, 0, w, h, margin, margin, ...columnsOf(part.back), part.opacity]);
+      pass.setVertexBuffer(0, part.grains);
+      pass.draw(4, part.count);
+      return;
+    }
     if ("dots" in part) {
       pass.setPipeline(part.on ? resting : dots);
       set(pass, [0, 0, 0, 0, w, h, margin, margin, ...columnsOf(), part.opacity]);

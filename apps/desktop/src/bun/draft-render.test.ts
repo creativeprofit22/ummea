@@ -20,7 +20,13 @@ import {
   type Sequence,
   stylePresetSchema,
 } from "@ummea/core";
-import { NOT_IN_DRAFTS, createDraftRenderer, draftName, recipeFor } from "./draft-render";
+import {
+  NOT_IN_DRAFTS,
+  createDraftRenderer,
+  draftName,
+  hasStreaks,
+  recipeFor,
+} from "./draft-render";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
 import { CPU, drawnWith, openCard, resetCard } from "./gpu";
 import type { Snapshot } from "./journal";
@@ -266,6 +272,26 @@ test("a motion blur change keeps the draft name, and the draft render uses no mo
   expect(renderModule.motionBlurFor({ quality: "export" }, blurred)).not.toEqual(NO_MOTION_BLUR);
 });
 
+test("with soft particles a draft streaks as its export, so the style's blur names it", async () => {
+  const blurred = resolveStylePreset({ motion: { blurSamples: 1 } });
+  const name = (style: ReadonlyStylePreset, blur: boolean, streaks: boolean) =>
+    draftName(1, "seq", style, recipeFor(), null, blur, streaks);
+  const names = [DEFAULT_STYLE_PRESET, blurred].flatMap((style) => [
+    name(style, false, true),
+    name(style, true, true),
+  ]);
+  expect(new Set([...names, name(DEFAULT_STYLE_PRESET, false, false)]).size).toBe(5);
+  const items = [{ kind: "graphics" } as OverlayItem];
+  for (const style of [DEFAULT_STYLE_PRESET, blurred])
+    expect(renderModule.streakFor({ quality: "draft" }, style, items)).toEqual(
+      renderModule.graphicsBlurFor({ quality: "export" }, style, items),
+    );
+  const layers = (layer: object) =>
+    ({ tracks: [{ kind: "graphics", items: [{ kind: "graphics", layers: [layer] }] }] }) as never;
+  expect(hasStreaks(layers({ kind: "particles", shape: "leaf" }))).toBe(true);
+  expect(hasStreaks(layers({ kind: "particles", shape: "dot" }))).toBe(false);
+});
+
 test("an item's motionBlur true opts in to export blur when the preset turns it off", () => {
   const off = resolveStylePreset({ motion: { blurSamples: 1 } });
   const item = (motionBlur?: boolean) =>
@@ -357,6 +383,15 @@ test("exportBlursGraphics is true only for moving graphics an export would blur"
   expect(blurs([track([item("a", { ...sky, ...flowing })])])).toBe(false);
   const both = { keyframes: [...flowing.keyframes, ...slide.keyframes] };
   expect(blurs([track([item("a", { ...sky, ...both })])])).toBe(true);
+  // Soft particles streak in a draft already, unless something beside them moves; hard ones don't.
+  const soft = { kind: "particles", shape: "dot", softnessPermille: 500 };
+  const form = { kind: "particles", shape: "form", softnessPermille: 500, from: soft, to: soft };
+  expect(blurs([track([item("a", { layers: [soft], ...slide })])])).toBe(false);
+  expect(blurs([track([item("a", { layers: [form], ...key("formPermille") })])])).toBe(false);
+  expect(blurs([track([item("a", { layers: [soft, { kind: "rect" }], ...slide })])])).toBe(true);
+  expect(blurs([track([item("a", { layers: [{ ...soft, softnessPermille: undefined }] })])])).toBe(
+    true,
+  );
   // A still follower takes its leader's place, not its count or fade.
   const follower = item("b", { follow: { itemId: "a" } });
   expect(blurs([track([counting, follower])])).toBe(false);

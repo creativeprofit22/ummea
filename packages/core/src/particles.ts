@@ -1,6 +1,7 @@
 // Seeded particles: every particle comes from (seed, index, time) alone, so any frame can be drawn
 // straight away with no simulation history. Idea from openreel-video motion-particles.ts (MIT,
 // d2b96d6e L79-174); the hash here is integer-only (Math.imul), never Math.sin.
+import { type FlownGrain, partOfShutter } from "./grain-streak";
 import type { GraphicsLayer } from "./timeline";
 
 export type ParticlesLayer = Exclude<
@@ -62,6 +63,8 @@ const SALT = {
   jitterX: 11,
   jitterY: 12,
   diagonal: 13,
+  tumble: 14,
+  tumbleAt: 15,
   // Lightning flicker uses FLICKER + its 1/30 s bucket; bolt shapes use BOLT + a running count.
   flicker: 100,
   bolt: 1_000_000,
@@ -271,6 +274,85 @@ function glassAt(
   return out;
 }
 
+const lifeOf = (layer: ParticlesLayer, i: number): number =>
+  (layer.lifetimeMs / 1000) *
+  (1 + ((layer.lifetimeSpreadPermille ?? 0) / 1000) * (2 * unit(layer.seed, i, SALT.life) - 1));
+
+// Where a particle is born, in pixels, and how it sets off.
+function startOf(layer: ParticlesLayer, i: number, width: number, height: number) {
+  const { seed, source: src } = layer;
+  const u = unit(seed, i, SALT.at);
+  let x0: number, y0: number;
+  if (src.type === "area") {
+    x0 = ((src.box.xPermille + u * src.box.widthPermille) * width) / 1000;
+    y0 = ((src.box.yPermille + unit(seed, i, SALT.alt) * src.box.heightPermille) * height) / 1000;
+  } else {
+    x0 = ((src.from[0] + u * (src.to[0] - src.from[0])) * width) / 1000;
+    y0 = ((src.from[1] + u * (src.to[1] - src.from[1])) * height) / 1000;
+  }
+  const speedSpread = (layer.speedSpreadPermille ?? 0) / 1000;
+  const speed =
+    ((layer.speedPermille * height) / 1000) *
+    (1 + speedSpread * (2 * unit(seed, i, SALT.speed) - 1));
+  const dir =
+    ((layer.directionDeg + layer.spreadDeg * (unit(seed, i, SALT.dir) - 0.5)) * Math.PI) / 180;
+  return { x0, y0, speed, dir };
+}
+
+// A leaf seen edge-on keeps this share of its width.
+const LEAF_EDGE = 0.2;
+
+// Every particle alive at some time from `open` to `close` (seconds after the item starts), oldest first.
+export function streamGrains(
+  layer: ParticlesLayer,
+  open: number,
+  close: number,
+  width: number,
+  height: number,
+): FlownGrain[] {
+  if (!(close >= 0)) return [];
+  const { seed, ratePerSecond: rate } = layer;
+  const px = (permille: number) => (permille * height) / 1000;
+  const [gx, gy] = [px(layer.driftPermille ?? 0), px(layer.gravityPermille ?? 0)];
+  const [size0, size1] = layer.sizePermille;
+  const first = Math.max(0, Math.ceil((open - longestLifeSeconds(layer)) * rate));
+  const last = Math.floor(close * rate);
+  const out: FlownGrain[] = [];
+  for (let i = first; i <= last; i++) {
+    const born = i / rate;
+    const life = lifeOf(layer, i);
+    const [from, to] = [Math.max(open, born), Math.min(close, born + life)];
+    if (life <= 0 || from >= born + life || to < from || (to === from && close > open)) continue;
+    const { x0, y0, speed, dir } = startOf(layer, i, width, height);
+    const at = (age: number): [number, number] => [
+      x0 + Math.cos(dir) * speed * age + 0.5 * gx * age * age,
+      y0 + Math.sin(dir) * speed * age + 0.5 * gy * age * age,
+    ];
+    const age = (from + to) / 2 - born;
+    const s = age / life;
+    const grain: FlownGrain = {
+      from: at(from - born),
+      to: at(to - born),
+      ...partOfShutter(open, close, from, to),
+      r: px(size0 + (size1 - size0) * s) / 2,
+      colour: layer.colors[Math.floor(unit(seed, i, SALT.colour) * layer.colors.length)]!,
+      opacity: stopAt(layer.opacityPermille, s),
+    };
+    if (layer.shape === "leaf") {
+      const spin = (unit(seed, i, SALT.spin) - 0.5) * 4 * Math.PI;
+      const tumble = (0.5 + unit(seed, i, SALT.tumble)) * Math.PI;
+      const turnAt = (a: number) => unit(seed, i, SALT.angle) * 2 * Math.PI + spin * a;
+      const flatAt = (a: number) =>
+        LEAF_EDGE +
+        (1 - LEAF_EDGE) * Math.cos((unit(seed, i, SALT.tumbleAt) + tumble * a) * Math.PI) ** 2;
+      grain.turn = [turnAt(from - born), turnAt(to - born)];
+      grain.flat = [flatAt(from - born), flatAt(to - born)];
+    }
+    out.push(grain);
+  }
+  return out;
+}
+
 // Every live particle at `seconds` after the item starts, in pixels, oldest first.
 export function particlesAt(
   layer: ParticlesLayer,
@@ -284,30 +366,16 @@ export function particlesAt(
   const px = (permille: number) => (permille * height) / 1000;
   const first = Math.max(0, Math.ceil((seconds - longestLifeSeconds(layer)) * rate));
   const last = Math.floor(seconds * rate);
-  const lifeSpread = (layer.lifetimeSpreadPermille ?? 0) / 1000;
-  const speedSpread = (layer.speedSpreadPermille ?? 0) / 1000;
   const gx = px(layer.driftPermille ?? 0);
   const gy = px(layer.gravityPermille ?? 0);
   const [size0, size1] = layer.sizePermille;
-  const src = layer.source;
   const out: Particle[] = [];
   for (let i = first; i <= last; i++) {
     const age = seconds - i / rate;
-    const life = (layer.lifetimeMs / 1000) * (1 + lifeSpread * (2 * unit(seed, i, SALT.life) - 1));
+    const life = lifeOf(layer, i);
     if (age < 0 || age >= life || life <= 0) continue;
     const s = age / life;
-    const u = unit(seed, i, SALT.at);
-    let x0: number, y0: number;
-    if (src.type === "area") {
-      x0 = ((src.box.xPermille + u * src.box.widthPermille) * width) / 1000;
-      y0 = ((src.box.yPermille + unit(seed, i, SALT.alt) * src.box.heightPermille) * height) / 1000;
-    } else {
-      x0 = ((src.from[0] + u * (src.to[0] - src.from[0])) * width) / 1000;
-      y0 = ((src.from[1] + u * (src.to[1] - src.from[1])) * height) / 1000;
-    }
-    const speed = px(layer.speedPermille) * (1 + speedSpread * (2 * unit(seed, i, SALT.speed) - 1));
-    const dir =
-      ((layer.directionDeg + layer.spreadDeg * (unit(seed, i, SALT.dir) - 0.5)) * Math.PI) / 180;
+    const { x0, y0, speed, dir } = startOf(layer, i, width, height);
     const vx = Math.cos(dir) * speed + gx * age;
     const vy = Math.sin(dir) * speed + gy * age;
     const size = px(size0 + (size1 - size0) * s);

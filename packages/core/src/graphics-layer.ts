@@ -354,6 +354,13 @@ const lottieLayerSchema = z
   })
   .strict();
 
+// The share of a particle's radius that fades out. With it, or as a leaf, it is drawn as one soft streak
+// over the shutter's travel (grain-streak.ts).
+const softnessSchema = int
+  .min(0)
+  .max(1_000)
+  .describe("soft edge, share of radius; streaks along its travel");
+const SOFT_SHAPES: readonly string[] = ["dot", "leaf"];
 // Seeded particles: the same seed and settings draw the same frame every time.
 const streamLayerSchema = z
   .object({
@@ -379,8 +386,11 @@ const streamLayerSchema = z
     opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
     colors: z.array(layerColorSchema).min(1).max(8),
     shape: z
-      .enum(["dot", "streak", "shard", "lightning", "glass", "smoke"])
-      .describe("lightning: bolt per particle; glass: area shatters into ~rate shards at start"),
+      .enum(["dot", "leaf", "streak", "shard", "lightning", "glass", "smoke"])
+      .describe(
+        "leaf: turns and tumbles; lightning: bolt per particle; glass: area shatters into ~rate shards at start",
+      ),
+    softnessPermille: softnessSchema.optional(),
     glow: glowSchema.optional(),
   })
   .strict()
@@ -395,6 +405,10 @@ const streamLayerSchema = z
   })
   .refine((l) => l.shape !== "smoke" || liveParticleMax(l) <= SMOKE_LIVE_MAX, {
     message: `smoke holds at most ${SMOKE_LIVE_MAX} live puffs; lower ratePerSecond or lifetimeMs`,
+  })
+  .refine((l) => l.softnessPermille === undefined || SOFT_SHAPES.includes(l.shape), {
+    path: ["softnessPermille"],
+    message: "softnessPermille only works on dot and leaf; use one of those, or leave it out",
   });
 
 const FORM_REFUSED = {
@@ -426,6 +440,7 @@ const formLayerSchema = z
       .max(PARTICLE_LIVE_MAX, { error: `over ${PARTICLE_LIVE_MAX} particles; lower count` })
       .optional(),
     swirlPermille: int.min(0).max(3_000).describe("0 = straight, 1000 = natural").optional(),
+    softnessPermille: softnessSchema.optional(),
     colors: z
       .array(layerColorSchema)
       .min(1)
