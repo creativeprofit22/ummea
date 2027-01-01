@@ -80,6 +80,23 @@ describe("planEnergy", () => {
     );
   });
 
+  test("a draft too short to fill a loudness window says so, and movement still decides", () => {
+    const short: DraftReadings = {
+      rate: RATE,
+      endFrame: 75,
+      cutsS: [],
+      loudness: [
+        { t: 1, lufs: null },
+        { t: 2, lufs: null },
+      ],
+      motion: { rate: 4, steps: [1, 1, 1, 1, 8, 8, 8, 8, 8, 8] },
+    };
+    expect(lines(plan([0.2, 0.8], [1, 1.5]), short)).toEqual([
+      "f0-30: plan 0.20; 0.00 cuts/s, too short for loudness, movement 1.0",
+      "f30-75: plan 0.80, rises; 0.00 cuts/s, too short for loudness, movement 8.0, activity rises",
+    ]);
+  });
+
   test("a silent stretch counts as quiet, but the unfilled first readings don't", () => {
     const [first, second] = lines(plan([0.8, 0.2]), draft([-14, null], [2, 2]));
     expect(first).toContain("-14.0 LUFS");

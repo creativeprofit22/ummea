@@ -57,15 +57,11 @@ function activity(readings: Reading[]): (number | null)[] {
   });
 }
 
-function readingText(r: Reading, noSound: boolean): string {
+// `unheard` says why there is no loudness, when there is none.
+function readingText(r: Reading, unheard: string): string {
   const { cuts, loudness, motion } = r;
-  const heard = noSound
-    ? "no sound"
-    : loudness === null
-      ? "loudness not read"
-      : loudness <= QUIET_LUFS
-        ? "silent"
-        : `${loudness.toFixed(1)} LUFS`;
+  const heard =
+    loudness === null ? unheard : loudness <= QUIET_LUFS ? "silent" : `${loudness.toFixed(1)} LUFS`;
   return [
     cuts === null ? "cuts not read" : `${cuts.toFixed(2)} cuts/s`,
     heard,
@@ -75,7 +71,13 @@ function readingText(r: Reading, noSound: boolean): string {
 
 export function planEnergy(parts: SequencePlan["parts"], draft: DraftReadings) {
   const { rate, endFrame, cutsS, motion } = draft;
-  const noSound = draft.loudness === "no sound";
+  // Readings that were taken but never filled a window mean a short draft, not a failed pass.
+  const unheard =
+    draft.loudness === "no sound"
+      ? "no sound"
+      : draft.loudness === null
+        ? "loudness not read"
+        : "too short for loudness";
   const loudPoints = (Array.isArray(draft.loudness) ? draft.loudness : [])
     // The window isn't full before this, and reads as silence.
     .filter(({ t }) => t >= WINDOW_S)
@@ -106,7 +108,7 @@ export function planEnergy(parts: SequencePlan["parts"], draft: DraftReadings) {
     const head = `f${part.startFrame}-${part.endFrame}: plan ${part.energy.toFixed(2)}`;
     const reading = readings[i];
     if (!reading) return `${head}; after the draft's end, not measured`;
-    const text = readingText(reading, noSound);
+    const text = readingText(reading, unheard);
     const level = levels[i]!;
     if (level === null) return `${head}; ${text}, nothing to compare`;
     if (measured.length === 1) return `${head}; ${text}, only one part, nothing to compare`;
