@@ -4,6 +4,7 @@ import { leaderAttacher, placements } from "./follow";
 import { applyCommands, projectSchema, type Command, type Project } from "./index";
 import { transformAt } from "./keyframes";
 import { cameraAt, type Camera } from "./scene-camera";
+import type { SequencePlan } from "./sequence-plan";
 import type { TimelineItem } from "./timeline";
 
 const applyCommand = (p: Project, c: Command) => applyCommands(p, [c]);
@@ -1433,6 +1434,99 @@ describe("text along points with z", () => {
   test("an item may still travel along points with z", () => {
     const moved = applyCommand(start(), set("path", { along: along(800) })).project;
     expect(projectSchema.parse(moved)).toEqual(moved);
+  });
+});
+
+describe("a sequence plan", () => {
+  const part = (startFrame: number, endFrame: number, note: string) => ({
+    startFrame,
+    endFrame,
+    energy: 0.5,
+    mood: -0.5,
+    tension: 0.25,
+    note,
+  });
+  const plan: SequencePlan = {
+    leads: "voice",
+    key: { tonic: "D", mode: "minor" },
+    tempoBpm: 92.5,
+    parts: [part(0, 30, "hook"), part(30, 60, "pain"), part(80, 120, "payoff")],
+  };
+  const planned = (): Project => {
+    const p = project();
+    p.sequences[0]!.plan = plan;
+    return projectSchema.parse(p);
+  };
+  const cut = (trackIds: string[], startFrame: number, endFrame: number): Command => ({
+    type: "rippleDelete",
+    sequenceId: SEQ,
+    trackIds,
+    startFrame,
+    endFrame,
+  });
+
+  test("its parts move with a cut of every filled track, and undo is exact", () => {
+    const cases: [number, number, [number, number, string][]][] = [
+      // Before, across a join, inside a part, a whole part and its gap, past the last part, everything.
+      [
+        0,
+        10,
+        [
+          [0, 20, "hook"],
+          [20, 50, "pain"],
+          [70, 110, "payoff"],
+        ],
+      ],
+      [
+        20,
+        40,
+        [
+          [0, 20, "hook"],
+          [20, 40, "pain"],
+          [60, 100, "payoff"],
+        ],
+      ],
+      [
+        90,
+        100,
+        [
+          [0, 30, "hook"],
+          [30, 60, "pain"],
+          [80, 110, "payoff"],
+        ],
+      ],
+      [
+        30,
+        70,
+        [
+          [0, 30, "hook"],
+          [40, 80, "payoff"],
+        ],
+      ],
+      [
+        120,
+        130,
+        [
+          [0, 30, "hook"],
+          [30, 60, "pain"],
+          [80, 120, "payoff"],
+        ],
+      ],
+      [0, 120, []],
+    ];
+    for (const [from, to, parts] of cases) {
+      const before = planned();
+      const { project: after, inverse } = applyCommands(before, [cut([V1, A1], from, to)]);
+      expect(after.sequences[0]!.plan).toEqual({ ...plan, parts: parts.map((p) => part(...p)) });
+      expect(applyCommands(after, inverse).project).toEqual(before);
+    }
+  });
+
+  test("a cut that leaves a filled track alone leaves the plan alone", () => {
+    const before = planned();
+    const { project: after, inverse } = applyCommands(before, [cut([V1], 0, 10)]);
+    expect(after.sequences[0]!.plan).toEqual(plan);
+    expect(applyCommands(after, inverse).project).toEqual(before);
   });
 });
 

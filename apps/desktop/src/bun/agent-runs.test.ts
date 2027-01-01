@@ -589,6 +589,28 @@ test("no check after a failed, cancelled, unchanged or empty build; the conversa
   }
 });
 
+test("a run that only saves a plan gets no check, as nothing looks different", async () => {
+  const made = projects.create("Plan only");
+  const projectId = made.project.id;
+  const sequenceId = made.project.activeSequenceId!;
+  const value = { leads: "voice", parts: [] };
+  const savePlan = {
+    commands: [{ type: "setProperty", target: "sequence", id: sequenceId, key: "plan", value }],
+  };
+  const { view, events, finished } = setup([
+    [editTurn(sequenceId), { text: "Built." }],
+    [editTurn(sequenceId, savePlan), { text: "Planned." }],
+  ]);
+  const checked: boolean[] = [];
+  for (const brief of ["Build", "Plan"]) {
+    const { runId } = await view.request.startRun({ projectId, brief });
+    expect((await finished(runId)).type).toBe("done");
+    checked.push(events.some((e) => e.runId === runId && e.type === "check_started"));
+  }
+  expect(checked).toEqual([true, false]);
+  expect(journal.load(projectId).project.sequences[0]!.plan as object).toEqual(value);
+});
+
 test("cancelling the run stops its check, and the build's result stands", async () => {
   const made = projects.create("Cancel the check");
   const projectId = made.project.id;

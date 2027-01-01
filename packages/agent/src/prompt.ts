@@ -29,7 +29,7 @@ const WORK_ORDER = [
 
 const CRAFT = [
   "## Craft",
-  "- Taste defaults live in craft docs; load one with read_craft_doc when its stage starts: story-and-hooks (brief, arc), pacing-and-rhythm (cut), shot-design (shots, our own version of a reference's elements, transitions, filmed smoke, fire, liquid), sound-and-music (sound, mix), captions, motion-and-graphics (easing, patterns, looks), art-direction (composition, type, colour, motion, transitions, effects), style-relay (recipes for the relay look), reading-a-video (what to ask).",
+  "- Taste defaults live in craft docs; load one with read_craft_doc when its stage starts: story-and-hooks (brief, arc, the sequence's saved plan), pacing-and-rhythm (cut), shot-design (shots, our own version of a reference's elements, transitions, filmed smoke, fire, liquid), sound-and-music (sound, mix), captions, motion-and-graphics (easing, patterns, looks), art-direction (composition, type, colour, motion, transitions, effects), style-relay (recipes for the relay look), reading-a-video (what to ask).",
   "- Defaults, not rules: the brief and the user's choices win.",
   "- Notes on measurements are advice, never orders.",
 ].join("\n");

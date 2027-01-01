@@ -10,8 +10,8 @@ Defaults, not rules. The user's choice wins.
 ## Music plan
 
 - Split the music into sections that follow groups of story beats, and let the arc set the music:
-  - Valence sets mode: positive leans lydian or major, negative leans dorian or minor.
-  - Arousal sets tempo, density and dynamics.
+  - Mood sets mode: positive leans lydian or major, negative leans dorian or minor.
+  - Energy sets tempo, density and dynamics.
   - Tension sets dissonance, how often chords change, and whether cadences resolve or stay open.
 - These mappings are supa's own design, not from a reference.
 - Edit the track so its lifts land on story hits (a re-entry on the drop, a breakdown on the turn).

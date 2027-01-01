@@ -308,6 +308,19 @@ describe("video tools", () => {
     expect((await blend("overlay")).isError).toBe(true);
   });
 
+  test("a plan set with edit_timeline is read back by read_project", async () => {
+    const { call } = setup();
+    const value = {
+      leads: "picture",
+      tempoBpm: 120,
+      parts: [{ startFrame: 0, endFrame: 30, energy: 1, mood: 0.5, tension: 0, note: "payoff" }],
+    };
+    const set = { type: "setProperty", target: "sequence", id: SEQ, key: "plan", value };
+    expect((await call("edit_timeline", { commands: [set] })).isError).toBeFalsy();
+    const { sequences } = JSON.parse((await call("read_project", {})).content as string);
+    expect(sequences[0].plan).toEqual(value);
+  });
+
   test("a failed FFmpeg pass tells the agent why, in one line", async () => {
     const run: Runner = async () => {
       throw new Error("ffmpeg exited 1: Invalid data found\nfull stderr here");

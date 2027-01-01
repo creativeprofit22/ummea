@@ -11,6 +11,7 @@ import {
 import { derivedItemId } from "./derived-id";
 import { MAX_KEYFRAMES } from "./item-transform";
 import { cameraFields, type CameraKey } from "./scene-camera";
+import { cutPlanParts } from "./sequence-plan";
 import type { Project, Sequence, TimelineItem, Track } from "./timeline";
 
 // Where an item sits against the cut [start, end): "span" covers it on both sides.
@@ -152,19 +153,33 @@ function filmed(item: TimelineItem, byId: ReadonlyMap<string, TimelineItem>): bo
   return top?.kind === "graphics" && !top.follow && top.depthPermille !== undefined;
 }
 
+type SequenceCut = Omit<Ripple, "track" | "pieces">;
+
+const filledTracks = ({ tracks }: Sequence) => tracks.filter((track) => track.items.length > 0);
+
 // Only when the cut covers every track with items under the camera, whatever other tracks stay. With no
 // such items, every track with items must be cut.
-function rippleCamera(r: Omit<Ripple, "track" | "pieces">, cutTracks: readonly Track[]): void {
+function rippleCamera(r: SequenceCut, cutTracks: readonly Track[]): void {
   const { camera, tracks } = r.sequence;
   if (!camera?.keyframes?.length) return;
   const byId = new Map(tracks.flatMap((track) => track.items.map((item) => [item.id, item])));
   const underIt = tracks.filter((track) => track.items.some((item) => filmed(item, byId)));
-  const needed = underIt.length ? underIt : tracks.filter((track) => track.items.length > 0);
+  const needed = underIt.length ? underIt : filledTracks(r.sequence);
   if (needed.some((track) => !cutTracks.includes(track))) return;
   const keyframes = cutCameraKeys(camera.keyframes, r.start, r.end);
   if (JSON.stringify(keyframes) === JSON.stringify(camera.keyframes)) return;
   const value = { ...camera, keyframes };
   r.step({ type: "setProperty", target: "sequence", id: r.sequenceId, key: "camera", value });
+}
+
+// Only when the cut covers every track with items, as otherwise the video may keep its length.
+function ripplePlan(r: SequenceCut, cutTracks: readonly Track[]): void {
+  const { plan } = r.sequence;
+  if (!plan || filledTracks(r.sequence).some((track) => !cutTracks.includes(track))) return;
+  const parts = cutPlanParts(plan.parts, r.start, r.end);
+  if (JSON.stringify(parts) === JSON.stringify(plan.parts)) return;
+  const value = { ...plan, parts };
+  r.step({ type: "setProperty", target: "sequence", id: r.sequenceId, key: "plan", value });
 }
 
 export function rippleDelete(
@@ -175,10 +190,11 @@ export function rippleDelete(
   const { sequenceId, startFrame: start, endFrame: end } = command;
   const sequence = findSequence(draft, sequenceId);
   const tracks = command.trackIds.map((id) => findTrack(sequence, id));
-  rippleCamera({ step, sequence, sequenceId, start, end }, tracks);
+  const cut = { step, sequence, sequenceId, start, end };
+  rippleCamera(cut, tracks);
+  ripplePlan(cut, tracks);
   const pieces: Ripple["pieces"] = [];
-  for (const track of tracks)
-    rippleTrack({ step, sequence, sequenceId, track, start, end, pieces });
+  for (const track of tracks) rippleTrack({ ...cut, track, pieces });
   // Once every track is cut, so followers are where they end up, on these tracks or others.
   for (const { itemId, rightId } of pieces)
     followSplit(draft, step, sequenceId, itemId, rightId, start);

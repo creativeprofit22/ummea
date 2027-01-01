@@ -88,7 +88,9 @@ type LiveRun = {
   checkRunId?: string;
 };
 
-const visible = ({ sequences, look, style }: Project) => JSON.stringify([sequences, look, style]);
+// A sequence's plan shows nowhere in the picture or sound.
+const visible = ({ sequences, look, style }: Project) =>
+  JSON.stringify([sequences.map(({ plan: _plan, ...shown }) => shown), look, style]);
 
 const totals = ({ turns, costMicroUsd, durationMs }: RunTotals): RunTotals => ({
   turns,

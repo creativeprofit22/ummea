@@ -251,6 +251,33 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("the craft doc's plan is taken as written, and undo restores what was there", async () => {
+    const { call, journal } = setup();
+    const doc = resolve(import.meta.dir, "../../../../docs/craft/story-and-hooks.md");
+    const written = readFileSync(doc, "utf8").match(/`(\{"leads".*?\})`/)![1]!;
+    const plan = JSON.parse(written) as object;
+    const save = (value: object) =>
+      call("editTimeline", {
+        commands: [{ type: "setProperty", target: "sequence", id: SEQ, key: "plan", value }],
+      });
+    const saved = () => journal.load(PROJECT).project.sequences[0]!;
+    const empty = saved();
+    expect((await save(plan)).content).toStartWith("Done.");
+    expect(saved().plan as object).toEqual(plan);
+    await save({ leads: "song", parts: [] });
+    expect(saved().plan as object).toEqual({ leads: "song", parts: [] });
+    const { revision } = journal.load(PROJECT);
+    expect((await save({ ...plan, leads: "logo" })).isError).toBe(true);
+    expect(journal.load(PROJECT).revision).toBe(revision);
+    expect(saved().plan as object).toEqual({ leads: "song", parts: [] });
+    await call("undo", {});
+    expect(saved().plan as object).toEqual(plan);
+    await call("undo", {});
+    expect(saved()).toEqual(empty);
+    expect(saved()).not.toHaveProperty("plan");
+    journal.close();
+  });
+
   test("the craft doc's drum is taken as written: leader, slider and soft sides", async () => {
     const { call, item, journal } = setup();
     const doc = resolve(import.meta.dir, "../../../../docs/craft/motion-and-graphics.md");
