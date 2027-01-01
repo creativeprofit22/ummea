@@ -35,6 +35,18 @@ Defaults, not rules. The user's choice wins.
 - **Default** tilt a panel (`rotationXMilliDegrees`, `rotationYMilliDegrees`) to show a screen, card or picture as an object, 15–35° and turning slowly. The item's text, rects, pictures and shapes tilt as one; particles stay flat.
 - **Override when** the words are for reading: keep them flat, or settle the turn at 0 first. Past 90° shows the mirrored back. Text that types, counts or moves its `letters`, a gradient that flows, or a playing Lottie renders slowly on a tilted panel.
 
+## Round a drum
+
+- **Default** bend when one wide thing should feel like a place the eye is inside or walks past: a wall of big words, a row of cards or pictures. One bent wall or row per video is plenty.
+- Bend a clear leader (a graphics item with no `layers`), never each part: `{"bendPermille":1500,"depthPermille":0,"layers":[]}`. Give every part `follow` to it and no depth of its own. The drum stands still and its parts slide round it by their own `positionXPermille` keys. Tilt the leader to tilt the whole.
+- `bendPermille` is the drum's radius in frame heights; smaller curves more. Plus shows the outside: both sides turn away and shrink, as on a pillar. Minus shows the inside: both sides come nearer and wrap round the viewer. Start at 1500 for a wall, the tightest outside that still fills a 16:9 frame, and at 900 or -900 for a row of cards.
+- A wall: 5–7 rows, each following a clear slider that follows the leader, so a whole row moves with one pair of keys: `{"follow":{"itemId":"<leader>"},"layers":[],"keyframes":[{"property":"positionXPermille","frame":0,"value":-600,"easing":"linear"},{"property":"positionXPermille","frame":150,"value":600}]}`. Send neighbouring rows opposite ways, each at its own speed. Big letters make it loud: capitals in the heaviest weight, `fontSizePermille` about 160 for six rows, so hardly any ground shows between them. A row with too many letters shrinks to fit its box: at 160 a capital takes about 55 permille of the frame's width, so a box 3000 wide holds about 54. Use all of them: double spaces are drawn as one and don't count. Pick out one word or row by colour.
+- Speed makes the mood: a loud wall slides 250–500 permille a second, a calm row 50–100. Slower than that looks stuck.
+- Fill the sides: at 1500 a row needs words out to 800 permille either side of the middle, plus its travel, or its ends show. What lies further from the middle than about 1.7 times `bendPermille` comes round from the back.
+- A row of cards: one item per card, all following one slider; `positionXPermille` sets its place, a card's width plus a small gap apart. Give each card its own drawing, not one drawing in new colours. The same card many times: `repeat` on one follower.
+- Soft sides: give the sequence `{"blurPermille":80,"focusPermille":0}` as its `camera`, with `focusPermille` equal to the leader's `depthPermille`. The middle stays sharp and the blur grows towards both sides. A drum is shallow, so it takes more than flat items at depths: 80 for a bend of 900, 120 for 1500. Move the word or card that matters to the middle, and let it rest there.
+- **Override when** it is a sentence or a list to read, one card alone, or a still moment: keep it flat. Footage, phones, app windows and particles can't bend. Words the video must leave behind (name, date, address) go on a flat item in front.
+
 ## Phones and app windows
 
 - **Default** use a device when the story is an app in someone's hand or on a desk, or when it turns far enough to show its side. Use a bare tilted panel when only the content matters, or for many cards at once.

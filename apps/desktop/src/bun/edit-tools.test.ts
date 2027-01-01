@@ -251,6 +251,36 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("the craft doc's drum is taken as written: leader, slider and soft sides", async () => {
+    const { call, item, journal } = setup();
+    const doc = resolve(import.meta.dir, "../../../../docs/craft/motion-and-graphics.md");
+    const part = readFileSync(doc, "utf8").split("## Round a drum")[1]!.split("\n## ")[0]!;
+    const [leader, slider, camera] = [...part.matchAll(/`(\{".*?\})`/g)].map(
+      (m) => JSON.parse(m[1]!.replace("<leader>", id(40))) as Record<string, unknown>,
+    );
+    const track = (n: number, fields: object) => ({
+      type: "addTrack",
+      sequenceId: SEQ,
+      index: 0,
+      track: {
+        id: id(n + 10),
+        kind: "graphics",
+        items: [
+          { id: id(n), kind: "graphics", range: { in: t(0), out: t(151) }, transform, ...fields },
+        ],
+      },
+    });
+    const film = { type: "setProperty", target: "sequence", id: SEQ, key: "camera", value: camera };
+    const commands = [track(40, leader!), track(41, slider!), film];
+    const { content } = await call("editTimeline", { commands });
+    expect(content).toStartWith("Done.");
+    expect(content).not.toContain("Note:");
+    expect(item(id(40))).toMatchObject(leader!);
+    expect(item(id(41))).toMatchObject(slider!);
+    expect(journal.load(PROJECT).project.sequences[0]!.camera as object).toEqual(camera!);
+    journal.close();
+  });
+
   test("the craft doc's soft lights are taken as written", async () => {
     const { call, item, journal } = setup();
     await call("editTimeline", { commands: items });
