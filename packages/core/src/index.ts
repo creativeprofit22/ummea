@@ -114,7 +114,6 @@ export { type FormLayer, type FormTarget, isForm, isTarget } from "./form-ends";
 export {
   type FormDots,
   type FormPoint,
-  formCount,
   formDots,
   formStage,
   pickPoints,
