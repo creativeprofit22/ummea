@@ -3,7 +3,7 @@
 import { captionBox, captionLookFor } from "./draw-caption";
 import { followsPath, layerBounds, shapePoints3d } from "./draw-shape";
 import type { OverlayItem } from "./draw-types";
-import { panelMatrix } from "./follow";
+import { isBent, panelMatrix } from "./follow";
 import { transformAt } from "./keyframes";
 import { boxCorners, throughPanel } from "./panel";
 import type { Pt3 } from "./project-3d";
@@ -16,6 +16,8 @@ const BLUR_GAP = 2;
 const GAP_LINES = 1080;
 // A box is followed along this many lines each way, as its edges may be far outside the frame.
 const SIDE = 5;
+// More on a drum, where its middle can go faster than its ends.
+const BENT_SIDE = 9;
 // Words along a path are followed at this many places on it.
 const PLACES = 24;
 
@@ -23,15 +25,15 @@ type Style = Pick<ReadonlyStylePreset, "captionLook" | "type" | "layout">;
 // Points of an item, and the lines between them by their places in the list.
 type Lines = { points: Pt3[]; ends: [number, number][] };
 
-function gridOver([a, b, , d]: readonly Pt[]): Lines {
-  const points = Array.from({ length: SIDE * SIDE }, (_, n): Pt3 => {
-    const [u, v] = [(n % SIDE) / (SIDE - 1), Math.floor(n / SIDE) / (SIDE - 1)];
+function gridOver([a, b, , d]: readonly Pt[], side = SIDE): Lines {
+  const points = Array.from({ length: side * side }, (_, n): Pt3 => {
+    const [u, v] = [(n % side) / (side - 1), Math.floor(n / side) / (side - 1)];
     const at = (k: 0 | 1) => a![k] + (b![k] - a![k]) * u + (d![k] - a![k]) * v;
     return [at(0), at(1), 0];
   });
   const ends = points.flatMap((_, n): [number, number][] => [
-    ...(n % SIDE < SIDE - 1 ? [[n, n + 1] as [number, number]] : []),
-    ...(n + SIDE < points.length ? [[n, n + SIDE] as [number, number]] : []),
+    ...(n % side < side - 1 ? [[n, n + 1] as [number, number]] : []),
+    ...(n + side < points.length ? [[n, n + side] as [number, number]] : []),
   ]);
   return { points, ends };
 }
@@ -55,8 +57,9 @@ function linesOf(
       ]),
     ];
   }
+  const side = isBent(item) ? BENT_SIDE : SIDE;
   return item.layers.flatMap((layer) => {
-    const grid = gridOver(boxCorners(layer, layerBounds(layer, width, height, morph)));
+    const grid = gridOver(boxCorners(layer, layerBounds(layer, width, height, morph)), side);
     if (layer.kind !== "shape") return [grid];
     const { points } = shapePoints3d(layer, width, height, morph);
     return [grid, { points, ends: points.slice(1).map((_, n) => [n, n + 1]) }];
@@ -134,9 +137,13 @@ function furthestStep(
         if (!a || !b || !c || !d) continue;
         const stepAt = (share: number) =>
           Math.hypot(
-            ...([0, 1] as const).map((k) => (c[k] - a[k]) * (1 - share) + (d[k] - b[k]) * share),
+            (c[0] - a[0]) * (1 - share) + (d[0] - b[0]) * share,
+            (c[1] - a[1]) * (1 - share) + (d[1] - b[1]) * share,
           );
-        any = Math.max(any, stepAt(0), stepAt(1));
+        const furthest = Math.max(stepAt(0), stepAt(1));
+        any = Math.max(any, furthest);
+        // No place on the way goes further than both ends.
+        if (furthest <= seen) continue;
         for (const part of [inFrame(a, b, [width, height]), inFrame(c, d, [width, height])])
           if (part) seen = Math.max(seen, ...part.map(stepAt));
       }

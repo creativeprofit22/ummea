@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bendMismatches } from "./bend-check";
 import { CommandError } from "./command-error";
 import {
   checkIndex,
@@ -250,7 +251,12 @@ export function applyCommands(
     throw new CommandError("invalid_project", z.prettifyError(parsed.error));
   }
   if (!replay) {
-    for (const mismatches of [blendMismatches, sceneMismatches, textDepthMismatches]) {
+    for (const mismatches of [
+      blendMismatches,
+      sceneMismatches,
+      textDepthMismatches,
+      bendMismatches,
+    ]) {
       const before = mismatches(project.sequences);
       for (const [key, message] of mismatches(parsed.data.sequences)) {
         if (!before.has(key)) throw new CommandError("invalid_project", message);

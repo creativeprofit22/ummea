@@ -1603,6 +1603,61 @@ describe("exits seen in perspective", () => {
     }
   });
 
+  // As seen(), with the curve of the sides.
+  const onDrum = (p: Project, n: number, frame: number) => {
+    const sequence = p.sequences[0]!;
+    const items = sequence.tracks.flatMap((track) => track.items);
+    const item = leaderAttacher(items, sequence.camera)(itemOf(p, IDS[n]!)) as Leader;
+    const matrix = panelMatrix(item, transformAt(item, frame), frame, 1_000, 1_000);
+    const along = Array.from({ length: 41 }, (_, i) => 395 + i * 5.25);
+    const points = along.flatMap((v): [number, number, number][] => [
+      [v, 395, 0],
+      [v, 605, 0],
+    ]);
+    const places = projectPanel(points, matrix)!;
+    const [xs, ys] = [places.map(([x]) => x), places.map(([, y]) => y)];
+    return {
+      x: [Math.min(...xs), Math.max(...xs)],
+      y: [Math.min(...ys), Math.max(...ys)],
+    } as const;
+  };
+
+  test("a bent item leaves with its drum, and one on a wide drum slides round it", () => {
+    const bend = (bendPermille: number) =>
+      scene(undefined, { bendPermille }, { follow: { itemId: IDS[0]! } });
+    for (const pattern of EXITS)
+      for (const toward of TOWARD)
+        for (const [p, n] of [
+          [bend(300), 0],
+          [bend(-300), 0],
+          [bend(8_000), 1],
+          [bend(-8_000), 1],
+        ] as const) {
+          const done = apply(p, pattern, { toward }, [IDS[n]!]);
+          const [low, high] = onDrum(done, n, 89)[toward === "up" || toward === "down" ? "y" : "x"];
+          const left = toward === "left" || toward === "up" ? high : 1_000 - low;
+          const share = left / (high - low);
+          expect({ pattern, toward, n, near: Math.abs(share - 1 / 3) < 0.02, share }).toMatchObject(
+            {
+              near: true,
+            },
+          );
+        }
+  });
+
+  test("what would slide round the back of its drum is told to move the drum instead", () => {
+    const p = scene(undefined, { bendPermille: 400 }, { follow: { itemId: IDS[0]! } });
+    expect(() => commands(p, "leave", { toward: "left" }, [IDS[1]!])).toThrow(
+      `Move item ${IDS[0]}, which has bendPermille, instead`,
+    );
+    expect(() => apply(p, "leave", { toward: "up" }, [IDS[1]!])).not.toThrow();
+    const row = scene(undefined, {
+      bendPermille: 400,
+      repeat: { count: 3, step: [50, 0] },
+    });
+    expect(() => commands(row, "leave", { toward: "left" })).toThrow("on a clear item");
+  });
+
   test("an item at the camera's eye is refused with the way out", () => {
     const passed: Camera = {
       keyframes: [

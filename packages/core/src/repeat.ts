@@ -9,6 +9,8 @@ export type Copy = {
   yPermille: number;
   pathPermille: number;
   sizePermille: readonly [number, number];
+  // Frames its keys run behind the first copy's.
+  late?: number;
 };
 
 const COLOUR_KEYS: ReadonlySet<string> = new Set([
@@ -109,7 +111,7 @@ export function copiesOf<T extends { kind: string }>(
       id: `${rest.id}#${i}`,
       range: { ...rest.range, in: { ...rest.range.in, value: start } },
       layers: rest.layers.map((l) => layerFor(l, cycled(colors, i), cycled(texts, i))),
-      copy: copyOf(source, i),
+      copy: { ...copyOf(source, i), ...(delayFrames > 0 && { late: i * delayFrames }) },
       shownFrom: rest.range.in.value,
     };
     return copy as unknown as T & { copy: Copy; shownFrom: number };

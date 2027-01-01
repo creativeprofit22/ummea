@@ -412,6 +412,21 @@ Listed only, not drafted in the Roadmap.
    for the owner to review.
 4. **Later, if wanted:** footage as a picture on the card, which would also let it tilt.
 
+**BEND-1 as built:** the maths is in `bend.ts`, the refusals in `bend-check.ts`, and the processor's loop beside the
+card's shader in `render-graphics-bend.ts`. What the text above leaves open:
+
+- **A lone bent item that moves takes its drum along.** For words sliding round a still drum, bend a clear leader.
+- **Copies of a repeated bent item share one drum,** in the middle of the frame and turned as the first copy is.
+- **Shapes and a moving mask are painted into the flat picture,** so draw-on, morph and mask size are in its key
+  (`drawingKey`). A still mask (`maskStill`) cuts the frame, unbent.
+- **Upright followers** are hidden once their point passes the drum's edge.
+- **Focus blur is even over the item,** by its middle, until BEND-2.
+- **Exits** slide what lies on a drum round it. When it would pass the back first, the error says to move the leader.
+- **Largest radius:** ±100,000 is still slightly curved, 0.12 to 0.19% of pixels over 8 against a flat tilt at 1080p.
+- **Checked:** 44 unbent scenes byte-identical to `e29b80e` on the processor, the software card and a GTX 1080, so
+  the recipe stays at 85. 11 bent scenes, card against processor, are inside the limit on both cards.
+- **Speed:** [render.md](../benchmarks/render.md), BEND-1.
+
 ## Bend sources
 
 Ideas only, no code copied. Read at the pinned commits. No new project was indexed.

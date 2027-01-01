@@ -10,7 +10,9 @@ import {
   hasGlow,
   type GrainDrawer,
   isForm,
-  isFlat,
+  inPicture,
+  isBent,
+  isBentMatrix,
   isPanel,
   isStreaked,
   leaderAttacher,
@@ -33,6 +35,7 @@ import {
 } from "./gpu";
 import type { GraphicsStats } from "./render-graphics";
 import { drawnBox, inside, type Rect } from "./render-graphics-blur";
+import { BEND_FIELDS, BEND_SHADER, bendNumbers } from "./render-graphics-bend";
 import { cardFocus } from "./render-graphics-card-focus";
 import { GRAIN_LAYOUT, GRAIN_SHADER, packGrains } from "./render-graphics-card-grains";
 import { moving } from "./render-graphics-items";
@@ -44,9 +47,9 @@ import { type Flat, type Mat3, PICTURE_BYTES, type PanelPictures } from "./rende
 export const cardTilts = (item: OverlayItem): boolean =>
   // Nothing to tilt: captions, flat items, and those of shapes and particles alone.
   isPanel(item) &&
-  item.layers.some(isFlat) &&
-  // The card has no clip shape.
-  !item.mask;
+  item.layers.some((layer) => inPicture(item, layer)) &&
+  // The card has no clip shape, but on a drum a mask that moves along is part of the picture.
+  (!item.mask || (isBent(item) && !item.maskStill));
 
 // Whether the card softens the item for the camera's focus. Not one a still mask cuts, as the mask is over
 // the soft picture.
@@ -86,6 +89,7 @@ struct Piece {
   origin: vec2f,
   to_picture: mat3x3f,
   opacity: f32,
+  // Of a picture on a drum.${BEND_FIELDS}
 }
 @group(0) @binding(0) var<uniform> piece: Piece;
 @group(0) @binding(1) var soft: sampler;
@@ -161,6 +165,7 @@ fn cover_of(one: Dot) -> f32 {
   if (sum.a <= 0) { return vec4f(0); }
   return vec4f(sum.rgb / sum.a, sum.a / (255 * piece.opacity));
 }
+${BEND_SHADER}
 ${GRAIN_SHADER}`;
 // Settings are read at steps of this many bytes, from buffers holding this many.
 const SETTINGS_BYTES = 256;
@@ -240,6 +245,7 @@ function passesFor({ device }: Card) {
     sampler: device.createSampler({ magFilter: "linear", minFilter: "linear" }),
     place: pipeline("place", [picture], stacked, true),
     tilt: pipeline("tilt", [picture], stacked, true),
+    bent: pipeline("bent", [picture], stacked, true),
     dots: dots("dot_fill", [settings], stacked),
     grains: dots("grain_fill", [settings], stacked, "grain_corner", GRAIN_LAYOUT),
     // The strongest wins, so dots that overlap don't thicken a soft edge.
@@ -288,8 +294,8 @@ export const around = (boxes: readonly Rect[]): Rect | null => {
 export type Held = { texture: GPUTexture; bind: GPUBindGroup };
 type Kept = Held & { bytes: number };
 type Picture = Kept & { flat: Flat };
-// back is set for a tilted picture; any other sits with its corner at the box's.
-type Piece = { on: Held; box: Rect; opacity: number; back?: number[] };
+// back is set for a tilted picture, bend for one on a drum; any other sits with its corner at the box's.
+type Piece = { on: Held; box: Rect; opacity: number; back?: number[]; bend?: number[] };
 // on: the picture its dots show, at rest; without it each has its colour.
 type Swarm = {
   dots: GPUBuffer;
@@ -590,16 +596,24 @@ export function cardStacker(
       if (c.globalAlpha === 0) return;
       const picture = pictureFor(flat);
       const box = picture && pictures.boxOf(picture.flat, flat.matrix);
-      // The picture's plane starts at its margin's corner, the box at the frame's.
-      const back =
-        box &&
-        backFrom(pictures.planeFrom(picture.flat, flat.matrix), moved(box, picture.flat.margin));
-      if (!back) return;
-      const from = flat.item.layers.indexOf(flat.layers[0]!);
-      endSheetBefore(from);
-      done = from + flat.layers.length;
+      if (!box) return;
+      const shown = { on: picture, box, opacity: c.globalAlpha };
+      let piece: Piece;
+      if (isBentMatrix(flat.matrix)) {
+        const sight = pictures.sightFrom(picture.flat, flat.matrix);
+        if (!sight) return;
+        piece = { ...shown, bend: bendNumbers(sight, box) };
+      } else {
+        // The picture's plane starts at its margin's corner, the box at the frame's.
+        const plane = pictures.planeFrom(picture.flat, flat.matrix);
+        const back = backFrom(plane, moved(box, picture.flat.margin));
+        if (!back) return;
+        piece = { ...shown, back };
+      }
+      endSheetBefore(flat.from);
+      done = flat.from + flat.layers.length;
       block.pictures.add(picture);
-      into.push({ on: picture, box, back, opacity: c.globalAlpha });
+      into.push(piece);
     };
     // As drawFaded does: a see-through item of several layers is stacked by itself, then faded as one.
     const fade: FadeDrawer = (c, opacity, paint) => {
@@ -721,7 +735,7 @@ export function cardStacker(
     { w, h, margin }: Room = whole,
     from?: readonly [number, number],
   ) => {
-    const { place, tilt, dots, resting, grains } = passesHere();
+    const { place, tilt, bent, dots, resting, grains } = passesHere();
     if ("grains" in part) {
       pass.setPipeline(grains);
       set(pass, [0, 0, 0, 0, w, h, margin, margin, ...columnsOf(part.back), part.opacity]);
@@ -737,10 +751,12 @@ export function cardStacker(
       pass.draw(4, part.count, 0, part.first);
       return;
     }
-    const { on, box, opacity, back } = part;
+    const { on, box, opacity, back, bend } = part;
     const { x, y } = moved(box, margin);
-    pass.setPipeline(back ? tilt : place);
-    set(pass, [x, y, box.w, box.h, w, h, ...(from ?? [x, y]), ...columnsOf(back), opacity]);
+    pass.setPipeline(bend ? bent : back ? tilt : place);
+    const settings = [x, y, box.w, box.h, w, h, ...(from ?? [x, y]), ...columnsOf(back), opacity];
+    // The drum's numbers start at the next four.
+    set(pass, bend ? [...settings, 0, 0, 0, ...bend] : settings);
     pass.setBindGroup(1, on.bind);
     pass.draw(4);
   };

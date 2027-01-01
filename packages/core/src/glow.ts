@@ -2,10 +2,11 @@
 // layers give off light and what covers it, the blur sizes it is built from, and how it ends up as 8 bits.
 import type { GraphicsItem, GraphicsLayer } from "./timeline";
 import type { OverlayItem } from "./draw-types";
-import { panelMatrix } from "./follow";
+import { isBent, panelMatrix, spotsOn } from "./follow";
 import { isForm } from "./form-ends";
 import { transformAt } from "./keyframes";
 import { panelPoints, projectPanel } from "./panel";
+import type { Pt3 } from "./project-3d";
 
 type Drawn = Extract<OverlayItem, { kind: "graphics" }>;
 type GlowLayer = GraphicsLayer & { glow: NonNullable<GraphicsLayer["glow"]> };
@@ -180,7 +181,10 @@ function furthestStep(
   if (poses.some((t) => REDRAWS.some((k) => t[k] !== first![k]))) return undefined;
   const fades = poses.map((t) => t.opacityPermille);
   if (Math.max(...fades) - Math.min(...fades) > FADES) return undefined;
-  const points = panelPoints(layers, width, height, first!.morphPermille ?? 0);
+  // On a drum a layer's middle can go faster than its ends.
+  const points = isBent(item)
+    ? spotsOn(layers, width, height).map(([x, y]): Pt3 => [x, y, 0])
+    : panelPoints(layers, width, height, first!.morphPermille ?? 0);
   let most = 0;
   let before: ReturnType<typeof projectPanel>;
   for (const [n, t] of poses.entries()) {

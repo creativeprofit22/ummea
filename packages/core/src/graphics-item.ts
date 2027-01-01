@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bendField } from "./bend";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { colorSchema, int, itemBase } from "./item-fields";
 import { driftField, keyframesField, transformSchema } from "./item-transform";
@@ -80,6 +81,9 @@ export const graphicsItemSchema = z
     perspectivePermille: int.min(200).max(100_000).optional(),
     // Puts the item under the sequence's camera, this much of frame height behind the plane it looks at.
     depthPermille: depthField,
+    // Bends the item, and what follows it, round an upright drum of this radius in permille of frame height
+    // (bend.ts): plus shows its outside, minus its inside.
+    bendPermille: bendField,
     follow: followSchema.optional(),
     path: pathSchema.optional(),
     repeat: repeatSchema.optional(),

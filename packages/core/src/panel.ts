@@ -1,5 +1,6 @@
 // A turned item as one flat panel: a single projective matrix from its own pixels to the screen,
 // through every leader above it, with perspective applied once, by the topmost item that turns.
+import { type Bend, bendFrom, facesEye, type Flat, joined, onDrum, stepsOnDrum } from "./bend";
 import { layerBounds, shapePoints3d } from "./draw-shape";
 import type { Placement } from "./follow";
 import { morphForms } from "./timeline-items";
@@ -14,6 +15,7 @@ const TURNS = ["rotationXMilliDegrees", "rotationYMilliDegrees", "rotationZMilli
 export type Turnable = Keyed & {
   layers?: readonly GraphicsLayer[] | undefined;
   perspectivePermille?: number | undefined;
+  bendPermille?: number | undefined;
 };
 
 // Whether it is turned at any point in its life, so its drawing never switches ways part-way.
@@ -105,12 +107,27 @@ export function panelView(
   return viewOf(t, points, item.perspectivePermille, width, height);
 }
 
-// One item of a leader chain: its turn, then its placement in whatever it follows.
-export type Step = { placement: Placement; view: View | undefined };
+// One item of a leader chain: its turn, then its placement in whatever it follows. bend is its
+// bendPermille; slides says its placement moves it round that drum, not the drum with it.
+export type Step = {
+  placement: Placement;
+  view: View | undefined;
+  bend?: number | undefined;
+  slides?: boolean;
+};
 
 // Maps (x, y, z, 1) in item pixels to a homogeneous screen point. nearest is the smallest w the eye
-// can see (1 px in front of it); stretch is how much the flat placements alone enlarge things.
-export type PanelMatrix = { rows: readonly number[]; nearest: number; stretch: number };
+// can see (1 px in front of it); stretch is how much the flat placements alone enlarge things. With a
+// bend, rows start from the drum's own space, which bend takes item pixels to.
+export type PanelMatrix = {
+  rows: readonly number[];
+  nearest: number;
+  stretch: number;
+  bend?: Bend;
+};
+export type BentMatrix = PanelMatrix & { bend: Bend };
+export const isBentMatrix = (matrix: PanelMatrix): matrix is BentMatrix =>
+  matrix.bend !== undefined;
 
 function multiply(a: readonly number[], b: readonly number[]): number[] {
   const out: number[] = [];
@@ -135,6 +152,11 @@ function placed(p: Placement, width: number, height: number): number[] {
     0, 0, 0, 1,
   ];
 }
+
+const placedFlat = (p: Placement, width: number, height: number): Flat => {
+  const m = placed(p, width, height);
+  return [m[0]!, m[4]!, m[1]!, m[5]!, m[3]!, m[7]!];
+};
 
 // prettier-ignore
 function turned({ matrix: m, pivot: [x, y, z] }: View): number[] {
@@ -175,9 +197,19 @@ export function matrixOf(
     all = multiply(seen({ pivot: [width / 2, height / 2, 0], distance }), scene);
   }
   let stretch = 1;
-  for (const { placement, view } of steps) {
-    all = multiply(all, placed(placement, width, height));
+  let bend: Bend | undefined;
+  for (const { placement, view, bend: permille, slides } of steps) {
     stretch *= stretchOf(placement);
+    // What lies on a drum only moves on its surface; the topmost drum is the one.
+    if (bend) {
+      bend = { ...bend, flat: joined(bend.flat, placedFlat(placement, width, height)) };
+      continue;
+    }
+    if (!slides) all = multiply(all, placed(placement, width, height));
+    if (permille !== undefined && view) {
+      bend = bendFrom(permille, view.pivot[0], height);
+      if (slides) bend = { ...bend, flat: placedFlat(placement, width, height) };
+    }
     if (!view) continue;
     if (nearest === 0) {
       nearest = 1 / view.distance;
@@ -185,16 +217,19 @@ export function matrixOf(
     }
     all = multiply(all, turned(view));
   }
-  return { rows: [...all.slice(0, 8), ...all.slice(12)], nearest, stretch };
+  return { rows: [...all.slice(0, 8), ...all.slice(12)], nearest, stretch, ...(bend && { bend }) };
 }
 
 type Seen = [x: number, y: number, w: number];
 
-export const throughPanel = ({ rows: m }: PanelMatrix, [x, y, z]: Pt3): Seen => [
-  m[0]! * x + m[1]! * y + m[2]! * z + m[3]!,
-  m[4]! * x + m[5]! * y + m[6]! * z + m[7]!,
-  m[8]! * x + m[9]! * y + m[10]! * z + m[11]!,
-];
+export const throughPanel = ({ rows: m, bend }: PanelMatrix, point: Pt3): Seen => {
+  const [x, y, z] = bend ? onDrum(bend, point) : point;
+  return [
+    m[0]! * x + m[1]! * y + m[2]! * z + m[3]!,
+    m[4]! * x + m[5]! * y + m[6]! * z + m[7]!,
+    m[8]! * x + m[9]! * y + m[10]! * z + m[11]!,
+  ];
+};
 
 // Screen points, or undefined when any is within 1 px of the eye, as project does.
 export function projectPanel(points: readonly Pt3[], matrix: PanelMatrix): Pt[] | undefined {
@@ -223,6 +258,39 @@ export function outlineOnScreen(points: readonly Pt[], matrix: PanelMatrix): Pt[
   });
 }
 
+// Steps along each side of an outline on a drum.
+const SIDE_STEPS = 64;
+
+// The box on screen of a flat outline on a drum, its curved sides included; undefined when any of it
+// reaches the eye. What is hidden round the drum's edge counts too.
+export function extentOnDrum(
+  points: readonly Pt[],
+  matrix: BentMatrix,
+): { x: number; y: number; width: number; height: number } | undefined {
+  const [xs, ys]: [number[], number[]] = [[], []];
+  for (const [i, [ax, ay]] of points.entries()) {
+    const [bx, by] = points[(i + 1) % points.length]!;
+    for (let n = 0; n < SIDE_STEPS; n++) {
+      const share = n / SIDE_STEPS;
+      const at: Pt3 = [ax + (bx - ax) * share, ay + (by - ay) * share, 0];
+      const [x, y, w] = throughPanel(matrix, at);
+      if (w < matrix.nearest) return undefined;
+      xs.push(x / w);
+      ys.push(y / w);
+    }
+  }
+  // Between two steps the curve strays less than a step does from those beside it. Corners aren't curves.
+  const strays = (all: readonly number[]) =>
+    Math.max(
+      ...all.map((v, n) =>
+        n % SIDE_STEPS === 0 ? 0 : Math.abs(all[n - 1]! - 2 * v + all[(n + 1) % all.length]!),
+      ),
+    );
+  const grow = Math.max(strays(xs), strays(ys));
+  const [x, y] = [Math.min(...xs) - grow, Math.min(...ys) - grow];
+  return { x, y, width: Math.max(...xs) + grow - x, height: Math.max(...ys) + grow - y };
+}
+
 // The part of the matrix that moves the plane its flat layers lie on.
 export const planeOf = ({ rows: m }: PanelMatrix): Mat3 => [
   m[0]!,
@@ -238,16 +306,44 @@ export const planeOf = ({ rows: m }: PanelMatrix): Mat3 => [
 
 // The most any of these points is enlarged on screen, in any direction; 0 when one can't be seen.
 export function magnification(points: readonly Pt3[], matrix: PanelMatrix): number {
-  const [a, b, , c, d, , g, h] = planeOf(matrix);
+  const plane = planeOf(matrix);
   let most = 0;
   for (const p of points) {
     const [sx, sy, w] = throughPanel(matrix, p);
     if (w < matrix.nearest) return 0;
-    const [x, y] = [sx / w, sy / w];
-    const [xu, xv, yu, yv] = [(a - x * g) / w, (b - x * h) / w, (c - y * g) / w, (d - y * h) / w];
-    const sum = xu * xu + xv * xv + yu * yu + yv * yv;
-    const det = xu * yv - xv * yu;
-    most = Math.max(most, Math.sqrt((sum + Math.sqrt(Math.max(0, sum * sum - 4 * det * det))) / 2));
+    most = Math.max(most, spreadAt(plane, sx / w, sy / w, w));
   }
   return most;
+}
+
+// As magnification on a drum, where only what shows inside the frame counts: round its edge a point can be
+// far nearer.
+export function magnificationOnDrum(
+  points: readonly Pt[],
+  matrix: BentMatrix,
+  width: number,
+  height: number,
+): number {
+  const { rows: m, bend, nearest } = matrix;
+  const shows = facesEye(matrix);
+  let most = 0;
+  for (const [x, y] of points) {
+    const [sx, sy, w] = throughPanel(matrix, [x, y, 0]);
+    if (w < nearest) continue;
+    const at: Pt = [sx / w, sy / w];
+    if (at[0] < 0 || at[1] < 0 || at[0] > width || at[1] > height || !shows([x, y])) continue;
+    const [u, v] = stepsOnDrum(bend, x, y);
+    const through = (r: number, [dx, dy, dz]: Pt3) => m[r]! * dx + m[r + 1]! * dy + m[r + 2]! * dz;
+    const plane: Mat3 = [0, 4, 8].flatMap((r) => [through(r, u), through(r, v), 0]) as never;
+    most = Math.max(most, spreadAt(plane, ...at, w));
+  }
+  return most;
+}
+
+// The most a plane is enlarged in any direction at a point of the screen, w away.
+function spreadAt([a, b, , c, d, , g, h]: Mat3, x: number, y: number, w: number): number {
+  const [xu, xv, yu, yv] = [(a - x * g) / w, (b - x * h) / w, (c - y * g) / w, (d - y * h) / w];
+  const sum = xu * xu + xv * xv + yu * yu + yv * yv;
+  const det = xu * yv - xv * yu;
+  return Math.sqrt((sum + Math.sqrt(Math.max(0, sum * sum - 4 * det * det))) / 2);
 }

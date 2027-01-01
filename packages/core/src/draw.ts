@@ -19,6 +19,8 @@ import type {
 } from "./draw-types";
 import {
   focusOf,
+  inPicture,
+  isBent,
   liesOnPlane,
   panelMatrix,
   placements,
@@ -99,7 +101,7 @@ export function isPanel(item: OverlayItem): item is Extract<OverlayItem, { kind:
   if (item.kind !== "graphics") return false;
   const solid = item.layers.filter((l) => l.kind !== "particles");
   if (solid.length === 0) return underCamera(item);
-  return liesOnPlane(item) || (everTurns(item) && solid.some(isFlat));
+  return liesOnPlane(item) || isBent(item) || (everTurns(item) && solid.some(isFlat));
 }
 
 // The 3D view of an item that isn't a panel, or undefined when it is flat (no turn, no depth). All
@@ -322,7 +324,8 @@ function shutterOf(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): LayerScen
 }
 
 // An item whose layers tilt together. Runs of flat layers go to the host as one picture each; shapes
-// between them are projected point by point, and particles stay flat.
+// between them are projected point by point, and particles stay flat. On a drum flat shapes and the mask
+// are in the picture, so that they bend with it.
 function drawPanel(
   ctx: Canvas2D,
   item: PanelItem,
@@ -332,14 +335,17 @@ function drawPanel(
 ): void {
   const { width, height, frame } = host;
   const matrix = panelMatrix(item, t, frame, width, height);
-  if (!item.maskStill && !clipToMask(ctx, item, t, width, height, matrix)) return;
+  const bent = matrix.bend !== undefined;
+  const cut = bent && !!item.mask && !item.maskStill;
+  if (!cut && !item.maskStill && !clipToMask(ctx, item, t, width, height, matrix)) return;
   ctx.globalAlpha = t.opacityPermille / 1000;
   const flat = layerScene(item, t, host, () => matrix.stretch, shutter);
-  const own = liesOnPlane(item) ? undefined : panelView(item, t, width, height);
+  const own = bent || liesOnPlane(item) ? undefined : panelView(item, t, width, height);
   // A shape turned on its own is placed by ctx, which shadows ignore.
   const scene = { ...flat, view: own ?? matrix, shadowScale: own ? matrix.stretch : 1 };
   const points = panelPoints(item.layers, width, height, flat.morph);
-  const visible = matrix.stretch > 0 && projectPanel(points, matrix) !== undefined;
+  // A picture on a drum is seen pixel by pixel, whatever part of it has passed the eye.
+  const visible = matrix.stretch > 0 && (bent || projectPanel(points, matrix) !== undefined);
   const drawPlaced = (paint: () => void) => {
     ctx.save();
     for (const p of placements(item, t, frame, width, height))
@@ -347,23 +353,42 @@ function drawPanel(
     paint();
     ctx.restore();
   };
-  const drawRun = (layers: GraphicsLayer[]) => {
+  const drawRun = (run: readonly Drawn[], from: number) => {
     if (!host.panel) throw new Error("Turning text, rects or Lottie in 3D needs a panel drawer");
     const { relFrame, count, flow, letters, travel } = flat;
     const paint = (c: Canvas2D, scale: number, fill?: TexturePaint) => {
       const enlarged = { ...flat, paint: fill, shadowScale: scale };
-      for (const layer of layers) drawLayer(c, layer, enlarged, 1000);
+      if (cut && !clipToMask(c, item, t, width, height)) return;
+      for (const { layer, draw } of run) drawLayer(c, layer, enlarged, draw);
     };
-    host.panel(ctx, { item, layers, matrix, relFrame, count, flow, letters, travel, paint });
+    const layers = run.map(({ layer }) => layer);
+    const { mask, maskInvert: invert = false } = item;
+    const masked = cut ? { mask, invert, scale: t.maskScalePermille } : undefined;
+    const drawing = bent ? drawingKey(run, flat, masked) : "";
+    host.panel(ctx, {
+      item,
+      layers,
+      from,
+      drawing,
+      matrix,
+      relFrame,
+      count,
+      flow,
+      letters,
+      travel,
+      paint,
+    });
   };
-  let run: GraphicsLayer[] = [];
+  let run: Drawn[] = [];
+  let first = 0;
   const endRun = () => {
-    if (run.length && visible) drawRun(run);
+    if (run.length && visible) drawRun(run, first);
     run = [];
   };
-  forEachLayer(item, t, flat.stretch, (layer, draw) => {
-    if (isFlat(layer)) {
-      run.push(layer);
+  forEachLayer(item, t, flat.stretch, (layer, draw, index) => {
+    if (bent ? inPicture(item, layer) : isFlat(layer)) {
+      if (!run.length) first = index;
+      run.push({ layer, draw: layer.kind === "shape" ? draw : 1000 });
       return;
     }
     endRun();
@@ -381,6 +406,18 @@ function drawPanel(
 }
 
 type PanelItem = GraphicsItem & { leader?: Leader };
+type Drawn = { layer: GraphicsLayer; draw: number };
+
+// How the shapes and the mask of a picture on a drum stand: all that changes them but their layers.
+function drawingKey(
+  run: readonly Drawn[],
+  { morph, drawStart }: LayerScene,
+  cut: { mask: GraphicsItem["mask"]; invert: boolean; scale: number | undefined } | undefined,
+): string {
+  const draws = run.flatMap(({ layer, draw }) => (layer.kind === "shape" ? [draw] : []));
+  const shapes = draws.length ? `${draws.join(":")};${drawStart};${morph}` : "";
+  return cut ? `${shapes}|${JSON.stringify(cut)}` : shapes;
+}
 
 // Saves ctx and moves what is drawn flat to where matrix has the layer's middle, at the size that far
 // away; false, with nothing saved, when that is behind the eye.
@@ -455,7 +492,7 @@ function forEachLayer(
   item: Extract<OverlayItem, { kind: "graphics" }>,
   t: Transform,
   stretch: () => number,
-  visit: (layer: GraphicsLayer, draw: number) => void,
+  visit: (layer: GraphicsLayer, draw: number, index: number) => void,
 ): void {
   const draw = Math.min(1000, Math.max(0, t.drawPermille ?? 1000));
   const shapeCount = item.layers.filter((l) => l.kind === "shape").length;
@@ -466,7 +503,7 @@ function forEachLayer(
       layer.kind === "shape"
         ? strokeDraw(draw, shapeIndex++, shapeCount, item.drawStaggerPermille)
         : draw;
-    if (n >= from && n < to) visit(withFixedStroke(layer, stretch), own);
+    if (n >= from && n < to) visit(withFixedStroke(layer, stretch), own, n);
   }
 }
 

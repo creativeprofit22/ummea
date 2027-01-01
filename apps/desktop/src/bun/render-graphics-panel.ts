@@ -1,19 +1,25 @@
 // Tilts flat layers in 3D: they are painted once as a picture, which Skottie (inside the canvas
-// package) turns in true perspective at twice the size, then it is shrunk 2:1.
+// package) turns in true perspective at twice the size, then it is shrunk 2:1. One on a drum is bent
+// pixel by pixel instead (render-graphics-bend.ts).
 import {
   type Canvas,
   createCanvas,
+  ImageData,
   LottieAnimation,
   PngFilter,
   type SKRSContext2D,
 } from "@napi-rs/canvas";
 import {
+  type BentMatrix,
   boxCorners,
   countText,
   everBlurs,
   hasGradient,
+  isBent,
+  isBentMatrix,
   isPanel,
   layerBounds,
+  morphForms,
   outlineOnScreen,
   type OverlayItem,
   type Panel,
@@ -25,6 +31,7 @@ import {
   type TexturePaint,
   transformAt,
 } from "@ummea/core";
+import { bendPixels, bentBox, bentSight } from "./render-graphics-bend";
 import { drawnBox, type Rect } from "./render-graphics-blur";
 import { focusMargin } from "./render-graphics-focus";
 import type { LottieAt } from "./render-graphics-items";
@@ -61,7 +68,9 @@ type Area = { x: number; y: number; width: number; height: number };
 // The size of a painted picture and what it shows of the item, in item pixels.
 export type Flat = { width: number; height: number; scale: number; area: Area; margin: number };
 type Picture = Flat & {
+  // As Skottie takes it, or its own pixels for a drum.
   png: string;
+  pixels: Uint8Array | undefined;
   bytes: number;
   poses: Map<string, number>;
   animation: LottieAnimation | undefined;
@@ -83,8 +92,8 @@ const cornersOf = ({ x, y, width, height }: Area): [number, number][] => [
 const union = (areas: readonly Area[]) => around(areas.flatMap(cornersOf));
 
 // Room for a layer and its shadow. Text can run past its box, by less than `slack`.
-function roomFor(layer: Layer, width: number, height: number, slack: number): Area {
-  const box = layerBounds(layer, width, height);
+function roomFor(layer: Layer, width: number, height: number, slack: number, morph = 0): Area {
+  const box = layerBounds(layer, width, height, morph);
   const shadow = "shadow" in layer ? layer.shadow : undefined;
   const reach = shadow
     ? ((2 * shadow.blurPermille +
@@ -251,8 +260,10 @@ export function panelPictures(
   };
   // Past the frame, for the camera's blur to carry in.
   const marginFor = (item: PanelItem) => outside + (everBlurs(item) ? focusMargin(height) : 0);
-  const keyOf = ({ item, layers, count, flow, letters, travel, relFrame }: Panel) => {
+  const keyOf = (panel: Panel) => {
+    const { item, layers, count, flow, letters, travel, relFrame, matrix, drawing } = panel;
     let key = `${scaleFor(item)}+${marginFor(item)}`;
+    if (matrix.bend) key += `(${drawing})`;
     for (const layer of layers) {
       key += textOf(layer);
       if (layer.kind === "text" && layer.count) key += `%${countText(layer.count, count)}`;
@@ -264,12 +275,19 @@ export function panelPictures(
     return key;
   };
 
-  // What the layers cover: their boxes, and text as drawn, found on a small copy.
+  // What the layers cover: their boxes, and text and shapes as drawn, found on a small copy.
   const areaOf = ({ layers, paint }: Panel): Area | null => {
-    const boxes = layers.filter((l) => l.kind !== "text").map((l) => roomFor(l, width, height, 0));
+    const asDrawn = (l: Layer) => l.kind === "text" || l.kind === "shape";
+    const boxes = layers.filter((l) => !asDrawn(l)).map((l) => roomFor(l, width, height, 0));
     if (boxes.length === layers.length) return union(boxes);
     const room = union(
-      layers.map((l) => roomFor(l, width, height, l.kind === "text" ? 1.5 * height : 0)),
+      layers.flatMap((l) => {
+        // At each form of a morph; the slack holds what lies between them and sharp corners of lines.
+        const forms = l.kind === "shape" ? morphForms(l).length : 0;
+        return Array.from({ length: forms + 1 }, (_, n) =>
+          roomFor(l, width, height, asDrawn(l) ? 1.5 * height : 0, n * 1000),
+        );
+      }),
     );
     const scale = Math.min(1, PROBE_SIDE / Math.max(room.width, room.height));
     const [w, h] = [Math.ceil(room.width * scale), Math.ceil(room.height * scale)];
@@ -316,10 +334,24 @@ export function panelPictures(
     return [...onPage(0), ...onPage(3), ...depth];
   };
 
+  // From the frame's pixels to those of a picture on a drum.
+  const sightFrom = ({ scale, area }: Flat, matrix: BentMatrix) =>
+    bentSight(matrix, {
+      scale,
+      left: BORDER - area.x * scale,
+      top: BORDER - area.y * scale,
+      middle: [area.x + area.width / 2, area.y + area.height / 2],
+    });
+
   // The whole pixels the tilted picture can touch.
   const boxOf = ({ area, scale, margin }: Flat, matrix: PanelMatrix): Rect | null => {
     const grow = BORDER / scale;
-    const shown = outlineOnScreen(cornersOf(around(cornersOf(area), grow)), matrix);
+    const outline = cornersOf(around(cornersOf(area), grow));
+    if (isBentMatrix(matrix)) {
+      const [w, h] = [width + 2 * margin, height + 2 * margin];
+      return bentBox(outline, matrix, { x: -margin, y: -margin, w, h });
+    }
+    const shown = outlineOnScreen(outline, matrix);
     if (!shown.length) return null;
     const seen = around(shown, 1);
     const x = Math.max(-margin, Math.floor(seen.x));
@@ -329,7 +361,7 @@ export function panelPictures(
     return w > 0 && h > 0 ? { x, y, w, h } : null;
   };
 
-  return { keyOf, textOf, paint, planeFrom, boxOf };
+  return { keyOf, textOf, paint, planeFrom, sightFrom, boxOf };
 }
 
 // shown: the items on screen now. timesAhead: when an item is drawn from now on, soonest first. A pose
@@ -337,7 +369,7 @@ export function panelPictures(
 export function panelPainter(
   width: number,
   height: number,
-  { keyOf, textOf, paint, planeFrom, boxOf }: PanelPictures,
+  { keyOf, textOf, paint, planeFrom, sightFrom, boxOf }: PanelPictures,
   shown: () => readonly OverlayItem[],
   timesAhead: (item: PanelItem) => Iterable<number>,
 ): { draw: PanelDrawer; cover: PanelDrawer } {
@@ -349,10 +381,16 @@ export function panelPainter(
     const made = paint(panel);
     if (!made) return null;
     const { canvas, ...flat } = made;
+    if (panel.matrix.bend) {
+      const pixels = new Uint8Array(canvas.data());
+      const bytes = pixels.length;
+      return { ...flat, png: "", pixels, bytes, poses: new Map(), animation: undefined };
+    }
     const png = canvas.toBuffer("image/png", { compressionLevel: 1, filters: PngFilter.None });
     return {
       ...flat,
       png: `data:image/png;base64,${png.toString("base64")}`,
+      pixels: undefined,
       bytes: flat.width * flat.height * 4 + png.length * 2,
       poses: new Map(),
       animation: undefined,
@@ -382,7 +420,8 @@ export function panelPainter(
       height + 2 * picture.margin,
       2 * height,
     );
-  const poseKey = (matrix: PanelMatrix) => planeOf(matrix).join(",");
+  const poseKey = (matrix: PanelMatrix) =>
+    matrix.bend ? JSON.stringify(matrix) : planeOf(matrix).join(",");
 
   const textsOf = (layers: readonly Layer[]) => layers.map(textOf).join();
   const loadPoses = (picture: Picture, { layers, matrix }: Panel) => {
@@ -398,7 +437,9 @@ export function panelPainter(
     add(matrix);
     // Every item drawing this picture, or copies of one would keep reloading it for each other.
     const run = textsOf(layers);
-    const sharing = shown().filter((i) => isPanel(i) && textsOf(i.layers).includes(run));
+    const sharing = shown().filter(
+      (i) => isPanel(i) && !isBent(i) && textsOf(i.layers).includes(run),
+    );
     for (const item of sharing as PanelItem[]) {
       let left = Math.ceil(POSES_AHEAD / sharing.length);
       for (const at of timesAhead(item)) {
@@ -426,12 +467,26 @@ export function panelPainter(
 
   const tilt = (panel: Panel, pictureKey: string, picture: Picture): Tilted | null => {
     const pose = poseKey(panel.matrix);
-    const id = `${panel.item.id}:${panel.item.layers.indexOf(panel.layers[0]!)}`;
+    const id = `${panel.item.id}:${panel.from}`;
     const key = `${pose}|${pictureKey}`;
     const known = tilted.get(id);
     if (known?.key === key) return known;
     const box = boxOf(picture, panel.matrix);
     if (!box) return null;
+    const keep = (paintOn: (c: SKRSContext2D) => void): Tilted => {
+      const canvas = slotFor(id, box);
+      paintOn(cleared(canvas, box.w, box.h));
+      const made = { key, canvas, box };
+      tilted.set(id, made);
+      return made;
+    };
+    if (isBentMatrix(panel.matrix)) {
+      const sight = sightFrom(picture, panel.matrix);
+      if (!sight) return null;
+      const { pixels: data, width: w, height: h } = picture;
+      const bent = bendPixels({ data: data!, width: w, height: h }, sight, box);
+      return keep((c) => c.putImageData(new ImageData(bent, box.w, box.h), 0, 0));
+    }
     if (!picture.poses.has(pose)) loadPoses(picture, panel);
     const frame = picture.poses.get(pose);
     if (frame === undefined || !picture.animation) return null;
@@ -444,15 +499,12 @@ export function panelPainter(
       width: (width + 2 * picture.margin) * k,
       height: (height + 2 * picture.margin) * k,
     });
-    const canvas = slotFor(id, box);
-    const sctx = cleared(canvas, box.w, box.h);
-    // At exactly 2:1 this averages each two by two pixels; "high" gives the same, far slower.
-    sctx.imageSmoothingEnabled = true;
-    sctx.imageSmoothingQuality = "low";
-    sctx.drawImage(large, 0, 0, box.w, box.h);
-    const made = { key, canvas, box };
-    tilted.set(id, made);
-    return made;
+    return keep((sctx) => {
+      // At exactly 2:1 this averages each two by two pixels; "high" gives the same, far slower.
+      sctx.imageSmoothingEnabled = true;
+      sctx.imageSmoothingQuality = "low";
+      sctx.drawImage(large, 0, 0, box.w, box.h);
+    });
   };
 
   return {

@@ -124,10 +124,14 @@ export type TexturePaint = ((
 // Neighbouring flat layers of an item that turns in 3D, drawn as one picture and tilted as one.
 // matrix takes item pixels to ctx's. paint draws the layers flat onto a canvas already scaled by
 // scale from item pixels, filling textures with fill; what it draws depends only on layers, count,
-// flow, letters, travel and relFrame, so it can be kept. Injected by the host, like LottieDrawer.
+// flow, letters, travel, relFrame and drawing, so it can be kept. from is the first layer's place in the
+// item. Of an item on a drum, flat shapes and its mask are in the picture too, and drawing tells how they
+// stand; it is empty for any other. Injected by the host, like LottieDrawer.
 export type Panel = {
   item: DrawnGraphics;
   layers: readonly GraphicsLayer[];
+  from: number;
+  drawing: string;
   matrix: PanelMatrix;
   relFrame: number;
   count: number;

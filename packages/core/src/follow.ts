@@ -1,6 +1,7 @@
 // Where an item is drawn: on its path if it has one, and as one more layer inside its leader if it
 // follows another item, tilted with that leader if it turns in 3D or is under the sequence's camera.
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
+import { facesEye } from "./bend";
 import { layerBounds } from "./draw-shape";
 import {
   boxCorners,
@@ -15,15 +16,25 @@ import {
   planeOf,
   projectPanel,
   throughPanel,
+  viewOf,
+  isBentMatrix,
+  magnificationOnDrum,
   type PanelMatrix,
   type Step,
   type Turnable,
 } from "./panel";
 import type { Pt3 } from "./project-3d";
 import { pathPose } from "./path-travel";
+import type { Pt } from "./shape-morph";
 import { firstCopy, withCopy, type Copy } from "./repeat";
 import { cameraAt, cameraBlurs, cameraMoves, cameraSpace, type Camera } from "./scene-camera";
-import type { GraphicsItem, TimelineItem, Transform, TransformProperty } from "./timeline";
+import type {
+  GraphicsItem,
+  GraphicsLayer,
+  TimelineItem,
+  Transform,
+  TransformProperty,
+} from "./timeline";
 import { hasDepth, type Follow, type PathTravel } from "./timeline-items";
 
 // What a pose needs of an item. Its leader, with its own leader and so on, is attached for drawing.
@@ -82,10 +93,20 @@ const heldPose = (leader: Leader, frame: number): Transform =>
       (leader.startFrame ?? 0),
   );
 
-// Whether a leader whose plane the item lies on ever turns. Upright followers only take its point.
+const bends = (item: Turnable) => item.bendPermille !== undefined;
+const tilts = (item: Leader) => everTurns(item) || bends(item);
+
+// Whether a leader whose plane the item lies on ever turns or bends. Upright followers only take its point.
 function leaderTurns(item: Leader): boolean {
   const leader = item.follow?.upright ? undefined : leaderOf(item);
-  return !!leader && (everTurns(leader) || leaderTurns(leader));
+  return !!leader && (tilts(leader) || leaderTurns(leader));
+}
+
+// Whether it lies on a drum: its own, or that of a leader whose plane it lies on.
+export function isBent(item: Leader): boolean {
+  if (bends(item)) return true;
+  const leader = item.follow?.upright ? undefined : leaderOf(item);
+  return !!leader && isBent(leader);
 }
 
 // Whether the item, or a leader whose plane it lies on, is under the camera.
@@ -110,6 +131,25 @@ function sceneOf(item: Leader, frame: number | undefined, width: number, height:
   return cameraSpace(cameraAt(camera!, frame), depthPermille, width, height);
 }
 
+// Its turn, which a bend gives it too. Copies share one drum in the middle of the frame, turned as the
+// first of them is.
+function turnOf(
+  item: Leader,
+  t: Transform,
+  frame: number | undefined,
+  width: number,
+  height: number,
+) {
+  if (!bends(item)) return panelView(item, t, width, height);
+  const { copy, layers = [], perspectivePermille } = item;
+  const points = copy ? [] : panelPoints(layers, width, height, t.morphPermille ?? 0);
+  return viewOf(drumPose(item, t, frame), points, perspectivePermille, width, height);
+}
+const drumPose = (item: Leader, t: Transform, frame: number | undefined): Transform =>
+  bends(item) && item.copy?.late && frame !== undefined
+    ? transformAt(item, frame + item.copy.late)
+    : t;
+
 // Steps from the top leader down to the item, whose own transform is t. Leaders are sampled at the
 // item's frame; outside its own range each holds its first or last pose.
 function stepsTo(
@@ -120,7 +160,8 @@ function stepsTo(
   height: number,
 ): Step[] {
   const placement = placementOf(item, t, width, height);
-  const own = { placement, view: panelView(item, t, width, height) };
+  const own: Step = { placement, view: turnOf(item, t, frame, width, height) };
+  if (bends(item)) Object.assign(own, { bend: item.bendPermille, slides: !!item.copy });
   const leader = leaderOf(item);
   if (!leader) return [own];
   const chain = stepsTo(leader, poseAt(leader, frame), frame, width, height);
@@ -139,8 +180,10 @@ function uprightIn(
 ): Placement {
   let { x, y } = own;
   if (scene || chain.some((step) => step.view)) {
-    const at = projectPanel([[x, y, 0]], matrixOf(chain, width, height, scene))?.[0];
-    // Behind the eye there is no such point, so nothing of it shows.
+    const matrix = matrixOf(chain, width, height, scene);
+    const hidden = isBentMatrix(matrix) && !facesEye(matrix)([x, y]);
+    const at = hidden ? undefined : projectPanel([[x, y, 0]], matrix)?.[0];
+    // Behind the eye or round a drum's edge there is no such point, so nothing of it shows.
     return at ? { ...own, x: at[0], y: at[1] } : { ...own, scaleX: 0, scaleY: 0 };
   }
   for (const { placement: p } of chain.reverse()) {
@@ -188,7 +231,9 @@ export function panelMatrix(
   if (!scene) return matrix;
   // Strokes thin out with distance; behind the eye nothing of it shows.
   const [, , w] = throughPanel(matrix, ownMiddle(item, t, width, height));
-  return { ...matrix, stretch: w < matrix.nearest ? 0 : matrix.stretch / w };
+  if (w >= matrix.nearest) return { ...matrix, stretch: matrix.stretch / w };
+  // The middle of a long item can pass the eye inside a drum while its ends still show.
+  return matrix.bend ? matrix : { ...matrix, stretch: 0 };
 }
 
 // How far before the eye the middle of its top leader is, in pixels; undefined when that one isn't under
@@ -234,7 +279,7 @@ export function focusOf(
   // In w, where the point looked at is 1 away until zPermille moves the eye.
   const sharpAt = (nearest: number) =>
     Math.max(nearest, 1 + ((focusPermille - zPermille) * height * nearest) / 1000);
-  if (underCamera(item) && !blursEvenly(item)) {
+  if (underCamera(item) && !blursEvenly(item) && !isBent(item)) {
     const matrix = panelMatrix(item, t, frame, width, height);
     const plane = acrossScreen(matrix);
     const strength = blur * sharpAt(matrix.nearest);
@@ -290,25 +335,50 @@ function acrossScreen(matrix: PanelMatrix): FocusLine | undefined {
   return [p / det, q / det, r / det];
 }
 
+// Whether a layer is painted into the item's picture: flat ones, and on a drum flat shapes too, so that
+// their lines curve.
+export const inPicture = (item: Leader, layer: GraphicsLayer): boolean =>
+  isFlat(layer) || (layer.kind === "shape" && !hasDepth(layer.geometry) && isBent(item));
+
+const ACROSS = 24;
+const DOWN = 8;
+// Places all over the layers' boxes, as a drum enlarges them by a different amount at each.
+export const spotsOn = (layers: readonly GraphicsLayer[], width: number, height: number): Pt[] =>
+  layers.flatMap((layer) => {
+    const [a, b, , d] = boxCorners(layer, layerBounds(layer, width, height)) as [Pt, Pt, Pt, Pt];
+    return Array.from({ length: (ACROSS + 1) * (DOWN + 1) }, (_, n): Pt => {
+      const [u, v] = [(n % (ACROSS + 1)) / ACROSS, Math.floor(n / (ACROSS + 1)) / DOWN];
+      const at = (k: 0 | 1) => a[k] + (b[k] - a[k]) * u + (d[k] - a[k]) * v;
+      return [at(0), at(1)];
+    });
+  });
+
 // The most its flat layers are ever enlarged on screen, over every frame it shows whatever part is
 // rendered, so a draft of a few frames draws them as a full render does.
 export function panelMagnification(item: Leader, width: number, height: number): number {
-  const flat = (item.layers ?? []).filter((l) => l.kind !== "shape");
+  const bent = isBent(item);
+  const flat = (item.layers ?? []).filter(
+    (l) => l.kind !== "shape" || (bent && inPicture(item, l)),
+  );
   const points = panelPoints(flat, width, height, 0);
+  const spots = bent ? spotsOn(flat, width, height) : [];
   const end = item.range.out.value;
   const still = !item.keyframes?.length && !item.drift && !leaderMoves(item);
   let most = 0;
   const start = item.shownFrom ?? item.range.in.value;
   for (let frame = Math.min(start, end - 1); frame < end; frame++) {
     const matrix = panelMatrix(item, transformAt(item, frame), frame, width, height);
-    most = Math.max(most, magnification(points, matrix));
+    const here = isBentMatrix(matrix)
+      ? magnificationOnDrum(spots, matrix, width, height)
+      : magnification(points, matrix);
+    most = Math.max(most, here);
     if (still) break;
   }
   return most;
 }
 
 // A turned leader turns about the middle of its layers, which a morph can move.
-const morphLeads = (leader: Leader) => everTurns(leader) && pivotMorphs(leader);
+const morphLeads = (leader: Leader) => tilts(leader) && pivotMorphs(leader);
 
 // What a follower takes from its leader, as in leaderKey: never its count, fade or drawing.
 const INHERITED: ReadonlySet<TransformProperty> = new Set<TransformProperty>([
@@ -337,14 +407,24 @@ export function leaderMoves(item: Leader): boolean {
 
 // Equal keys mean the whole chain above the item, up to the camera and its focus, holds the same pose.
 export function leaderKey(item: Leader, frame: number, focusFrame = frame): string {
+  const above = keyAbove(item, frame, focusFrame);
+  if (!bends(item) || !item.copy?.late) return above;
+  return `/${turnKey(transformAt(item, frame + item.copy.late))}${above}`;
+}
+
+const turnKey = (t: Transform) =>
+  `${t.rotationXMilliDegrees ?? 0}:${t.rotationYMilliDegrees ?? 0}:${t.rotationZMilliDegrees ?? 0}`;
+
+function keyAbove(item: Leader, frame: number, focusFrame: number): string {
   const leader = leaderOf(item);
   if (!leader)
     return item.camera && cameraMoves(item.camera)
       ? `=${Object.values(cameraAt(item.camera, frame, focusFrame)).join(":")}`
       : "";
   const t = heldPose(leader, frame);
-  const turn = everTurns(leader)
-    ? `/${t.rotationXMilliDegrees ?? 0}:${t.rotationYMilliDegrees ?? 0}:${t.rotationZMilliDegrees ?? 0}:${morphLeads(leader) ? (t.morphPermille ?? 0) : 0}`
+  const bend = bends(leader) ? `:${leader.bendPermille}` : "";
+  const turn = tilts(leader)
+    ? `/${turnKey(t)}:${morphLeads(leader) ? (t.morphPermille ?? 0) : 0}${bend}`
     : "";
   return `^${t.positionXPermille}:${t.positionYPermille}:${t.scaleXPermille}:${t.scaleYPermille}:${t.rotationMilliDegrees}:${t.pathPermille ?? 0}${turn}${leaderKey(leader, frame, focusFrame)}`;
 }
@@ -364,6 +444,7 @@ export function leaderAttacher(items: readonly TimelineItem[], camera?: Camera) 
       layers,
       perspectivePermille,
       depthPermille,
+      bendPermille,
     }: Partial<GraphicsItem> = found.kind === "graphics" ? found : {};
     return {
       range,
@@ -373,6 +454,7 @@ export function leaderAttacher(items: readonly TimelineItem[], camera?: Camera) 
       path,
       layers,
       perspectivePermille,
+      bendPermille,
       ...(found.kind === "graphics" && firstCopy(found)),
       ...(up
         ? { follow: up, leader: leaderFor(up, new Set([...seen, found.id])) }

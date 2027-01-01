@@ -1,4 +1,5 @@
 // Exits that slide items out and are cut while part of them is still in view, fastest frame last.
+import { facesEye } from "./bend";
 import { CommandError } from "./command-error";
 import type { Command } from "./command-schema";
 import { captionWordsBox } from "./draw-caption";
@@ -14,7 +15,15 @@ import {
   type ExitOptions,
   type PictureItem,
 } from "./motion-presets";
-import { boxCorners, everTurns, middleOf, panelPoints, projectPanel } from "./panel";
+import {
+  boxCorners,
+  everTurns,
+  isBentMatrix,
+  middleOf,
+  panelPoints,
+  projectPanel,
+  type PanelMatrix,
+} from "./panel";
 import type { Pt3 } from "./project-3d";
 import { copiesOf, repeatSpread, spreadHint } from "./repeat";
 import type { ReadonlyStylePreset } from "./style-preset";
@@ -321,7 +330,10 @@ function slideKeys(
 
 // Whether the item, or anything it rides on, is drawn with perspective.
 const inPerspective = (item: Leader): boolean =>
-  !!item.camera || everTurns(item) || (!!item.leader && inPerspective(item.leader));
+  !!item.camera ||
+  everTurns(item) ||
+  item.bendPermille !== undefined ||
+  (!!item.leader && inPerspective(item.leader));
 
 const firstFrame = (item: PictureItem) => item.range.in.value;
 
@@ -340,7 +352,8 @@ function seenCorners(
     const pose = transformAt(copy, frame);
     const matrix = panelMatrix(attach(copy) as Leader, pose, frame, W, H);
     const mask = travellingMask(copy, start, W, H);
-    const { flat, deep } = ownPoints(copy, pose, look, W, H, mask);
+    const { flat: corners, deep } = ownPoints(copy, pose, look, W, H, mask);
+    const flat = matrix.bend ? alongSides(corners) : corners;
     const [seen, seenDeep] = [projectPanel(flat, matrix), projectPanel(deep, matrix)];
     if (!seen || !seenDeep) return undefined;
     out.push(...seen);
@@ -351,6 +364,17 @@ function seenCorners(
   }
   return out;
 }
+
+const PER_SIDE = 16;
+// Places along every line between two corners, as on a drum those lines are curved.
+const alongSides = (corners: readonly Pt3[]): Pt3[] =>
+  corners.flatMap(([ax, ay], i) => {
+    const [bx, by] = corners[(i + 1) % corners.length]!;
+    return Array.from({ length: PER_SIDE }, (_, n): Pt3 => {
+      const share = n / PER_SIDE;
+      return [ax + (bx - ax) * share, ay + (by - ay) * share, 0];
+    });
+  });
 
 const flatPoints = (corners: readonly Point[]) => corners.map(([x, y]): Pt3 => [x, y, 0]);
 
@@ -403,6 +427,49 @@ function screenToOwn(id: string, screenAt: (own: Point) => Point | undefined) {
     const [u, v] = [cross([sx, sy], alongY) / area, cross(alongX, [sx, sy]) / area];
     return g * u + h * v + 1 > 0 ? [u * PROBE, v * PROBE] : undefined;
   };
+}
+
+// As screenToOwn for what slides round a drum, whose place on screen is no such map: it is stepped towards,
+// staying on the face that shows. Undefined when it would have to go round the edge.
+function screenToDrum(id: string, screenAt: (own: Point) => Point | undefined) {
+  const from = screenAt([0, 0]) ?? atTheEye(id);
+  return ([sx, sy]: Point): Point | undefined => {
+    let own: Point = [0, 0];
+    let at = from;
+    for (let tries = 0; tries < 60; tries++) {
+      const [dx, dy] = [from[0] + sx - at[0], from[1] + sy - at[1]];
+      if (Math.hypot(dx, dy) < 0.001) return own;
+      const [x, y] = [screenAt([own[0] + 0.1, own[1]]), screenAt([own[0], own[1] + 0.1])];
+      if (!x || !y) return undefined;
+      const [a, b, c, d] = [x[0] - at[0], y[0] - at[0], x[1] - at[1], y[1] - at[1]];
+      const area = (a * d - b * c) / 0.1;
+      let step: Point = [(dx * d - dy * b) / area, (dy * a - dx * c) / area];
+      let next: Point | undefined;
+      for (let halved = 0; halved < 20 && !next; halved++) {
+        next = screenAt([own[0] + step[0], own[1] + step[1]]);
+        if (!next) step = [step[0] / 2, step[1] / 2];
+      }
+      if (!next) return undefined;
+      own = [own[0] + step[0], own[1] + step[1]];
+      at = next;
+    }
+    return undefined;
+  };
+}
+
+// Whether moving the item slides it round a drum, instead of taking its own drum along.
+const slidesOnDrum = (item: Leader, matrix: PanelMatrix) =>
+  matrix.bend !== undefined && (item.bendPermille === undefined || !!item.copy);
+
+// The item to move so that the drum another lies on goes with it.
+function drumOf(item: PictureItem, sequence: Sequence): string | undefined {
+  const byId = new Map(sequence.tracks.flatMap((t) => t.items).map((i) => [i.id, i]));
+  let at: TimelineItem | undefined = item;
+  while (at?.kind === "graphics" && at.follow) {
+    at = byId.get(at.follow.itemId);
+    if (at?.kind === "graphics" && at.bendPermille !== undefined) return at.id;
+  }
+  return undefined;
 }
 
 // Where a function that rises with its input is 0, stepping back from inputs it has no value for.
@@ -483,9 +550,16 @@ function ownSlidesInPerspective(
         const pose = transformAt(copy, frame);
         const { flat, deep } = ownPoints(copy, pose, look, W, H);
         const middle = middleOf([...flat, ...deep], W, H);
-        return projectPanel([middle], panelMatrix(attach(copy) as Leader, pose, frame, W, H))?.[0];
+        const matrix = panelMatrix(attach(copy) as Leader, pose, frame, W, H);
+        if (isBentMatrix(matrix) && !facesEye(matrix)([middle[0], middle[1]])) return undefined;
+        return projectPanel([middle], matrix)?.[0];
       };
-      return { one, toOwn: screenToOwn(one.item.id, screenAt) };
+      const first = copiesOf(one.item)[0]!;
+      const leader = attach(first) as Leader;
+      const at = firstFrame(first) + one.start;
+      const onDrum = slidesOnDrum(leader, panelMatrix(leader, transformAt(first, at), at, W, H));
+      const toOwn = (onDrum ? screenToDrum : screenToOwn)(one.item.id, screenAt);
+      return { one, onDrum, toOwn };
     });
 
   const slidesFor = (slide: number): Map<string, Point> | undefined => {
@@ -523,10 +597,18 @@ function ownSlidesInPerspective(
     return far - Math.min(share * (far - near), size) * LEFT_IN_VIEW;
   });
   const slides = slide === undefined ? undefined : slidesFor(slide);
-  if (!slides || [...slides.values()].flat().some((v) => !(Math.abs(v) < FARTHEST)))
+  if (!slides || [...slides.values()].flat().some((v) => !(Math.abs(v) < FARTHEST))) {
+    const stuck = solvers.find(({ onDrum }) => onDrum)?.one.item;
+    if (stuck) {
+      const drum = drumOf(stuck, sequence);
+      fail(
+        `The ${exit.name} move can't take item ${stuck.id} to the ${exit.toward} edge: it goes round the back of the drum it lies on first. ${drum ? `Move item ${drum}, which has bendPermille, instead` : "Put bendPermille on a clear item that this one follows, and move that one instead"}, or leave another way with toward.`,
+      );
+    }
     fail(
       `The ${exit.name} move can't take the items to the ${exit.toward} edge: tilted this far, they reach the eye or the horizon first. Turn them or the camera less, or leave another way with toward.`,
     );
+  }
   return new Map([...slides].map(([id, [x, y]]) => [id, [Math.round(x) || 0, Math.round(y) || 0]]));
 }
 

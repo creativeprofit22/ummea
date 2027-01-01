@@ -16,6 +16,7 @@ export {
 } from "./texture";
 export { edgeField, edgePixels, type EdgeField } from "./edge-light";
 export { drawShape, layerBounds } from "./draw-shape";
+export { morphForms } from "./shape-geometry";
 export { findIcon, iconLayers, type IconLook, type IconMatch, type IconSet } from "./icon";
 export { cleanSvg, SVG_LARGE_PICTURE, SVG_MAX_BYTES, SvgError, type CleanSvg } from "./svg";
 export { svgShapes, type SvgLook, type SvgShapes } from "./svg-shapes";
@@ -170,6 +171,8 @@ export { grainPlate, grainPlateSize } from "./grain";
 export {
   everBlurs,
   type FocusLine,
+  inPicture,
+  isBent,
   leaderAttacher,
   leaderKey,
   leaderMoves,
@@ -177,7 +180,16 @@ export {
   panelMatrix,
 } from "./follow";
 export { cameraBlurs, withoutFocus } from "./scene-camera";
-export { boxCorners, isFlat, outlineOnScreen, planeOf, type PanelMatrix } from "./panel";
+export { ARC, bendSight, type BendSight, seenThrough } from "./bend";
+export {
+  type BentMatrix,
+  boxCorners,
+  extentOnDrum,
+  isBentMatrix,
+  outlineOnScreen,
+  planeOf,
+  type PanelMatrix,
+} from "./panel";
 export { copiesOf } from "./repeat";
 export { inDepthOrder } from "./depth-order";
 export { timelineNotes } from "./timeline-notes";
