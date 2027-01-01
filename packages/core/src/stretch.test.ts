@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { noteSound } from "./audio-analysis/test-signals";
 import { STRETCH_ENGINE_SHA256, stretchAudio, stretchNote } from "./stretch";
 
 const SR = 48000;
@@ -29,6 +30,31 @@ describe("stretchAudio", () => {
     expect(out!.length).toBe(SR);
     const hz = crossings(out!, SR * 0.25, SR * 0.75) * 2;
     expect(Math.abs(hz - 880)).toBeLessThan(10);
+  });
+
+  test("each note of a low chord lands on its shifted pitch", async () => {
+    const level = (x: Float32Array, hz: number) => {
+      let re = 0;
+      let im = 0;
+      for (let i = 0; i < x.length; i += 8) {
+        const v = x[i]! * (1 - Math.cos((2 * Math.PI * i) / x.length));
+        re += v * Math.cos((2 * Math.PI * hz * i) / SR);
+        im += v * Math.sin((2 * Math.PI * hz * i) / SR);
+      }
+      return Math.hypot(re, im);
+    };
+    const cents = Array.from({ length: 31 }, (_, i) => (i - 15) * 10);
+    const chord = [48, 52, 55];
+    const mono = noteSound(chord, { seconds: 2 }).filter((_, i) => i % 2 === 0);
+    for (const pitchSemitones of [-1, -5]) {
+      const [out] = await stretchAudio([mono], SR, { pitchSemitones });
+      for (const note of chord) {
+        const hz = 440 * 2 ** ((note + pitchSemitones - 69) / 12);
+        const levels = cents.map((c) => level(out!, hz * 2 ** (c / 1200)));
+        const off = cents[levels.indexOf(Math.max(...levels))]!;
+        expect(Math.abs(off)).toBeLessThanOrEqual(15);
+      }
+    }
   });
 
   test("a 2x stretch doubles the length within one frame", async () => {
