@@ -1,7 +1,7 @@
 // Where an item is drawn: on its path if it has one, and as one more layer inside its leader if it
 // follows another item, tilted with that leader if it turns in 3D or is under the sequence's camera.
 import { IDENTITY_TRANSFORM, transformAt } from "./keyframes";
-import { facesEye } from "./bend";
+import { facesEye, focusCurve, type FocusCurve } from "./bend";
 import { layerBounds } from "./draw-shape";
 import {
   boxCorners,
@@ -260,6 +260,7 @@ export function everBlurs(item: Leader): boolean {
 // Gaussian blur radius in pixels at a screen point: |a * x + b * y + c|. A flat panel's distance runs
 // straight across the screen as 1 / distance, and so does its blur.
 export type FocusLine = readonly [a: number, b: number, c: number];
+export type Softness = FocusLine | FocusCurve;
 
 // How soft the item is at a frame, with the focus as it stands at focusFrame; undefined when the camera
 // blurs nothing then, or what blurs evenly is behind the eye.
@@ -270,7 +271,7 @@ export function focusOf(
   focusFrame: number | undefined,
   width: number,
   height: number,
-): FocusLine | undefined {
+): Softness | undefined {
   const { camera } = topOf(item);
   if (!camera) return undefined;
   const { zPermille, focusPermille, blurPermille } = cameraAt(camera, frame, focusFrame);
@@ -279,10 +280,12 @@ export function focusOf(
   // In w, where the point looked at is 1 away until zPermille moves the eye.
   const sharpAt = (nearest: number) =>
     Math.max(nearest, 1 + ((focusPermille - zPermille) * height * nearest) / 1000);
-  if (underCamera(item) && !blursEvenly(item) && !isBent(item)) {
+  if (underCamera(item) && !blursEvenly(item)) {
     const matrix = panelMatrix(item, t, frame, width, height);
-    const plane = acrossScreen(matrix);
     const strength = blur * sharpAt(matrix.nearest);
+    const curve = isBentMatrix(matrix) && focusCurve(matrix, blur, strength);
+    if (curve) return curve;
+    const plane = acrossScreen(matrix);
     if (plane) return [-strength * plane[0], -strength * plane[1], blur - strength * plane[2]];
   }
   const { w, nearest } = distanceTo(

@@ -5,6 +5,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import {
   drawGraphicsFrame,
   type FocusBlur,
+  type FocusLine,
   type OverlayItem,
   type Panel,
   type PanelDrawer,
@@ -328,9 +329,9 @@ describe("under the camera", () => {
   });
 
   test("only items a camera blurs go through the focus helper, inside their still mask", () => {
-    const calls: { id: string; line: readonly number[] }[] = [];
+    const calls: { id: string; line: FocusLine }[] = [];
     const focus: FocusBlur = (ctx, { id }, line, paint) => {
-      calls.push({ id, line });
+      calls.push({ id, line: line as FocusLine });
       paint(ctx);
     };
     const left: [number, number][] = [

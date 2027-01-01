@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   everBlurs,
   focusOf,
+  type FocusLine,
   leaderAttacher,
   leaderKey,
   leaderMoves,
@@ -212,7 +213,7 @@ describe("focus", () => {
   const soft = (extra: Camera = {}): Camera => ({ blurPermille: 10, ...extra });
   const line = (camera: Camera, items: GraphicsItem[], frame = 0, focusFrame = frame) => {
     const it = leaderAttacher(items, camera)(items.at(-1)!);
-    return focusOf(it, transformAt(it, frame), frame, focusFrame, W, H);
+    return focusOf(it, transformAt(it, frame), frame, focusFrame, W, H) as FocusLine | undefined;
   };
   const blurAt = (camera: Camera, items: GraphicsItem[], [x, y] = [960, 540]) => {
     const [a, b, c] = line(camera, items)!;

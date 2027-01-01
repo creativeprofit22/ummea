@@ -1,6 +1,6 @@
 // The types every drawing module shares: the canvas, what is drawn on it and what the host injects.
 import type { EdgePath, EdgeStroke } from "./edge-light";
-import type { FocusLine, Leader } from "./follow";
+import type { Leader, Softness } from "./follow";
 import type { FormLayer } from "./form-ends";
 import type { GrainField } from "./grain-streak";
 import type { PanelMatrix } from "./panel";
@@ -143,12 +143,12 @@ export type Panel = {
 };
 export type PanelDrawer = (ctx: Canvas2D, panel: Panel) => void;
 
-// Draws what paint draws as one picture, blurred along line. paint may draw past the frame's edges, for
+// Draws what paint draws as one picture, blurred as soft says. paint may draw past the frame's edges, for
 // what the blur carries in from there. Injected by the host, like LottieDrawer.
 export type FocusBlur = (
   ctx: Canvas2D,
   item: DrawnGraphics,
-  line: FocusLine,
+  soft: Softness,
   paint: (c: Canvas2D) => void,
 ) => void;
 

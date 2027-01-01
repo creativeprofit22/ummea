@@ -1,6 +1,6 @@
 // Focus blur on the graphics card: the same few blurred copies, mixed by the same shares, as the canvas
 // makes (render-graphics-focus.ts), in one go for a picture already on the card.
-import type { FocusLine } from "@ummea/core";
+import type { FocusCurve, Softness } from "@ummea/core";
 import { type Card, FULL_FRAME, TEXTURE } from "./gpu";
 import { inside, type Rect } from "./render-graphics-blur";
 import type { CardDraw, Held } from "./render-graphics-card";
@@ -22,6 +22,26 @@ struct Copy {
   weights: array<vec4f, 3>,
 }
 @group(0) @binding(0) var<uniform> copy: Copy;
+struct Curved {
+  eye: vec3f,
+  k: f32,
+  corner: vec3f,
+  side: f32,
+  across: vec3f,
+  nearest: f32,
+  down: vec3f,
+  first: f32,
+  blur: f32,
+  strength: f32,
+  most: f32,
+  shrink: f32,
+  // From the drawn box's corner to the picture's, which the margin is part of.
+  origin: vec2f,
+  own: f32,
+  before: f32,
+  after: f32,
+}
+@group(0) @binding(0) var<uniform> curved: Curved;
 @group(0) @binding(1) var soft: sampler;
 @group(1) @binding(0) var picture: texture_2d<f32>;
 
@@ -55,6 +75,33 @@ fn texel(at: vec2i) -> vec4f {
   let uv = (at + copy.margin) / copy.shrink / vec2f(textureDimensions(picture));
   return textureSampleLevel(picture, soft, uv, 0) * share;
 }
+
+// Core's softnessAt (bend.ts).
+fn softness(p: vec2f) -> f32 {
+  let k = curved.k;
+  let side = curved.side;
+  let eye = curved.eye;
+  let d = curved.across * p.x + curved.down * p.y + curved.corner;
+  let a = k * (d.x * d.x + d.z * d.z);
+  let b = k * (eye.x * d.x + eye.z * d.z) - side * d.z;
+  let c = k * (eye.x * eye.x + eye.z * eye.z) - 2 * side * eye.z;
+  let inside = b * b - a * c;
+  var t = -b / a;
+  if (inside > 0) {
+    let q = select(-sqrt(inside) - b, sqrt(inside) - b, b < 0);
+    t = select(max(c / q, q / a), min(c / q, q / a), curved.first > 0);
+  }
+  return curved.blur - curved.strength / select(curved.nearest, t, t >= curved.nearest);
+}
+
+// As mixed, on a drum.
+@fragment fn mixed_round(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let s = min(curved.most, abs(softness(p.xy)));
+  let next = select(curved.after, curved.before, s < curved.own);
+  let share = max(0, 1 - (s - curved.own) / (next - curved.own));
+  let uv = (p.xy + curved.origin) / curved.shrink / vec2f(textureDimensions(picture));
+  return textureSampleLevel(picture, soft, uv, 0) * share;
+}
 `;
 export const WORK_FORMAT = "rgba16float";
 
@@ -67,6 +114,16 @@ export function blurWeights(setting: number): number[] {
       weights.reduce((sum, w, k) => sum + (k <= i && i < k + wide ? w / wide : 0), 0),
     );
   return weights.slice((weights.length - 1) / 2);
+}
+
+// What softness reads, in the order of Curved. Lines of sight are counted from the box's corner, where 32-bit
+// numbers keep more of their digits.
+function curveNumbers(curve: FocusCurve, { x, y }: Rect): number[] {
+  const { eye, way, k, side, nearest, first, blur, strength } = curve;
+  const column = (n: number) => [way[n]!, way[3 + n]!, way[6 + n]!];
+  const corner = [0, 3, 6].map((n) => way[n]! * x + way[n + 1]! * y + way[n + 2]!);
+  const sight = [...eye, k, ...corner, side, ...column(0), nearest, ...column(1), first ? 1 : 0];
+  return [...sight, blur, strength];
 }
 
 type Passes = ReturnType<typeof passesFor>;
@@ -91,6 +148,7 @@ function passesFor(card: Card, { settings, picture }: CardDraw["layouts"]) {
     halve: pipeline("halve"),
     spread: pipeline("spread"),
     mixed: pipeline("mixed", { color: added, alpha: added }),
+    mixedRound: pipeline("mixed_round", { color: added, alpha: added }),
   };
 }
 
@@ -160,9 +218,9 @@ export function cardFocus(card: Card, draw: CardDraw, width: number, height: num
     ...maths,
     // Where the item is drawn, moved by the margin.
     room: () => (room ??= draw.hold(roomW, roomH, TEXTURE.TARGET)),
-    // The room's picture softened along the line, which is in the frame's pixels as is the box it comes
+    // The room's picture softened as line says, which is in the frame's pixels as is the box it comes
     // back with; null when none of it shows. drawn: where the room was drawn on, in its own pixels.
-    soften: (encoder: GPUCommandEncoder, drawn: Rect, line: FocusLine) => {
+    soften: (encoder: GPUCommandEncoder, drawn: Rect, line: Softness) => {
       const box = maths.boxOf(drawn, line);
       const seen = inside(
         { ...box, x: box.x - margin + outside, y: box.y - margin + outside },
@@ -171,7 +229,8 @@ export function cardFocus(card: Card, draw: CardDraw, width: number, height: num
       );
       if (!seen) return null;
       const shown = { ...seen, x: seen.x - outside, y: seen.y - outside };
-      const { halve, mixed } = passesHere();
+      const { halve, mixed, mixedRound } = passesHere();
+      const curve = "way" in line ? curveNumbers(line, shown) : undefined;
       const on = draw.hold(shown.w, shown.h, TEXTURE.TARGET, WORK_FORMAT);
       const bends = maths.bendsOver(line, shown);
       const boxAt = (shrink: number) => ({
@@ -200,8 +259,13 @@ export function cardFocus(card: Card, draw: CardDraw, width: number, height: num
           // As large as the room whatever the copy's size, which is what mixed divides by.
           copy = down;
         }
-        const values = [...line, most, shown.x, shown.y, margin, shrink, radius, before, after, 0];
-        pass(encoder, mixed, copy, on, { ...shown, x: 0, y: 0 }, values, loadOp);
+        const around = [radius, before, after];
+        const values =
+          "way" in line
+            ? [...curve!, most, shrink, shown.x + margin, shown.y + margin, ...around]
+            : [...line, most, shown.x, shown.y, margin, shrink, ...around, 0];
+        const pipeline = curve ? mixedRound : mixed;
+        pass(encoder, pipeline, copy, on, { ...shown, x: 0, y: 0 }, values, loadOp);
         loadOp = "load";
       }
       return { on, box: shown };

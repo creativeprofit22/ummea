@@ -222,3 +222,55 @@ export function seenThrough(
   }
   return true;
 }
+
+// Gaussian blur radius in pixels at a screen point of what lies on a drum: blur - strength / distance, where
+// the pixel's line of sight meets it. eye is counted from the line of touch.
+export type FocusCurve = Sight & {
+  k: number;
+  side: 1 | -1;
+  nearest: number;
+  first: boolean;
+  blur: number;
+  strength: number;
+};
+
+export function focusCurve(
+  matrix: PanelMatrix & { bend: Bend },
+  blur: number,
+  strength: number,
+): FocusCurve | undefined {
+  const { bend, nearest } = matrix;
+  const sight = sightOf(matrix);
+  if (!sight) return undefined;
+  const { eye, way } = sight;
+  return {
+    eye: [eye[0] - bend.x0, eye[1], eye[2]],
+    way,
+    k: bend.k,
+    side: bend.side,
+    nearest,
+    first: seesOutside(bend, eye),
+    blur,
+    strength,
+  };
+}
+
+// As seenThrough finds the distance. Past the drum's edge, where its blur still spreads, a line counts as
+// far as where it passes closest, which at the edge is the edge itself. The card's shader
+// (render-graphics-card-focus.ts) does the same.
+export function softnessAt(s: FocusCurve, px: number, py: number): number {
+  const { k, side, way } = s;
+  const [ex, , ez] = s.eye;
+  const dx = way[0] * px + way[1] * py + way[2];
+  const dz = way[6] * px + way[7] * py + way[8];
+  const a = k * (dx * dx + dz * dz);
+  const b = k * (ex * dx + ez * dz) - side * dz;
+  const c = k * (ex * ex + ez * ez) - 2 * side * ez;
+  const inside = b * b - a * c;
+  let t = -b / a;
+  if (inside > 0) {
+    const q = b < 0 ? Math.sqrt(inside) - b : -Math.sqrt(inside) - b;
+    t = s.first ? Math.min(c / q, q / a) : Math.max(c / q, q / a);
+  }
+  return s.blur - s.strength / (t >= s.nearest ? t : s.nearest);
+}

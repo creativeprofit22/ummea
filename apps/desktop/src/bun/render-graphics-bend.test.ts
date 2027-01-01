@@ -258,6 +258,45 @@ const SCENES: [string, Item[], Options?][] = [
     { start: 2, end: 4, camera },
   ],
   [
+    "a turned row with a sharp middle and soft sides",
+    [
+      item(1, [], TURN, { bendPermille: 700, depthPermille: 0 }),
+      ...[-300, 0, 300].map((x, n) =>
+        item(
+          2 + n,
+          [rect("#883322", box(370, 250, 260, 500)), text("Soft", box(370, 400, 260, 200))],
+          { positionXPermille: x },
+          on(1),
+        ),
+      ),
+    ],
+    { camera: { blurPermille: 150 } },
+  ],
+  [
+    "the inside sliding past as the focus moves",
+    [
+      item(1, [], {}, { bendPermille: -900, depthPermille: 0 }),
+      item(
+        2,
+        [rect("#336699", box(-200, 200, 1_400, 600)), text("Inside", box(100, 350, 800, 300))],
+        {},
+        { ...on(1), ...slide },
+      ),
+    ],
+    {
+      start: 2,
+      end: 4,
+      blur: { ...AVERAGE, samples: 2 },
+      camera: {
+        blurPermille: 120,
+        keyframes: [
+          { property: "focusPermille", frame: 0, value: -300, easing: "linear" },
+          { property: "focusPermille", frame: 8, value: 200 },
+        ],
+      },
+    },
+  ],
+  [
     "glow",
     [
       backdrop,
@@ -393,6 +432,57 @@ describe("on the processor", () => {
 
 describe.if(process.platform === "win32")("on the software card, as on the processor", () => {
   let card: Card;
+  // blurPermille 200 on a drum: what is shown of thin stripes, 1 for all of them.
+  const size = { width: 480, height: 270 };
+  const row = (px: Uint8Array, from: number, to: number) =>
+    Array.from({ length: to - from }, (_, n) => px[(135 * size.width + from + n) * 4 + 3]!);
+  const stripes = Array.from({ length: 40 }, (_, n) =>
+    rect("#ffffff", box(100 + 20 * n, 200, 10, 600)),
+  );
+  const WAYS = ["processor", "card"] as const;
+  const drawnBy = (way: (typeof WAYS)[number]) => (way === "card" ? card : null);
+
+  test.each(WAYS)(
+    "the focus leaves the middle sharp and both sides soft, or the other way round: %s",
+    async (way) => {
+      const shown = async (focusPermille: number) => {
+        const camera = { blurPermille: 200, focusPermille };
+        const wall = item(1, stripes, {}, { bendPermille: 1_200, depthPermille: 0 });
+        const [px] = await draw([wall], { ...size, camera, card: drawnBy(way) });
+        return [80, 220, 360].map((x) => {
+          const here = row(px!, x, x + 40);
+          return (Math.max(...here) - Math.min(...here)) / 255;
+        });
+      };
+      const [left, middle, right] = await shown(0);
+      expect(middle).toBeGreaterThan(0.9);
+      expect(Math.max(left!, right!)).toBeLessThan(0.5);
+      const [l, m, r] = await shown(210);
+      expect(Math.min(l!, r!)).toBeGreaterThan(m! + 0.3);
+    },
+  );
+
+  test.each(WAYS)("a solid sheet stays solid where its blurred copies meet: %s", async (way) => {
+    for (const bendPermille of [900, -900]) {
+      const sheet = item(
+        1,
+        [rect("#ff0000", box(-500, -500, 2_000, 2_000))],
+        {},
+        {
+          bendPermille,
+          depthPermille: 0,
+        },
+      );
+      const [px] = await draw([sheet], {
+        ...size,
+        camera: { blurPermille: 200 },
+        card: drawnBy(way),
+      });
+      // The outside's own edge is 62 pixels in.
+      const from = bendPermille > 0 ? 90 : 0;
+      expect(Math.min(...row(px!, from, 480 - from))).toBeGreaterThanOrEqual(252);
+    }
+  });
   beforeAll(async () => {
     resetCard();
     card = await openCard({ log: () => {}, adapter: "Microsoft" });

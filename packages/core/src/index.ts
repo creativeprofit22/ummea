@@ -171,6 +171,7 @@ export { grainPlate, grainPlateSize } from "./grain";
 export {
   everBlurs,
   type FocusLine,
+  type Softness,
   inPicture,
   isBent,
   leaderAttacher,
@@ -180,7 +181,7 @@ export {
   panelMatrix,
 } from "./follow";
 export { cameraBlurs, withoutFocus } from "./scene-camera";
-export { ARC, bendSight, type BendSight, seenThrough } from "./bend";
+export { ARC, bendSight, type BendSight, type FocusCurve, seenThrough, softnessAt } from "./bend";
 export {
   type BentMatrix,
   boxCorners,

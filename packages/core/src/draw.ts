@@ -255,8 +255,8 @@ function drawGraphicsItem(ctx: Canvas2D, item: GraphicsItem, host: ItemHost): vo
   const t = frame === undefined ? item.transform : transformAt(item, frame);
   // A still mask clips before the item moves, any other moves with it.
   if (item.maskStill && !clipToMask(ctx, item, t, width, height)) return;
-  const line = focus && focusOf(item, t, frame, focusFrame, width, height);
-  if (line) focus(ctx, item, line, (c) => drawFaded(c, item, t, host));
+  const soft = focus && focusOf(item, t, frame, focusFrame, width, height);
+  if (soft) focus(ctx, item, soft, (c) => drawFaded(c, item, t, host));
   else drawFaded(ctx, item, t, host);
 }
 

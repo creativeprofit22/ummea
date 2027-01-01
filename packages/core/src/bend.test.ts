@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { angleOf, bendSight, seenThrough, STILL } from "./bend";
+import { angleOf, bendSight, seenThrough, softnessAt, STILL } from "./bend";
 import {
   focusOf,
   leaderAttacher,
@@ -371,17 +371,74 @@ describe("what lies on the drum", () => {
     });
   });
 
-  test("the camera's focus softens it evenly, by its middle", () => {
-    const camera: Camera = { focusPermille: 0, blurPermille: 20 };
-    const lineOf = (items: GraphicsItem[]) => {
-      const it = attach(items, camera);
-      return focusOf(it, it.transform, 0, 0, W, H)!;
+  describe("the camera's focus", () => {
+    const BLUR = (40 * H) / 1_000;
+    const softAt = (items: GraphicsItem[], lens: Camera, frame = 0) => {
+      const it = attach(items, { blurPermille: 40, ...lens });
+      const soft = focusOf(it, transformAt(it, frame), frame, frame, W, H)!;
+      return (x: number, y: number) =>
+        "way" in soft ? softnessAt(soft, x, y) : soft[0] * x + soft[1] * y + soft[2];
     };
-    const wall = drum({ depthPermille: 0 });
-    const [a, b, middle] = lineOf([wall, item(2, {}, ride(1))]);
-    near([a, b, middle], [0, 0, 0]);
-    const [, , side] = lineOf([wall, item(2, { positionXPermille: 250 }, ride(1))]);
-    expect(side).toBeGreaterThan(1);
+    // The eye is 2160 px before the plane looked at.
+    const EYE = 2 * H;
+    const wall = (bendPermille: number, tilt: Partial<Transform> = {}) =>
+      item(1, tilt, { bendPermille, depthPermille: 100 });
+    const SPOTS: Pt[] = [[500, 300], [800, 700], MIDDLE, [1_400, 500]];
+
+    test("is as strong at each pixel as the place seen there is far", () => {
+      const moving: Camera = {
+        rotationYMilliDegrees: 9_000,
+        zPermille: 200,
+        keyframes: keys("xPermille" as never, -200, 300) as never,
+      };
+      const sideways = { rotationZMilliDegrees: 90_000 };
+      const chains: [GraphicsItem[], Camera?, number?][] = [1_200, -1_200].flatMap(
+        (bend): [GraphicsItem[], Camera?, number?][] => [
+          [[wall(bend)]],
+          [[wall(bend, TILT)], { focusPermille: 250 }],
+          [[wall(bend, sideways)]],
+          [[wall(bend, TILT), item(2, { positionXPermille: 90 }, ride(1))], moving, 13],
+        ],
+      );
+      for (const [items, lens = {}, frame = 0] of chains) {
+        const soft = softAt(items, lens, frame);
+        const matrix = bentFor(items, frame, { blurPermille: 40, ...lens });
+        const sharp = EYE + (((lens.focusPermille ?? 0) - (lens.zPermille ?? 0)) * H) / 1_000;
+        for (const spot of SPOTS) {
+          const [x, y, w] = throughPanel(matrix, [...spot, 0]);
+          near([soft(x / w, y / w)], [BLUR * (1 - sharp / (w * EYE))]);
+        }
+      }
+    });
+
+    test("is sharp in the middle and soft at both sides, or the other way round", () => {
+      const places = [300, 960, 1_620];
+      const seenAt = (focusPermille: number) =>
+        places.map((x) => Math.abs(softAt([wall(1_200)], { focusPermille })(x, 540)));
+      const [left, middle, right] = seenAt(100);
+      expect(middle).toBeCloseTo(0, 6);
+      expect(Math.min(left!, right!)).toBeGreaterThan(3);
+      near([left!], [right!]);
+      const [l, m] = seenAt(320);
+      expect(m!).toBeGreaterThan(l! + 2);
+    });
+
+    test("nearly flat, runs as along the tilted plane", () => {
+      for (const bend of [100_000, -100_000]) {
+        const flat = item(1, TILT, { depthPermille: 100 });
+        const [curve, line] = [softAt([wall(bend, TILT)], {}), softAt([flat], {})];
+        for (const [x, y] of SPOTS) expect(Math.abs(curve(x, y) - line(x, y))).toBeLessThan(0.1);
+      }
+    });
+
+    test("goes on past the drum's edge from what it is there", () => {
+      const soft = softAt([wall(500)], {});
+      let most = 0;
+      for (let x = 960; x < 1_919; x++)
+        most = Math.max(most, Math.abs(soft(x + 1, 540) - soft(x, 540)));
+      expect(most).toBeLessThan(0.5);
+      expect(soft(1_919, 540)).toBeGreaterThan(2);
+    });
   });
 });
 
