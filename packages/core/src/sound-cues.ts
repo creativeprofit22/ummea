@@ -130,7 +130,7 @@ export function notesOutsideKey(root: number, mode: KeyMode, key: KeyLike): numb
 }
 
 // Shortest signed move from a sound's tonic to a pitch class, -6..+5.
-export const tuneSemitones = (soundTonic: number, target: number) => {
+const tuneSemitones = (soundTonic: number, target: number) => {
   const up = mod12(target - soundTonic);
   return up >= 6 ? up - 12 : up;
 };

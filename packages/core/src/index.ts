@@ -212,7 +212,7 @@ export {
   stretchAudio,
   stretchNote,
 } from "./stretch";
-export type { ToneReading, Voicing } from "./audio-analysis";
+export type { ToneReading } from "./audio-analysis";
 export {
   FooteSegmenter,
   ONSET_DETECTOR_VERSION,
