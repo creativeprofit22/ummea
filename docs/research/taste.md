@@ -861,3 +861,71 @@ Exported frames, read by their brightest channel:
 **Engine limit, fixed.** Text that ever turns in 3D is painted once as a picture, at most 4,096 px a side. Zoomed until the title is about 3,600 px wide on screen, its edges were 1.92 px against 1.27 drawn at that size. The picture may now be 8,192 px long, with no more pixels in all: 1.36 px. Past about 5,000 px on screen it still softens (1.57 against 1.17 at 5,400).
 
 **Growing a ring without thickening its line.** `morphTo` to a larger circle keeps the line within 0.3 px of its width and the circle within 0.3 px, but at this shot's speed the default 8 blur copies show as separate lines, as morphs don't raise the number of copies. A shape's new `strokeFixed` keeps the line at its width (8.4 to 8.8 px for 8.64) while the item scales, and its blur is smooth.
+
+## TASTE-12: the same three moments again (2027-01-01)
+
+**Short answer: much closer, and the owner calls all three "extremely good, excellent". Of their 29 old notes, 24 are better, 3 the same, none worse and 2 cannot be told. Most of that came from the one revision: the first builds alone made 8 better and 2 worse.**
+
+**Method.** The three first briefs of TASTE-10, unchanged, in new empty projects on commit `cdaae4f`; `claude-opus-5-5`, normal prompt and tools, 20 turns plus self-check. One build and one revision each. The revision briefs listed faults by frame and named settings, so the final versions show what the tools can do with help, not what the agent finds alone. `screen` was also built once with the default model, `claude-sonnet-5-5`. **The TASTE-10 videos no longer exist**, so better or worse is judged against the written review. Every frame of all seven exports was looked at beside the clip. One try each: differences may be luck. Files: git-ignored `.gg/runs/taste-12/` (`marks.md` has every point with its frames).
+
+| Run               | Turns, build + check | List price | Export log line, shortened                          |
+| ----------------- | -------------------- | ---------- | --------------------------------------------------- |
+| `logo` build      | 20 + 3               | $2.20      | `render export done in 4051 ms`, 381 graphics draws |
+| `logo` revision   | 20 + 1               | $1.82      | `render export done in 13529 ms`, 548               |
+| `screen` build    | 20 + 5               | $3.55      | `render export done in 328933 ms`, 8869             |
+| `screen` revision | 20 + 0               | $2.97      | `render export done in 384900 ms`, 3752             |
+| `ring` build      | 20 + 4               | $2.22      | `render export done in 80042 ms`, 1898              |
+| `ring` revision   | 18 + 3               | $2.33      | `render export done in 63770 ms`, 1711              |
+| `screen`, default | 12 + 2               | $0.99      | `render export done in 47352 ms`, 1394              |
+
+$16.09 in all, no paid images. All exports are 1920x1080 at 30000/1001 with 69, 141 or 66 frames, and no timeline uses the reference. Other work ran on the PC, so the times are not a speed test.
+
+### Before and after
+
+- **Better in the first build already:** name finishes later, first corner framed, text fades in softly, window still on screen at the cut, last line on time, curved words large and in a gradient.
+- **Better only after the revision:** one swarm instead of patches, logo that goes on shrinking, colour travelling through words, halos, real icons that turn, bent wall with soft sides, echoes trailing the title, thin sharp ring, moving last background.
+- **In numbers:** the ring's brightest part is 2.46 times its dimmest at f28 (clip 2.22, TASTE-10 1.1). The logo shrinks 1.3% over f56 to f68 (clip 3.2%, TASTE-10 0). The last background changes by 6.39 over f54 to f65 (clip 6.08, first build 1.11).
+- **Worse in the first build:** a hard one-frame jump at `screen` f71, and a last background that moved less than before. Both fixed by the revision.
+- **Cannot tell:** card text size, and whether speed is well chosen.
+- **TASTE-10's faults:** all 12 picture faults are better; the white-hot light is still weak. All four tool faults are better: no stacked copies, all three cuts found, full length with grain, blur in drafts used.
+
+### What the agent noticed by itself
+
+From the first builds' logs; "no sign" is not proof, as its private thinking is not logged.
+
+- **Noticed:** smaller curved words, colour in the logo, the swing away, running ring colours, a last shot that stood still too much (the tool told it).
+- **No sign:** the bent wall, icons turning, small card icons, tint on the turning title, the ring's brightness gap, colour travelling through the wall.
+- **Why:** `draft_look` and `compare_reference` say drift, colour travel and background change are only read with a `range`. No first build passed one.
+
+### Default model against Opus (`screen`, first builds)
+
+- **Default better:** real icons unasked, one smooth pull-back where Opus jumped, 12 turns and $0.99 against 20 and $3.55.
+- **Default worse:** the wall is three flat rows with no pull-back, cards come late with no halo, the first view leans the wrong way and the exit stalls.
+- **Both missed** the bend and the icons' own turns.
+
+### `compare_reference` against the owner
+
+The owner named no differences, so nothing it reports is confirmed or denied by them; "excellent" suggests what is left is minor. Against the frames:
+
+- **Right:** the logo's colour runs in another direction; the words on the wall differ most at f110; the last background no longer differs.
+- **Wrong:** on `ring` f29 to f36 it says ours "keeps its colours" and is still, while the frames show the bright part running round. Cause not tested.
+- **Silent:** the narrow drum, the smaller last line and icons, the late glow. In the wall and last line it could follow almost nothing and said so.
+
+### Still missing
+
+**Agent:** the swarm's middle is hollow and has no rush into the cut (`logo` f17 to f42); the wall is too narrow once pulled back and its words jerk in (f103, f122 to f126); the last line is small and grey; light scenes' clouds stand still; the title is over-bright pink while turning; the ring's glow comes late.
+
+**Tools:**
+
+1. The bent, out-of-focus wall draws very slowly: 384,900 ms for 4.7 s, and one full-size frame took 162,997 ms. Which setting causes it was not tested.
+2. The self-check spent its 10 minutes on those pictures and ended with 0 turns, so `screen`'s revision was never checked.
+3. One draft stopped as "stalled" and worked on the next try; the PC was busy, so the cause is open.
+4. `compare_reference` missed the running ring colours, above.
+
+### Owner's comments
+
+> Extremely good, excellent. _(each of the three moments)_
+>
+> I think all of them are really, really great. [...] make this a learning experience and somehow make sure that this becomes part of the [pattern] library or even some of the guidance as well, so that hopefully in the future when I create things from scratch [...] I don't get some generic output.
+
+Saved as five provisional notes in `docs/craft/motion-and-graphics.md`, "Ideas the owner loved": hand something on; one line, three jobs; close, then whole; one among many; a title that turns in. They sit in the guide because the agent always opens it; the separate pattern library was tried and taken out (PATTERN-1, [patterns.md](patterns.md)), and its blind trial gave no reliable gain. Whether these notes make new videos less generic is **not tested**. The finishing touches CRAFT-3 dropped were not added again.

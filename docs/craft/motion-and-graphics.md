@@ -98,6 +98,30 @@ Defaults, not rules. The user's choice wins.
 - **Hard-edged wipes:** exports blur fast moves by default (180° shutter; `motion.blurSamples` "auto" gives each item 8 samples, up to 64 the further the whole item moves on screen in that frame (slide, zoom, turn, tilt, camera); changes inside it (mask wipes, draw-on, morphs, letters or words arriving, free particles) stay at 8, so if such a fast change shows stepped copies in an export, set it to 32 for the project, which is slower as it applies to every item), so push and circle wipes and flat sliding plates get soft edges. For a crisp wipe or hard-edged plate set that graphics item's `motionBlur` to false (edit_timeline setProperty, target item, key `motionBlur`): it draws once per frame while other items keep their blur. To turn blur off everywhere set the project style `motion.blurSamples` to 1 (target project, key `style`, merged with any existing overrides; null removes one setting or group, or means "none" for shape `shadow` and `dashPermille`; no value clears them all); an item's `motionBlur: true` then still blurs that item. `blurStart: "frame"` only sharpens landing frames, not the move.
 - **Crisp growth:** in a fast zoom, motion blur smears lines and letters by about half their travel per frame, so a thin ring turns wide and dim. **Default** when a line or title must stay sharp as it grows, set `motionBlur: false` on that item (ring and title each) and keep blur on the rest. Its `glow` softens the edge too: leave it out, or key `glowPermille` down before the zoom. **Override when** the rush matters more than the detail, as in a zoom into a cut.
 
+## Ideas the owner loved
+
+From three rebuilt moments the owner called "extremely good, excellent". For videos made from scratch too: take one idea, at most two, and rebuild it with a subject, shapes and colours from this brief. Copying the look makes every video the same.
+
+> **Provisional** (2027-01-01, owner's TASTE-12 review): **hand something on.** What ends one scene builds the next: a word breaks into grains, they sweep round the frame as one swarm, and the same colours write the new name after the cut. Build it with two `form` particle layers and one stream along a curved `path` that starts before the cut and ends after it, faded out as the name completes.
+> **Applies to:** a change, a rename, before and after. **Override when:** the two scenes have nothing to do with each other: cut.
+> **Seen in:** 21 14-16 s. **Against:** 12 cuts hard. **Look again:** 2027-04.
+
+> **Provisional** (2027-01-01, owner's TASTE-12 review): **one line, three jobs.** A light carries the opening words in, swallows them from one end, then runs on and closes as the ring round the title. Build it as one outline: key `drawStartPermille` and `drawPermille`, with `strokeFixed`.
+> **Applies to:** titles and reveals on dark grounds. **Override when:** the look is flat print, or the words need longer to read.
+> **Seen in:** 21 65-66 s. **Against:** 08 stays flat. **Look again:** 2027-04.
+
+> **Provisional** (2027-01-01, owner's TASTE-12 review): **close, then whole.** Start near one corner of a tilted screen or object, let its parts arrive just before the view reaches them, then pull back and turn upright in one unbroken `camera` move of about 0.6 s with a soft end. Keep the near side sharp and the far side soft.
+> **Applies to:** apps, maps, tables, anything with parts. **Override when:** there is only one thing to see.
+> **Seen in:** 21 17-20 s. **Against:** none looked for yet. **Look again:** 2027-04.
+
+> **Provisional** (2027-01-01, owner's TASTE-12 review): **one among many.** The same short line fills a bent wall ("Round a drum"); only the middle one is dark, the rest are coloured and soft at the sides. Pull back at the end to show how many there are, and keep the wall wider than the frame.
+> **Applies to:** a claim, a crowd, a choice. **Override when:** the lines differ and must be read.
+> **Seen in:** 21 21 s. **Against:** 08 gives one word an empty frame. **Look again:** 2027-04.
+
+> **Provisional** (2027-01-01, owner's TASTE-12 review): **a title that turns in.** It swings about 75 degrees to level in a third of a second, tinted while it turns and white at rest, trailing six to eight fainter copies, each a few degrees further back.
+> **Applies to:** one big title. **Override when:** the piece is calm, or a second title already turned.
+> **Seen in:** 21 65 s. **Against:** none looked for yet. **Look again:** 2027-04.
+
 ## Lessons from the replicas
 
 Measured on three reference videos (`docs/research/style-system.md`): starting points, not rules. `motion_preset` patterns (`build`, `drawBuild`, `snap`, `settle`, `drift`, `wipe`, `morph`) carry these numbers; `leave` and `windUp` are exits.
