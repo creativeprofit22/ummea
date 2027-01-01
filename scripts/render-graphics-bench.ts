@@ -7,8 +7,8 @@
 // plain path (every shown item redrawn, full-frame reads) for the baseline. Prints BENCH renderMs=.
 // --textures renders the RENDER-8 texture and particle project instead (see below);
 // .gg/bench/render-textures.json runs it on a copy of the code before the change and on this one.
-// --panels tilted|flat renders two seconds of cards turned in 3D, or the same cards flat (SCENE-1);
-// .gg/bench/render-scene.json races them. With --focus on|off the tilted cards stand at two depths under
+// --panels tilted|flat|bent renders two seconds of cards turned in 3D, the same cards flat (SCENE-1), or turned
+// and bent round a drum (BEND-1); .gg/bench/render-scene.json and render-bent.json race them. With --focus on|off the tilted cards stand at two depths under
 // a camera, with or without its focus blur (SCENE-3); .gg/bench/render-focus.json races those. --glow
 // renders a second of a sliding ring and a turning card, with and without their glow (GFX-25), and prints the
 // difference as BENCH glowMs=. --form n renders n dots swirling from one word into another (FX-10);
@@ -751,7 +751,7 @@ const shapesProject: Project = {
 
 // --panels tilted (SCENE-1): two seconds at 1920x1080 of two shadowed cards, each with text, a gradient
 // picture and a drawn line, sliding and turning in 3D, one with a badge following it. --panels flat
-// slides the same cards without the turn. --focus on|off (SCENE-3): the tilted cards at two depths under
+// slides the same cards without the turn, --panels bent bends the turned ones (BEND-1). --focus on|off (SCENE-3): the tilted cards at two depths under
 // a camera; on, its focus goes from the near one to the far one.
 const focus = arg("--focus");
 const panels = focus ? "tilted" : arg("--panels");
@@ -768,6 +768,7 @@ const CAMERA = {
 function panelItems(): GraphicsItem[] {
   const card = (n: number, x: number, turn: number, depthPermille: number): GraphicsItem => ({
     ...(focus && { depthPermille }),
+    ...(panels === "bent" && { bendPermille: 800 }),
     id: id(n),
     kind: "graphics",
     range: range(0, 60),
@@ -819,7 +820,7 @@ function panelItems(): GraphicsItem[] {
     keyframes: [
       { property: "positionXPermille", frame: 0, value: -20, easing: "linear" },
       { property: "positionXPermille", frame: 59, value: 20 },
-      ...(panels === "tilted"
+      ...(panels !== "flat"
         ? ([
             { property: "rotationXMilliDegrees", frame: 0, value: 8_000 },
             { property: "rotationYMilliDegrees", frame: 0, value: turn, easing: "easeInOut" },

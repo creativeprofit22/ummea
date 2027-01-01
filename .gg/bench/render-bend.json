@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    { "name": "before", "command": "bash", "args": ["-c", "cd ${UMMEA_BASE_DIR:-.} && bun scripts/render-graphics-bench.ts --panels tilted"] },
+    { "name": "after", "command": "bash", "args": ["-c", "bun scripts/render-graphics-bench.ts --panels tilted"] }
+  ],
+  "items": ["tilted-cards-2s-1920x1080"],
+  "metric": "renderMs",
+  "direction": "lower",
+  "maxRuns": 10,
+  "seed": 1
+}

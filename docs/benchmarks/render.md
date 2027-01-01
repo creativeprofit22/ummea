@@ -3130,3 +3130,68 @@ Stopped after 10 of 10 runs.
 ```
 
 Without a card (`UMMEA_GPU=off`), one run at 3,000 and not a `/bench` run: `renderMs=21016`.
+
+## BEND-1: cards round a drum (2026-12-31)
+
+Two seconds of SCENE-1's cards at 1920x1080 on the GTX 1080. [`render-bend.json`](../../.gg/bench/render-bend.json):
+the tilted cards, unbent, in a copy of `e29b80e` and in the changed code. Needs `UMMEA_BASE_DIR` set to that copy, with
+its own install.
+
+```
+**after and before score the same on renderMs: any difference is under 37% (sure).**
+
+🟢 = after better · ⚪ = about even · 🔴 = after worse · ❔ = not sure. "67% less" means after needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | after | vs before |
+|---|---|---|
+| All items (tested) | 9.54 s | ⚪ about even |
+| tilted-cards-2s-1920x1080 | 9.54 s | ⚪ about even (before 9.91 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | before | after |
+|---|---|---|
+| Wall time | 11 s | 10 s |
+| CPU time | 14 s | 13 s |
+| Peak memory | 1,458 MB | 1,425 MB |
+
+Stopped after 10 of 10 runs.
+2 runs re-done because the machine was busy.
+```
+
+[`render-bent.json`](../../.gg/bench/render-bent.json): the same tilted cards against the same cards also bent
+(`--panels bent`), both in the changed code.
+
+```
+**bent is 72–80% lower on renderMs than tilted (sure).**
+
+🟢 = bent better · ⚪ = about even · 🔴 = bent worse · ❔ = not sure. "67% less" means bent needs 33 where the other needs 100.
+
+## ⚡ renderMs
+
+| Item | bent | vs tilted |
+|---|---|---|
+| All items (tested) | 2.41 s | 🟢 **72–80% lower** (3.6–5x faster) |
+| cards-2s-1920x1080 | 2.41 s | 🟢 **76% lower** (4.1x faster) (tilted 9.91 s) |
+
+Only the first row is a tested answer; the item rows compare medians and are information only.
+
+## 📊 Other readings (information only)
+
+| Reading | tilted | bent |
+|---|---|---|
+| Wall time | 11 s | 3.26 s |
+| CPU time | 13 s | 5.85 s |
+| Peak memory | 1,448 MB | 1,106 MB |
+
+Stopped after 10 of 10 runs.
+The code changed since a stopped run, so this run started fresh.
+```
+
+Bent is the faster one because of the line drawn on each card: in 3D it is drawn again for every blur moment, on a drum
+it is part of the card's picture. In a first version counting a bent item's blur moments took most of its time
+(`renderMs=6619`, one run); a smaller grid and skipping lines that can't matter fixed that.
