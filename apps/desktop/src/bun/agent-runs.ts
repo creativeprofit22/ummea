@@ -26,7 +26,15 @@ export interface RunManagerOptions {
   readonly transport: () => Promise<RunTransport>;
   readonly toolsContext: Pick<
     VideoToolsContext,
-    "appDataDir" | "toolsDir" | "cacheDir" | "getKey" | "fetch" | "run" | "stock" | "kie"
+    | "appDataDir"
+    | "toolsDir"
+    | "cacheDir"
+    | "getKey"
+    | "fetch"
+    | "run"
+    | "stock"
+    | "kie"
+    | "library"
   >;
   readonly send: (event: RunEvent) => void;
   // Whether Claude accepted the sign-in; not called when a run ends without showing it.

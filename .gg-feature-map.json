@@ -520,8 +520,21 @@
         "beat-detection",
         "pitch-stretch",
         "agent-tools",
-        "timeline-edits"
+        "timeline-edits",
+        "sound-library"
       ]
+    },
+    {
+      "id": "sound-library",
+      "name": "Sound Library",
+      "area": "Sound & Music",
+      "say": "Keeps good sounds once, measured and searchable, for the agent to use in any project.",
+      "files": [
+        "apps/desktop/src/bun/sound-library.ts",
+        "apps/desktop/src/bun/library-tools.ts",
+        "packages/core/src/sound-search.ts"
+      ],
+      "links": ["sound-effects", "music-analysis", "media-analysis", "agent-tools"]
     }
   ],
   "hubs": [

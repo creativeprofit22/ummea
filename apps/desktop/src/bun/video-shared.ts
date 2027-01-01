@@ -9,6 +9,7 @@ import type { Log } from "./ffmpeg";
 import type { Journal } from "./journal";
 import type { Kie } from "./kie";
 import type { PartError } from "./media-cache";
+import type { SoundLibrary } from "./sound-library";
 import type { Stock } from "./stock";
 
 export interface VideoToolsContext {
@@ -36,6 +37,8 @@ export interface VideoToolsContext {
   readonly stock?: Stock;
   // kie.ai image generation; missing in bench scripts and most tests.
   readonly kie?: Kie;
+  // The sounds shared by every project; missing in bench scripts and most tests.
+  readonly library?: SoundLibrary;
 }
 
 // For tools that render a draft or read whole media files; a busy machine takes minutes.

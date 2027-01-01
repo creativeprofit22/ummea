@@ -16,6 +16,7 @@ import { createProviderNet } from "./provider-net";
 import { createProjectStore } from "./projects";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
 import { ASSEMBLYAI_KEY, createProviderKeys, createSecrets } from "./secrets";
+import { createSoundLibrary } from "./sound-library";
 import { createStock } from "./stock";
 
 const logFile = join(Utils.paths.userData, "logs", "main.log");
@@ -74,6 +75,14 @@ const account = claudeAccount({
   statusChanged: (status) => rpc.send.claudeStatusChanged(status),
   log,
 });
+const cacheDir = join(Utils.paths.userData, "cache");
+const library = createSoundLibrary({
+  dir: join(Utils.paths.userData, "sounds"),
+  toolsDir,
+  cacheDir,
+  log,
+});
+process.on("exit", () => library.close());
 const runs = createRunManager({
   journal,
   projects,
@@ -81,10 +90,11 @@ const runs = createRunManager({
   toolsContext: {
     appDataDir: Utils.paths.userData,
     toolsDir,
-    cacheDir: join(Utils.paths.userData, "cache"),
+    cacheDir,
     getKey: () => secrets.get(ASSEMBLYAI_KEY),
     stock: createStock({ net, secrets, log }),
     kie: createKie({ net, secrets, budget: journal, log }),
+    library,
   },
   send: (event) => rpc.send.runEvent(event),
   signInUsed: account.signInUsed,

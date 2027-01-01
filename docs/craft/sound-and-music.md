@@ -18,7 +18,9 @@ Defaults, not rules. The user's choice wins.
 
 ## Sound effects
 
-- Prefer the user's own library, then stock, then generation.
+- Look in the sound library first (`find_sounds`), then the user's own files, then generation. Search for the thing itself ("cup on table", "page"), not only for hits and whooshes: small real noises and a room under a scene are in there too.
+- Put an effect on with `place_sounds`. A place (a cafe, a street) or a music bed runs under the scene: add it as an item with `edit_timeline`.
+- Library sounds differ a lot in level; read the LUFS in the list and set the gain to suit.
 - Place the transient on the event, not the file start: a sub drop at the opening, whooshes on cuts and flying graphics, a hit on a landing, an impact on an arc peak.
 - **Default** effects sit 14 dB under the dialogue level when calm and 6 dB under when excited (range 0–20 dB). Preset: `mix.sfxHeadroomCalmDb`, `sfxHeadroomExcitedDb`.
 - **Override when** a hit is the moment (the drop, the final hit) or sound design carries a section with no voice.
