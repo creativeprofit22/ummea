@@ -7,6 +7,7 @@ import {
   morphForms,
   morphMatchProblem,
   morphToSchema,
+  nearPointSchema,
   pathGeometrySchema,
   pointSchema,
   roundsCorners,
@@ -361,28 +362,76 @@ const softnessSchema = int
   .max(1_000)
   .describe("soft edge, share of radius; streaks along its travel");
 const SOFT_SHAPES: readonly string[] = ["dot", "leaf"];
+const streamPathSchema = z
+  .object({
+    points: z.array(nearPointSchema).min(2).max(200),
+    closed: z.boolean().optional(),
+  })
+  .strict()
+  .describe(
+    "smooth curve of [x, y, near 0 to 1000], run once per life; replaces source, speed, direction, gravity, drift",
+  );
+export type StreamPath = z.infer<typeof streamPathSchema>;
+// What a stream without a path can't do without.
+const SOURCED = ["source", "speedPermille", "directionDeg", "spreadDeg"] as const;
+const PACED = "lifetimeMs sets how long a grain takes along it";
+const LED = "the path's points say where grains go";
+const PATH_REFUSED = {
+  source: "grains are born on the path itself",
+  speedPermille: PACED,
+  speedSpreadPermille: `${PACED}, and lifetimeSpreadPermille varies it`,
+  directionDeg: LED,
+  spreadDeg: "spreadPermille sets how wide the stream is",
+  gravityPermille: LED,
+  driftPermille: LED,
+} as const;
+// The closing point may be listed again, as in any closed curve.
+const pathProblem = ({ points, closed }: StreamPath): string | undefined => {
+  const places = new Set(points.map(([x, y]) => `${x},${y}`)).size;
+  if (places < 2) return "the path has no length; give it points at different places";
+  if (closed && places < 3)
+    return "a closed path needs at least 3 points at different places; add one or leave out closed";
+  return undefined;
+};
 // Seeded particles: the same seed and settings draw the same frame every time.
 const streamLayerSchema = z
   .object({
     kind: z.literal("particles"),
     seed: int.min(0).max(2_147_483_647),
-    source: z.discriminatedUnion("type", [
-      z.object({ type: z.literal("area"), box: boxSchema }).strict(),
-      z.object({ type: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
-    ]),
+    source: z
+      .discriminatedUnion("type", [
+        z.object({ type: z.literal("area"), box: boxSchema }).strict(),
+        z.object({ type: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
+      ])
+      .optional(),
+    path: streamPathSchema.optional(),
+    // Of frame height. The stream thins out towards it, and a few grains stray past.
+    spreadPermille: z.number().min(0).max(1_000).describe("path: half width").optional(),
+    show: z
+      .enum(["far", "near"])
+      .describe(
+        "path: only grains under near 450, or the rest; one copy of the layer below an item and one above it",
+      )
+      .optional(),
     ratePerSecond: z.number().min(1).max(2_000),
     lifetimeMs: int.min(50).max(10_000),
     // Each particle's life varies by up to this share either way.
     lifetimeSpreadPermille: int.min(0).max(900).optional(),
-    speedPermille: z.number().min(0).max(5_000).describe("frame heights/1000 per second"),
+    emitMs: int.min(1).max(3_600_000).describe("no new ones after this").optional(),
+    speedPermille: z
+      .number()
+      .min(0)
+      .max(5_000)
+      .describe("frame heights/1000 per second")
+      .optional(),
     speedSpreadPermille: int.min(0).max(1_000).optional(),
-    directionDeg: z.number().min(-360).max(360).describe("0 = right, clockwise"),
-    spreadDeg: z.number().min(0).max(360),
+    directionDeg: z.number().min(-360).max(360).describe("0 = right, clockwise").optional(),
+    spreadDeg: z.number().min(0).max(360).optional(),
     gravityPermille: z.number().min(-5_000).max(5_000).describe("per s², + = down").optional(),
     driftPermille: z.number().min(-5_000).max(5_000).describe("+ = right").optional(),
     sizePermille: z
       .tuple([z.number().min(0).max(200), z.number().min(0).max(200)])
-      .describe("[at birth, at death]"),
+      .describe("[at birth, at death]; path: [far, near]"),
     opacityPermille: z.array(int.min(0).max(1_000)).min(2).max(4).describe("spread over life"),
     colors: z.array(layerColorSchema).min(1).max(8),
     shape: z
@@ -397,7 +446,7 @@ const streamLayerSchema = z
   .refine((l) => liveParticleMax(l) <= PARTICLE_LIVE_MAX, {
     message: `over ${PARTICLE_LIVE_MAX} live particles; lower ratePerSecond or lifetimeMs`,
   })
-  .refine((l) => l.shape !== "glass" || l.source.type === "area", {
+  .refine((l) => l.shape !== "glass" || l.source?.type !== "line", {
     message: "glass shatters an area; use an area source",
   })
   .refine((l) => l.shape !== "glass" || l.ratePerSecond <= GLASS_SHARDS_MAX, {
@@ -409,6 +458,36 @@ const streamLayerSchema = z
   .refine((l) => l.softnessPermille === undefined || SOFT_SHAPES.includes(l.shape), {
     path: ["softnessPermille"],
     message: "softnessPermille only works on dot and leaf; use one of those, or leave it out",
+  })
+  .refine((l) => l.shape !== "glass" || l.emitMs === undefined, {
+    path: ["emitMs"],
+    message: "glass shards all start at once; leave out emitMs",
+  })
+  .superRefine((l, ctx) => {
+    const refuse = (path: PropertyKey[], message: string) =>
+      ctx.addIssue({ code: "custom", path, message });
+    if (!l.path) {
+      const missing = SOURCED.filter((field) => l[field] === undefined);
+      if (missing.length)
+        refuse([missing[0]!], `a stream needs ${missing.join(", ")}, or a path to follow`);
+      for (const field of ["spreadPermille", "show"] as const)
+        if (l[field] !== undefined)
+          refuse([field], `${field} only works with a path; add path, or leave out ${field}`);
+      return;
+    }
+    for (const [field, why] of Object.entries(PATH_REFUSED))
+      if (l[field as keyof typeof PATH_REFUSED] !== undefined)
+        refuse([field], `${field} does nothing beside a path: ${why}; leave out ${field}`);
+    if (!SOFT_SHAPES.includes(l.shape))
+      refuse(["shape"], "only dot and leaf follow a path; use one of those, or leave out path");
+    const problem = pathProblem(l.path);
+    if (problem) refuse(["path"], problem);
+    const none = l.sizePermille.indexOf(0);
+    if (none >= 0)
+      refuse(
+        ["sizePermille", none],
+        "beside a path sizes go [far, near] and grow by multiplying, so neither can be 0; use 1 or more",
+      );
   });
 
 const FORM_REFUSED = {
@@ -425,30 +504,42 @@ const formEndSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("area"), box: boxSchema }).strict(),
   z.object({ kind: z.literal("line"), from: pointSchema, to: pointSchema }).strict(),
 ]);
+const STREAM_ONLY: readonly string[] = ["path", "spreadPermille", "emitMs", "show"];
 // Seeded dots that fly from one place to another as the item's formPermille goes from 0 to 1000.
 const formLayerSchema = z
-  .object({
-    kind: z.literal("particles"),
-    shape: z.literal("form").describe("dots gather into a word, shape or logo; key formPermille"),
-    seed: int.min(0).max(2_147_483_647),
-    from: formEndSchema,
-    to: formEndSchema.describe(
-      "real layer shown at 1000; logo: rect with a see-through image fill",
-    ),
-    count: int
-      .min(1)
-      .max(PARTICLE_LIVE_MAX, { error: `over ${PARTICLE_LIVE_MAX} particles; lower count` })
-      .optional(),
-    swirlPermille: int.min(0).max(3_000).describe("0 = straight, 1000 = natural").optional(),
-    softnessPermille: softnessSchema.optional(),
-    colors: z
-      .array(layerColorSchema)
-      .min(1)
-      .max(8)
-      .describe("in flight; absent = the layers' own")
-      .optional(),
-    glow: glowSchema.optional(),
-  })
+  .object(
+    {
+      kind: z.literal("particles"),
+      shape: z.literal("form").describe("dots gather into a word, shape or logo; key formPermille"),
+      seed: int.min(0).max(2_147_483_647),
+      from: formEndSchema,
+      to: formEndSchema.describe(
+        "real layer shown at 1000; logo: rect with a see-through image fill",
+      ),
+      count: int
+        .min(1)
+        .max(PARTICLE_LIVE_MAX, { error: `over ${PARTICLE_LIVE_MAX} particles; lower count` })
+        .optional(),
+      swirlPermille: int.min(0).max(3_000).describe("0 = straight, 1000 = natural").optional(),
+      softnessPermille: softnessSchema.optional(),
+      colors: z
+        .array(layerColorSchema)
+        .min(1)
+        .max(8)
+        .describe("in flight; absent = the layers' own")
+        .optional(),
+      glow: glowSchema.optional(),
+    },
+    {
+      error: (issue) => {
+        const field =
+          issue.code === "unrecognized_keys" && issue.keys.find((k) => STREAM_ONLY.includes(k));
+        return field
+          ? `${field} works on streams only, not on a form; leave it out, or use shape "dot" or "leaf"`
+          : undefined;
+      },
+    },
+  )
   .strict()
   .superRefine((l, ctx) => {
     const ends = [l.from, l.to];

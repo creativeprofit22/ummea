@@ -53,6 +53,28 @@ const stream = (extra: object = {}): Layer => ({
 });
 const leaves = (extra: object = {}) =>
   stream({ shape: "leaf", softnessPermille: 300, sizePermille: [160, 120], ...extra });
+// Round the frame, far at the top and near at the bottom.
+const around = (extra: object = {}): Layer => ({
+  kind: "particles",
+  seed: 4,
+  path: {
+    points: [
+      [150, 500, 400],
+      [500, 200, 0],
+      [850, 500, 500],
+      [500, 800, 1_000],
+    ],
+    closed: true,
+  },
+  ratePerSecond: 150,
+  lifetimeMs: 1_500,
+  sizePermille: [30, 160],
+  opacityPermille: [0, 1_000, 1_000, 0],
+  colors: ["#ff7a1a", "#fff1c1", "#36c5ff"],
+  shape: "dot",
+  softnessPermille: 700,
+  ...extra,
+});
 const word: Layer = {
   kind: "text",
   box: box(100, 300, 800, 400),
@@ -140,6 +162,7 @@ describe("one streak a frame", () => {
     ["leaves", item([leaves()])],
     ["dots on a sliding item", item([stream()], { keyframes: slide })],
     ["a form in flight", item([form()], flight)],
+    ["leaves round a path", item([around({ shape: "leaf" })], { keyframes: slide })],
   ])("%s: a draft shows the export's, and each is drawn once a frame", async (_name, it) => {
     const span = { start: 12, end: 20 };
     const sharp = await draw([it], { ...span, blur: NO_MOTION_BLUR, streak: BLUR });
@@ -177,6 +200,14 @@ describe("one streak a frame", () => {
       "leaves by a still word",
       item([word, leaves({ ratePerSecond: 20 })], { keyframes: keys("opacityPermille", 0, 1_000) }),
     ],
+    [
+      "a path in two copies round a still word",
+      item([
+        around({ shape: "leaf", emitMs: 400, show: "far" }),
+        word,
+        around({ shape: "leaf", emitMs: 400, show: "near" }),
+      ]),
+    ],
   ])("%s: reused frames are the ones drawn afresh, from start to end", async (_name, it) => {
     const span = { start: 6, end: 26, size: [160, 90] as const };
     const fast = await draw([it], span);
@@ -192,6 +223,24 @@ describe("one streak a frame", () => {
       end: 10,
     });
     expect(draws).toBe(1);
+  });
+});
+
+describe("round a path", () => {
+  test("its two copies over each other are the whole layer", async () => {
+    const whole = await one([item([around()])]);
+    const halves = [around({ show: "far" }), around({ show: "near" })];
+    // Laid on in two goes, colours round twice.
+    expect(apart(await one([item(halves)]), whole, 3)).toBe(0);
+    for (const half of halves) expect(inked(await one([item([half])]))).toBeLessThan(inked(whole));
+  });
+
+  test("an item between the copies hides the far ones and not the near", async () => {
+    const plate = rect("#224466", FULL);
+    const near = await one([item([plate, around({ show: "near" })])]);
+    const both = [around({ show: "far" }), plate, around({ show: "near" })];
+    expect(same(await one([item(both)]), near)).toBe(true);
+    expect(apart(near, await one([item([plate])]))).toBeGreaterThan(1);
   });
 });
 
@@ -282,6 +331,25 @@ describe.if(process.platform === "win32")("the software card", () => {
       [backdrop, item([form()], { keyframes: [...slide, ...flight.keyframes] }, TURN)],
     ],
     ["beside a moving layer", [item([rect("#ff5a36"), stream()], { keyframes: slide })]],
+    ["dots round a path", [item([around()])]],
+    ["hard leaves round a path", [item([around({ shape: "leaf", softnessPermille: 0 })])]],
+    ["a path's near copy, glowing", [item([around({ show: "near", glow })])]],
+    ["a path behind a mask", [item([around()], { mask: OVAL })]],
+    [
+      "a path on a tilted item",
+      [
+        backdrop,
+        item(
+          [around({ shape: "leaf", show: "far" }), word, around({ shape: "leaf", show: "near" })],
+          {},
+          TURN,
+        ),
+      ],
+    ],
+    [
+      "a path out of focus",
+      softly([{ ...backdrop, depthPermille: 0 }, item([around()], { depthPermille: -300 })]),
+    ],
     [
       "out of focus",
       softly([

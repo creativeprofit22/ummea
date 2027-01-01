@@ -457,6 +457,48 @@ describe("layers drawn on the screen", () => {
     expect(pastScreen([past as GraphicsLayer], deviceScreen(phone, WIDE), WIDE, type)).toEqual([0]);
   });
 
+  test("a stream along a path is sized and placed with the screen", () => {
+    const points: [number, number, number][] = [
+      [0, 0, 0],
+      [1_000, 500, 1_000],
+      [500, 1_000, 400],
+    ];
+    const stream = {
+      kind: "particles" as const,
+      shape: "dot" as const,
+      seed: 1,
+      path: { points, closed: true },
+      ratePerSecond: 20,
+      lifetimeMs: 1_000,
+      sizePermille: [0.001, 40] as [number, number],
+      opacityPermille: [1_000, 0],
+      colors: ["ink"],
+    };
+    const along = points.map(([x, y]): [number, number] => [x, y]);
+    const [fitted, wide, drawn] = own(
+      stream,
+      { ...stream, spreadPermille: 120 },
+      {
+        kind: "shape",
+        geometry: { type: "line", points: along },
+        stroke: "ink",
+        strokeWidthPermille: 9,
+      },
+    ) as [typeof stream, typeof stream, ShapeLayer];
+    const { points: placed } = drawn.geometry as { points: [number, number][] };
+    expect(fitted.path).toEqual({
+      points: placed.map(([x, y], i) => [x, y, points[i]![2]]),
+      closed: true,
+    });
+    expect(fitted.sizePermille[0]).toBe(0.001);
+    expect(fitted.sizePermille[1]).toBeCloseTo(40 * scale, 2);
+    const widths = [fitted, wide].map((l) => (l as { spreadPermille?: number }).spreadPermille);
+    // Left out, its width is still a share of the screen, not of the frame.
+    expect(widths[0]! / widths[1]!).toBeCloseTo(60 / 120, 2);
+    expect(widths[1]).toBeCloseTo(120 * scale, 2);
+    expect(graphicsLayerSchema.safeParse(fitted).error).toBeUndefined();
+  });
+
   test("a glow is sized to the screen, and stays on a rect cut to it", () => {
     const glow = { strengthPermille: 1_000, reachPermille: 100, hotPermille: 400 };
     const [inside, cut, plain] = own(

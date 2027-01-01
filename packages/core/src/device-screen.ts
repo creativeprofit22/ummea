@@ -4,6 +4,8 @@ import { followsPath, layerBounds, shapePoints3d } from "./draw-shape";
 import { type FormEnd, isForm, solidLayers } from "./form-ends";
 import { graphicsLayerSchema } from "./graphics-layer";
 import { boxCorners } from "./panel";
+import { followsCurve, sourced } from "./particles";
+import { PATH_SPREAD } from "./path-stream";
 import type { GraphicsLayer } from "./timeline";
 import { morphForms, type FillTexture } from "./timeline-items";
 import { wordPathPoints } from "./text-on-path";
@@ -258,20 +260,36 @@ export function onScreen(
             }),
           },
         ];
-      case "particles":
+      case "particles": {
+        if (followsCurve(l)) {
+          const points = l.path.points.map(([x, y, near]): [number, number, number] => [
+            ...place(x, y),
+            near,
+          ]);
+          return [
+            {
+              ...l,
+              path: { ...l.path, points },
+              spreadPermille: length(l.spreadPermille ?? PATH_SPREAD),
+              sizePermille: l.sizePermille.map(some) as Pair,
+            },
+          ];
+        }
+        const { source, speedPermille } = sourced(l);
         return [
           {
             ...l,
             source:
-              l.source.type === "area"
-                ? { type: "area", box: boxInFrame(frame, area(l.source.box)) }
-                : { type: "line", from: place(...l.source.from), to: place(...l.source.to) },
-            speedPermille: length(l.speedPermille),
+              source.type === "area"
+                ? { type: "area", box: boxInFrame(frame, area(source.box)) }
+                : { type: "line", from: place(...source.from), to: place(...source.to) },
+            speedPermille: length(speedPermille),
             sizePermille: l.sizePermille.map(length) as Pair,
             ...(l.gravityPermille && { gravityPermille: length(l.gravityPermille) }),
             ...(l.driftPermille && { driftPermille: length(l.driftPermille) }),
           },
         ];
+      }
     }
   };
   return layers.flatMap((given, i) => {

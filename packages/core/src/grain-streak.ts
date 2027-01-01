@@ -11,7 +11,8 @@ export type Affine = { a: number; b: number; c: number; d: number; e: number; f:
 // Whether a layer's particles are drawn as grains, not averaged over blur moments.
 export const isStreaked = (layer: GraphicsLayer): boolean =>
   layer.kind === "particles" &&
-  (layer.softnessPermille !== undefined || (!isForm(layer) && layer.shape === "leaf"));
+  (layer.softnessPermille !== undefined ||
+    (!isForm(layer) && (layer.shape === "leaf" || layer.path !== undefined)));
 
 // A grain in its item's own pixels, from where the shutter first sees it to where it last does. began and
 // ended are those times as shares of the shutter; all of it for one that holds still, as its item may move.

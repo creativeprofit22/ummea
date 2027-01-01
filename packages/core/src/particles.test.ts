@@ -261,3 +261,19 @@ test("leaves turn and tumble by seed and age, whatever is drawn first", () => {
       expect(share).toBeLessThanOrEqual(1);
     }
 });
+
+test.each<[string, ParticlesLayer]>([
+  ["dots", embers],
+  ["smoke", smoke],
+])("%s: births stop, and those born live out their lives", (_name, layer) => {
+  const { lifetimeSpreadPermille: _, ...steady } = { ...layer, ratePerSecond: 30, lifetimeMs: 900 };
+  const short = { ...steady, emitMs: 500 };
+  const at = (l: ParticlesLayer, seconds: number) => particlesAt(l, seconds, 1000, 1000);
+  expect(at(short, 0.45)).toEqual(at(steady, 0.45));
+  // 15 were born, the last at 467 ms.
+  expect(at(short, 0.8)).toHaveLength(15);
+  expect(at(short, 0.8)).toEqual(at(steady, 0.8).slice(0, 15));
+  expect(at(short, 1.36)).toHaveLength(1);
+  expect(at(short, 1.37)).toEqual([]);
+  expect(streamGrains({ ...short, softnessPermille: 0 }, 0.8, 0.8, 1000, 1000)).toHaveLength(15);
+});

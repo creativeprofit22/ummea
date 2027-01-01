@@ -1811,6 +1811,130 @@ describe("particle layers", () => {
   );
 });
 
+describe("a stream along a path", () => {
+  const points = [
+    [0, 500, 0],
+    [500, 200, 1_000],
+    [1_000, 500, 300],
+  ];
+  const grains = {
+    kind: "particles",
+    seed: 1,
+    path: { points },
+    ratePerSecond: 50,
+    lifetimeMs: 2_000,
+    sizePermille: [4, 40],
+    opacityPermille: [0, 1_000, 0],
+    colors: ["accent"],
+    shape: "leaf",
+  };
+  const box = { xPermille: 0, yPermille: 0, widthPermille: 9, heightPermille: 9 };
+  const source = { type: "area", box };
+  const flying = { source, speedPermille: 9, directionDeg: 0, spreadDeg: 0 };
+  // The same without a path; undefined counts as left out.
+  const free = { path: undefined, ...flying };
+  const with_ = (layer: Loose) =>
+    mutate((p) => {
+      p.sequences[0].tracks[4].items[0].layers = [layer];
+    });
+  const at = ["sequences", 0, "tracks", 4, "items", 0, "layers", 0];
+
+  test("the new fields are kept as written", () => {
+    for (const over of [
+      {},
+      { shape: "dot", softnessPermille: 400, spreadPermille: 0, emitMs: 900 },
+      { path: { points, closed: true }, spreadPermille: 80, show: "near" },
+      { path: { points: [...points, points[0]], closed: true }, show: "far" },
+      { ...free, emitMs: 900 },
+      { ...free, shape: "smoke", emitMs: 900 },
+    ]) {
+      const layer = { ...grains, ...over };
+      const made = projectSchema.parse(with_(layer)) as Loose;
+      expect(made.sequences[0].tracks[4].items[0].layers).toEqual([layer]);
+    }
+  });
+
+  test("births that stop early allow a higher rate", () => {
+    const many = { ...grains, ratePerSecond: 2_000, lifetimeMs: 9_000 };
+    expect(issues(with_(many)).map((i) => i.message)).toEqual([
+      "over 3000 live particles; lower ratePerSecond or lifetimeMs",
+    ]);
+    expect(projectSchema.safeParse(with_({ ...many, emitMs: 1_500 })).success).toBe(true);
+  });
+
+  const pace = "lifetimeMs sets how long a grain takes along it";
+  const way = "the path's points say where grains go";
+  test.each([
+    ["source", source, "grains are born on the path itself"],
+    ["speedPermille", 9, pace],
+    ["speedSpreadPermille", 9, `${pace}, and lifetimeSpreadPermille varies it`],
+    ["directionDeg", 0, way],
+    ["spreadDeg", 0, "spreadPermille sets how wide the stream is"],
+    ["gravityPermille", 0, way],
+    ["driftPermille", 0, way],
+  ])("%s beside a path is refused", (field, value, why) => {
+    const message = `${field} does nothing beside a path: ${why}; leave out ${field}`;
+    expect(issues(with_({ ...grains, [field as string]: value }))).toEqual([
+      { path: [...at, field as string], message },
+    ]);
+  });
+
+  const other = "only dot and leaf follow a path; use one of those, or leave out path";
+  const only = (field: string) =>
+    `${field} only works with a path; add path, or leave out ${field}`;
+  test.each<[string, Loose, (string | number)[], string]>([
+    ["another shape", { shape: "shard" }, ["shape"], other],
+    ["glass", { shape: "glass" }, ["shape"], other],
+    [
+      "a size of 0",
+      { sizePermille: [4, 0] },
+      ["sizePermille", 1],
+      "beside a path sizes go [far, near] and grow by multiplying, so neither can be 0; use 1 or more",
+    ],
+    [
+      "a path that stays put",
+      { path: { points: [points[0], [0, 500, 900]] } },
+      ["path"],
+      "the path has no length; give it points at different places",
+    ],
+    [
+      "a closed path of two places",
+      { path: { points: [points[0], points[1], points[0]], closed: true } },
+      ["path"],
+      "a closed path needs at least 3 points at different places; add one or leave out closed",
+    ],
+    ["a width alone", { ...free, spreadPermille: 9 }, ["spreadPermille"], only("spreadPermille")],
+    ["show alone", { ...free, show: "far" }, ["show"], only("show")],
+    [
+      "neither a path nor a source",
+      { path: undefined, speedPermille: 9 },
+      ["source"],
+      "a stream needs source, directionDeg, spreadDeg, or a path to follow",
+    ],
+    [
+      "glass that stops",
+      { ...free, shape: "glass", emitMs: 9 },
+      ["emitMs"],
+      "glass shards all start at once; leave out emitMs",
+    ],
+  ])("%s is refused with the fix named", (_name, over, path, message) => {
+    expect(issues(with_({ ...grains, ...over }))).toEqual([{ path: [...at, ...path], message }]);
+  });
+
+  test.each([
+    ["path", { points }],
+    ["spreadPermille", 9],
+    ["emitMs", 9],
+    ["show", "far"],
+  ])("%s on a form says it is for streams", (field, value) => {
+    const to = { kind: "rect", box, color: "accent" };
+    const form = { kind: "particles", shape: "form", seed: 1, from: { kind: "area", box }, to };
+    expect(projectSchema.safeParse(with_(form)).success).toBe(true);
+    const message = `${field as string} works on streams only, not on a form; leave it out, or use shape "dot" or "leaf"`;
+    expect(issues(with_({ ...form, [field as string]: value }))).toEqual([{ path: at, message }]);
+  });
+});
+
 describe("particles that form a layer", () => {
   const box = { xPermille: 0, yPermille: 0, widthPermille: 900, heightPermille: 100 };
   const word = { kind: "text", box, text: "Go", color: "#ffffff", fontSizePermille: 50 };

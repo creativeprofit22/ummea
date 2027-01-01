@@ -5,7 +5,8 @@ import { edgeFade } from "./edge-fade";
 import { drawnPart, edgePath, lineReach, type EdgePath } from "./edge-light";
 import { outlineOnScreen, projectPanel, type PanelMatrix } from "./panel";
 import { isForm, isTarget } from "./form-ends";
-import { particleSourceBounds } from "./particles";
+import { followsCurve, particleSourceBounds, sourced } from "./particles";
+import { pathStreamBounds } from "./path-stream";
 import { project, type Pt3, type View } from "./project-3d";
 import {
   arcPoints,
@@ -669,6 +670,7 @@ function pointBounds(points: readonly [number, number][], half: number): Bounds 
 }
 
 // A layer's pixel bounds: its box, the extent of the path its text follows, or a shape's extent plus half its stroke (arcs count their full circle).
+// For particles, where they start, or all along their path.
 export function layerBounds(
   layer: GraphicsLayer,
   width: number,
@@ -694,7 +696,10 @@ export function layerBounds(
       height: Math.max(...ends.map((b) => b.y + b.height)) - y,
     };
   }
-  if (layer.kind === "particles") return particleSourceBounds(layer.source, width, height);
+  if (layer.kind === "particles")
+    return followsCurve(layer)
+      ? pathStreamBounds(layer, width, height)
+      : particleSourceBounds(sourced(layer).source, width, height);
   if (layer.kind !== "shape") {
     const b = layerBox(layer, width, height);
     return { x: b.x, y: b.y, width: b.w, height: b.h };

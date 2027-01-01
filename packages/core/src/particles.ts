@@ -2,12 +2,25 @@
 // straight away with no simulation history. Idea from openreel-video motion-particles.ts (MIT,
 // d2b96d6e L79-174); the hash here is integer-only (Math.imul), never Math.sin.
 import { type FlownGrain, partOfShutter } from "./grain-streak";
+import { inDepth, pathPlacer } from "./path-stream";
 import type { GraphicsLayer } from "./timeline";
 
 export type ParticlesLayer = Exclude<
   Extract<GraphicsLayer, { kind: "particles" }>,
   { shape: "form" }
 >;
+export type PathStream = ParticlesLayer & { path: NonNullable<ParticlesLayer["path"]> };
+type Sourced = "source" | "speedPermille" | "directionDeg" | "spreadDeg";
+// A stream without a path, which starts somewhere and flies straight.
+export type SourcedStream = ParticlesLayer & {
+  [K in Sourced]-?: NonNullable<ParticlesLayer[K]>;
+};
+export const followsCurve = (l: ParticlesLayer): l is PathStream => l.path !== undefined;
+// The schema lets no other stream through.
+export const sourced = (l: ParticlesLayer): SourcedStream => {
+  if (followsCurve(l)) throw new Error("A stream along a path has no source");
+  return l as SourcedStream;
+};
 export type Particle = {
   x: number;
   y: number;
@@ -70,15 +83,27 @@ const SALT = {
   bolt: 1_000_000,
 } as const;
 
-const longestLifeSeconds = (l: { lifetimeMs: number; lifetimeSpreadPermille?: number }) =>
-  (l.lifetimeMs * (1 + (l.lifetimeSpreadPermille ?? 0) / 1000)) / 1000;
+const longestLifeSeconds = (l: {
+  lifetimeMs: number;
+  lifetimeSpreadPermille?: number | undefined;
+}) => (l.lifetimeMs * (1 + (l.lifetimeSpreadPermille ?? 0) / 1000)) / 1000;
 
 export const liveParticleMax = (l: {
   ratePerSecond: number;
   lifetimeMs: number;
-  lifetimeSpreadPermille?: number;
+  lifetimeSpreadPermille?: number | undefined;
+  emitMs?: number | undefined;
   shape?: string;
-}) => (l.shape === "glass" ? l.ratePerSecond : l.ratePerSecond * longestLifeSeconds(l));
+}) =>
+  l.shape === "glass"
+    ? l.ratePerSecond
+    : l.ratePerSecond * Math.min(longestLifeSeconds(l), (l.emitMs ?? Infinity) / 1000);
+
+// The last particle born by then.
+const lastBorn = ({ ratePerSecond: rate, emitMs }: ParticlesLayer, seconds: number): number => {
+  const last = Math.floor(seconds * rate);
+  return emitMs === undefined ? last : Math.min(last, Math.ceil((emitMs * rate) / 1000) - 1);
+};
 
 // Opacity at life share s (0..1) from stops spread evenly over life.
 function stopAt(stops: readonly number[], s: number): number {
@@ -166,7 +191,7 @@ function lightning(
 // Glass: the area cut into a jittered grid, each cell split on a seeded diagonal, so the shards
 // tile the area exactly at the start. Triangles relative to their centroid, plus the centroid.
 function glassShards(
-  layer: ParticlesLayer,
+  layer: SourcedStream,
   width: number,
   height: number,
 ): { cx: number; cy: number; ox: number; oy: number; tri: number[] }[] {
@@ -224,12 +249,7 @@ function glassShards(
   return out;
 }
 
-function glassAt(
-  layer: ParticlesLayer,
-  seconds: number,
-  width: number,
-  height: number,
-): Particle[] {
+function glassAt(layer: SourcedStream, seconds: number, width: number, height: number): Particle[] {
   const { seed } = layer;
   const px = (permille: number) => (permille * height) / 1000;
   const lifeSpread = (layer.lifetimeSpreadPermille ?? 0) / 1000;
@@ -279,7 +299,7 @@ const lifeOf = (layer: ParticlesLayer, i: number): number =>
   (1 + ((layer.lifetimeSpreadPermille ?? 0) / 1000) * (2 * unit(layer.seed, i, SALT.life) - 1));
 
 // Where a particle is born, in pixels, and how it sets off.
-function startOf(layer: ParticlesLayer, i: number, width: number, height: number) {
+function startOf(layer: SourcedStream, i: number, width: number, height: number) {
   const { seed, source: src } = layer;
   const u = unit(seed, i, SALT.at);
   let x0: number, y0: number;
@@ -316,25 +336,38 @@ export function streamGrains(
   const [gx, gy] = [px(layer.driftPermille ?? 0), px(layer.gravityPermille ?? 0)];
   const [size0, size1] = layer.sizePermille;
   const first = Math.max(0, Math.ceil((open - longestLifeSeconds(layer)) * rate));
-  const last = Math.floor(close * rate);
-  const out: FlownGrain[] = [];
+  const last = lastBorn(layer, close);
+  const alongPath = followsCurve(layer)
+    ? pathPlacer(layer, width, height, (salt) => unit(seed, 0, salt))
+    : undefined;
+  const out: { grain: FlownGrain; near: number }[] = [];
   for (let i = first; i <= last; i++) {
     const born = i / rate;
     const life = lifeOf(layer, i);
     const [from, to] = [Math.max(open, born), Math.min(close, born + life)];
     if (life <= 0 || from >= born + life || to < from || (to === from && close > open)) continue;
-    const { x0, y0, speed, dir } = startOf(layer, i, width, height);
-    const at = (age: number): [number, number] => [
-      x0 + Math.cos(dir) * speed * age + 0.5 * gx * age * age,
-      y0 + Math.sin(dir) * speed * age + 0.5 * gy * age * age,
-    ];
     const age = (from + to) / 2 - born;
     const s = age / life;
+    const straight = () => {
+      const { x0, y0, speed, dir } = startOf(sourced(layer), i, width, height);
+      const at = (age: number): [number, number] => [
+        x0 + Math.cos(dir) * speed * age + 0.5 * gx * age * age,
+        y0 + Math.sin(dir) * speed * age + 0.5 * gy * age * age,
+      ];
+      const r = px(size0 + (size1 - size0) * s) / 2;
+      return { from: at(from - born), to: at(to - born), r, near: 0 };
+    };
+    const { near, ...placed } = alongPath
+      ? alongPath({
+          own: (salt) => unit(seed, i, salt),
+          life,
+          ages: [from - born, to - born],
+          times: [from, to],
+        })
+      : straight();
     const grain: FlownGrain = {
-      from: at(from - born),
-      to: at(to - born),
+      ...placed,
       ...partOfShutter(open, close, from, to),
-      r: px(size0 + (size1 - size0) * s) / 2,
       colour: layer.colors[Math.floor(unit(seed, i, SALT.colour) * layer.colors.length)]!,
       opacity: stopAt(layer.opacityPermille, s),
     };
@@ -348,24 +381,25 @@ export function streamGrains(
       grain.turn = [turnAt(from - born), turnAt(to - born)];
       grain.flat = [flatAt(from - born), flatAt(to - born)];
     }
-    out.push(grain);
+    out.push({ grain, near });
   }
-  return out;
+  return alongPath ? inDepth(out, layer.show) : out.map(({ grain }) => grain);
 }
 
 // Every live particle at `seconds` after the item starts, in pixels, oldest first.
 export function particlesAt(
-  layer: ParticlesLayer,
+  stream: ParticlesLayer,
   seconds: number,
   width: number,
   height: number,
 ): Particle[] {
+  const layer = sourced(stream);
   if (!(seconds >= 0)) return [];
   if (layer.shape === "glass") return glassAt(layer, seconds, width, height);
   const { seed, ratePerSecond: rate } = layer;
   const px = (permille: number) => (permille * height) / 1000;
   const first = Math.max(0, Math.ceil((seconds - longestLifeSeconds(layer)) * rate));
-  const last = Math.floor(seconds * rate);
+  const last = lastBorn(layer, seconds);
   const gx = px(layer.driftPermille ?? 0);
   const gy = px(layer.gravityPermille ?? 0);
   const [size0, size1] = layer.sizePermille;
@@ -421,7 +455,7 @@ export function particlesAt(
 
 // Pixel extent of a particle source, for motion presets that place the layer.
 export function particleSourceBounds(
-  src: ParticlesLayer["source"],
+  src: SourcedStream["source"],
   width: number,
   height: number,
 ): { x: number; y: number; width: number; height: number } {
