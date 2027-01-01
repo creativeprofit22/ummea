@@ -166,6 +166,47 @@ const lateMask = {
   keyframes: keys("maskScalePermille", [0, 0], [12, 0], [20, 1_000]),
 };
 
+describe("timelineNotes: items on a drum", () => {
+  const drum = (extra: Partial<GraphicsItem> = {}) => item(1, [], { bendPermille: 900, ...extra });
+  const on = (upright = false) => ({ follow: { itemId: id(1), ...(upright && { upright }) } });
+
+  test("its own bend, a follower, that one's follower and copies give none", () => {
+    const own = { bendPermille: 900 };
+    expect(notesOf(item(1, [shape()], own))).toEqual([]);
+    expect(notesOf(item(1, [shape()], { ...own, repeat: { count: 2, step: [50, 0] } }))).toEqual(
+      [],
+    );
+    expect(notesOf(drum(), item(2, [shape()], on()))).toEqual([]);
+    const rider = item(2, [], on());
+    expect(notesOf(drum(), rider, item(3, [shape()], { follow: { itemId: id(2) } }))).toEqual([]);
+  });
+
+  test("an upright follower is flat on screen, so it still gives a note", () => {
+    expect(notesOf(drum(), item(2, [shape()], on(true)))).toEqual([note(2, "0-8", "3.4")]);
+  });
+
+  test("a part on a drum is not measured against its growing host, and off it still is", () => {
+    const disc: ShapeLayer = {
+      ...shape(),
+      geometry: { type: "ellipse", centre: [500, 500], rx: 200, ry: 200 },
+      fill: "#ffffff",
+    };
+    const grows = (["scaleXPermille", "scaleYPermille"] as const).flatMap(
+      (property): Keyframe[] => [
+        { property, frame: 0, value: 100, easing: "linear" },
+        { property, frame: 6, value: 1_000 },
+      ],
+    );
+    const notes = (bend: Partial<GraphicsItem>) =>
+      notesOf(
+        item(1, [disc], { keyframes: grows, ...bend }),
+        item(2, [shape(ring(4, 150), { smooth: true })], bend),
+      );
+    expect(notes({})).toHaveLength(1);
+    expect(notes({ bendPermille: 900 })).toEqual([]);
+  });
+});
+
 describe("timelineNotes: corners not on screen", () => {
   test("an undrawn or fully masked coarse curve gives none until it shows", () => {
     expect(notesOf(item(1, [shape()], {}, { drawPermille: 0 }))).toEqual([]);

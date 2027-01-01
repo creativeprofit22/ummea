@@ -7,7 +7,7 @@ import {
   strokeShows,
   type ShapeLayer,
 } from "./draw-shape";
-import { leaderAttacher, liesOnPlane, placements, type Leader } from "./follow";
+import { isBent, leaderAttacher, liesOnPlane, placements, type Leader } from "./follow";
 import { isForm, isTarget } from "./form-ends";
 import { transformAt } from "./keyframes";
 import { overlaps, type FrameRange } from "./render-walk";
@@ -149,9 +149,10 @@ const shapesOf = (item: GraphicsItem) =>
 const mayCurve = (layer: ShapeLayer) =>
   [layer.geometry, ...morphForms(layer)].some((g) => listsPoints(g) && g.points.length >= WINDOW);
 
-// An item in 3D is drawn through a camera, so its flat outline would give wrong pixels.
+// An item in 3D or on a drum is drawn through a camera, so its flat outline would give wrong pixels.
 const in3d = (item: GraphicsItem, t: Transform) =>
   liesOnPlane(item) ||
+  isBent(item) ||
   !!(t.rotationXMilliDegrees || t.rotationYMilliDegrees || t.rotationZMilliDegrees) ||
   shapesOf(item).some((l) => hasDepth(l.geometry));
 
