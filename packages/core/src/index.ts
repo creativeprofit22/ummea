@@ -256,6 +256,8 @@ export {
   soundTags,
   tidyWords,
 } from "./sound-search";
+export type { SoundAsked, SoundFound } from "./sound-check";
+export { CUT_OFF_DB, endLevelDb, soundNotes } from "./sound-check";
 export type { ToneScoreWord } from "./tone-score";
 export {
   TONE_SCORE_MAX_NOTES,
