@@ -14,6 +14,7 @@
     "lint:rust": "cargo fmt --manifest-path tools/beat-detect/Cargo.toml --check && cargo clippy --manifest-path tools/beat-detect/Cargo.toml --locked --all-targets -- -D warnings",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
+    "pretest": "bun scripts/test-setup.ts",
     "test": "bun scripts/budget.ts 180000 --save=test bun test --parallel=6 --timings=scripts/test-timings.json",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run test"
   },
