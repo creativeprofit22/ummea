@@ -114,6 +114,48 @@ The owner scored 62 sounds from 1 to 5 without seeing service names: 58 made fro
 - **Pexels and Pixabay:** neither offers sound or music to developers. Pexels clips have no sound; of five Pixabay clips, one had real sound. Not a source.
 - **Unverified:** docs.kie.ai would not open; its facts come from kie.ai's model and price pages.
 
+## Tonal effects that follow the chord (SOUND-4, 2027-01-01)
+
+What existed: `place_sounds` and `score_tones` moved a sound to the song's home notes: one note to any note of the home chord, a chord only to the home chord or its relative. Pads were fitted to whole bars, melodies kept to the voice's pauses, and every processed sound was measured again.
+
+What was missing: the chord at the sound's moment (nothing read chords), a noise limit that lets real hits through, how sure a library note is, and related notes from one sound.
+
+**Tonal or noise.** Measured on SOUND-1's 58 files (share of power in clear peaks, median frame). Cups, pages, cafes, clicks, whooshes and plain hits: 0.003 at most. Ten of the 12 tonal hits and one of 10 pads read as noise at the old limit of 0.4. At 0.05, three more hits and that pad are tuned and no everyday sound gets through. Seven tonal hits still read as noise (0 to 0.026): their notes ring under drum-like noise that this measure can't see past. The key reading also called a soft D minor chord major; the third that is really there now settles the mode.
+
+**Chords.** `audio-analysis/chords.ts` compares each moment with the 24 major and minor chords and smooths the result (Viterbi). Limits were set on made songs with known answers:
+
+- Chords of 1 to 2 s with drums, bass and melody: 96 to 99% of the time right. Changes every 0.5 s: 91 to 95%. Sevenths, read as their plain chord: 85 to 97%.
+- Noise, drums alone, one note, a bare fifth and a cluster: no chord.
+- A buzzy bass carries a faint major third over its own note, so weak peaks five times above a strong one are ignored.
+
+On the five kept songs there is no answer key, so only these can be said:
+
+| Song                  | Read | Changes within 120 ms of a beat (by chance) | Chords in the key |
+| --------------------- | ---- | ------------------------------------------- | ----------------- |
+| Suno piano 1          | 98%  | 19 of 23 (28%)                              | 22 of 24          |
+| Suno piano 2          | 90%  | 16 of 20 (29%)                              | 16 of 21          |
+| ElevenLabs piano      | all  | 8 of 10 (29%)                               | 11 of 11          |
+| Suno electronic       | 39%  | 8 of 10 (50%)                               | no key read       |
+| ElevenLabs electronic | 14%  | 3 of 3 (50%)                                | no key read       |
+
+**The owner's ears (2027-01-01): chord following stays.** Three pairs, unlabelled, equally loud, the same moments in both versions; only the notes differed.
+
+| Example                          | Preferred       |
+| -------------------------------- | --------------- |
+| Five single hits, felt piano     | Chord following |
+| Three cards, rising chime, jazz  | Chord following |
+| `score_tones` melody, felt piano | Chord following |
+
+Better is not yet good. What the owner said, and what was measured:
+
+- **Cards: timing is right.** The owner confirmed the chimes are in sync with the cards and seem to sit on the beat. Measured: the three landings are 4, 0 and 4 frames (at 30 fps) from three beats in a row. What is wrong there is only the mood: the chime is pleasant by itself but "does not belong to the mood that the music is setting".
+- **Hits: on time, yet felt random.** "It sounds like the time intervals were picked randomly." All five sat within a frame of a beat, four of them on bar starts, but the agent picked them by hand where the two versions would differ, and nothing on screen happened there. Being on the beat was not enough; the cards, which had a picture event, did not feel random.
+- **A bare test clip is not a full production**, as the owner noted, so this judges the notes, not a finished mix.
+- **Timing of the melody:** a real fault in `score_tones`. Two notes a bar always took beats 1 and 2, then left the rest empty. Strong beats now come first (1, 3, 2, 4). Not heard by the owner yet.
+- **Mood:** nothing measures it. The chime was one plain synthetic note for every song. TONE-R1 and TONE-2 work on the sounds, SCORE-3 tries whole scored pieces by ear, SOUND-R1 rewrites the advice.
+
+In diffusion-studio-2 each effect sat on a picture event (a word flying, a graphic landing; `modplanet/format/sfx.ts`) and cuts were snapped to the song's measured hits (`modplanet/tools/music_hits.py`). Carry that order over: music sets the picture's moments, then sounds go on them.
+
 ## What to port from supa, and what to drop
 
 Port (pure TypeScript, deterministic, tests come along):

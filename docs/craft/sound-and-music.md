@@ -20,6 +20,10 @@ Defaults, not rules. The user's choice wins.
 
 - Look in the sound library first (`find_sounds`), then the user's own files. Make a new sound only when nothing there fits (next section). Search for the thing itself ("cup on table", "page"), not only for hits and whooshes: small real noises and a room under a scene are in there too.
 - Put an effect on with `place_sounds`. A place (a cafe, a street) or a music bed runs under the scene: add it as an item with `edit_timeline`.
+- Give every effect a reason to be where it is: a picture event, or a moment in the song (a downbeat, a section start from `analyse_music`). Best is both: move the cut or landing onto the beat first, then put the sound on it. Notes strewn over a song sound slapped on, even in tune and on the beat.
+- Match the sound to the song's mood and instruments: a soft, dark note on a felt piano, a bright one on a busy electronic track. Being in tune is not enough. Nothing measures this, so say so if you are unsure.
+- With `musicItemId`, notes follow the chord playing at that moment; `tuneTo: "key"` keeps to the song's home notes. Where the chord is unclear it does that by itself and says so.
+- Related landings (three cards, a list) can share one sound: the same `assetId` with `step` 0, 1, 2 rises. Use a sound with one clear note; `find_sounds` shows the note and how sure it is.
 - Library sounds differ a lot in level. Leave `gainDb` out and `place_sounds` sets each one under the loudest other sound, by the distances below; the reply shows the levels. Set `gainDb` when you want another level. For a place or bed added with `edit_timeline`, read the LUFS and set the gain yourself.
 - Place the transient on the event, not the file start: a sub drop at the opening, whooshes on cuts and flying graphics, a hit on a landing, an impact on an arc peak.
 - **Default** effects sit 14 dB under the loudest other sound (voice, song or a clip's own) when calm and 6 dB under when excited, by the `energy` of the saved `plan` (range 0–20 dB). Preset: `mix.sfxHeadroomCalmDb`, `sfxHeadroomExcitedDb`.
