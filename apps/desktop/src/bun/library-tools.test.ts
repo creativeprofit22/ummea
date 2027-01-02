@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -49,7 +50,16 @@ function start() {
   const made = setup({ library, projectFolder, cacheDir: join(dir, "cache") });
   const idOf = async (words: string) =>
     (await made.call("find_sounds", { words })).content.split("\n")[1]!.split(" ")[0]!;
-  return { ...made, library, projectFolder, idOf };
+  // Makes a stored sound look measured by an older version, with the key it had then.
+  const age = (soundId: string, key: { tonic: string; mode: string } | null) => {
+    const db = new Database(join(root, "sounds", "library.db"));
+    db.query(
+      `UPDATE sounds SET measured_with = 'v1 older', measured = json_set(measured,
+       '$.tonal', json(?), '$.key', json(?), '$.voicing', json(?)) WHERE id = ?`,
+    ).run(key ? "true" : "false", JSON.stringify(key), key ? '"note"' : "null", soundId);
+    db.close();
+  };
+  return { ...made, library, projectFolder, idOf, age };
 }
 
 describe("the library tools", () => {
@@ -73,6 +83,30 @@ describe("the library tools", () => {
       content: 'key "loud" isn\'t a key. Pass it like D minor or F#.',
       isError: true,
     });
+    library.close();
+  }, 60_000);
+
+  test("a search by key reads older sounds again first", async () => {
+    const { call, library, projectFolder, idOf, age } = start();
+    await call("keep_sounds", { paths: [pack] });
+    const byKey = async (key: string) => (await call("find_sounds", { key })).content;
+    const bell = await idOf("bell");
+
+    age(bell, null);
+    const found = await byKey("A");
+    expect(found).toContain(`${bell} Small Bell`);
+    expect(found).not.toContain("older");
+
+    age(bell, { tonic: "F#", mode: "major" });
+    expect(await byKey("F#")).toStartWith("No match.");
+    expect(await byKey("A")).toContain(`${bell} Small Bell`);
+
+    // Its file is gone, so it can't be read again: the reply says what it may be missing.
+    const knock = await idOf("knock");
+    age(knock, null);
+    rmSync(join(dirname(projectFolder), "sounds", "files", `${library.get(knock)!.sha256}.wav`));
+    expect(await byKey("F#")).toMatch(/^No match\..*\n1 older sound not read again yet/);
+    expect(await byKey("A")).toMatch(/Small Bell.*\n1 older sound not read again yet/);
     library.close();
   }, 60_000);
 

@@ -278,6 +278,8 @@ export interface SoundLibrary {
     sounds: readonly LibrarySound[],
     options?: { signal?: AbortSignal; deadlineMs?: number },
   ): Promise<LibrarySound[]>;
+  /** How many of them still have an older version's measurements. */
+  countStale(sounds: readonly LibrarySound[]): number;
   /** Given details replace the old ones. */
   update(
     id: string,
@@ -602,6 +604,15 @@ export function createSoundLibrary(options: SoundLibraryOptions): SoundLibrary {
     add,
     addMany,
     refresh,
+    countStale: (sounds) => {
+      const stale = new Set(
+        database()
+          .query<{ id: string }, [string]>("SELECT id FROM sounds WHERE measured_with <> ?")
+          .all(MEASURED_WITH)
+          .map((r) => r.id),
+      );
+      return sounds.filter((s) => stale.has(s.id)).length;
+    },
     get: (id) => {
       const row = rowOf("id", id);
       return row && fromRow(row);

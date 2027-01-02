@@ -66,6 +66,9 @@ function termsLines(sounds: readonly LibrarySound[]) {
   return [...by].map(([terms, ids]) => `Terms for ${ids.join(", ")}: ${terms}`);
 }
 
+const staleLine = (count: number) =>
+  `${count} older ${count === 1 ? "sound" : "sounds"} not read again yet, so the key may be missing or wrong. Searching again may read more.`;
+
 const capped = (lines: readonly string[]) =>
   lines.length <= MAX_SHOWN
     ? lines
@@ -113,20 +116,31 @@ export function createLibraryTools(
         if (!ctx.library) return failed(NO_LIBRARY);
         const wanted = key === undefined ? undefined : parseKey(key);
         if (wanted === null) return failed(`key "${key}" isn't a key. Pass it like D minor or F#.`);
-        const hits = ctx.library.find({ ...query, ...(wanted ? { key: wanted } : {}) });
+        const reading = { signal, deadlineMs: REFRESH_DEADLINE_MS };
+        let hits = ctx.library.find(query);
+        const notes: string[] = [];
+        if (wanted) {
+          // Older readings can lack the key or hold a wrong one, so they are redone before it filters.
+          const stale = ctx.library.countStale(await ctx.library.refresh(hits, reading));
+          if (stale) notes.push(staleLine(stale));
+          hits = ctx.library.find({ ...query, key: wanted });
+        }
         if (hits.length === 0) {
           const all = ctx.library.find({ removed: query.removed ?? false });
           return all.length
-            ? `No match. ${query.removed ? "Taken out" : "In the library"}: ${kindCounts(all)}. Try fewer or other words, or a kind.`
+            ? [
+                `No match. ${query.removed ? "Taken out" : "In the library"}: ${kindCounts(all)}. Try fewer or other words, or a kind.`,
+                ...notes,
+              ].join("\n")
             : query.removed
               ? "No sounds have been taken out."
               : "The library is empty. Add sounds with keep_sounds.";
         }
-        const shown = await ctx.library.refresh(hits.slice(0, limit), {
-          signal,
-          deadlineMs: REFRESH_DEADLINE_MS,
-        });
-        return [`${shown.length} of ${hits.length} found.`, ...shown.map(soundLine)].join("\n");
+        const top = hits.slice(0, limit);
+        const shown = wanted ? top : await ctx.library.refresh(top, reading);
+        return [`${shown.length} of ${hits.length} found.`, ...shown.map(soundLine), ...notes].join(
+          "\n",
+        );
       }),
   });
 
