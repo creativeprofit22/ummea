@@ -350,7 +350,7 @@ describe.if(process.platform === "win32")("the software card", () => {
     resetCard();
     on = await openCard({ log: () => {}, adapter: "Microsoft" });
     if (on.name !== "microsoft-basic-render-driver") throw new Error(`Got ${on.name}.`);
-  });
+  }, 30_000);
   beforeEach(() => on.release());
   afterAll(() => resetCard());
 

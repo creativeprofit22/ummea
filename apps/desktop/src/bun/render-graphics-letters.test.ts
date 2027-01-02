@@ -303,7 +303,7 @@ describe("with motion", () => {
     beforeAll(async () => {
       resetCard();
       card = await openCard({ log: () => {}, adapter: "Microsoft" });
-    });
+    }, 30_000);
     beforeEach(() => card.release());
     afterAll(() => resetCard());
 

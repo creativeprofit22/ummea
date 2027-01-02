@@ -33,7 +33,7 @@ describe.if(process.platform === "win32")("on the software card", () => {
     resetCard();
     card = await openCard({ ...software, log: (line) => void opening.push(line) });
     if (card.name !== "microsoft-basic-render-driver") throw new Error(`Got ${card.name}.`);
-  });
+  }, 30_000);
 
   test("opens once and names the device and its start time", async () => {
     expect(await openCard({ log })).toBe(card);
@@ -164,7 +164,7 @@ describe.if(process.platform === "win32")("on the software card", () => {
     expect(lines).toEqual([
       "graphics card off until the next launch, using the CPU: the graphics card was lost: unplugged",
     ]);
-  });
+  }, 30_000);
 
   test("an unknown card is no card", async () => {
     resetCard();

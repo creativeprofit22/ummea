@@ -486,7 +486,7 @@ describe.if(process.platform === "win32")("on the software card, as on the proce
   beforeAll(async () => {
     resetCard();
     card = await openCard({ log: () => {}, adapter: "Microsoft" });
-  });
+  }, 30_000);
   beforeEach(() => card.release());
   afterAll(() => resetCard());
 

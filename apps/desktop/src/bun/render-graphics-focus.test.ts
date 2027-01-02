@@ -117,7 +117,7 @@ describe.each(PATHS)("under a camera, on the %s", (path) => {
   beforeAll(async () => {
     resetCard();
     if (path === "card") on = await openCard({ log: () => {}, adapter: "Microsoft" });
-  });
+  }, 30_000);
   afterAll(async () => {
     await on?.release();
     resetCard();

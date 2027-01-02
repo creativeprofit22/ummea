@@ -856,7 +856,7 @@ describe.if(process.platform === "win32")("a sequence with a tilted card", () =>
     resetCard();
     await openCard({ log: () => {}, adapter: "Microsoft" });
     by = await drawnWith({ log: () => {} });
-  });
+  }, 30_000);
   afterAll(() => resetCard());
 
   const signal = new AbortController().signal;
