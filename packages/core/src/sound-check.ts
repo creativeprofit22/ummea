@@ -24,7 +24,7 @@ const TEMPO_TOLERANCE = 0.03;
 const LENGTH_TOLERANCE = 0.15;
 const LENGTH_TOLERANCE_S = 0.5;
 // SOUND-1's 62 sounds: pads that stop mid-note end at -23 to -26 dB, finished sounds at -29 or lower.
-export const CUT_OFF_DB = -28;
+const CUT_OFF_DB = -28;
 // A room has no ending, and a riser stops at its loudest.
 const NO_ENDING: readonly LibraryKind[] = ["place", "riser"];
 
