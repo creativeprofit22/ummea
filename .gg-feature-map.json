@@ -51,14 +51,14 @@
       "id": "api-keys",
       "name": "Saved API Keys",
       "area": "Desktop App",
-      "say": "Lets you add, check and remove keys for AssemblyAI, kie.ai, Pexels and Pixabay, kept in the OS keychain and never written to files or logs.",
+      "say": "Lets you add, check and remove keys for AssemblyAI, ElevenLabs, kie.ai, Pexels and Pixabay, kept in the OS keychain and never written to files or logs.",
       "files": [
         "apps/desktop/src/views/main/keys.tsx",
         "apps/desktop/src/bun/secrets.ts",
         "apps/desktop/src/shared/key-shape.ts",
         "scripts/set-assemblyai-key.ts"
       ],
-      "links": ["transcription", "stock-media", "ai-images", "app-window"]
+      "links": ["transcription", "stock-media", "ai-images", "app-window", "sound-making"]
     },
     {
       "id": "agent-runs",
@@ -93,6 +93,14 @@
       "links": ["agent-runs", "agent-tools", "frame-viewer", "draft-renders", "edit-history"]
     },
     {
+      "id": "video-plan",
+      "name": "Video Plan",
+      "area": "Video Agent",
+      "say": "Keeps how energy, mood and tension should rise and fall through the video, and notes where a draft goes the other way, as advice only.",
+      "files": ["packages/core/src/sequence-plan.ts", "apps/desktop/src/bun/plan-energy.ts"],
+      "links": ["agent-tools", "draft-renders", "timeline-edits"]
+    },
+    {
       "id": "agent-tools",
       "name": "Agent Tools",
       "area": "Video Agent",
@@ -125,7 +133,12 @@
         "ai-images",
         "frame-viewer",
         "craft-guides",
-        "punch-in"
+        "punch-in",
+        "icons-svg",
+        "device-mockups",
+        "sound-library",
+        "sound-making",
+        "video-plan"
       ]
     },
     {
@@ -156,9 +169,9 @@
       "id": "spend-budget",
       "name": "Spend Budget",
       "area": "Video Agent",
-      "say": "Estimates what model and transcription calls cost and keeps spending within your budget.",
-      "files": ["packages/agent/src/cost.ts"],
-      "links": ["agent-runs", "edit-history", "ai-images"]
+      "say": "Estimates what model, transcription, image and sound jobs cost and keeps spending within your budget.",
+      "files": ["packages/agent/src/cost.ts", "apps/desktop/src/bun/paid-budget.ts"],
+      "links": ["agent-runs", "edit-history", "ai-images", "sound-making"]
     },
     {
       "id": "timeline-edits",
@@ -208,22 +221,23 @@
       "id": "projects-import",
       "name": "Projects & Import",
       "area": "Editing",
-      "say": "Creates and reopens projects and brings your footage, audio, images and Lottie animations into them.",
-      "files": ["apps/desktop/src/bun/projects.ts"],
+      "say": "Creates and reopens projects and brings your footage, audio, images, SVGs and Lottie animations into them, noting how loud each clip is.",
+      "files": ["apps/desktop/src/bun/projects.ts", "apps/desktop/src/bun/clip-sound.ts"],
       "links": [
         "edit-history",
         "timeline-edits",
         "ffmpeg-setup",
         "agent-tools",
         "stock-media",
-        "ai-images"
+        "ai-images",
+        "icons-svg"
       ]
     },
     {
       "id": "motion-graphics",
       "name": "Motion & Graphics",
       "area": "Editing",
-      "say": "Draws titles, counting numbers, shapes with smooth curves and gradient, photo or textured fills and shadows, masks, particles (including lightning, glass shatter and smoke) and Lottie animations on graphics layers and moves them with keyframes, shape morphs, 3D turns, easing, motion blur and named entrance, exit and wipe presets, plus ready-made movement patterns, items that travel along a path or follow another item, and repeated copies.",
+      "say": "Draws shapes, glowing and fading lines, gradient, photo or textured fills, shadows, masks and Lottie animations, and moves them with keyframes, shape morphs, motion blur, paths, following, repeats and ready-made entrances and exits.",
       "files": [
         "packages/core/src/motion.ts",
         "packages/core/src/motion-presets.ts",
@@ -233,26 +247,120 @@
         "packages/core/src/draw.ts",
         "packages/core/src/draw-types.ts",
         "packages/core/src/draw-layer.ts",
-        "packages/core/src/draw-particles.ts",
         "packages/core/src/draw-shadow.ts",
         "packages/core/src/draw-shape.ts",
-        "packages/core/src/draw-text.ts",
-        "packages/core/src/text-count.ts",
         "packages/core/src/draw-caption.ts",
         "packages/core/src/shape-morph.ts",
         "packages/core/src/smooth-curve.ts",
-        "packages/core/src/project-3d.ts",
         "packages/core/src/path-travel.ts",
         "packages/core/src/follow.ts",
         "packages/core/src/repeat.ts",
-        "packages/core/src/particles.ts",
         "packages/core/src/texture.ts",
         "packages/core/src/motion.fixtures.json",
         "apps/desktop/assets/fonts/",
         "packages/core/src/motion-vocabulary.ts",
-        "packages/core/src/motion-vocabulary.fixtures.json"
+        "packages/core/src/motion-vocabulary.fixtures.json",
+        "packages/core/src/motion-exits.ts",
+        "packages/core/src/round-corners.ts",
+        "packages/core/src/edge-fade.ts",
+        "packages/core/src/edge-light.ts",
+        "packages/core/src/draw-halo.ts",
+        "packages/core/src/glow.ts",
+        "packages/core/src/blur-moments.ts",
+        "apps/desktop/src/bun/render-graphics-light.ts",
+        "apps/desktop/src/bun/render-graphics-card-light.ts"
       ],
-      "links": ["timeline-edits", "render-export", "style-presets"]
+      "links": [
+        "timeline-edits",
+        "render-export",
+        "style-presets",
+        "moving-text",
+        "particles",
+        "scene-camera"
+      ]
+    },
+    {
+      "id": "moving-text",
+      "name": "Moving Text",
+      "area": "Editing",
+      "say": "Animates titles letter by letter or word by word, bends a line of text along a path, and counts numbers up or down.",
+      "files": [
+        "packages/core/src/draw-text.ts",
+        "packages/core/src/text-count.ts",
+        "packages/core/src/text-parts.ts",
+        "packages/core/src/letter-motion.ts",
+        "packages/core/src/text-on-path.ts"
+      ],
+      "links": ["motion-graphics", "style-presets", "render-export"]
+    },
+    {
+      "id": "particles",
+      "name": "Particles",
+      "area": "Editing",
+      "say": "Draws particle effects such as lightning, glass shatter and smoke, and dots that flow along a curve or fly together into a word, shape or picture.",
+      "files": [
+        "packages/core/src/particles.ts",
+        "packages/core/src/draw-particles.ts",
+        "packages/core/src/particle-form.ts",
+        "packages/core/src/path-form.ts",
+        "packages/core/src/path-stream.ts",
+        "packages/core/src/grain-streak.ts",
+        "packages/core/src/form-ends.ts",
+        "packages/core/src/draw-form.ts",
+        "apps/desktop/src/bun/render-graphics-grains.ts",
+        "apps/desktop/src/bun/render-graphics-card-grains.ts"
+      ],
+      "links": ["motion-graphics", "moving-text", "render-export"]
+    },
+    {
+      "id": "scene-camera",
+      "name": "3D Scene & Camera",
+      "area": "Editing",
+      "say": "Turns items in 3D, bends them round a drum, and moves one camera with depth and focus blur through a sequence.",
+      "files": [
+        "packages/core/src/scene-camera.ts",
+        "packages/core/src/project-3d.ts",
+        "packages/core/src/panel.ts",
+        "packages/core/src/bend.ts",
+        "packages/core/src/bend-check.ts",
+        "packages/core/src/depth-order.ts",
+        "apps/desktop/src/bun/render-graphics-panel.ts",
+        "apps/desktop/src/bun/render-graphics-bend.ts",
+        "apps/desktop/src/bun/render-graphics-focus.ts",
+        "apps/desktop/src/bun/render-graphics-card-focus.ts"
+      ],
+      "links": ["motion-graphics", "timeline-edits", "render-export"]
+    },
+    {
+      "id": "device-mockups",
+      "name": "Device Mockups",
+      "area": "Editing",
+      "say": "Shows your picture or graphics on the screen of a generic phone or app window with real thickness.",
+      "files": [
+        "packages/core/src/device.ts",
+        "packages/core/src/device-shape.ts",
+        "packages/core/src/device-outline.ts",
+        "packages/core/src/device-screen.ts",
+        "apps/desktop/src/bun/device-edit.ts"
+      ],
+      "links": ["motion-graphics", "scene-camera", "agent-tools", "timeline-edits", "icons-svg"]
+    },
+    {
+      "id": "icons-svg",
+      "name": "Icons & Logos",
+      "area": "Editing",
+      "say": "Places bundled icons found by name, and cleans your own SVG logos so simple ones become editable shapes.",
+      "files": [
+        "apps/desktop/src/bun/icon-tools.ts",
+        "apps/desktop/src/bun/svg-import.ts",
+        "packages/core/src/icon.ts",
+        "packages/core/src/svg.ts",
+        "packages/core/src/svg-shapes.ts",
+        "packages/core/src/picture-size.ts",
+        "apps/desktop/assets/icons/",
+        "scripts/vendor-icons.ts"
+      ],
+      "links": ["agent-tools", "motion-graphics", "projects-import"]
     },
     {
       "id": "style-presets",
@@ -328,7 +436,7 @@
       "id": "render-export",
       "name": "Video Rendering",
       "area": "Media & Render",
-      "say": "Renders a sequence to MP4 with graphics drawn in track order, clips blended, tinted or see-through, and audio levelled.",
+      "say": "Renders a sequence to MP4 with graphics drawn in track order, clips blended, tinted or see-through, and audio levelled, using the graphics card when it can.",
       "files": [
         "apps/desktop/src/bun/render.ts",
         "apps/desktop/src/bun/render-shared.ts",
@@ -344,9 +452,13 @@
         "packages/core/src/render-collect.ts",
         "packages/core/src/render-video.ts",
         "packages/core/src/render-audio.ts",
-        "packages/core/src/render-format.ts"
+        "packages/core/src/render-format.ts",
+        "apps/desktop/src/bun/render-graphics-card.ts",
+        "apps/desktop/src/bun/gpu.ts",
+        "apps/desktop/src/bun/render-decode.ts",
+        "packages/core/src/render-decode.ts"
       ],
-      "links": ["timeline-edits", "motion-graphics", "ffmpeg-setup"]
+      "links": ["timeline-edits", "motion-graphics", "ffmpeg-setup", "sound-shaping"]
     },
     {
       "id": "final-export",
@@ -407,7 +519,7 @@
       "id": "reference-look",
       "name": "Reference Look",
       "area": "Media & Render",
-      "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements (even faint shapes seen by their shadow or outline), edge blur and motion energy and drafts a style from it.",
+      "say": "Measures a reference video's shot lengths, colours, grade, camera moves, moving elements and their easing, slow changes in place, edge blur and motion energy, and drafts a style from it.",
       "files": [
         "apps/desktop/src/bun/reference.ts",
         "apps/desktop/src/bun/reference-decode.ts",
@@ -425,7 +537,10 @@
         "apps/desktop/src/bun/reference-shape.ts",
         "apps/desktop/src/bun/reference-edges.ts",
         "apps/desktop/src/bun/reference-surface.ts",
-        "apps/desktop/src/bun/reference-tracks.ts"
+        "apps/desktop/src/bun/reference-tracks.ts",
+        "apps/desktop/src/bun/reference-cuts.ts",
+        "apps/desktop/src/bun/reference-moves.ts",
+        "apps/desktop/src/bun/reference-still.ts"
       ],
       "links": ["media-analysis", "style-presets", "colour-grade", "reference-compare"]
     },
@@ -437,7 +552,8 @@
       "files": [
         "apps/desktop/src/bun/reference-compare.ts",
         "apps/desktop/src/bun/reference-diff.ts",
-        "scripts/compare-reference.ts"
+        "scripts/compare-reference.ts",
+        "apps/desktop/src/bun/reference-still-notes.ts"
       ],
       "links": ["reference-look", "draft-renders", "agent-tools"]
     },
@@ -460,6 +576,14 @@
       "say": "Turns music down under speech and measures the dip so it lands at the depth you asked for.",
       "files": ["packages/core/src/ducking.ts"],
       "links": ["render-export", "transcription", "music-analysis"]
+    },
+    {
+      "id": "sound-shaping",
+      "name": "Sound Shaping",
+      "area": "Sound & Music",
+      "say": "Changes the volume and left-right place of a clip or sound over time, and sets its tone and room echo.",
+      "files": ["packages/core/src/item-sound.ts", "packages/core/src/render-shape.ts"],
+      "links": ["timeline-edits", "render-export", "music-ducking"]
     },
     {
       "id": "pitch-stretch",
@@ -506,14 +630,17 @@
       "id": "sound-effects",
       "name": "Sound Effects",
       "area": "Sound & Music",
-      "say": "Places hits, whooshes and tonal notes on cue frames, tuned to the song's key and fitted to its bars.",
+      "say": "Places hits, whooshes and tonal notes on cue frames, tuned to the song's key or chords, fitted to its bars and set to a fitting level.",
       "files": [
         "apps/desktop/src/bun/sound-tools.ts",
         "apps/desktop/src/bun/sound-notes.ts",
         "apps/desktop/src/bun/sound-read.ts",
         "apps/desktop/src/bun/sound-measure.ts",
         "packages/core/src/sound-cues.ts",
-        "packages/core/src/tone-score.ts"
+        "packages/core/src/tone-score.ts",
+        "apps/desktop/src/bun/sound-tuning.ts",
+        "apps/desktop/src/bun/sound-levels.ts",
+        "packages/core/src/chord-follow.ts"
       ],
       "links": [
         "music-analysis",
@@ -521,7 +648,8 @@
         "pitch-stretch",
         "agent-tools",
         "timeline-edits",
-        "sound-library"
+        "sound-library",
+        "style-presets"
       ]
     },
     {
@@ -546,10 +674,17 @@
         "apps/desktop/src/bun/sound-request.ts",
         "apps/desktop/src/bun/sound-gen-tools.ts",
         "apps/desktop/src/bun/elevenlabs.ts",
-        "apps/desktop/src/bun/paid-budget.ts",
-        "packages/core/src/sound-check.ts"
+        "packages/core/src/sound-check.ts",
+        "apps/desktop/src/bun/app-lock.ts"
       ],
-      "links": ["sound-library", "sound-effects", "agent-tools"]
+      "links": [
+        "sound-library",
+        "sound-effects",
+        "agent-tools",
+        "api-keys",
+        "spend-budget",
+        "ai-images"
+      ]
     }
   ],
   "hubs": [
@@ -600,6 +735,8 @@
     "scripts/detail-score.ts",
     "scripts/look-stills.ts",
     "scripts/render-project-bench.ts",
-    "scripts/test-timings.json"
+    "scripts/test-timings.json",
+    "scripts/passes.ts",
+    "scripts/render-decode-bench.ts"
   ]
 }
