@@ -8,7 +8,9 @@ import {
   itemAssetId,
   type Project,
   type ReadonlyStylePreset,
+  sampleKeyframes,
   type Sequence,
+  type TimelineItem,
 } from "@ummea/core";
 import { paddedLoudness, SILENT_CLIP_LUFS } from "./clip-sound";
 import { toolsFor } from "./ffmpeg";
@@ -16,6 +18,21 @@ import type { ViewFramesDeps } from "./frame-tools";
 import { isPartError, pickAsset, round2, type VideoToolsContext } from "./video-shared";
 
 type Asset = Project["assets"][number];
+
+// The most an item's volume keys add while it plays, in milli-dB; 0 without any.
+function loudestKeyedGain(item: TimelineItem): number {
+  const keys = ("soundKeys" in item && item.soundKeys) || [];
+  const gains = keys.filter((key) => key.property === "gainMilliDecibels");
+  const first = gains[0];
+  if (!first) return 0;
+  // Values hold outside the keys; between them every frame counts, as a spring overshoots its keys.
+  const end = item.range.out.value - item.range.in.value - 1;
+  const to = Math.min(gains.at(-1)!.frame, end);
+  let loudest = -Infinity;
+  for (let frame = Math.min(first.frame, end); frame <= to; frame++)
+    loudest = Math.max(loudest, sampleKeyframes(gains, "gainMilliDecibels", frame)!);
+  return loudest;
+}
 
 export function createSoundLevels(ctx: VideoToolsContext, analyse: ViewFramesDeps["analyse"]) {
   // Null when nothing can be heard or it can't be read.
@@ -30,7 +47,7 @@ export function createSoundLevels(ctx: VideoToolsContext, analyse: ViewFramesDep
     return paddedLoudness(ffmpeg, asset.path, options);
   };
 
-  // The loudest sound on the other tracks as it plays, its item and track levels included.
+  // The loudest sound on the other tracks as it plays, its item, keyed and track levels included.
   const loudestOther = async (
     project: Project,
     sequence: Sequence,
@@ -45,7 +62,7 @@ export function createSoundLevels(ctx: VideoToolsContext, analyse: ViewFramesDep
       for (const item of track.items) {
         const assetId = itemAssetId(item);
         if (!assetId || !("gainMilliDecibels" in item)) continue;
-        const gain = (item.gainMilliDecibels + trackGain) / 1000;
+        const gain = (item.gainMilliDecibels + loudestKeyedGain(item) + trackGain) / 1000;
         gains.set(assetId, Math.max(gain, gains.get(assetId) ?? -Infinity));
       }
     }

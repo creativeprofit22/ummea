@@ -348,6 +348,36 @@ describe("place_sounds", () => {
       }
     });
 
+    type SoundKey = NonNullable<Extract<TimelineItem, { kind: "audio" }>["soundKeys"]>[number];
+    test("follow a song's volume keys at their loudest, not its place keys", async () => {
+      const keyed = (soundKeys: SoundKey[]) =>
+        placed(
+          (p) => {
+            heard(-20)(p);
+            const item = p.sequences[0]!.tracks[0]!.items[0]!;
+            if (item.kind === "audio") item.soundKeys = soundKeys;
+          },
+          [{ frame: 30 }],
+        );
+      const gain = (frame: number, value: number, easing?: string): SoundKey => ({
+        property: "gainMilliDecibels",
+        frame,
+        value,
+        ...(easing ? { easing } : {}),
+      });
+      const place: SoundKey = { property: "panPermille", frame: 0, value: 1000 };
+
+      expect((await keyed([place])).gains).toEqual([-24]);
+      const low = await keyed([place, gain(0, -12_000)]);
+      expect(low.gains).toEqual([-36]);
+      expect(low.text).toContain("under the loudest other sound, -32 LUFS.");
+      const swell = await keyed([gain(10, -12_000), gain(45, 6000), gain(80, -12_000)]);
+      expect(swell.gains).toEqual([-18]);
+      // The spring passes its last key, so the song gets louder than either key says.
+      const spring = await keyed([gain(0, -12_000, "strong"), gain(60, 0)]);
+      expect(spring.gains[0]!).toBeGreaterThan(-24);
+    }, 30_000);
+
     test("count a video clip's own sound", async () => {
       const { gains } = await placed(
         (p) => {
