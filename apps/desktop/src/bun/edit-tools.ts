@@ -82,17 +82,14 @@ function withFullStyle(commands: Command[], project: Project): Command[] {
 }
 
 // Files added by command are listened to like imported ones.
-async function withSounds(
+function withSounds(
   commands: Command[],
-  measure: MeasureSound,
-  log: VideoToolsContext["log"],
-) {
-  const assets = commands.flatMap((c) => (c.type === "addAsset" ? [c.asset] : []));
-  const sounds = await measureSounds(assets, measure, log);
+  sounds: ReadonlyMap<string, number | null> | undefined,
+): Command[] {
   return commands.map((command): Command => {
     if (command.type !== "addAsset") return command;
     const { soundLufs: _given, ...asset } = command.asset;
-    const lufs = sounds.get(asset.path);
+    const lufs = sounds?.get(asset.path);
     return { ...command, asset: lufs === undefined ? asset : { ...asset, soundLufs: lufs } };
   });
 }
@@ -214,7 +211,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe, 
     paths: ({ commands = [] }) =>
       commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
     timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
-    toCommands: ({ commands, device }, project, signal) => {
+    prepare: async ({ commands, device }, signal) => {
       if (!commands && device === undefined)
         throw new Error("Nothing to do: give commands or device.");
       const drawing = commands?.find((c) => c.type === "addAsset" && isSvg(c.asset.path));
@@ -222,11 +219,12 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe, 
         throw new Error(
           `${drawing.asset.path} is an SVG: use import_media, which gives its asset id.`,
         );
-      const full = withFullStyle(commands ?? [], project);
-      const made = device === undefined ? full : deviceCommands(full, device, project, styleOf);
-      // Awaited only when it has to be, as journaledTool does.
-      if (!commands?.some((c) => c.type === "addAsset")) return made;
-      return Promise.resolve(made).then((all) => withSounds(all, soundFor(signal), ctx.log));
+      const assets = (commands ?? []).flatMap((c) => (c.type === "addAsset" ? [c.asset] : []));
+      return measureSounds(assets, soundFor(signal), ctx.log);
+    },
+    toCommands: ({ commands = [], device }, project, sounds) => {
+      const full = withFullStyle(withSounds(commands, sounds), project);
+      return device === undefined ? full : deviceCommands(full, device, project, styleOf);
     },
     notes: ({ commands = [], device }, before, after) =>
       [

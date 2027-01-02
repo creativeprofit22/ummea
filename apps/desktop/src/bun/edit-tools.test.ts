@@ -13,9 +13,10 @@ import {
   type OverlayItem,
   type Project,
 } from "@ummea/core";
-import type { MeasureSound } from "./clip-sound";
+import { SOUND_LIMIT_MS, SOUNDS_TOTAL_MS, type MeasureSound } from "./clip-sound";
 import { createEditTools } from "./edit-tools";
 import { openJournal } from "./journal";
+import { MEDIA_TOOL_TIMEOUT_MS } from "./video-shared";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const t = (value: number) => ({ value, rateNumerator: 30, rateDenominator: 1 });
@@ -795,9 +796,19 @@ describe("edit tools", () => {
     journal.close();
   });
 
+  test("tools that listen to added files outlast the listening", () => {
+    const { tools, journal } = setup();
+    expect(tools.editTimeline.timeoutMs).toBe(MEDIA_TOOL_TIMEOUT_MS);
+    expect(tools.importMediaTool.timeoutMs).toBe(MEDIA_TOOL_TIMEOUT_MS);
+    expect(SOUNDS_TOTAL_MS + SOUND_LIMIT_MS).toBeLessThan(MEDIA_TOOL_TIMEOUT_MS);
+    journal.close();
+  });
+
   test("edit_timeline stopped while it listens changes nothing", async () => {
     const stop = new AbortController();
+    let given: AbortSignal | undefined;
     const { tools, journal } = setup(unread, (signal) => async () => {
+      given = signal;
       stop.abort(new Error("stopped"));
       signal?.throwIfAborted();
       return -9;
@@ -809,7 +820,61 @@ describe("edit tools", () => {
       content: "stopped",
       isError: true,
     });
+    expect(given).toBe(stop.signal);
     expect(journal.load(PROJECT).revision).toBe(0);
+    journal.close();
+  });
+
+  test("edit_timeline keeps an edit the user makes while it listens", async () => {
+    const rename = (value: string) =>
+      ({ type: "setProperty", target: "project", id: PROJECT, key: "name", value }) as Command;
+    const { call, journal } = setup(unread, () => async () => {
+      const { revision } = journal.load(PROJECT);
+      journal.apply(PROJECT, {
+        baseRevision: revision,
+        commands: [rename(`Mine ${revision}`)],
+        actor: "user",
+        label: "rename",
+      });
+      return -9;
+    });
+    const add = (n: number) => ({
+      type: "addAsset",
+      asset: { id: id(n), name: "a", path: join(tmpdir(), `${n}.mp4`), media: "video" },
+    });
+    expect((await call("editTimeline", { commands: [add(71)] })).content).toStartWith(
+      "Done. Revision 2.",
+    );
+    const { project } = journal.load(PROJECT);
+    expect(project.name).toBe("Mine 0");
+    expect(project.assets.find((a) => a.id === id(71))?.soundLufs).toBe(-9);
+
+    // The bad device would fail too; the stale revision is what the agent has to hear about.
+    for (const extra of [{}, { device: { kind: "phone", itemId: id(40) } }]) {
+      const { revision } = journal.load(PROJECT);
+      const input = { commands: [add(72)], baseRevision: revision, ...extra };
+      expect(await call("editTimeline", input)).toEqual({
+        content: `Project changed: expected revision ${revision}, found ${revision + 1}. Reload and retry.`,
+        isError: true,
+      });
+    }
+    const after = journal.load(PROJECT);
+    expect(after.project.name).toBe("Mine 3");
+    expect(after.project.assets.some((a) => a.id === id(72))).toBe(false);
+    journal.close();
+  });
+
+  test("edit_timeline refuses an SVG or an empty call before listening", async () => {
+    let listened = 0;
+    const { call, journal } = setup(unread, () => async () => ++listened);
+    const add = (n: number, name: string, media: string) => ({
+      type: "addAsset",
+      asset: { id: id(n), name, path: join(tmpdir(), name), media },
+    });
+    const commands = [add(71, "a.mp4", "video"), add(72, "b.svg", "image")];
+    expect((await call("editTimeline", { commands })).content).toContain("is an SVG");
+    expect((await call("editTimeline", {})).content).toStartWith("Nothing to do");
+    expect(listened).toBe(0);
     journal.close();
   });
 

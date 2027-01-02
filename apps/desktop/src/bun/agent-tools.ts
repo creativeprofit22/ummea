@@ -3,7 +3,7 @@
 import { defineTool, type AgentTool, type ToolReturn } from "@ummea/agent";
 import type { Command, Project } from "@ummea/core";
 import { z } from "zod";
-import type { Journal } from "./journal";
+import { StaleRevisionError, type Journal } from "./journal";
 
 export const failed = (content: string): ToolReturn => ({ content, isError: true });
 
@@ -22,25 +22,28 @@ interface JournalTarget {
   readonly runId: string;
 }
 
-interface JournaledToolSpec<P extends z.ZodObject> {
+interface JournaledToolSpec<P extends z.ZodObject, R> {
   readonly name: string;
   readonly description: string;
   readonly parameters: P;
   /** File paths in the arguments; the policy keeps them inside the allowed folders. */
   readonly paths?: (args: z.output<P>) => readonly string[];
   readonly timeoutMs?: number;
+  /** Slow work, done before the project is loaded so edits made meanwhile don't clash with this one. */
+  prepare?(args: z.output<P>, signal: AbortSignal): Promise<R>;
+  /** `prepared` is what `prepare` gave; undefined without one. */
   toCommands(
     args: z.output<P>,
     project: Project,
-    signal: AbortSignal,
+    prepared: R | undefined,
   ): Command[] | Promise<Command[]>;
   /** Advice about a saved edit, added to the result; never a reason to refuse it. */
   notes?(args: z.output<P>, before: Project, after: Project): string | undefined;
 }
 
-export function journaledTool<P extends z.ZodObject>(
+export function journaledTool<P extends z.ZodObject, R = undefined>(
   target: JournalTarget,
-  spec: JournaledToolSpec<P>,
+  spec: JournaledToolSpec<P, R>,
 ): AgentTool {
   return defineTool({
     name: spec.name,
@@ -55,8 +58,12 @@ export function journaledTool<P extends z.ZodObject>(
     execute: (input, { signal }) =>
       guarded(async () => {
         const { baseRevision, ...args } = input as z.output<P> & { baseRevision?: number };
+        const prepared = await spec.prepare?.(args as z.output<P>, signal);
         const base = target.journal.load(target.projectId);
-        const made = spec.toCommands(args as z.output<P>, base.project, signal);
+        // Before building, which could fail on the changed project with a less helpful error.
+        if (baseRevision !== undefined && baseRevision !== base.revision)
+          throw new StaleRevisionError(baseRevision, base.revision);
+        const made = spec.toCommands(args as z.output<P>, base.project, prepared);
         // Awaited only when it has to be, so no other edit lands between the load and the apply.
         const commands = made instanceof Promise ? await made : made;
         // A call already reported as stopped or timed out must not edit afterwards.
