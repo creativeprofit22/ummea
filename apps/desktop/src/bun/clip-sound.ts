@@ -14,7 +14,9 @@ export const LOUDNESS_BLOCK_S = 0.4;
 const PAD_S = 0.5;
 // Below this a track counts as silent: room hiss and encoder noise, not something to hear in a mix.
 export const SILENT_CLIP_LUFS = -60;
-const LIMIT_MS = 60_000;
+export const SOUND_LIMIT_MS = 60_000;
+// For all of a call's files together, well inside MEDIA_TOOL_TIMEOUT_MS so slow files never fail the edit.
+export const SOUNDS_TOTAL_MS = 20 * 60_000;
 const AT_ONCE = 3;
 
 export async function paddedLoudness(ffmpeg: string, path: string, options: Options) {
@@ -33,7 +35,7 @@ export const soundMeasurer =
   (toolsDir: string, log: Log, signal?: AbortSignal): MeasureSound =>
   async (path) => {
     const { ffmpeg } = await toolsFor(DEFAULT_BUILD, toolsDir);
-    const limit = AbortSignal.timeout(LIMIT_MS);
+    const limit = AbortSignal.timeout(SOUND_LIMIT_MS);
     try {
       const lufs = await paddedLoudness(ffmpeg, path, {
         log,
@@ -49,15 +51,20 @@ export const soundMeasurer =
 const canSound = ({ media }: Pick<Asset, "media">) => media === "video" || media === "audio";
 
 // The files' loudness by path, a few at a time. One that can't be read is left out: it never stops an import.
+// No file is started after `totalMs`; those left are not measured.
 export async function measureSounds(
   assets: readonly Pick<Asset, "path" | "media">[],
   measure: MeasureSound,
   log: Log,
+  totalMs = SOUNDS_TOTAL_MS,
 ): Promise<Map<string, number | null>> {
   const found = new Map<string, number | null>();
   const queue = [...new Set(assets.filter(canSound).map((a) => a.path))];
+  const deadline = performance.now() + totalMs;
   const work = async () => {
-    for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+    while (performance.now() < deadline) {
+      const path = queue.shift();
+      if (path === undefined) return;
       try {
         found.set(path, await measure(path));
       } catch (error) {
@@ -66,6 +73,7 @@ export async function measureSounds(
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, work));
+  if (queue.length > 0) log(`clip sound of ${queue.length} files not measured: out of time`);
   return found;
 }
 

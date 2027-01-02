@@ -192,6 +192,35 @@ describe("project store", () => {
     expect(reused[0]!.soundLufs).toBe(sound["clip.mp4"]!);
   });
 
+  test("running out of listening time still imports every file", async () => {
+    const paths = Array.from({ length: 5 }, (_, i) => join(dir, `slow-${i}.wav`));
+    for (const path of paths) writeFileSync(path, "slow");
+    const run = async (soundsTotalMs: number) => {
+      const { project } = store.create("Slow");
+      const result = await importMedia({
+        journal,
+        projectId: project.id,
+        paths,
+        probe: async () => ({ durationUs: 1_000_000, video: null, audio: [{ index: 0 }] }),
+        measureSound: async () => {
+          await Bun.sleep(300);
+          return -20;
+        },
+        soundsTotalMs,
+        actor: "agent",
+        log,
+      });
+      expect(result.failed).toEqual([]);
+      expect(journal.load(project.id).project.assets).toHaveLength(5);
+      return result.added.map((a) => soundText(a));
+    };
+    const missed = "sound not measured";
+    expect(await run(0)).toEqual(Array(5).fill(missed));
+    // Readings already started are kept; the files after them are not reached.
+    expect(await run(200)).toEqual([...Array(3).fill("-20 LUFS"), missed, missed]);
+    expect(lines).toContain("clip sound of 2 files not measured: out of time");
+  });
+
   test("an edit made while a clip is listened to keeps both", async () => {
     const { project } = store.create("Long clip");
     const result = await importMedia({

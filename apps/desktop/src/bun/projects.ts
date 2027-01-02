@@ -25,6 +25,8 @@ export interface ImportOptions {
   probe: Probe;
   // Required, so no way of adding a file can forget to say whether it has sound.
   measureSound: MeasureSound;
+  // Time for listening to all the files; unset fits inside an agent tool's limit.
+  soundsTotalMs?: number;
   actor: Actor;
   runId?: string;
   baseRevision?: number;
@@ -164,7 +166,12 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   });
   const unheard = reused.filter((a) => a.soundLufs === undefined);
   const probedAt = journal.load(projectId).revision;
-  const sounds = await measureSounds([...added, ...unheard], options.measureSound, options.log);
+  const sounds = await measureSounds(
+    [...added, ...unheard],
+    options.measureSound,
+    options.log,
+    options.soundsTotalMs,
+  );
   options.signal?.throwIfAborted();
   for (const asset of added) {
     const lufs = sounds.get(asset.path);
@@ -300,6 +307,8 @@ export function createProjectStore(options: ProjectStoreOptions): ProjectStore {
         paths,
         probe: options.probe,
         measureSound: options.measureSound,
+        // The window's import has no tool limit to stay inside.
+        soundsTotalMs: Infinity,
         mediaDir: join(journal.folder(projectId) ?? options.projectsDir, "media"),
         actor: "user",
         ...(baseRevision === undefined ? {} : { baseRevision }),
