@@ -179,6 +179,19 @@ describe("layoutSounds", () => {
     expect(second!.transientAtUs).toBeGreaterThanOrEqual(us(12, rate));
   });
 
+  test("a sound after a set ends every note of it, and the notes still ring over each other", () => {
+    const cues = layoutSounds({
+      placements: [hit(id(1), 10, { set: "a" }), hit(id(1), 14, { set: "a" }), hit(id(2), 20)],
+      rate,
+    });
+    const [first, second, next] = cues;
+    const ends = cues.map((c) => c.startFrame + c.lengthFrames);
+    expect(ends.slice(0, 2)).toEqual([next!.startFrame, next!.startFrame]);
+    expect([first!.fadeOutFrames, second!.fadeOutFrames]).toEqual([3, 3]);
+    expect(second!.startFrame).toBeLessThan(ends[0]!);
+    expect(ends[2]!).toBeGreaterThan(next!.cueFrame);
+  });
+
   test("duplicates within a frame drop, pads keep their own lane, and the end clips", () => {
     const pad = { kind: "pad" as const, transientUs: 0, durationUs: 4_000_000 };
     const cues = layoutSounds({

@@ -201,7 +201,8 @@ export function effectGainDb(referenceLufs: number, headroomDb: number, ownLufs:
 
 // Lays sounds out by cue: pads on one lane, other kinds on another, no overlap within a lane. A
 // sound reaching back over the previous one starts a frame after the previous transient and the
-// previous is trimmed there, unless both are notes of one set. Cut tails get a 3-frame fade-out; nothing runs past `endFrame`.
+// previous is trimmed there, unless both are notes of one set; the next sound outside the set trims
+// all its notes. Cut tails get a 3-frame fade-out; nothing runs past `endFrame`.
 // Dropped: transient at or past the file end, a cue at or past `endFrame`, a cue within a frame of
 // the previous one on its lane. Sorted by cue, then asset id.
 export function layoutSounds(input: {
@@ -209,13 +210,15 @@ export function layoutSounds(input: {
   rate: FrameRate;
   endFrame?: number;
 }): SoundCue[] {
-  const lanes = new Map<boolean, SoundCue>();
+  // Per lane, the latest cues of one set, or the one latest cue without a set.
+  const lanes = new Map<boolean, SoundCue[]>();
   const cues: SoundCue[] = [];
   const end = input.endFrame ?? ALL;
   for (const p of [...input.placements].sort(byCue)) {
     if (unplaceable(p, end)) continue;
     const lane = p.kind === "pad";
-    const previous = lanes.get(lane);
+    const run = lanes.get(lane) ?? [];
+    const previous = run.at(-1);
     if (previous && p.cueFrame <= previous.cueFrame) continue;
     const together = previous?.set !== undefined && previous.set === p.set;
     const minStart = !previous ? 0 : together ? previous.startFrame : previous.cueFrame + 1;
@@ -224,9 +227,9 @@ export function layoutSounds(input: {
     if (!span) continue;
     const lengthFrames = Math.min(span.lengthFrames, end - span.startFrame);
     if (lengthFrames < 1) continue;
-    if (!together) trimPrevious(previous, span.startFrame);
+    if (!together) for (const earlier of run) trimPrevious(earlier, span.startFrame);
     const cue = placedCue(p, span, lengthFrames, timeRatio);
-    lanes.set(lane, cue);
+    lanes.set(lane, together ? [...run, cue] : [cue]);
     cues.push(cue);
   }
   return cues;
@@ -254,8 +257,8 @@ function kindSpan(p: SoundPlacement, rate: FrameRate, timeRatio: number, minStar
 }
 
 // The previous sound on the lane ends where the next one starts, fading out over the cut.
-function trimPrevious(previous: SoundCue | undefined, startFrame: number) {
-  if (!previous || !(startFrame < previous.startFrame + previous.lengthFrames)) return;
+function trimPrevious(previous: SoundCue, startFrame: number) {
+  if (startFrame >= previous.startFrame + previous.lengthFrames) return;
   previous.lengthFrames = startFrame - previous.startFrame;
   previous.fadeOutFrames = Math.min(previous.lengthFrames, TRIM_FADE_FRAMES);
 }
