@@ -101,11 +101,11 @@ export function createReadTools(
           ...(project.look ? { look: project.look } : {}),
           ...(project.style ? { style: project.style } : {}),
           activeSequenceId: project.activeSequenceId,
-          assets: project.assets.map(({ soundLufs, ...asset }) =>
-            soundLufs === undefined
-              ? asset
-              : { ...asset, sound: soundText({ media: asset.media, soundLufs }) },
-          ),
+          assets: project.assets.map((a) => {
+            const { soundLufs: _shownAsText, ...asset } = a;
+            const sound = soundText(a);
+            return sound ? { ...asset, sound } : asset;
+          }),
           sequences: project.sequences.map(({ tracks, ...s }) => ({
             ...s,
             endFrame: sequenceEndFrame({ ...s, tracks }),

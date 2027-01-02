@@ -333,6 +333,36 @@ describe("video tools", () => {
     expect(sequences[0].plan).toEqual(value);
   });
 
+  test("read_project says what each file sounds like, also when it was not measured", async () => {
+    const { call, journal } = setup();
+    const add = (n: number, media: "video" | "image", sound: object = {}): Command => ({
+      type: "addAsset",
+      asset: { id: id(n), name: `file ${n}`, path: join(dir, `file-${n}`), media, ...sound },
+    });
+    journal.apply(PROJECT, {
+      baseRevision: 0,
+      commands: [
+        add(71, "video", { soundLufs: -9 }),
+        add(72, "video", { soundLufs: null }),
+        add(73, "image"),
+      ],
+      actor: "user",
+      label: "Add files",
+    });
+    const { assets } = JSON.parse((await call("read_project", {})).content) as {
+      assets: { id: string; sound?: string }[];
+    };
+    expect(assets.map((a) => [a.id, a.sound])).toEqual([
+      [CLIP, "sound not measured"],
+      [id(71), "own sound -9 LUFS"],
+      [id(72), "silent"],
+      [id(73), undefined],
+    ]);
+    for (const asset of assets) expect(asset).not.toHaveProperty("soundLufs");
+    expect(assets[3]).not.toHaveProperty("sound");
+    journal.close();
+  });
+
   test("a failed FFmpeg pass tells the agent why, in one line", async () => {
     const run: Runner = async () => {
       throw new Error("ffmpeg exited 1: Invalid data found\nfull stderr here");
