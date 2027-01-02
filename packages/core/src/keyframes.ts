@@ -161,9 +161,9 @@ export function keyframeExpression(
 }
 
 // The keys alone. A property without keys is `base`.
-function keyedExpression(
-  keys: readonly Keyframe[],
-  property: TransformProperty,
+export function keyedExpression<P extends string>(
+  keys: readonly Key<P>[],
+  property: NoInfer<P>,
   base: number,
   n: string,
 ): string {

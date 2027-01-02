@@ -2,6 +2,7 @@ import { z } from "zod";
 import { captionLookOverrideSchema } from "./caption-style";
 import { graphicsItemSchema } from "./graphics-item";
 import { colorSchema, int, itemBase, name } from "./item-fields";
+import { itemGainMilliDecibelsSchema, soundFields } from "./item-sound";
 import { driftField, keyframesField, transformSchema } from "./item-transform";
 import { nonNegativeInt, rationalTimeSchema } from "./time-schema";
 
@@ -9,6 +10,8 @@ export type { Follow, GraphicsItem, PathTravel } from "./graphics-item";
 export type { FillTexture, GraphicsLayer } from "./graphics-layer";
 export { layerShadowSchema } from "./graphics-layer";
 export { EACH_COLOUR, EACH_PLACEHOLDER } from "./item-fields";
+export type { Room, SoundKey, Tone } from "./item-sound";
+export { ITEM_GAIN_DB_MAX, ITEM_GAIN_DB_MIN } from "./item-sound";
 export type { Drift, Keyframe, Transform, TransformProperty } from "./item-transform";
 export {
   GRAPHICS_ONLY_PROPERTIES,
@@ -23,8 +26,6 @@ export { colorSchema, int, name, transformSchema };
 
 export const AUDIO_TIME_RATIO_MIN = 0.1;
 export const AUDIO_TIME_RATIO_MAX = 10;
-export const ITEM_GAIN_DB_MIN = -96;
-export const ITEM_GAIN_DB_MAX = 24;
 
 const assetSourceSchema = z.discriminatedUnion("provider", [
   z
@@ -46,6 +47,14 @@ const assetSourceSchema = z.discriminatedUnion("provider", [
     .strict(),
 ]);
 
+// Loudness of the file's own sound, null when nothing can be heard; absent = not measured. Measured on
+// import, so tool schemas carry no shape for it, as for drift.
+const soundLufsField = (
+  z.unknown().refine((v) => v === null || (typeof v === "number" && Number.isFinite(v)), {
+    message: "Invalid soundLufs; leave it out, importing measures it",
+  }) as z.ZodType<number | null>
+).optional();
+
 export const assetSchema = z
   .object({
     id: z.uuid(),
@@ -54,12 +63,11 @@ export const assetSchema = z
     media: z.enum(["video", "audio", "image", "lottie"]),
     // Probed source length; when set, transitions check the tail handle against it.
     durationUs: z.int().positive().optional(),
+    soundLufs: soundLufsField,
     // Where a stock download or generated image came from, for credit.
     source: assetSourceSchema.optional(),
   })
   .strict();
-
-const itemGainMilliDecibelsSchema = int.min(ITEM_GAIN_DB_MIN * 1000).max(ITEM_GAIN_DB_MAX * 1000);
 
 const itemSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("asset"), assetId: z.uuid() }).strict(),
@@ -86,6 +94,7 @@ const videoItemSchema = z
     tint: tintField,
     // Built-in FFmpeg denoise on the item's sound (talking-head voice).
     voiceCleanup: z.boolean().optional(),
+    ...soundFields,
   })
   .strict();
 
@@ -106,6 +115,7 @@ const audioItemSchema = z
       .optional(),
     // Played length / source length: 2 plays the source over twice as many frames.
     timeRatio: z.number().min(AUDIO_TIME_RATIO_MIN).max(AUDIO_TIME_RATIO_MAX).optional(),
+    ...soundFields,
   })
   .strict();
 

@@ -1,0 +1,276 @@
+{
+  "project": {
+    "id": "00000000-0000-4000-8000-000000000099",
+    "name": "Saved mix",
+    "assets": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "song",
+        "path": "/mix/song.wav",
+        "media": "audio",
+        "durationUs": 6000000
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "voice",
+        "path": "/mix/voice.wav",
+        "media": "audio",
+        "durationUs": 6000000
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "clip",
+        "path": "/mix/clip.mp4",
+        "media": "video",
+        "durationUs": 6000000
+      }
+    ],
+    "sequences": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "name": "Main",
+        "rate": {
+          "numerator": 30000,
+          "denominator": 1001
+        },
+        "width": 160,
+        "height": 90,
+        "audioSampleRate": 48000,
+        "tracks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000020",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000030",
+                "range": {
+                  "in": {
+                    "value": 0,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  },
+                  "out": {
+                    "value": 60,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  }
+                },
+                "kind": "video",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000003"
+                },
+                "sourceIn": {
+                  "value": 10,
+                  "rateNumerator": 30000,
+                  "rateDenominator": 1001
+                },
+                "transform": {
+                  "positionXPermille": 0,
+                  "positionYPermille": 0,
+                  "scaleXPermille": 1000,
+                  "scaleYPermille": 1000,
+                  "rotationMilliDegrees": 0,
+                  "opacityPermille": 1000
+                },
+                "gainMilliDecibels": -4000
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000031",
+                "range": {
+                  "in": {
+                    "value": 60,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  },
+                  "out": {
+                    "value": 120,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  }
+                },
+                "kind": "video",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000003"
+                },
+                "sourceIn": {
+                  "value": 30,
+                  "rateNumerator": 30000,
+                  "rateDenominator": 1001
+                },
+                "transform": {
+                  "positionXPermille": 0,
+                  "positionYPermille": 0,
+                  "scaleXPermille": 1000,
+                  "scaleYPermille": 1000,
+                  "rotationMilliDegrees": 0,
+                  "opacityPermille": 1000
+                },
+                "gainMilliDecibels": 1500,
+                "voiceCleanup": true
+              }
+            ],
+            "kind": "video",
+            "transitions": [
+              {
+                "id": "00000000-0000-4000-8000-000000000040",
+                "fromItemId": "00000000-0000-4000-8000-000000000030",
+                "toItemId": "00000000-0000-4000-8000-000000000031",
+                "kind": "dissolve",
+                "durationFrames": 12
+              }
+            ]
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000021",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000032",
+                "range": {
+                  "in": {
+                    "value": 0,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  },
+                  "out": {
+                    "value": 120,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  }
+                },
+                "kind": "audio",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000001"
+                },
+                "sourceIn": {
+                  "value": 0,
+                  "rateNumerator": 30000,
+                  "rateDenominator": 1001
+                },
+                "gainMilliDecibels": -6000,
+                "fades": {
+                  "inFrames": 15,
+                  "outFrames": 30
+                }
+              }
+            ],
+            "kind": "audio",
+            "gainMilliDecibels": -2000,
+            "ducking": {
+              "sidechainTrackIds": ["00000000-0000-4000-8000-000000000022"],
+              "depthMilliDecibels": -9000,
+              "attackMs": 20,
+              "releaseMs": 250
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000022",
+            "items": [
+              {
+                "id": "00000000-0000-4000-8000-000000000033",
+                "range": {
+                  "in": {
+                    "value": 30,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  },
+                  "out": {
+                    "value": 75,
+                    "rateNumerator": 30000,
+                    "rateDenominator": 1001
+                  }
+                },
+                "kind": "audio",
+                "source": {
+                  "kind": "asset",
+                  "assetId": "00000000-0000-4000-8000-000000000002"
+                },
+                "sourceIn": {
+                  "value": 0,
+                  "rateNumerator": 30000,
+                  "rateDenominator": 1001
+                },
+                "gainMilliDecibels": 2500,
+                "fades": {
+                  "inFrames": 3,
+                  "outFrames": 0
+                },
+                "voiceCleanup": true
+              }
+            ],
+            "kind": "audio"
+          }
+        ]
+      }
+    ],
+    "activeSequenceId": "00000000-0000-4000-8000-000000000010"
+  },
+  "media": {
+    "00000000-0000-4000-8000-000000000001": {
+      "durationUs": 6000000,
+      "video": null,
+      "audio": [
+        {
+          "index": 0
+        }
+      ]
+    },
+    "00000000-0000-4000-8000-000000000002": {
+      "durationUs": 6000000,
+      "video": null,
+      "audio": [
+        {
+          "index": 0
+        }
+      ]
+    },
+    "00000000-0000-4000-8000-000000000003": {
+      "durationUs": 6000000,
+      "video": {
+        "width": 160,
+        "height": 90,
+        "rate": {
+          "numerator": 30000,
+          "denominator": 1001
+        }
+      },
+      "audio": [
+        {
+          "index": 0
+        }
+      ]
+    }
+  },
+  "inputs": [
+    "-vn",
+    "-ss",
+    "0.333667",
+    "-t",
+    "2.202200",
+    "-i",
+    "/mix/clip.mp4",
+    "-vn",
+    "-ss",
+    "0.800800",
+    "-t",
+    "2.202200",
+    "-i",
+    "/mix/clip.mp4",
+    "-vn",
+    "-ss",
+    "0.000000",
+    "-t",
+    "4.004000",
+    "-i",
+    "/mix/song.wav",
+    "-vn",
+    "-ss",
+    "0.000000",
+    "-t",
+    "1.501500",
+    "-i",
+    "/mix/voice.wav"
+  ],
+  "filter": "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=2.202200,asetpts=PTS-STARTPTS,volume=-4.000dB[p0];[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=80,afftdn=nr=12:nf=-40,atrim=duration=2.202200,asetpts=PTS-STARTPTS,volume=1.500dB[p1];[p0][p1]acrossfade=d=0.400400:c1=qsin:c2=qsin[a0];[2:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=4.004000,asetpts=PTS-STARTPTS,volume=-6.000dB,afade=t=in:st=0.000000:d=0.500500:curve=tri,afade=t=out:st=3.003000:d=1.001000:curve=tri[a2];[3:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=80,afftdn=nr=12:nf=-40,atrim=duration=1.501500,asetpts=PTS-STARTPTS,volume=2.500dB,afade=t=in:st=0.000000:d=0.100100:curve=tri,adelay=delays=48048S:all=1[a3];[a0]anull[t0];[a2]volume=-2.000dB[t1];[a3]anull[t2];[t2]asplit=2[t2s0][t2s1];[t2s0]apad=whole_dur=4.004000[k0];[t1][k0]sidechaincompress=threshold=0.038522:ratio=8:attack=20:release=250[d0];[t0][d0][t2s1]amix=inputs=3:duration=longest:normalize=0,apad=whole_dur=4.004000,atrim=duration=4.004000,loudnorm=I=-16.0:TP=-1.0:LRA=11.0:print_format=json,aresample=48000[amix]"
+}

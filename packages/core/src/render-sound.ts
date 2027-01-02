@@ -52,6 +52,21 @@ function soundLink(
   };
 }
 
+// Absent when the item sets none of it, so its chain stays as it always was.
+function soundShape(item: ItemOf<"video" | "audio">, info: MediaInfo): Pick<AudioSource, "shape"> {
+  const { soundKeys, panPermille, tone, room } = item;
+  if (!soundKeys?.length && !panPermille && !tone && !room) return {};
+  return {
+    shape: {
+      ...(soundKeys?.length ? { keys: soundKeys } : {}),
+      ...(panPermille ? { pan: panPermille } : {}),
+      ...(tone ? { tone } : {}),
+      ...(room ? { room } : {}),
+      ...(info.audio[0]?.mono ? { mono: true } : {}),
+    },
+  };
+}
+
 function stretchParams(item: ItemOf<"audio">): StretchParams | null {
   const { pitchSemitones = 0, formant, timeRatio = 1 } = item;
   if (pitchSemitones === 0 && timeRatio === 1 && (formant?.semitones ?? 0) === 0) return null;
@@ -97,13 +112,14 @@ function stretchSource(walk: Walk, item: ItemOf<"audio">, source: AudioSource): 
 
 export const collectAudio: Collect<"audio"> = (walk, track, item) => {
   if (!walk.audible(track)) return;
-  const { path } = walk.assetFor(requireAssetId(item), "audio", item.id);
+  const { path, info } = walk.assetFor(requireAssetId(item), "audio", item.id);
   const source: AudioSource = {
     path,
     range: item.range,
     gain: item.gainMilliDecibels,
     ...(item.fades ? { fades: item.fades } : {}),
     ...(item.voiceCleanup ? { cleanup: true } : {}),
+    ...soundShape(item, info),
     ...soundLink(walk, track, item),
   };
   walk.out.audioSources.push({ trackId: track.id, source: stretchSource(walk, item, source) });
@@ -125,6 +141,7 @@ export function collectClipAudio(
       range: item.range,
       gain: item.gainMilliDecibels,
       ...(item.voiceCleanup ? { cleanup: true } : {}),
+      ...soundShape(item, info),
       ...soundLink(walk, track, item),
     },
   });

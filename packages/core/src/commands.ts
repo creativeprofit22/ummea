@@ -16,6 +16,7 @@ import { solidLayers } from "./form-ends";
 import { textDepthMismatches } from "./path-travel";
 import { sceneMismatches } from "./scene-camera";
 import { projectStyle } from "./style-preset";
+import { toneMismatches } from "./item-sound";
 import { blendMismatches } from "./timeline-transitions";
 import { hasTransitions, isPlayable, itemAssetId } from "./timeline-items";
 import { projectSchema, type Project, type TimelineItem, type Transition } from "./timeline";
@@ -256,6 +257,7 @@ export function applyCommands(
       sceneMismatches,
       textDepthMismatches,
       bendMismatches,
+      toneMismatches,
     ]) {
       const before = mismatches(project.sequences);
       for (const [key, message] of mismatches(parsed.data.sequences)) {

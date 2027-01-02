@@ -2,9 +2,10 @@
 // from supa 7de30c35 packages/video-render/src/audio-mix.ts and ducking-intent.ts.
 import { DUCK_RATIO, REFERENCE_SPEECH_DBFS, TAP_SAMPLE_RATE, TAP_WINDOW_SAMPLES } from "./ducking";
 import { seconds, volume } from "./render-format";
+import { shapeParts, toneFilters, type SoundShape } from "./render-shape";
 import type { StretchParams } from "./stretch";
 import type { StylePreset } from "./style-preset";
-import { sequenceUs, type FrameRange } from "./time";
+import { sequenceUs, type FrameRange, type FrameRate } from "./time";
 import type { Sequence } from "./timeline";
 
 export type LoudnessTarget = Pick<StylePreset["mix"], "integratedLufs" | "truePeakDbtp">;
@@ -124,6 +125,8 @@ export type AudioSource = {
   handles?: { head: number; tail: number };
   crossfadeNext?: string;
   cleanup?: boolean;
+  // Keyed volume and place, tone and room; absent leaves the chain as it always was.
+  shape?: SoundShape;
   // Pitch/time still to apply: set until the render prepares the stretched file.
   stretch?: StretchParams;
 };
@@ -150,16 +153,17 @@ const mix = (labels: string[], tail: string[]) =>
 const delay = (startUs: number, sr: number) =>
   `adelay=delays=${(BigInt(startUs) * BigInt(sr) + 500_000n) / 1_000_000n}S:all=1`;
 
-// One source: its FFmpeg input args and the chain that trims, fades and (unless linked by a
+// One source: its FFmpeg input args and the chain that trims, fades, shapes and (unless linked by a
 // crossfade) places it, labelled `label`.
 function sourceChain(
   source: AudioSource,
   index: number,
   sr: number,
-  us: (frames: number) => number,
+  rate: FrameRate,
   label: string,
   place: boolean,
-): { input: string[]; part: string; startUs: number } {
+): { input: string[]; parts: string[]; startUs: number } {
+  const us = sequenceUs(rate);
   const { head, tail } = source.handles ?? { head: 0, tail: 0 };
   const inUs = us(source.range.in.value);
   const startUs = us(source.range.in.value - head);
@@ -169,6 +173,7 @@ function sourceChain(
     `aresample=${sr}`,
     "aformat=sample_fmts=fltp:channel_layouts=stereo",
     ...(source.cleanup ? [VOICE_CLEANUP] : []),
+    ...toneFilters(source.shape?.tone, sr),
     `atrim=duration=${seconds(lenUs)}`,
     "asetpts=PTS-STARTPTS",
   ];
@@ -182,8 +187,17 @@ function sourceChain(
     const endUs = us(source.range.out.value) - startUs;
     f.push(`afade=t=out:st=${seconds(outUs)}:d=${seconds(endUs - outUs)}:curve=tri`);
   }
-  if (place && startUs > 0) f.push(delay(startUs, sr));
-  return { input, part: `[${index}:a:0]${f.join(",")}[${label}]`, startUs };
+  const placing = place && startUs > 0 ? [delay(startUs, sr)] : [];
+  const context = { label, sampleRate: sr, rate, head, lenUs, exact: !place };
+  const shaped = shapeParts(source.shape, context, `${label}b`);
+  if (shaped.parts.length === 0)
+    return { input, parts: [`[${index}:a:0]${[...f, ...placing].join(",")}[${label}]`], startUs };
+  const parts = [
+    `[${index}:a:0]${f.join(",")}[${label}b]`,
+    ...shaped.parts,
+    `[${shaped.out}]${placing[0] ?? "anull"}[${label}]`,
+  ];
+  return { input, parts, startUs };
 }
 
 // Placed sources as [a<index>]; a crossfade chain becomes one [a<first index>], folded with
@@ -192,8 +206,9 @@ function placeSources(
   sources: readonly { trackId: string; source: AudioSource }[],
   base: number,
   sr: number,
-  us: (frames: number) => number,
+  rate: FrameRate,
 ): { inputs: string[][]; parts: string[]; placed: { trackId: string; label: string }[] } {
+  const us = sequenceUs(rate);
   const byId = new Map(sources.flatMap(({ source }, n) => (source.id ? [[source.id, n]] : [])));
   const incoming = new Set(sources.map(({ source }) => source.crossfadeNext).filter((x) => !!x));
   const next = (n: number) => {
@@ -202,7 +217,7 @@ function placeSources(
   };
   const linked = (n: number) => next(n) !== undefined || incoming.has(sources[n]!.source.id);
   const chain = (n: number, label: string, place: boolean) =>
-    sourceChain(sources[n]!.source, base + n, sr, us, label, place);
+    sourceChain(sources[n]!.source, base + n, sr, rate, label, place);
   const inputs: string[][] = [];
   const parts: string[] = [];
   const placed: { trackId: string; label: string }[] = [];
@@ -211,17 +226,17 @@ function placeSources(
     if (!linked(n)) {
       const own = chain(n, label, true);
       inputs.push(own.input);
-      parts.push(own.part);
+      parts.push(...own.parts);
       placed.push({ trackId, label });
       return;
     }
     inputs.push(chain(n, label, false).input);
     if (incoming.has(source.id)) return;
     const first = chain(n, `p${base + n}`, false);
-    parts.push(first.part);
+    parts.push(...first.parts);
     let current = `p${base + n}`;
     for (let from = n, to = next(n); to !== undefined; from = to, to = next(to)) {
-      parts.push(chain(to, `p${base + to}`, false).part);
+      parts.push(...chain(to, `p${base + to}`, false).parts);
       const a = sources[from]!.source;
       const b = sources[to]!.source;
       const d = us((a.handles?.tail ?? 0) + (b.handles?.head ?? 0));
@@ -359,8 +374,8 @@ export function compileAudio(
   { base, json, measured, loudness, dur, keyGainsDb, tap }: AudioOptions,
 ): { inputs: string[][]; filter: string; ducks: Duck[] } | null {
   if (sources.length === 0) return null;
-  const us = sequenceUs(sequence.rate);
-  const { inputs, parts, placed } = placeSources(sources, base, sequence.audioSampleRate, us);
+  const { audioSampleRate, rate } = sequence;
+  const { inputs, parts, placed } = placeSources(sources, base, audioSampleRate, rate);
   const busItems = new Map<string, string[]>();
   for (const { trackId, label } of placed)
     busItems.set(trackId, [...(busItems.get(trackId) ?? []), label]);

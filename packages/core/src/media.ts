@@ -187,7 +187,8 @@ export type MediaInfo = {
     cardFormat?: "yuv420p" | "yuv420p10le";
   } | null;
   // index counts audio streams only, as in FFmpeg's `0:a:<index>`.
-  audio: { index: number }[];
+  // mono: one channel, for placing it left or right. Only the render, which probes afresh, reads it.
+  audio: { index: number; mono?: true }[];
 };
 
 const probeSchema = z.object({
@@ -196,6 +197,7 @@ const probeSchema = z.object({
     z.object({
       codec_type: z.string().optional(),
       codec_name: z.string().optional(),
+      channels: z.number().optional(),
       width: z.number().optional(),
       height: z.number().optional(),
       pix_fmt: z.string().optional(),
@@ -284,7 +286,7 @@ function videoInfo(s: ProbeStream): NonNullable<MediaInfo["video"]> {
 }
 
 // ffprobe -print_format json -show_format -show_streams output → what the timeline needs.
-// Part of the probe cache name: bump when MediaInfo or this parser changes.
+// Part of the probe cache name, and of every cache made of pixels: bump when a field those read changes.
 export const PROBE_VERSION = 5;
 export function parseProbe(json: unknown): MediaInfo {
   const probe = probeSchema.parse(json);
@@ -292,7 +294,7 @@ export function parseProbe(json: unknown): MediaInfo {
   const picture = probe.streams.find(isPicture);
   const audio = probe.streams
     .filter((s) => s.codec_type === "audio")
-    .map((_, index) => ({ index }));
+    .map((s, index) => ({ index, ...(s.channels === 1 && { mono: true as const }) }));
   return {
     durationUs: seconds === null ? null : Math.round(seconds * 1e6),
     video: picture ? videoInfo(picture) : null,

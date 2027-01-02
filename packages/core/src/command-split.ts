@@ -5,6 +5,7 @@ import { CommandError } from "./command-error";
 import { findItem, findSequence, transitionsOf } from "./command-lookup";
 import { derivedItemId } from "./derived-id";
 import { DEFAULT_KEYFRAME_EASING, pruneKeys, sampleKeyframes, type Key } from "./keyframes";
+import { soundKeyValues } from "./item-sound";
 import { isEntering, isLeaving, unmarked } from "./item-transform";
 import { easingSpec } from "./motion";
 import { isPlayable, MAX_KEYFRAMES, shiftDrift, transformSchema } from "./timeline-items";
@@ -106,7 +107,15 @@ function sliceItemKeys(keys: readonly Keyframe[], from: number, to: number): Key
 }
 
 // Every field sliceItem changes besides range and sourceIn; reshape replays only these, so they must agree.
-const SLICED_KEYS = ["keyframes", "drift", "fades", "words", "text", "repeat"] as const;
+const SLICED_KEYS = [
+  "keyframes",
+  "drift",
+  "fades",
+  "soundKeys",
+  "words",
+  "text",
+  "repeat",
+] as const;
 
 type Sliceable = Exclude<TimelineItem, { kind: "midi" }>;
 type Caption = Extract<TimelineItem, { kind: "caption" }>;
@@ -181,6 +190,11 @@ function sliceFades(next: Sliceable, from: number, to: number, length: number): 
   else next.fades = { inFrames, outFrames };
 }
 
+function sliceSound(next: Sliceable, from: number, to: number): void {
+  if (!isPlayable(next) || !next.soundKeys) return;
+  next.soundKeys = sliceKeys(next.soundKeys, from, to, soundKeyValues);
+}
+
 // The part of an item between two offsets from its start, as if it had been trimmed there.
 export function sliceItem(item: TimelineItem, from: number, to: number): TimelineItem {
   assertSliceable(item);
@@ -194,6 +208,7 @@ export function sliceItem(item: TimelineItem, from: number, to: number): Timelin
   sliceMotion(next, from, to);
   sliceCaption(next, item, from, to);
   sliceFades(next, from, to, item.range.out.value - start);
+  sliceSound(next, from, to);
   return next;
 }
 

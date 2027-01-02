@@ -2,6 +2,7 @@ import { IDENTITY_TRANSFORM, type Key } from "./keyframes";
 import { EASING_HELP, easingSpec } from "./motion";
 import { isForm, solidLayers } from "./form-ends";
 import { filledText, marksColour, marksText } from "./repeat";
+import { soundKeyValues } from "./item-sound";
 import { cameraFields } from "./scene-camera";
 import { bendProblem } from "./text-parts";
 import { hasGradient } from "./texture";
@@ -99,6 +100,8 @@ function checkMediaSource(item: VideoItem | AudioItem, itemPath: Path, ctx: Item
   if (!ctx.sameRate(item.sourceIn)) {
     ctx.issue("Item sourceIn must use the sequence rate", [...itemPath, "sourceIn"]);
   }
+  const keysPath = [...itemPath, "soundKeys"];
+  checkKeyframes(item.soundKeys ?? [], soundKeyValues, itemLength(item), keysPath, ctx.issue);
   if (item.source.kind === "asset") {
     checkAsset(item.kind, item.source.assetId, [...itemPath, "source", "assetId"], ctx);
   } else if (!ctx.sequenceIds.has(item.source.sequenceId)) {
