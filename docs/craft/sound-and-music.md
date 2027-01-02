@@ -29,7 +29,7 @@ Defaults, not rules. The user's choice wins.
 
 These fields go on audio items and on video clips (their own sound), with `setProperty`:
 
-- **Volume over time:** `soundKeys: [{ property: "gainMilliDecibels", frame, value, easing }]`. Frames count from the item's start. The value is added to the item's own gain, so 0 is "as set" and -9000 is 9 dB lower. Use `fadeInFrames` and `fadeOutFrames` on audio items to start from or end in silence.
+- **Volume over time:** `soundKeys: [{ property: "gainMilliDecibels", frame, value, easing }]`. Frames count from the item's start. The value is added to the item's own gain, so 0 is "as set" and -9000 is 9 dB lower. Use `fades: { inFrames, outFrames }` (whole frames, both required; audio items only) to start from or end in silence.
   - A swell into a moment: 6 to 9 dB over one or two bars, landing on the downbeat. A dip for a line, a look or a small sound: 6 to 12 dB, down in about 0.3 s and back more slowly.
   - Music under a voice: use track `ducking`, not keys. Both work together.
 - **Left and right:** `panPermille` from -1000 (left) through 0 to 1000 (right), or `soundKeys` with `property: "panPermille"`, which replaces it. Let a pass-by follow what crosses the picture. Keep voices, bass and the main beat in the centre; 300 to 600 is plenty for most effects, because someone with one earbud in loses a hard side.
