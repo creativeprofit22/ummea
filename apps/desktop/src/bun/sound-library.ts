@@ -75,7 +75,11 @@ const measuredSchema = z.object({
   // The first attack, the point place_sounds lines up. Null when none was found.
   startS: z.number().nullable(),
   tonal: z.boolean(),
+  // How much of it is clear notes, 0 to 1. Null in rows from before SOUND-4, until read again.
+  tonality: z.number().nullable().default(null),
   key: z.object({ tonic: z.enum(PITCH_CLASSES), mode: z.enum(["major", "minor"]) }).nullable(),
+  // How sure the key, or the one note it holds, is, 0 to 1; also when too unsure to give a key.
+  keyConfidence: z.number().nullable().default(null),
   voicing: z.enum(["note", "chord", "unclear"]).nullable(),
   tempoBpm: z.number().positive().nullable(),
 });
@@ -268,6 +272,12 @@ export interface SoundLibrary {
   get(id: string): LibrarySound | null;
   /** Every match, best first. */
   find(query: SoundQuery & { removed?: boolean }): LibrarySound[];
+  /** The same sounds, measured again where an older version of the app did it. Only the
+   * measurements are rewritten; one that can't be read, or is past the time, stays as it was. */
+  refresh(
+    sounds: readonly LibrarySound[],
+    options?: { signal?: AbortSignal; deadlineMs?: number },
+  ): Promise<LibrarySound[]>;
   /** Given details replace the old ones. */
   update(
     id: string,
@@ -365,7 +375,9 @@ export function createSoundLibrary(options: SoundLibraryOptions): SoundLibrary {
       peakDbfs: peak,
       startS: first !== undefined && first < durationS * 1e6 ? round(first / 1e6, 3) : null,
       tonal: tone?.class === "tonal",
+      tonality: tone?.tonality ?? 0,
       key: sure ? { tonic: tone!.key!.tonic, mode: tone!.key!.mode } : null,
+      keyConfidence: tone?.key?.confidence ?? null,
       voicing: sure ? tone!.voicing : null,
       tempoBpm: tempo && tempo.confidence >= MIN_TEMPO_CONFIDENCE ? round(tempo.bpm, 1) : null,
     };
@@ -376,6 +388,41 @@ export function createSoundLibrary(options: SoundLibraryOptions): SoundLibrary {
         measures.tempoBpm = round(beats.tempoBpm, 1);
     }
     return measures;
+  }
+
+  async function refresh(
+    sounds: readonly LibrarySound[],
+    {
+      signal,
+      deadlineMs = Number.POSITIVE_INFINITY,
+    }: { signal?: AbortSignal; deadlineMs?: number } = {},
+  ): Promise<LibrarySound[]> {
+    const started = performance.now();
+    const stale = sounds.map((s) => need(s.id)).filter((r) => r.measured_with !== MEASURED_WITH);
+    let next = 0;
+    let done = 0;
+    const worker = async () => {
+      while (next < stale.length && performance.now() - started < deadlineMs) {
+        signal?.throwIfAborted();
+        const row = stale[next++]!;
+        try {
+          const measured = await measure(fileOf(row), () => fromRow(row).kind, signal);
+          // Nothing else of the row is touched, and a reading made meanwhile wins.
+          done += database()
+            .query(
+              "UPDATE sounds SET measured = ?, measured_with = ? WHERE id = ? AND measured_with = ?",
+            )
+            .run(JSON.stringify(measured), MEASURED_WITH, row.id, row.measured_with).changes;
+        } catch (error) {
+          signal?.throwIfAborted();
+          log(`sound ${row.id} not measured again: ${errorText(error)}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: ADD_AT_ONCE }, worker));
+    if (stale.length)
+      log(`sounds measured again in ${elapsed(started)} ms (${done} of ${stale.length})`);
+    return sounds.map((s) => fromRow(need(s.id)));
   }
 
   // Details given now replace the stored ones; a sound that becomes music gets its beats read.
@@ -554,6 +601,7 @@ export function createSoundLibrary(options: SoundLibraryOptions): SoundLibrary {
   return {
     add,
     addMany,
+    refresh,
     get: (id) => {
       const row = rowOf("id", id);
       return row && fromRow(row);

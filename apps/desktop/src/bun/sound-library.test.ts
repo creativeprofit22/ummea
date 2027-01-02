@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   copyFileSync,
@@ -272,6 +273,46 @@ describe("a folder", () => {
     library.close();
   }, 30_000);
 });
+
+// The row a library from before SOUND-4 holds: no certainty, and the noise limit of then.
+test("a row saved before certainty was kept still opens, and only its measurements are redone", async () => {
+  const name = crypto.randomUUID();
+  const library = open(name);
+  const { sound } = await library.add(paths.note!, {
+    name: "Old bell",
+    words: ["brass"],
+    origin: made,
+  });
+  const gone = (await library.add(paths.short!)).sound;
+  library.close();
+
+  const db = new Database(join(dir, "libraries", name, "library.db"));
+  db.run(`UPDATE sounds SET measured_with = 'v1 older',
+    measured = json_set(json_remove(measured, '$.tonality', '$.keyConfidence'), '$.tonal', json('false'), '$.key', NULL, '$.voicing', NULL)`);
+  const rows = () =>
+    db.query("SELECT * FROM sounds ORDER BY id").all() as Record<string, unknown>[];
+  const before = rows();
+
+  const again = open(name);
+  const old = again.get(sound.id)!;
+  expect(old).toMatchObject({
+    name: "Old bell",
+    tonal: false,
+    tonality: null,
+    keyConfidence: null,
+  });
+  rmSync(join(dir, "libraries", name, "files", `${gone.sha256}.wav`));
+  const [fresh, kept] = await again.refresh([old, again.get(gone.id)!]);
+  expect(fresh).toEqual(sound);
+  expect(fresh!.keyConfidence!).toBeGreaterThan(0.5);
+  expect(fresh!.tonality!).toBeGreaterThan(0.5);
+  // Its file is missing, so it stays as it was.
+  expect(kept!.tonality).toBeNull();
+  const untouched = (row: Record<string, unknown>) => ({ ...row, measured: 0, measured_with: 0 });
+  expect(rows().map(untouched)).toEqual(before.map(untouched));
+  again.close();
+  db.close();
+}, 60_000);
 
 test("removing keeps the row and the file, and the library is the same after reopening", async () => {
   const library = open("kept");

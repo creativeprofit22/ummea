@@ -61,7 +61,7 @@ describe("the library tools", () => {
 
     const found = async (query: object) => (await call("find_sounds", { ...query })).content;
     expect(await found({ words: "someone knocking on wood" })).toMatch(
-      /^1 of 1 found\.\n[0-9a-f]{12} Wood Knock 01 \| everyday\? \| [\d.]+ s \| -[\d.]+ LUFS \| attack 0\.3 s \| note D/,
+      /^1 of 1 found\.\n[0-9a-f]{12} Wood Knock 01 \| everyday\? \| [\d.]+ s \| -[\d.]+ LUFS \| attack 0\.3 s \| note D \([01](\.\d+)? sure\)/,
     );
     expect(await found({ kind: "hit" })).toContain("Deep Hit");
     expect(await found({ key: "A" })).toContain("Small Bell");

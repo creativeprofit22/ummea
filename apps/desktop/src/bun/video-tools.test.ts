@@ -232,6 +232,7 @@ describe("video tools", () => {
       "export_video",
       "fetch_sounds",
       "fetch_stock",
+      "find_sounds",
       "generate_image",
       "import_media",
       "keep_sounds",

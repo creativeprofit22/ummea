@@ -26,22 +26,31 @@ const NO_LIBRARY = "The sound library isn't set up in this run.";
 const DEFAULT_RESULTS = 8;
 const MAX_RESULTS = 20;
 const MAX_SHOWN = 20;
+// Older readings are redone when shown, for this long at most; the rest wait for the next time.
+const REFRESH_DEADLINE_MS = 30_000;
 // Stops taking new files well before the tool's own limit, so what was kept gets reported.
 const KEEP_DEADLINE_MS = MEDIA_TOOL_TIMEOUT_MS - 8 * 60_000;
 
 const originText = (s: LibrarySound) =>
   s.origin.from === "file" ? "user's file" : s.origin.service;
 
+// What place_sounds can tune it by, and how sure that is.
+function toneText(s: LibrarySound) {
+  // Without a tonality it was read before the limit let real hits through, so noise is not certain.
+  if (!s.tonal) return s.tonality === null ? null : "noise";
+  if (!s.key) return "tonal, note unclear";
+  const name = s.voicing === "note" ? `note ${s.key.tonic}` : `${s.key.tonic} ${s.key.mode}`;
+  return s.keyConfidence === null ? name : `${name} (${s.keyConfidence} sure)`;
+}
+
 export function soundLine(s: LibrarySound) {
-  const key =
-    s.key && (s.voicing === "note" ? `note ${s.key.tonic}` : `${s.key.tonic} ${s.key.mode}`);
   return [
     `${s.id} ${s.name}`,
     `${s.kind}${s.kindGuessed ? "?" : ""}`,
     `${round2(s.durationS)} s`,
     s.lufs === null ? "too quiet to measure" : `${s.lufs} LUFS`,
     s.startS === null ? "no clear attack" : `attack ${round2(s.startS)} s`,
-    key,
+    toneText(s),
     s.tempoBpm && `${s.tempoBpm} BPM`,
     originText(s),
   ]
@@ -98,7 +107,8 @@ export function createLibraryTools(
     }),
     effect: "read",
     tier: "auto",
-    execute: ({ key, limit, ...query }) =>
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
+    execute: ({ key, limit, ...query }, { signal }) =>
       guarded(async () => {
         if (!ctx.library) return failed(NO_LIBRARY);
         const wanted = key === undefined ? undefined : parseKey(key);
@@ -112,7 +122,10 @@ export function createLibraryTools(
               ? "No sounds have been taken out."
               : "The library is empty. Add sounds with keep_sounds.";
         }
-        const shown = hits.slice(0, limit);
+        const shown = await ctx.library.refresh(hits.slice(0, limit), {
+          signal,
+          deadlineMs: REFRESH_DEADLINE_MS,
+        });
         return [`${shown.length} of ${hits.length} found.`, ...shown.map(soundLine)].join("\n");
       }),
   });
@@ -130,7 +143,10 @@ export function createLibraryTools(
       guarded(async () => {
         const { library } = ctx;
         if (!library) return failed(NO_LIBRARY);
-        const sounds = need(library, args.soundIds);
+        const sounds = await library.refresh(need(library, args.soundIds), {
+          signal,
+          deadlineMs: REFRESH_DEADLINE_MS,
+        });
         const out = sounds.filter((s) => s.removedAt);
         if (out.length)
           return failed(
