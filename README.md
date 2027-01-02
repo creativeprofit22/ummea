@@ -13,7 +13,7 @@ bun run check   # typecheck, lint, format check, tests
 
 - FFmpeg: on Windows, tests fetch a pinned, hash-checked build into `.gg/tools/` (`bun scripts/bootstrap-ffmpeg.ts` does it up front) and the app fetches its own on first run. Elsewhere, set `UMMEA_FFMPEG_DIR` to a folder holding `ffmpeg` and `ffprobe`.
 - Beat detection: on Windows, the app fetches a pinned runner on first use (`bun scripts/bootstrap-beats.ts` does it up front for tests). Elsewhere, set `UMMEA_BEAT_DIR`.
-- API keys: paste them in the app, which saves them to the OS keychain. Each is needed only for its own feature: AssemblyAI (transcripts), kie.ai (image generation), Pexels and Pixabay (stock media). `bun scripts/set-assemblyai-key.ts < key.txt` also saves the AssemblyAI key.
+- API keys: paste them in the app, which saves them to the OS keychain. Each is needed only for its own feature: AssemblyAI (transcripts), kie.ai (images, plus whooshes and music through Suno), ElevenLabs (other sound effects and sung music), Pexels and Pixabay (stock media). `bun scripts/set-assemblyai-key.ts < key.txt` also saves the AssemblyAI key.
 - Claude: the app asks you to sign in on first use and opens the login page in your browser.
 
 ## Run
