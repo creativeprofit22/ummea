@@ -72,7 +72,10 @@ export type ToneScoreNote = {
 export type ToneScore = {
   notes: ToneScoreNote[];
   usableCandidates: number;
-  skipped: { onStress: number; underSpeech: number; overCap: number };
+  // Tonal sounds long enough for a texture, left out because the song has no key.
+  texturesWithoutKey: number;
+  // noChord: beats the melody could have used, with neither a chord nor a key to tune to.
+  skipped: { onStress: number; underSpeech: number; noChord: number; overCap: number };
 };
 
 // Pulses from measured beats (sequence frames), a new bar at each downbeat. Without downbeats,
@@ -147,6 +150,7 @@ type Usable = {
 function usableCandidates(candidates: readonly ToneCandidate[], songKey: KeyLike | null) {
   const melody: Usable[] = [];
   const texture: Usable[] = [];
+  let texturesWithoutKey = 0;
   for (const c of [...candidates].sort((a, b) => a.id.localeCompare(b.id))) {
     const key = c.tone?.key;
     if (c.tone?.class !== "tonal" || !key || key.confidence < MIN_KEY_CONFIDENCE) continue;
@@ -157,9 +161,12 @@ function usableCandidates(candidates: readonly ToneCandidate[], songKey: KeyLike
     const usable = { id: c.id, tonic, targets, mode: key.mode, voicing };
     if (c.durationUs < TONE_SCORE_MELODY_MAX_US) melody.push(usable);
     // A texture rings over many chords, so it needs the song's home chord.
-    else if (songKey && c.durationUs >= TONE_SCORE_TEXTURE_MIN_US) texture.push(usable);
+    else if (c.durationUs >= TONE_SCORE_TEXTURE_MIN_US) {
+      if (songKey) texture.push(usable);
+      else texturesWithoutKey++;
+    }
   }
-  return { melody, texture };
+  return { melody, texture, texturesWithoutKey };
 }
 
 // Short tonal sounds (under 1.5 s) play melody notes walking the chord at each beat (the tonic triad
@@ -188,7 +195,7 @@ export function planToneScore(input: {
   // What each beat is tuned to: its chord, else home. Without either nothing plays there.
   const chordOn = (pulse: GridPulse) => input.chordAt?.(pulse.frame) ?? input.key;
   const home = input.key ? chordTones(input.key)[0]! : null;
-  const skipped = { onStress: 0, underSpeech: 0, overCap: 0 };
+  const skipped = { onStress: 0, underSpeech: 0, noChord: 0, overCap: 0 };
   const notes: ToneScoreNote[] = [];
   const turns: Record<ToneScoreRole, number> = { melody: 0, texture: 0 };
 
@@ -242,11 +249,16 @@ export function planToneScore(input: {
       return "underSpeech";
     };
     // Keyed by frame so a pulse checked for both texture and melody is counted once.
-    const rejected = new Map<number, "onStress" | "underSpeech">();
+    const rejected = new Map<number, "onStress" | "underSpeech" | "noChord">();
     const allowed = (pulse: GridPulse) => {
       const reason = skipReason(pulse);
       if (reason) rejected.set(pulse.frame, reason);
       return reason === null;
+    };
+    const tunable = (pulse: GridPulse) => {
+      if (chordOn(pulse) !== null) return true;
+      rejected.set(pulse.frame, "noChord");
+      return false;
     };
     let melodyFromBar = Number.NEGATIVE_INFINITY;
     if (pool.texture.length > 0) {
@@ -266,7 +278,7 @@ export function planToneScore(input: {
       for (const barPulses of bars.values()) {
         // Strong beats first (1, 3, 2, 4), so two notes spread over the bar instead of crowding its start.
         const open = barPulses
-          .filter((p) => chordOn(p) !== null && allowed(p))
+          .filter((p) => allowed(p) && tunable(p))
           .sort((a, b) => (a.pulseInBar % 2) - (b.pulseInBar % 2) || a.frame - b.frame);
         // Call and answer: gap pulses first, then the downbeat under speech.
         const ordered = [
@@ -285,5 +297,10 @@ export function planToneScore(input: {
     for (const reason of rejected.values()) skipped[reason]++;
   }
   notes.sort((a, b) => a.frame - b.frame || a.candidateId.localeCompare(b.candidateId));
-  return { notes, usableCandidates: pool.melody.length + pool.texture.length, skipped };
+  return {
+    notes,
+    usableCandidates: pool.melody.length + pool.texture.length,
+    texturesWithoutKey: pool.texturesWithoutKey,
+    skipped,
+  };
 }

@@ -217,6 +217,12 @@ describe("planToneScore", () => {
       ["F"],
       ["A"],
     ]);
+    const home = plan({
+      words: [],
+      candidates: cMajor,
+      chordAt: () => ({ tonic: "A", mode: "major" }),
+    });
+    expect(home.notes.every((n) => n.semitones === 0 && n.pitchClass === 0)).toBe(true);
   });
 
   test("without a key only beats with a clear chord play, and no texture", () => {
@@ -228,6 +234,33 @@ describe("planToneScore", () => {
     });
     expect(score.notes.every((n) => n.frame < 360 && n.role === "melody")).toBe(true);
     expect(score.notes.length).toBeGreaterThan(0);
+  });
+
+  test("without a key, textures left out and beats with no chord are counted", () => {
+    // D minor over bar 1 only.
+    const bar1 = (frame: number) => (frame < 60 ? { tonic: "D", mode: "minor" as const } : null);
+    const pad = tonal("t1", "G", 3_000_000);
+    const unsure = (candidates: ToneCandidate[], spoken: ToneScoreWord[] = []) =>
+      plan({ key: null, words: spoken, chordAt: bar1, candidates });
+    expect(unsure([pad])).toEqual({
+      notes: [],
+      usableCandidates: 0,
+      texturesWithoutKey: 1,
+      skipped: { onStress: 0, underSpeech: 0, noChord: 0, overCap: 0 },
+    });
+    const both = unsure([...melody, pad]);
+    expect(both.notes.map((n) => [n.frame, n.role])).toEqual([
+      [0, "melody"],
+      [30, "melody"],
+    ]);
+    expect(both).toMatchObject({ usableCandidates: 2, texturesWithoutKey: 1 });
+    expect(both.skipped.noChord).toBe(grid.length - 4);
+    // A beat the voice already rules out counts once, for the voice.
+    const { onStress, underSpeech, noChord } = unsure(melody, words).skipped;
+    expect(onStress).toBeGreaterThan(0);
+    expect(onStress + underSpeech + noChord).toBe(grid.length - 4);
+    const keyed = plan({ chordAt: bar1, candidates: [...melody, pad] });
+    expect([keyed.texturesWithoutKey, keyed.skipped.noChord]).toEqual([0, 0]);
   });
 
   test("equal input gives equal output, and noise or unsure sounds are never used", () => {

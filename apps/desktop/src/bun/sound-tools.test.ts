@@ -782,12 +782,26 @@ describe("an unsure song key", () => {
     ]);
     const long = await call("score_tones", { ...base, assetIds: [PAD] });
     expect(long.content).toStartWith(
-      `Nothing placed: ${unclear}, so only tonal sounds under 1.5 s`,
+      `Nothing placed: ${unclear}, so only tonal sounds under 1.5 s can follow its chords.`,
     );
+    const padNote =
+      "1 long sound not placed: it needs the song's key, which is unclear. Use place_sounds with semitones.";
+    expect(long.content).toContain(padNote);
+    expect(long.content).not.toContain("left empty");
     const early = await call("score_tones", { ...base, assetIds: [NOTE], toFrame: 120 });
     expect(early.content).toStartWith("Nothing placed: no free beat with a clear chord in f0-f120");
     expect(early.content).toContain(unclear);
+    expect(early.content).not.toContain("long sound");
     expect(fx()).toEqual([]);
+    const both = await call("score_tones", { ...base, assetIds: [PAD, NOTE], toFrame: 180 });
+    expect(both.content).toContain(padNote);
+    expect(both.content).toContain("8 beats left empty: no clear chord or key there.");
+    expect(fx().length).toBeGreaterThan(0);
+    expect(
+      fx().every(
+        (i) => i.kind === "audio" && i.source.kind === "asset" && i.source.assetId === NOTE,
+      ),
+    ).toBe(true);
     journal.close();
   }, 30_000);
 });

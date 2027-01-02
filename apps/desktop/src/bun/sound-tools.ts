@@ -252,17 +252,26 @@ export function createSoundTools(
         })),
         ...(args.notesPerBar ? { notesPerBar: args.notesPerBar } : {}),
       });
+      const long = score.texturesWithoutKey;
+      if (long > 0)
+        notes.push(
+          `${long} long sound${long === 1 ? "" : "s"} not placed: ${long === 1 ? "it needs" : "they need"} the song's key, which is unclear. Use place_sounds with semitones.`,
+        );
       if (score.usableCandidates === 0)
         return withNotes(
           song.key
             ? `Nothing placed: no sound in assetIds is tonal with a clear key and under ${secs(TONE_SCORE_MELODY_MAX_US)} or at least ${secs(TONE_SCORE_TEXTURE_MIN_US)} long.`
-            : `Nothing placed: ${unclearKey}, so only tonal sounds under ${secs(TONE_SCORE_MELODY_MAX_US)} can follow its chords, and assetIds has none with a clear key.`,
+            : `Nothing placed: ${unclearKey}, so only tonal sounds under ${secs(TONE_SCORE_MELODY_MAX_US)} can follow its chords${long > 0 ? "" : ", and assetIds has none with a clear key"}.`,
           notes,
         );
-      const { onStress, underSpeech, overCap } = score.skipped;
+      const { onStress, underSpeech, noChord, overCap } = score.skipped;
       if (onStress + underSpeech + overCap > 0)
         notes.push(
           `Beats left empty: ${onStress} on stressed words, ${underSpeech} under speech, ${overCap} over the ${TONE_SCORE_MAX_NOTES}-note cap.`,
+        );
+      if (noChord > 0)
+        notes.push(
+          `${noChord} beat${noChord === 1 ? "" : "s"} left empty: no clear chord or key there.`,
         );
       const melody = score.notes.filter((n) => n.role === "melody");
       const unclear = melody.filter((n) => !chordAt(chords, song.key, n.frame)).length;
