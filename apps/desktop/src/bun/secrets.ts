@@ -21,6 +21,7 @@ export type Secrets = {
 // Equal to electrobun.config.ts identifier (secrets.test.ts); changing one alone loses saved keys.
 export const SECRETS_SERVICE = "com.ummea.desktop";
 export const ASSEMBLYAI_KEY = "assemblyai_api_key";
+export const ELEVENLABS_KEY = "elevenlabs_api_key";
 export const KIE_KEY = "kie_api_key";
 export const PEXELS_KEY = "pexels_api_key";
 export const PIXABAY_KEY = "pixabay_api_key";
@@ -48,12 +49,13 @@ export function createSecrets(
 
 // Same shapes as rpc-schema.ts (rpc.ts's typed handlers check they match); kept here so
 // scripts that import this file don't pull in Electrobun.
-export const KEY_PROVIDERS = ["assemblyai", "kie", "pexels", "pixabay"] as const;
+export const KEY_PROVIDERS = ["assemblyai", "elevenlabs", "kie", "pexels", "pixabay"] as const;
 export type KeyProvider = (typeof KEY_PROVIDERS)[number];
 export type KeyStatus = { provider: KeyProvider; status: "ok" | "rejected" | "missing" };
 
 const KEY_NAMES: Record<KeyProvider, string> = {
   assemblyai: ASSEMBLYAI_KEY,
+  elevenlabs: ELEVENLABS_KEY,
   kie: KIE_KEY,
   pexels: PEXELS_KEY,
   pixabay: PIXABAY_KEY,
@@ -81,6 +83,22 @@ const CHECKS: Record<KeyProvider, KeyCheck> = {
       headers: { authorization: key },
     }),
     verdict: byStatus([401, 403]),
+  },
+  elevenlabs: {
+    label: "ElevenLabs",
+    article: "an",
+    // A free read. A key limited to sound can't read the account, but the refusal says the key is real.
+    request: (key) => ({
+      url: "https://api.elevenlabs.io/v1/user/subscription",
+      headers: { "xi-api-key": key },
+    }),
+    readBody: true,
+    verdict(status, body) {
+      if (status >= 200 && status < 300) return "ok";
+      const why = (body as { detail?: { status?: unknown } } | null)?.detail?.status;
+      if (why === "missing_permissions") return "ok";
+      return status === 401 || why === "invalid_api_key" ? "rejected" : "unreachable";
+    },
   },
   kie: {
     label: "kie.ai",

@@ -514,3 +514,39 @@ test("an answer with no body reads as empty", async () => {
     text: "",
   });
 });
+
+test("an error reply's start is kept only when asked, without the key or links; each try is told", async () => {
+  const replies = [
+    new Response("busy", { status: 503 }),
+    new Response(`no: top-secret at https://a.example/x?sig=1 ${"y".repeat(9000)}`, {
+      status: 400,
+    }),
+    new Response("no", { status: 400 }),
+  ];
+  const logs: string[] = [];
+  const net = createProviderNet({
+    log: (line) => logs.push(line),
+    fetch: (async () => replies.shift()!) as unknown as typeof fetch,
+    sleep: async () => {},
+  });
+  const sent: boolean[] = [];
+  const post = (more: object) =>
+    net
+      .request("elevenlabs", "https://api.elevenlabs.io/v1/music", {
+        method: "POST",
+        credential: { header: "xi-api-key", value: "top-secret" },
+        ...more,
+      })
+      .then(
+        () => null,
+        (e: unknown) => e as NetError,
+      );
+  const error = (await post({ errorDetail: true, onSent: (s: boolean) => sent.push(s) }))!;
+  expect(sent).toEqual([true, false, true]);
+  expect(error.status).toBe(400);
+  expect(error.detail).toStartWith("no: [key] at [url] ");
+  expect(error.detail!.length).toBeLessThanOrEqual(4096);
+  expect(error.message).toBe("status 400");
+  expect((await post({}))!.detail).toBeUndefined();
+  expect(logs.join("\n")).not.toContain("secret");
+});

@@ -6,12 +6,13 @@ import { join } from "node:path";
 import desktopPackage from "../../package.json";
 import { abortable } from "./toolchain";
 
-export type HostProvider = "kie" | "pexels" | "pixabay";
+export type HostProvider = "elevenlabs" | "kie" | "pexels" | "pixabay";
 // kie-files: kie.ai result files, served from undocumented per-file hosts; never sent a credential.
 export type NetProvider = HostProvider | "kie-files";
 
 // Exact, lowercase hostnames; https on port 443 only.
 export const PROVIDER_HOSTS: Record<HostProvider, readonly string[]> = {
+  elevenlabs: ["api.elevenlabs.io"],
   // The upload host takes the same key.
   kie: ["api.kie.ai", "kieai.redpandaai.co"],
   pexels: ["api.pexels.com", "images.pexels.com", "videos.pexels.com"],
@@ -38,6 +39,8 @@ export class NetError extends Error {
     readonly status?: number,
     /** True once the request may have reached the host; false while queued or waiting to retry. */
     readonly sent = false,
+    /** The start of an error reply, without the key or links; only when errorDetail was asked for. */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = "NetError";
@@ -97,6 +100,10 @@ export type NetOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Keep the start of an error reply on NetError.detail. It may repeat the request: clean it first. */
+  errorDetail?: boolean;
+  /** True just before each try leaves, false when the host turned that try away (429, 503). */
+  onSent?: (sent: boolean) => void;
 };
 export type DownloadOptions = NetOptions & { projectFolder: string; name: string };
 
@@ -106,6 +113,7 @@ const MAX_TRIES = 3;
 const MAX_WAIT_MS = 30_000;
 const REQUEST_MAX_BYTES = 4 * 1024 * 1024;
 const DOWNLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+const ERROR_DETAIL_CHARS = 4096;
 const REQUEST_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 const FILE_NAME = /^[A-Za-z0-9][\w.-]{0,119}$/;
@@ -228,6 +236,7 @@ export function createProviderNet(deps: {
       else target.searchParams.set(credential.query, credential.value);
     }
     if (op.signal.aborted) throw op.fail();
+    op.opts.onSent?.(true);
     op.sent = true;
     // The catch drops fetch errors: their message can carry the URL with a query key.
     try {
@@ -248,13 +257,15 @@ export function createProviderNet(deps: {
   async function withRetries(op: Op, url: URL, withCredential: boolean): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
       const response = await fetchOnce(op, url, withCredential);
-      if ((response.status !== 429 && response.status !== 503) || attempt >= MAX_TRIES)
-        return response;
+      if (response.status !== 429 && response.status !== 503) return response;
+      // The host refused this try, the last one included.
+      op.opts.onSent?.(false);
+      if (attempt >= MAX_TRIES) return response;
       const wait = retryWait(response.headers.get("retry-after"), attempt);
       await response.body?.cancel().catch(() => {});
       if (op.waited + wait > MAX_WAIT_MS)
         throw new NetError("status", `status ${response.status}`, response.status, true);
-      // A 429/503 means the host refused this try, so nothing is sent until the next one.
+      // Nothing is sent until the next try.
       op.sent = false;
       op.log(`net ${op.provider} ${response.status}, retry ${attempt + 1} in ${wait} ms`);
       await abortable(sleep(wait, op.signal), op.signal, op.fail);
@@ -284,8 +295,9 @@ export function createProviderNet(deps: {
           continue;
         }
         if (response.status < 200 || response.status >= 300) {
+          const detail = op.opts.errorDetail ? await errorDetail(op, response) : undefined;
           await response.body?.cancel().catch(() => {});
-          throw new NetError("status", `status ${response.status}`, response.status, true);
+          throw new NetError("status", `status ${response.status}`, response.status, true, detail);
         }
         kept = true;
         return { response, release, url };
@@ -339,6 +351,19 @@ export function createProviderNet(deps: {
     if (known && bytes !== declared)
       throw new NetError("network", `truncated: got ${bytes} of ${declared} bytes`);
     return bytes;
+  }
+
+  async function errorDetail(op: Op, response: Response): Promise<string> {
+    const text = new TextDecoder();
+    let kept = "";
+    // Cut only after the key is out, so no part of it is left at the cut. A reply that breaks off
+    // still gives its start.
+    await readBody(op, response, REQUEST_MAX_BYTES, (c) => {
+      kept += text.decode(c, { stream: true });
+    }).catch(() => {});
+    const secret = op.opts.credential?.value;
+    if (secret) kept = kept.split(secret).join("[key]");
+    return kept.slice(0, ERROR_DETAIL_CHARS).replace(/\bhttps?:\/\/[^\s"]+/gi, "[url]");
   }
 
   const elapsed = (started: number) => Math.round(performance.now() - started);

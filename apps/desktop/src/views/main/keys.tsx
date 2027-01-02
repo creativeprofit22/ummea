@@ -12,6 +12,7 @@ type Rpc = {
 
 export const PROVIDERS: { id: KeyProvider; label: string }[] = [
   { id: "assemblyai", label: "AssemblyAI" },
+  { id: "elevenlabs", label: "ElevenLabs" },
   { id: "kie", label: "kie.ai" },
   { id: "pexels", label: "Pexels" },
   { id: "pixabay", label: "Pixabay" },

@@ -156,6 +156,34 @@ describe("provider key checks against a local stand-in", () => {
     });
   }
 
+  test("elevenlabs: a key limited to sound is fine, though it can't read the account", async () => {
+    const { store } = memoryStore();
+    const sent: (string | null)[] = [];
+    const replies: Record<string, [number, string?]> = {
+      whole: [200],
+      limited: [401, "missing_permissions"],
+      bad: [400, "invalid_api_key"],
+      down: [500],
+    };
+    const keys = createProviderKeys({
+      secrets: createSecrets("svc", store),
+      fetch: (async (url: string, init: RequestInit) => {
+        expect(url).toBe("https://api.elevenlabs.io/v1/user/subscription");
+        const key = new Headers(init.headers).get("xi-api-key")!;
+        sent.push(key);
+        const [status, why] = replies[key.split("-")[0]!]!;
+        return Response.json(why ? { detail: { status: why } } : {}, { status });
+      }) as unknown as typeof fetch,
+      log: () => {},
+    });
+    expect((await keys.set("elevenlabs", "whole-key")).status).toBe("ok");
+    expect((await keys.set("elevenlabs", "limited-key")).status).toBe("ok");
+    expect((await keys.set("elevenlabs", "bad-key")).status).toBe("rejected");
+    const down = await keys.set("elevenlabs", "down-key").catch((e: Error) => e);
+    expect((down as Error).message).toStartWith("Couldn't reach ElevenLabs");
+    expect(sent).toHaveLength(4);
+  });
+
   test("kie: a 200 with an unknown body code is unreachable", async () => {
     const { store } = memoryStore();
     const keys = createProviderKeys({

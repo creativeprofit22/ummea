@@ -429,6 +429,7 @@ Full table in `methodology/03-eyes.md`.
 | 2026-12-21 | KEYS-1: Provider keys panel (4 rows: password field, Save/Remove, status) under Claude account; no CSS | affordance pass (8 small-target excepted), a11y: disabled-only contrast, drivah 2560×1440 | pass |
 | 2026-12-25 | Claude account: expired sign-in message + existing Sign in button; no CSS | drivah on the built app at 900×600: expired → sign-in → signed in; visual, a11y pass; affordance pass (1 small-target excepted) | pass |
 | 2026-12-27 | Window error screen: what broke, projects saved, Reload window button; no CSS | drivah on the built app at 900×600: forced error → message → reload → app back; visual, a11y pass; affordance pass (1 small-target excepted) | pass |
+| 2027-01-01 | SOUND-3: ElevenLabs row in Provider keys; no CSS | drivah on the dev app at 2560×1440; visual, a11y, affordance pass on a static page (existing exceptions); page-sweep blocked: no served URL | pass |
 
 ## 9. Liveness
 

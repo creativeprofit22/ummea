@@ -35,8 +35,14 @@ const row = (markup: string, id: KeyProvider) => {
 test("one password row per provider, in order, with unique names", () => {
   const markup = html();
   const labels = [...markup.matchAll(/<label for="key-[a-z]+">([^<]+)<\/label>/g)].map((m) => m[1]);
-  expect(labels).toEqual(["AssemblyAI key", "kie.ai key", "Pexels key", "Pixabay key"]);
-  expect(markup.match(/type="password"/g)).toHaveLength(4);
+  expect(labels).toEqual([
+    "AssemblyAI key",
+    "ElevenLabs key",
+    "kie.ai key",
+    "Pexels key",
+    "Pixabay key",
+  ]);
+  expect(markup.match(/type="password"/g)).toHaveLength(5);
   for (const { id, label } of PROVIDERS) {
     expect(row(markup, id)).toContain(`Save ${label} key</button>`);
     expect(row(markup, id)).toContain(`Remove ${label} key</button>`);
@@ -107,6 +113,7 @@ test("no rendered markup carries a key value once drafts are cleared", () => {
       'value=""',
       'value=""',
       'value=""',
+      'value=""',
     ]);
   }
 });
@@ -160,7 +167,7 @@ async function mountKeys(saved: KeyStatus["status"] = "missing") {
 test("opening the panel checks every saved key once", async () => {
   const { app, request } = await mountKeys("ok");
   expect(request.checkKey.mock.calls.map(([params]) => params.provider)).toEqual(ids);
-  expect(app.html().match(/>Saved</g)).toHaveLength(4);
+  expect(app.html().match(/>Saved</g)).toHaveLength(5);
 });
 
 test("Save sends the trimmed key once, clears the field and shows the new status", async () => {
