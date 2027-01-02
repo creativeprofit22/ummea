@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { defineTool, type AgentTool } from "@ummea/agent";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
+import { soundText, type MeasureSound } from "./clip-sound";
 import type { Probe } from "./projects";
 import { round2, type VideoToolsContext } from "./video-shared";
 
 interface Deps {
   // Per call, so the probe follows the tool call's abort signal.
   readonly probeFor: (signal: AbortSignal) => Probe;
+  readonly soundFor: (signal: AbortSignal) => MeasureSound;
 }
 
 const LABEL = { pexels: "Pexels", pixabay: "Pixabay" } as const;
@@ -17,7 +19,10 @@ const FETCH_TIMEOUT_MS = 15 * 60_000;
 const NO_STOCK = "Stock isn't set up in this run.";
 
 // Returned in the agent's tool order: search_stock, fetch_stock.
-export function createStockTools(ctx: VideoToolsContext, { probeFor }: Deps): AgentTool[] {
+export function createStockTools(
+  ctx: VideoToolsContext,
+  { probeFor, soundFor }: Deps,
+): AgentTool[] {
   const searchStock = defineTool({
     name: "search_stock",
     description: "Search free Pexels and Pixabay photos or videos; returns ids for fetch_stock.",
@@ -63,18 +68,20 @@ export function createStockTools(ctx: VideoToolsContext, { probeFor }: Deps): Ag
           projectId: ctx.projectId,
           projectFolder: ctx.projectFolder ?? join(ctx.appDataDir, "stock"),
           probe: probeFor(signal),
+          measureSound: soundFor(signal),
           actor: "agent",
           runId: ctx.runId,
           signal,
         });
         const asset = r.added[0] ?? r.reused[0]!;
         const seconds = asset.durationUs ? ` ${round2(asset.durationUs / 1e6)} s` : "";
+        const sound = soundText(asset);
         const s = asset.source;
         const credit =
           s && s.provider !== "kie"
             ? ` Credit: ${asset.media === "image" ? "Photo" : "Video"} by ${s.creator || "unknown"} on ${LABEL[s.provider]} (${s.licence}) ${s.pageUrl}`
             : "";
-        return `Asset ${asset.id} ${asset.name} ${asset.media} ${r.width}x${r.height}${seconds}. Revision ${r.revision}.${credit}`;
+        return `Asset ${asset.id} ${asset.name} ${asset.media} ${r.width}x${r.height}${seconds}${sound && `, ${sound}`}. Revision ${r.revision}.${credit}`;
       }),
   });
 

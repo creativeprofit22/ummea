@@ -176,6 +176,10 @@ const { probeMedia, runFfmpeg, toolsFor } = await load<{
 }>("apps/desktop/src/bun/ffmpeg.ts");
 
 const toolsDir = join(ROOT, ".gg/tools");
+// Missing in older checkouts.
+const clipSound = await load<{ soundMeasurer(toolsDir: string, log_: typeof log): unknown }>(
+  "apps/desktop/src/bun/clip-sound.ts",
+).catch(() => null);
 const fixtureDir = join(ROOT, ".gg/tmp/agent-bench");
 const files = {
   a: join(fixtureDir, "clip-a.mp4"),
@@ -292,6 +296,7 @@ async function main(): Promise<number> {
       journal,
       projectsDir: join(work, "projects"),
       probe: (path: string) => probeMedia(ffmpeg.ffprobe, path, { log }),
+      measureSound: clipSound?.soundMeasurer(toolsDir, log),
       log,
     });
     let project: Project;

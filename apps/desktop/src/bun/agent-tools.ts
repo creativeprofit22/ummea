@@ -28,7 +28,12 @@ interface JournaledToolSpec<P extends z.ZodObject> {
   readonly parameters: P;
   /** File paths in the arguments; the policy keeps them inside the allowed folders. */
   readonly paths?: (args: z.output<P>) => readonly string[];
-  toCommands(args: z.output<P>, project: Project): Command[] | Promise<Command[]>;
+  readonly timeoutMs?: number;
+  toCommands(
+    args: z.output<P>,
+    project: Project,
+    signal: AbortSignal,
+  ): Command[] | Promise<Command[]>;
   /** Advice about a saved edit, added to the result; never a reason to refuse it. */
   notes?(args: z.output<P>, before: Project, after: Project): string | undefined;
 }
@@ -45,14 +50,17 @@ export function journaledTool<P extends z.ZodObject>(
     effect: "write",
     tier: "auto",
     journaled: true,
+    ...(spec.timeoutMs === undefined ? {} : { timeoutMs: spec.timeoutMs }),
     ...(spec.paths ? { paths: (args) => spec.paths!(args as z.output<P>) } : {}),
-    execute: (input) =>
+    execute: (input, { signal }) =>
       guarded(async () => {
         const { baseRevision, ...args } = input as z.output<P> & { baseRevision?: number };
         const base = target.journal.load(target.projectId);
-        const made = spec.toCommands(args as z.output<P>, base.project);
+        const made = spec.toCommands(args as z.output<P>, base.project, signal);
         // Awaited only when it has to be, so no other edit lands between the load and the apply.
         const commands = made instanceof Promise ? await made : made;
+        // A call already reported as stopped or timed out must not edit afterwards.
+        signal.throwIfAborted();
         const done = target.journal.apply(target.projectId, {
           // Without baseRevision the edit lands on the latest state (last write wins).
           baseRevision: baseRevision ?? base.revision,

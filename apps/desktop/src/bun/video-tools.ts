@@ -7,6 +7,7 @@
 import type { AgentTool } from "@ummea/agent";
 import { DEFAULT_BUILD, projectStyle, type Project } from "@ummea/core";
 import { beatRunnerFor } from "./beats";
+import { soundMeasurer } from "./clip-sound";
 import { createMakeCaptionsTool } from "./caption-tools";
 import { createDraftRenderer } from "./draft-render";
 import { createDraftTools } from "./draft-tools";
@@ -78,7 +79,8 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
       log: ctx.log,
       ...(signal ? { signal } : {}),
     });
-  const edits = createEditTools(ctx, { load, styleOf, probe: probeFor() });
+  const soundFor = (signal?: AbortSignal) => soundMeasurer(ctx.toolsDir, ctx.log, signal);
+  const edits = createEditTools(ctx, { load, styleOf, probe: probeFor(), soundFor });
   return [
     readProject,
     readCraftDoc,
@@ -90,16 +92,16 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     compareRef,
     createTraceShapeTool(ctx, { analyse, draft, load, styleOf }),
     edits.importMediaTool,
-    ...createStockTools(ctx, { probeFor }),
-    ...createGenTools(ctx, { probeFor }),
+    ...createStockTools(ctx, { probeFor, soundFor }),
+    ...createGenTools(ctx, { probeFor, soundFor }),
     edits.editTimeline,
     createPlaceIconTool(ctx),
     edits.punchIn,
     edits.motionPreset,
     createMakeCaptionsTool(ctx, { analyse, load, styleOf }),
-    ...createLibraryTools(ctx, { probeFor }),
+    ...createLibraryTools(ctx, { probeFor, soundFor }),
     ...createSoundGenTools(ctx),
-    ...createSoundTools(ctx, { analyse, load }),
+    ...createSoundTools(ctx, { analyse, load, styleOf }),
     edits.undo,
     renderDraft,
     createExportTool(ctx, { load, styleOf }),

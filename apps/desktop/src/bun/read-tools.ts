@@ -17,6 +17,7 @@ import shotDoc from "../../../../docs/craft/shot-design.md" with { type: "text" 
 import soundDoc from "../../../../docs/craft/sound-and-music.md" with { type: "text" };
 import storyDoc from "../../../../docs/craft/story-and-hooks.md" with { type: "text" };
 import { guarded } from "./agent-tools";
+import { soundText } from "./clip-sound";
 import type { Snapshot } from "./journal";
 import { uuid, type VideoToolsContext } from "./video-shared";
 
@@ -100,7 +101,11 @@ export function createReadTools(
           ...(project.look ? { look: project.look } : {}),
           ...(project.style ? { style: project.style } : {}),
           activeSequenceId: project.activeSequenceId,
-          assets: project.assets,
+          assets: project.assets.map(({ soundLufs, ...asset }) =>
+            soundLufs === undefined
+              ? asset
+              : { ...asset, sound: soundText({ media: asset.media, soundLufs }) },
+          ),
           sequences: project.sequences.map(({ tracks, ...s }) => ({
             ...s,
             endFrame: sequenceEndFrame({ ...s, tracks }),

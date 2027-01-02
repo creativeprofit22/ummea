@@ -25,18 +25,26 @@ import {
 } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded, journaledTool } from "./agent-tools";
+import { measureSounds, soundText, type MeasureSound } from "./clip-sound";
 import { deviceCommands, deviceItemId, deviceNote } from "./device-edit";
 import { probeMedia, toolsFor } from "./ffmpeg";
 import { uprightSize } from "./media-cache";
 import { importMedia } from "./projects";
 import { patchStyle } from "./reference";
 import { isSvg } from "./svg-import";
-import { notFound, round2, uuid, type VideoToolsContext } from "./video-shared";
+import {
+  MEDIA_TOOL_TIMEOUT_MS,
+  notFound,
+  round2,
+  uuid,
+  type VideoToolsContext,
+} from "./video-shared";
 
 interface Deps {
   readonly load: () => { project: Project; revision: number };
   readonly styleOf: (project: Project) => ReadonlyStylePreset;
   readonly probe: (path: string) => Promise<MediaInfo>;
+  readonly soundFor: (signal?: AbortSignal) => MeasureSound;
 }
 
 // Sizes of the footage among the items. One that can't be read is left out: it only makes the exit
@@ -71,6 +79,31 @@ function withFullStyle(commands: Command[], project: Project): Command[] {
         : patchStyle((style ?? {}) as Record<string, unknown>, command.value);
     return { ...command, value: style };
   });
+}
+
+// Files added by command are listened to like imported ones.
+async function withSounds(
+  commands: Command[],
+  measure: MeasureSound,
+  log: VideoToolsContext["log"],
+) {
+  const assets = commands.flatMap((c) => (c.type === "addAsset" ? [c.asset] : []));
+  const sounds = await measureSounds(assets, measure, log);
+  return commands.map((command): Command => {
+    if (command.type !== "addAsset") return command;
+    const { soundLufs: _given, ...asset } = command.asset;
+    const lufs = sounds.get(asset.path);
+    return { ...command, asset: lufs === undefined ? asset : { ...asset, soundLufs: lufs } };
+  });
+}
+
+// What each file this edit added sounds like.
+function addedSounds(before: Project, after: Project): string {
+  const old = new Set(before.assets.map((a) => a.id));
+  return after.assets
+    .filter((a) => !old.has(a.id) && soundText(a))
+    .map((a) => `Asset ${a.id} ${a.name}: ${soundText(a)}.`)
+    .join("\n");
 }
 
 const MAX_NOTED_ITEMS = 5;
@@ -163,7 +196,7 @@ function sceneNote(before: Project, after: Project): string | undefined {
 }
 
 // Returned in the agent's tool order: import_media, edit_timeline, punch_in, motion_preset, undo.
-export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }: Deps) {
+export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe, soundFor }: Deps) {
   const target = { journal: ctx.journal, projectId: ctx.projectId, runId: ctx.runId };
   const editTimeline = journaledTool(target, {
     name: "edit_timeline",
@@ -180,7 +213,8 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
     // addAsset carries a file path, so it gets the same folder check as import_media.
     paths: ({ commands = [] }) =>
       commands.flatMap((c) => (c.type === "addAsset" ? [c.asset.path] : [])),
-    toCommands: ({ commands, device }, project) => {
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
+    toCommands: ({ commands, device }, project, signal) => {
       if (!commands && device === undefined)
         throw new Error("Nothing to do: give commands or device.");
       const drawing = commands?.find((c) => c.type === "addAsset" && isSvg(c.asset.path));
@@ -189,12 +223,16 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
           `${drawing.asset.path} is an SVG: use import_media, which gives its asset id.`,
         );
       const full = withFullStyle(commands ?? [], project);
-      return device === undefined ? full : deviceCommands(full, device, project, styleOf);
+      const made = device === undefined ? full : deviceCommands(full, device, project, styleOf);
+      // Awaited only when it has to be, as journaledTool does.
+      if (!commands?.some((c) => c.type === "addAsset")) return made;
+      return Promise.resolve(made).then((all) => withSounds(all, soundFor(signal), ctx.log));
     },
     notes: ({ commands = [], device }, before, after) =>
       [
         foldNote(commands, before, after, device === undefined ? [] : [deviceItemId(device)]),
         sceneNote(before, after),
+        addedSounds(before, after),
         device !== undefined && deviceNote(device, before, after, styleOf),
       ]
         .filter(Boolean)
@@ -300,6 +338,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
     tier: "auto",
     journaled: true,
     paths: ({ paths }) => paths,
+    timeoutMs: MEDIA_TOOL_TIMEOUT_MS,
     execute: ({ paths, baseRevision }, { signal }) =>
       guarded(async () => {
         const r = await importMedia({
@@ -311,6 +350,7 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
               log: ctx.log,
               signal,
             }),
+          measureSound: soundFor(signal),
           actor: "agent",
           runId: ctx.runId,
           ...(baseRevision === undefined ? {} : { baseRevision }),
@@ -319,13 +359,19 @@ export function createEditTools(ctx: VideoToolsContext, { load, styleOf, probe }
           log: ctx.log,
         });
         const seconds = (us?: number) => (us ? ` ${round2(us / 1e6)} s` : "");
+        const sound = (a: Parameters<typeof soundText>[0]) => {
+          const text = soundText(a);
+          return text && `, ${text}`;
+        };
         const lines = [
           `Added ${r.added.length}, reused ${r.reused.length}, failed ${r.failed.length}. Revision ${r.revision}.`,
           ...r.added.map(
             (a) =>
-              `${a.id} ${a.name} ${a.media}${seconds(a.durationUs)}${a.width ? ` ${a.width}x${a.height}` : ""}`,
+              `${a.id} ${a.name} ${a.media}${seconds(a.durationUs)}${a.width ? ` ${a.width}x${a.height}` : ""}${sound(a)}`,
           ),
-          ...r.reused.map((a) => `${a.id} ${a.name} ${a.media}${seconds(a.durationUs)} (reused)`),
+          ...r.reused.map(
+            (a) => `${a.id} ${a.name} ${a.media}${seconds(a.durationUs)} (reused)${sound(a)}`,
+          ),
           ...r.failed.map((f) => `failed ${f.path}: ${f.reason}`),
           ...r.notes,
         ];

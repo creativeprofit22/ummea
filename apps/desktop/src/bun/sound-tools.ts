@@ -17,6 +17,7 @@ import {
   planToneScore,
   resolveSequence,
   type Project,
+  type ReadonlyStylePreset,
   type Sequence,
   type SoundKind,
   type SoundPlacement,
@@ -24,6 +25,7 @@ import {
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
 import type { ViewFramesDeps } from "./frame-tools";
+import { createSoundLevels } from "./sound-levels";
 import { createSoundMeasure } from "./sound-measure";
 import {
   detuned,
@@ -53,6 +55,7 @@ const secs = (us: number) => `${us / 1_000_000} s`;
 
 type Deps = Pick<ViewFramesDeps, "analyse"> & {
   load: () => { project: Project; revision: number };
+  styleOf: (project: Project) => ReadonlyStylePreset;
 };
 
 function audioTrack(sequence: Sequence, trackId: string) {
@@ -64,7 +67,11 @@ function audioTrack(sequence: Sequence, trackId: string) {
   return track;
 }
 
-export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps): AgentTool[] {
+export function createSoundTools(
+  ctx: VideoToolsContext,
+  { analyse, load, styleOf }: Deps,
+): AgentTool[] {
+  const levelsFor = createSoundLevels(ctx, analyse);
   const { readSound, readSong, voiceWords } = createSoundReaders(ctx, analyse);
   const applyAndMeasure = createSoundMeasure(ctx);
 
@@ -107,7 +114,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
 
   const placeSounds = soundTool(
     "place_sounds",
-    `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. Misses come back as notes.`,
+    `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. gainDb unset: the style's effect level. Misses come back as notes.`,
     z.object({
       sequenceId: uuid,
       trackId: uuid,
@@ -133,6 +140,11 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
           : song.frames.beats
         : [];
       if (args.snap && grid.length === 0) notes.push("No beats inside the song item; frames kept.");
+      const unset = args.sounds.filter((s) => s.gainDb === undefined).map((s) => s.assetId);
+      const { mix } = styleOf(project);
+      const levels = unset.length
+        ? await levelsFor(project, sequence, args.trackId, mix, unset, notes, signal)
+        : null;
       const placements = args.sounds.map((s): SoundPlacement => {
         const sound = info.get(s.assetId)!;
         let frame = s.frame;
@@ -156,7 +168,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
           durationUs: sound.durationUs,
           semitones,
           timeRatio: Math.min(AUDIO_TIME_RATIO_MAX, Math.max(AUDIO_TIME_RATIO_MIN, timeRatio)),
-          ...(s.gainDb !== undefined ? { gainDb: s.gainDb } : {}),
+          gainDb: s.gainDb ?? levels!.at(s.assetId, frame),
         };
       });
       return applyAndMeasure(
@@ -169,6 +181,7 @@ export function createSoundTools(ctx: VideoToolsContext, { analyse, load }: Deps
         song,
         notes,
         signal,
+        levels?.about,
       );
     },
   );

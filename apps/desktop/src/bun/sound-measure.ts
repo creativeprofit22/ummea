@@ -43,6 +43,8 @@ export function createSoundMeasure(ctx: VideoToolsContext) {
     song: Song | null,
     notes: string[],
     signal?: AbortSignal,
+    // Said after the head, e.g. how levels were chosen.
+    about = "",
   ) => {
     const end = sequenceEndFrame(sequence);
     const cues = layoutSounds({
@@ -73,11 +75,12 @@ export function createSoundMeasure(ctx: VideoToolsContext) {
       const extra = [
         c.semitones !== 0 ? signedSt(c.semitones) : "",
         c.timeRatio !== 1 ? `x${c.timeRatio.toFixed(3)}` : "",
+        c.gainDb !== 0 ? `${c.gainDb} dB` : "",
       ].filter(Boolean);
       return `f${c.cueFrame} ${c.assetId} item ${items[i]!.id} f${c.startFrame}-f${c.startFrame + c.lengthFrames}${extra.length ? ` ${extra.join(" ")}` : ""}`;
     });
     const head = `Placed ${cues.length} sounds as one undo step. Revision ${done.revision}. Rows: transient frame, asset, item, item frames.`;
-    return withNotes(`${head}\n${rows.join("\n")}`, notes);
+    return withNotes([head, about, ...rows].filter(Boolean).join("\n"), notes);
   };
 
   // Stretch and pitch one sound like the render, then check its attack and key.

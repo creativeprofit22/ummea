@@ -137,6 +137,7 @@ export type { Aspect, DeliveryFrame, RenderPlan, RenderQuality, StretchJob } fro
 export { FITS } from "./render-video";
 export { DECODE_MODES, type DecodeMode } from "./render-decode";
 export { filterPath } from "./render-format";
+export { audibility } from "./render-walk";
 export {
   ASPECT_PRESETS,
   RENDER_RECIPE_VERSION,
@@ -234,6 +235,8 @@ export {
   barUs,
   barsFit,
   chordTones,
+  effectGainDb,
+  effectHeadroomDb,
   homeFor,
   itemFrameAt,
   layoutSounds,

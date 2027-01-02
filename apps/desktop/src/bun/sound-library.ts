@@ -34,9 +34,9 @@ import {
   type SoundQuery,
 } from "@ummea/core";
 import { z } from "zod";
-import { audioInput, parseLoudness } from "./analyse";
+import { LOUDNESS_BLOCK_S, paddedLoudness } from "./clip-sound";
 import { beatRunnerFor } from "./beats";
-import { elapsed, runFfmpeg, toolsFor, type Log } from "./ffmpeg";
+import { elapsed, toolsFor, type Log } from "./ffmpeg";
 import { CACHE_FILES, analyseMedia, sourceDigest, type AnalyseOptions } from "./media-cache";
 import { sha256File } from "./toolchain";
 import { isPartError, partReason } from "./video-shared";
@@ -49,9 +49,6 @@ export const MAX_ADDED_PER_CALL = 2_000;
 const ADD_AT_ONCE = 3;
 // Held pads with no beat read 0.35 to 0.40 (SOUND-1), so a beat must be clearer than that.
 const MIN_TEMPO_CONFIDENCE = 0.5;
-// ebur128 needs one 0.4 s block, so a shorter sound is padded with silence just past it.
-const LOUDNESS_BLOCK_S = 0.4;
-const LOUDNESS_PAD_S = 0.5;
 const SILENT_PEAK_DBFS = -70;
 
 const originSchema = z.discriminatedUnion("from", [
@@ -325,19 +322,6 @@ export function createSoundLibrary(options: SoundLibraryOptions): SoundLibrary {
   };
   const fileOf = ({ sha256, ext }: Pick<Row, "sha256" | "ext">) => join(filesDir, sha256 + ext);
 
-  async function shortLoudness(ffmpeg: string, path: string, signal?: AbortSignal) {
-    let text = "";
-    const filter = `apad=whole_dur=${LOUDNESS_PAD_S},ebur128=peak=true:framelog=info`;
-    await runFfmpeg(ffmpeg, [...audioInput(path), "-af", filter, "-f", "null", "-"], {
-      label: "short sound loudness",
-      logLevel: "info",
-      onStderr: (chunk) => void (text += chunk),
-      signal,
-      log,
-    });
-    return parseLoudness(text).integratedLufs;
-  }
-
   // Refuses what is no use as a sound: unreadable files, videos and silence.
   async function measure(
     path: string,
@@ -372,7 +356,9 @@ export function createSoundLibrary(options: SoundLibraryOptions): SoundLibrary {
     const tempo = tone?.tempo;
     const lufs =
       loudness.integratedLufs ??
-      (durationS < LOUDNESS_BLOCK_S ? await shortLoudness(tools.ffmpeg, path, signal) : null);
+      (durationS < LOUDNESS_BLOCK_S
+        ? await paddedLoudness(tools.ffmpeg, path, { log, ...(signal ? { signal } : {}) })
+        : null);
     const measures: SoundMeasures = {
       durationS: round(durationS, 3),
       lufs,

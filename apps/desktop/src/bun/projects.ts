@@ -4,6 +4,7 @@ import { basename, extname, join, resolve } from "node:path";
 import { LottieAnimation } from "@napi-rs/canvas";
 import { inputPath, type AssetSource, type MediaInfo, type Project } from "@ummea/core";
 import { errorText } from "@ummea/agent";
+import { measureSounds, type MeasureSound } from "./clip-sound";
 import type { Log } from "./ffmpeg";
 import type { MediaImported, MediaImportEvent, ProjectSummary } from "../shared/rpc-schema";
 import type { Actor, Journal, Snapshot } from "./journal";
@@ -22,6 +23,8 @@ export interface ImportOptions {
   projectId: string;
   paths: readonly string[];
   probe: Probe;
+  // Required, so no way of adding a file can forget to say whether it has sound.
+  measureSound: MeasureSound;
   actor: Actor;
   runId?: string;
   baseRevision?: number;
@@ -159,10 +162,28 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
         failed.push({ path: given, reason });
     }
   });
+  const unheard = reused.filter((a) => a.soundLufs === undefined);
+  const probedAt = journal.load(projectId).revision;
+  const sounds = await measureSounds([...added, ...unheard], options.measureSound, options.log);
+  options.signal?.throwIfAborted();
+  for (const asset of added) {
+    const lufs = sounds.get(asset.path);
+    if (lufs !== undefined) asset.soundLufs = lufs;
+  }
+  // An older import: told to the caller, not saved.
+  const heard = reused.map((a) => {
+    const lufs = a.soundLufs ?? sounds.get(a.path);
+    return lufs === undefined ? a : { ...a, soundLufs: lufs };
+  });
   let revision: number;
   if (added.length === 0) revision = journal.load(projectId).revision;
   else {
-    const base = options.baseRevision ?? loadedRevision;
+    let base = options.baseRevision ?? loadedRevision;
+    // Listening to a long file takes a while. An edit made meanwhile doesn't clash with new assets, unless it
+    // added the same files, which fails as stale.
+    const now = journal.load(projectId);
+    const present = new Set(now.project.assets.map((a) => samePath(a.path)));
+    if (base === probedAt && !added.some((a) => present.has(samePath(a.path)))) base = now.revision;
     revision = journal.apply(projectId, {
       baseRevision: base,
       commands: added.map(({ width: _w, height: _h, ...asset }) => ({ type: "addAsset", asset })),
@@ -178,7 +199,7 @@ export async function importMedia(options: ImportOptions): Promise<MediaImported
   const notes = [...svgs.values()]
     .filter((svg) => imported.has(samePath(svg.path)))
     .map((svg) => svg.note);
-  return { revision, added, reused, failed, notes };
+  return { revision, added, reused: heard, failed, notes };
 }
 
 export interface ProjectStore {
@@ -204,6 +225,7 @@ export interface ProjectStoreOptions {
   journal: Journal;
   projectsDir: string;
   probe: Probe;
+  measureSound: MeasureSound;
   log: Log;
 }
 
@@ -277,6 +299,7 @@ export function createProjectStore(options: ProjectStoreOptions): ProjectStore {
         projectId,
         paths,
         probe: options.probe,
+        measureSound: options.measureSound,
         mediaDir: join(journal.folder(projectId) ?? options.projectsDir, "media"),
         actor: "user",
         ...(baseRevision === undefined ? {} : { baseRevision }),

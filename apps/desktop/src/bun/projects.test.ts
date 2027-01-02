@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_BUILD } from "@ummea/core";
+import { soundMeasurer, soundText } from "./clip-sound";
 import { probeMedia, runFfmpeg } from "./ffmpeg";
 import { openJournal, StaleRevisionError, type Journal } from "./journal";
 import { createProjectStore, importMedia, type ProjectStore } from "./projects";
@@ -17,6 +18,7 @@ const log = (line: string) => lines.push(line);
 let clip: string;
 let tone: string;
 let still: string;
+const measureSound = async () => null;
 
 beforeAll(async () => {
   const tools = await resolveTools(DEFAULT_BUILD, toolsDir);
@@ -45,6 +47,7 @@ beforeAll(async () => {
     journal,
     projectsDir: join(dir, "projects"),
     probe: (path) => probeMedia(tools.ffprobe, path),
+    measureSound: soundMeasurer(toolsDir, log),
     log,
   });
 });
@@ -120,7 +123,15 @@ describe("project store", () => {
       return { durationUs: 1_000_000, video: { width: 160, height: 90 }, audio: [] } as never;
     };
     const run = () =>
-      importMedia({ journal, projectId: project.id, paths: [clip], probe, actor: "user", log });
+      importMedia({
+        journal,
+        projectId: project.id,
+        paths: [clip],
+        probe,
+        measureSound,
+        actor: "user",
+        log,
+      });
     const both = Promise.allSettled([run(), run()]);
     release();
     const [first, second] = await both;
@@ -128,6 +139,76 @@ describe("project store", () => {
     expect(second.status).toBe("rejected");
     expect((second as PromiseRejectedResult).reason).toBeInstanceOf(StaleRevisionError);
     expect(journal.load(project.id).project.assets).toHaveLength(1);
+  });
+
+  test("import says how loud each clip's own sound is, and never fails over it", async () => {
+    const { project } = store.create("Sounds");
+    const named = (name: string) => join(dir, name);
+    const { ffmpeg } = await resolveTools(DEFAULT_BUILD, toolsDir);
+    const picture = ["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=1"];
+    const pair = (graph: string) => [...picture, "-f", "lavfi", "-i", graph, "-shortest"];
+    const files = {
+      "silent-track.mp4": pair("anullsrc=r=48000:cl=stereo"),
+      "hiss.mp4": pair("anoisesrc=r=48000:a=0.0003:seed=1"),
+      "no-track.mp4": picture,
+    };
+    await Promise.all(
+      Object.entries(files).map(([name, args]) =>
+        runFfmpeg(ffmpeg, ["-y", ...args, named(name)], { label: "fixture" }),
+      ),
+    );
+    const paths = [clip, tone, still, ...Object.keys(files).map(named)];
+    const { added } = await store.import(project.id, paths);
+    const sound = Object.fromEntries(added.map((a) => [a.name, a.soundLufs]));
+    expect(sound["clip.mp4"]).toBeWithin(-30, -10);
+    expect(sound["tone.wav"]).toBeWithin(-30, -10);
+    expect(sound).toMatchObject({ "silent-track.mp4": null, "hiss.mp4": null });
+    expect(sound).toMatchObject({ "no-track.mp4": null, "still.png": undefined });
+    expect(added.map((a) => soundText(a))).toEqual([
+      expect.stringMatching(/^own sound -\d+(\.\d)? LUFS$/),
+      expect.stringMatching(/^-\d+(\.\d)? LUFS$/),
+      "",
+      "silent",
+      "silent",
+      "silent",
+    ]);
+    const saved = journal.load(project.id).project.assets;
+    expect(saved.map((a) => a.soundLufs)).toEqual(added.map((a) => a.soundLufs));
+
+    const other = store.create("Unheard").project;
+    const unheard = await importMedia({
+      journal,
+      projectId: other.id,
+      paths: [clip],
+      probe: async () => ({ durationUs: 1_000_000, video: null, audio: [{ index: 0 }] }),
+      measureSound: () => Promise.reject(new Error("too long")),
+      actor: "user",
+      log,
+    });
+    expect(unheard.failed).toEqual([]);
+    expect(soundText(unheard.added[0]!)).toBe("sound not measured");
+    // Listened to again when it is imported again.
+    const { reused } = await store.import(other.id, [clip]);
+    expect(reused[0]!.soundLufs).toBe(sound["clip.mp4"]!);
+  });
+
+  test("an edit made while a clip is listened to keeps both", async () => {
+    const { project } = store.create("Long clip");
+    const result = await importMedia({
+      journal,
+      projectId: project.id,
+      paths: [clip],
+      probe: async () => ({ durationUs: 1_000_000, video: null, audio: [{ index: 0 }] }),
+      measureSound: async () => {
+        store.rename(project.id, "Renamed", 0);
+        return -20;
+      },
+      actor: "user",
+      log,
+    });
+    expect(result.revision).toBe(2);
+    const now = journal.load(project.id).project;
+    expect([now.name, now.assets.length]).toEqual(["Renamed", 1]);
   });
 
   test("import stores a stock source on the new asset", async () => {
@@ -146,6 +227,7 @@ describe("project store", () => {
       projectId: project.id,
       paths: [clip],
       probe,
+      measureSound,
       actor: "agent",
       log,
     } as const;
@@ -162,6 +244,7 @@ describe("project store", () => {
       projectId: project.id,
       paths: [clip],
       probe,
+      measureSound,
       actor: "user",
       log,
     });
@@ -186,6 +269,7 @@ describe("project store", () => {
         journal,
         projectId: project.id,
         paths,
+        measureSound,
         probe: async (path) => {
           if (fails(path)) throw new Error("ffprobe said no");
           return { durationUs: null, video: { width: 2048, height: 2048 }, audio: [] } as never;
@@ -231,6 +315,7 @@ describe("project store", () => {
       journal,
       projectId: project.id,
       paths,
+      measureSound,
       probe: () => Promise.reject(new Error("probed")),
       mediaDir,
       actor: "agent",
@@ -252,6 +337,7 @@ describe("project store", () => {
       journal,
       projectId: project.id,
       paths: [still],
+      measureSound,
       probe: async () => {
         stop.abort(new Error("stopped"));
         return { durationUs: null, video: { width: 64, height: 32 }, audio: [] } as never;
@@ -275,6 +361,7 @@ describe("project store", () => {
       projectId: project.id,
       paths: [fx, junk],
       probe,
+      measureSound,
       actor: "user",
       log,
     });

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { defineTool, type AgentTool } from "@ummea/agent";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
+import type { MeasureSound } from "./clip-sound";
 import { KIE_MAX_WAIT_MS } from "./kie";
 import { importMedia, type Probe } from "./projects";
 import { pickAsset, uuid, type VideoToolsContext } from "./video-shared";
@@ -10,6 +11,7 @@ import { pickAsset, uuid, type VideoToolsContext } from "./video-shared";
 interface Deps {
   // Per call, so the probe follows the tool call's abort signal.
   readonly probeFor: (signal: AbortSignal) => Probe;
+  readonly soundFor: (signal: AbortSignal) => MeasureSound;
 }
 
 // Past kie's own wait plus its upload, submit and 10-minute download, so its clearer error wins.
@@ -17,7 +19,7 @@ const TIMEOUT_MS = KIE_MAX_WAIT_MS + 20 * 60_000;
 
 const usd = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(2)}`;
 
-export function createGenTools(ctx: VideoToolsContext, { probeFor }: Deps): AgentTool[] {
+export function createGenTools(ctx: VideoToolsContext, { probeFor, soundFor }: Deps): AgentTool[] {
   const generateImage = defineTool({
     name: "generate_image",
     description:
@@ -67,6 +69,7 @@ export function createGenTools(ctx: VideoToolsContext, { probeFor }: Deps): Agen
             projectId: ctx.projectId,
             paths: [r.path],
             probe: probeFor(signal),
+            measureSound: soundFor(signal),
             actor: "agent",
             runId: ctx.runId,
             source: { provider: "kie", model: r.model, prompt: text },

@@ -105,6 +105,7 @@ function setup(
       projects: createProjectStore({
         journal,
         projectsDir,
+        measureSound: async () => null,
         probe,
         log: (line) => logs.push(line),
       }),

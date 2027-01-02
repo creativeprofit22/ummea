@@ -6,7 +6,8 @@ import { derivedItemId, type Command } from "./commands";
 import { PITCH_CLASSES, type KeyMode, type PitchClass, type Voicing } from "./audio-analysis";
 import { sequenceUs, type FrameRate } from "./time";
 import type { Sequence } from "./timeline";
-import type { TimelineItem } from "./timeline-items";
+import type { StylePreset } from "./style-preset";
+import { ITEM_GAIN_DB_MAX, ITEM_GAIN_DB_MIN, type TimelineItem } from "./timeline-items";
 
 export type SoundKind = "hit" | "whoosh" | "impact" | "sub_drop" | "riser" | "pad";
 export const SOUND_KINDS = ["hit", "whoosh", "impact", "sub_drop", "riser", "pad"] as const;
@@ -171,6 +172,24 @@ export type SoundPlacement = {
 
 export type SoundCue = SoundPlacement &
   CueSpan & { semitones: number; timeRatio: number; gainDb: number; fadeOutFrames: number };
+
+// How far under the loudest other sound the style puts an effect at a frame: from calm to excited with
+// the saved plan's energy there, calm without one.
+export function effectHeadroomDb(
+  mix: Pick<StylePreset["mix"], "sfxHeadroomCalmDb" | "sfxHeadroomExcitedDb">,
+  plan: Sequence["plan"],
+  frame: number,
+): number {
+  const part = plan?.parts.find((p) => frame >= p.startFrame && frame < p.endFrame);
+  const calm = mix.sfxHeadroomCalmDb;
+  return calm + (mix.sfxHeadroomExcitedDb - calm) * (part?.energy ?? 0);
+}
+
+// The gain that brings a sound of `ownLufs` to `headroomDb` under `referenceLufs`.
+export function effectGainDb(referenceLufs: number, headroomDb: number, ownLufs: number): number {
+  const gain = Math.round((referenceLufs - headroomDb - ownLufs) * 10) / 10;
+  return Math.min(ITEM_GAIN_DB_MAX, Math.max(ITEM_GAIN_DB_MIN, gain));
+}
 
 // Lays sounds out by cue: pads on one lane, other kinds on another, no overlap within a lane. A
 // sound reaching back over the previous one starts a frame after the previous transient and the

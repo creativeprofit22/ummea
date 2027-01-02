@@ -4,6 +4,7 @@ import { existsSync, rmSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { resolveSequence, type AssetSource } from "@ummea/core";
 import type { MediaImported } from "../shared/rpc-schema";
+import type { MeasureSound } from "./clip-sound";
 import type { Actor, Journal } from "./journal";
 import { importMedia, type Probe } from "./projects";
 import { NetError, PROVIDER_HOSTS, type Credential, type ProviderNet } from "./provider-net";
@@ -30,6 +31,7 @@ export type FetchTarget = {
   projectId: string;
   projectFolder: string;
   probe: Probe;
+  measureSound: MeasureSound;
   actor: Actor;
   runId?: string;
   signal?: AbortSignal;
@@ -317,6 +319,7 @@ export function createStock(deps: {
       projectId: target.projectId,
       paths: [path],
       probe: target.probe,
+      measureSound: target.measureSound,
       actor: target.actor,
       ...(target.runId ? { runId: target.runId } : {}),
       source,

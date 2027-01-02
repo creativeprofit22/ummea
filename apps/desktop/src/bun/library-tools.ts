@@ -5,6 +5,7 @@ import { defineTool, type AgentTool } from "@ummea/agent";
 import { LIBRARY_KINDS, parseKey, type LibraryKind } from "@ummea/core";
 import { z } from "zod";
 import { failed, guarded } from "./agent-tools";
+import type { MeasureSound } from "./clip-sound";
 import { importMedia, type Probe } from "./projects";
 import type { LibrarySound, SoundLibrary } from "./sound-library";
 import {
@@ -18,6 +19,7 @@ import {
 interface Deps {
   // Per call, so the probe follows the tool call's abort signal.
   readonly probeFor: (signal: AbortSignal) => Probe;
+  readonly soundFor: (signal: AbortSignal) => MeasureSound;
 }
 
 const NO_LIBRARY = "The sound library isn't set up in this run.";
@@ -70,7 +72,10 @@ const soundId = z.string().min(1).max(64);
 const soundIds = z.array(soundId).min(1).max(MAX_RESULTS);
 
 // Returned in the agent's tool order: find_sounds, fetch_sounds, keep_sounds, remove_sounds.
-export function createLibraryTools(ctx: VideoToolsContext, { probeFor }: Deps): AgentTool[] {
+export function createLibraryTools(
+  ctx: VideoToolsContext,
+  { probeFor, soundFor }: Deps,
+): AgentTool[] {
   const need = (library: SoundLibrary, ids: readonly string[]) =>
     [...new Set(ids)].map((id) => {
       const sound = library.get(id);
@@ -142,6 +147,7 @@ export function createLibraryTools(ctx: VideoToolsContext, { probeFor }: Deps): 
           projectId: ctx.projectId,
           paths,
           probe: probeFor(signal),
+          measureSound: soundFor(signal),
           actor: "agent",
           runId: ctx.runId,
           signal,

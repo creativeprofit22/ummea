@@ -35,6 +35,7 @@ const journal = openJournal(":memory:");
 const projects = createProjectStore({
   journal,
   projectsDir: join(root, "projects"),
+  measureSound: async () => null,
   probe: async () => {
     throw new Error("no probing in this test");
   },

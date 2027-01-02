@@ -39,6 +39,7 @@ beforeAll(async () => {
   store = createProjectStore({
     journal,
     projectsDir: join(dir, "projects"),
+    measureSound: async () => null,
     probe: (path) => probeMedia(ffprobe, path),
     log: () => {},
   });

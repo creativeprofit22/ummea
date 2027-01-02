@@ -67,6 +67,8 @@ const probe = async (path: string) =>
     ? { durationUs: 12_000_000, video: { width: 1920, height: 1080 }, audio: [] }
     : { durationUs: null, video: { width: 975, height: 1300 }, audio: [] }) as never;
 
+const measureSound = async () => -14.2;
+
 beforeAll(() => {
   server = Bun.serve({
     hostname: "127.0.0.1",
@@ -82,7 +84,7 @@ beforeAll(() => {
   });
   dir = mkdtempSync(join(tmpdir(), "ummea-stock-"));
   journal = openJournal(":memory:");
-  store = createProjectStore({ journal, projectsDir: dir, probe, log });
+  store = createProjectStore({ journal, projectsDir: dir, probe, measureSound, log });
 });
 afterAll(() => {
   server.stop(true);
@@ -252,7 +254,14 @@ describe("best file", () => {
 describe("stock fetch", () => {
   test("bad ids are rejected before any request", async () => {
     const stock = makeStock();
-    const target = { journal, projectId: "x", projectFolder: dir, probe, actor: "agent" } as const;
+    const target = {
+      journal,
+      projectId: "x",
+      projectFolder: dir,
+      probe,
+      measureSound,
+      actor: "agent",
+    } as const;
     seen.length = 0;
     for (const id of [
       "pexels:video:",
@@ -278,6 +287,7 @@ describe("stock fetch", () => {
       projectId: made.project.id,
       projectFolder: made.folder,
       probe,
+      measureSound,
       actor: "agent",
     } as const;
     seen.length = 0;
@@ -322,6 +332,7 @@ describe("stock fetch", () => {
       projectId: made.project.id,
       projectFolder: made.folder,
       probe,
+      measureSound,
       actor: "user",
     } as const;
     seen.length = 0;
@@ -348,6 +359,7 @@ describe("stock fetch", () => {
       projectId: made.project.id,
       projectFolder: made.folder,
       probe,
+      measureSound,
       actor: "agent",
     } as const;
     const error = await makeStock()
@@ -365,6 +377,7 @@ describe("stock fetch", () => {
       journal,
       projectId: made.project.id,
       projectFolder: made.folder,
+      measureSound,
       probe: async () => {
         throw new Error("no streams");
       },
@@ -388,6 +401,7 @@ describe("stock fetch", () => {
       projectId: made.project.id,
       projectFolder: made.folder,
       probe,
+      measureSound,
       actor: "agent",
     } as const;
     await expect(makeStock().fetch("pexels:video:5", target)).rejects.toThrow("was not found");
@@ -414,7 +428,10 @@ describe("stock tools", () => {
       projectFolder: folder,
       ...(stock ? { stock } : {}),
     };
-    const [search, fetchTool] = createStockTools(ctx, { probeFor: () => probe });
+    const [search, fetchTool] = createStockTools(ctx, {
+      probeFor: () => probe,
+      soundFor: () => measureSound,
+    });
     return { search: search!, fetchTool: fetchTool! };
   };
   const text = (r: unknown) => (typeof r === "string" ? r : (r as { content: string }).content);
@@ -450,7 +467,9 @@ describe("stock tools", () => {
     const before = journal.history(made.project.id).length;
     const out = text(await fetchTool.execute({ id: "pixabay:video:125" }, { signal }));
     const [asset] = journal.load(made.project.id).project.assets;
-    expect(out).toStartWith(`Asset ${asset!.id} pixabay-video-125.mp4 video 1920x1080 12 s.`);
+    expect(out).toStartWith(
+      `Asset ${asset!.id} pixabay-video-125.mp4 video 1920x1080 12 s, own sound -14.2 LUFS.`,
+    );
     expect(out).toContain(
       "Credit: Video by Coverr-Free-Footage on Pixabay (Pixabay Content License) https://pixabay.com/videos/id-125/",
     );

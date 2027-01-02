@@ -4,6 +4,7 @@ import { BrowserView, BrowserWindow, Utils } from "electrobun/main";
 import type { ShellRPC, ViewReady } from "../shared/rpc-schema";
 import { createRunManager } from "./agent-runs";
 import { createAgentTransport } from "./agent-transport";
+import { soundMeasurer } from "./clip-sound";
 import { createClaudeCode, type ClaudeCode } from "./claude-code";
 import { errorText } from "@ummea/agent";
 import { DEFAULT_BUILD } from "@ummea/core";
@@ -53,6 +54,7 @@ const projects = createProjectStore({
   projectsDir: join(Utils.paths.documents, "ummea"),
   probe: async (path) =>
     probeMedia((await toolsFor(DEFAULT_BUILD, toolsDir)).ffprobe, path, { log }),
+  measureSound: soundMeasurer(toolsDir, log),
   log,
 });
 

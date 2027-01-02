@@ -13,6 +13,7 @@ import {
   type OverlayItem,
   type Project,
 } from "@ummea/core";
+import type { MeasureSound } from "./clip-sound";
 import { createEditTools } from "./edit-tools";
 import { openJournal } from "./journal";
 
@@ -90,7 +91,9 @@ const items: Command[] = [
 
 const unread = async (): Promise<MediaInfo> => Promise.reject(new Error("no such file"));
 
-function setup(probe = unread) {
+const heard: MeasureSound = async (path) => (path.endsWith("loud.mp4") ? -9 : null);
+
+function setup(probe = unread, soundFor: (signal?: AbortSignal) => MeasureSound = () => heard) {
   const journal = openJournal(":memory:");
   const project: Project = {
     id: PROJECT,
@@ -124,6 +127,7 @@ function setup(probe = unread) {
     load: () => journal.load(PROJECT),
     styleOf: () => DEFAULT_STYLE_PRESET,
     probe,
+    soundFor,
   });
   const call = async (tool: keyof typeof tools, input: Record<string, unknown>) => {
     const { execute, parameters } = tools[tool];
@@ -771,6 +775,41 @@ describe("edit tools", () => {
     expect(await setLayers([points, { kind: "rect", box, color: "#00ff00" }])).toBe(
       "Done. Revision 4.",
     );
+    journal.close();
+  });
+
+  test("edit_timeline says what an added file sounds like, and undo takes it out", async () => {
+    const { call, journal } = setup();
+    const before = journal.load(PROJECT).project;
+    const add = (n: number, name: string, media: string) => ({
+      type: "addAsset",
+      asset: { id: id(n), name, path: join(tmpdir(), name), media, soundLufs: -1 },
+    });
+    const r = await call("editTimeline", {
+      commands: [add(71, "loud.mp4", "video"), add(72, "quiet.mp4", "video")],
+    });
+    expect(r.content).toBe(
+      `Done. Revision 1.\nAsset ${id(71)} loud.mp4: own sound -9 LUFS.\nAsset ${id(72)} quiet.mp4: silent.`,
+    );
+    expect(journal.undo(PROJECT, 1).project).toEqual(before);
+    journal.close();
+  });
+
+  test("edit_timeline stopped while it listens changes nothing", async () => {
+    const stop = new AbortController();
+    const { tools, journal } = setup(unread, (signal) => async () => {
+      stop.abort(new Error("stopped"));
+      signal?.throwIfAborted();
+      return -9;
+    });
+    const { execute, parameters } = tools.editTimeline;
+    const asset = { id: id(71), name: "a", path: join(tmpdir(), "a.mp4"), media: "video" };
+    const input = parameters.parse({ commands: [{ type: "addAsset", asset }] });
+    expect(await execute(input, { signal: stop.signal })).toEqual({
+      content: "stopped",
+      isError: true,
+    });
+    expect(journal.load(PROJECT).revision).toBe(0);
     journal.close();
   });
 

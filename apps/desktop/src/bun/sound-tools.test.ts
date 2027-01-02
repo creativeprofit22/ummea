@@ -271,6 +271,121 @@ describe("place_sounds", () => {
     journal.close();
   }, 30_000);
 
+  describe("levels without gainDb", () => {
+    const placed = async (change: (p: Project) => void, sounds: Record<string, unknown>[]) => {
+      const project = startProject();
+      project.assets.find((a) => a.id === HIT)!.soundLufs = -10;
+      change(project);
+      const { call, fx, journal } = await setup(0.9, undefined, project);
+      const { musicItemId: _song, ...plain } = base;
+      const out = await call("place_sounds", {
+        ...plain,
+        sounds: sounds.map((s) => ({ assetId: HIT, semitones: 0, ...s })),
+      });
+      const gains = fx().map((i) => ("gainMilliDecibels" in i ? i.gainMilliDecibels / 1000 : null));
+      journal.close();
+      return { gains, text: out.content };
+    };
+    const heard = (lufs: number | null) => (p: Project) => {
+      p.assets.find((a) => a.id === SONG)!.soundLufs = lufs;
+    };
+
+    test("sit the style's calm distance under the voice or song as it plays", async () => {
+      const { gains, text } = await placed(
+        (p) => {
+          heard(-20)(p);
+          const [track] = p.sequences[0]!.tracks;
+          if (track!.kind !== "audio") throw new Error("no audio track");
+          track!.gainMilliDecibels = -2000;
+        },
+        [{ frame: 30 }],
+      );
+      // -22 heard, 14 under, from an effect at -10.
+      expect(gains).toEqual([-26]);
+      expect(text).toContain("under the loudest other sound, -22 LUFS.");
+      expect(text).toContain("-26 dB");
+    });
+
+    test("come closer with the plan's energy, and an asked level is kept, 0 included", async () => {
+      const { gains } = await placed(
+        (p) => {
+          heard(-20)(p);
+          const part = { mood: 0, tension: 0 };
+          p.sequences[0]!.plan = {
+            leads: "song",
+            parts: [
+              { ...part, startFrame: 0, endFrame: 60, energy: 0.5 },
+              { ...part, startFrame: 60, endFrame: 120, energy: 1 },
+            ],
+          };
+        },
+        [{ frame: 30 }, { frame: 90 }, { frame: 150 }, { frame: 200, gainDb: 0 }],
+      );
+      expect(gains).toEqual([-20, -16, -24, 0]);
+    });
+
+    test("use the style's target when nothing else can be heard", async () => {
+      const silent = await placed(heard(null), [{ frame: 30 }]);
+      const muted = await placed(
+        (p) => {
+          heard(-5)(p);
+          const [track] = p.sequences[0]!.tracks;
+          if (track!.kind === "audio") track!.muted = true;
+        },
+        [{ frame: 30 }],
+      );
+      const silenced = await placed(
+        (p) => {
+          heard(-14)(p);
+          const item = p.sequences[0]!.tracks[0]!.items[0]!;
+          if (item.kind === "audio") item.gainMilliDecibels = -96_000;
+        },
+        [{ frame: 30 }],
+      );
+      for (const { gains, text } of [silent, muted, silenced]) {
+        expect(gains).toEqual([-20]);
+        expect(text).toContain("under the style's target, -16 LUFS.");
+      }
+    });
+
+    test("count a video clip's own sound", async () => {
+      const { gains } = await placed(
+        (p) => {
+          heard(-40)(p);
+          p.assets.push({ id: id(8), name: "c", path: paths.pad!, media: "video", soundLufs: -14 });
+          const { range, sourceIn } = p.sequences[0]!.tracks[0]!.items[0] as never as Extract<
+            TimelineItem,
+            { kind: "audio" }
+          >;
+          p.sequences[0]!.tracks.unshift({
+            id: id(23),
+            kind: "video",
+            items: [
+              {
+                id: id(33),
+                kind: "video",
+                range,
+                sourceIn,
+                source: { kind: "asset", assetId: id(8) },
+                gainMilliDecibels: -1000,
+                transform: {
+                  positionXPermille: 0,
+                  positionYPermille: 0,
+                  scaleXPermille: 1000,
+                  scaleYPermille: 1000,
+                  rotationMilliDegrees: 0,
+                  opacityPermille: 1000,
+                },
+              },
+            ],
+          });
+        },
+        [{ frame: 30 }],
+      );
+      expect(gains).toEqual([-19]);
+    });
+  });
+
   test("a short low chord shifted by hand measures in the key it was moved to", async () => {
     const path = join(dir, "low.wav");
     writeWav(path, noteSound([48, 52, 55], { decay: 0.4 }));

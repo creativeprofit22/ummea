@@ -92,6 +92,7 @@ beforeAll(() => {
   store = createProjectStore({
     journal,
     projectsDir: dir,
+    measureSound: async () => null,
     probe: async (path) =>
       ({
         durationUs: path.endsWith(".mp4") ? 4_000_000 : null,
@@ -464,6 +465,7 @@ describe("generate_image", () => {
       kie: makeKie(keys, journal),
     };
     const tools = createGenTools(ctx, {
+      soundFor: () => async () => null,
       probeFor: () => async () =>
         ({ durationUs: null, video: { width: 1024, height: 576 }, audio: [] }) as never,
     });
