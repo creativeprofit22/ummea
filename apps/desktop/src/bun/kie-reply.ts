@@ -1,5 +1,5 @@
 // Reading kie.ai replies: task records, failures and result file types.
-import { KieError, type KieKind } from "./kie-models";
+import { KieError, type KieKind, type KieStatusProblem } from "./kie-models";
 
 // Provider replies are untyped JSON.
 type Json = any;
@@ -18,7 +18,10 @@ export function scrub(text: string, hidden: (string | null | undefined)[]): stri
   return safe;
 }
 
-const badReply = (what: string) => new KieError("bad_reply", `kie.ai ${what}`, true);
+const badReply = (what: string, problem?: KieStatusProblem) =>
+  new KieError("bad_reply", `kie.ai ${what}`, true, null, problem);
+
+export const keyRejected = (status: unknown) => status === 401 || status === 403;
 
 function reportedCredits(data: Json): number | null {
   const credits = data?.creditsConsumed;
@@ -37,7 +40,7 @@ function audioUrls(data: Json): string[] {
   const urls = (Array.isArray(takes) ? takes : [])
     .map((take) => take?.audio_url)
     .filter((url): url is string => typeof url === "string" && url.length > 0);
-  if (urls.length === 0) throw badReply("returned no audio link");
+  if (urls.length === 0) throw badReply("returned no audio link", "no_audio_link");
   return urls;
 }
 
@@ -85,7 +88,11 @@ export function readTaskRecord(
   kind: KieKind = "image",
 ): TaskDone | null {
   const record = parse(text);
-  if (record?.code !== 200) throw badReply("refused to report the task");
+  if (record?.code !== 200)
+    throw badReply(
+      "refused to report the task",
+      keyRejected(record?.code) ? "key_rejected" : undefined,
+    );
   const handle = TASK_STATES.get(record.data?.state);
   if (!handle) throw badReply("reported an unknown task state");
   return handle(record.data, apiKey, kind);

@@ -54,6 +54,17 @@ const spoken = (ask: SoundAsk) => {
   return [key && `in ${key.join(" ")}`, ask.bpm && `${ask.bpm} BPM`].filter(Boolean);
 };
 
+const NUMBER_WORDS = "one two three four five six seven eight nine ten".split(" ");
+const DURATION = new RegExp(
+  `(?<![\\w.,-])(\\d*\\.?\\d+|(?:${NUMBER_WORDS.join("|")})(?=[\\s-]))[\\s-]*(?:seconds?|secs?|s)\\b`,
+  "gi",
+);
+const saysLength = (text: string, seconds: number) =>
+  [...text.matchAll(DURATION)].some(([, n = ""]) => {
+    const word = NUMBER_WORDS.indexOf(n.toLowerCase());
+    return (word < 0 ? Number(n) : word + 1) === seconds;
+  });
+
 // Throws a plain message when the service can't make it; nothing has been sent.
 export function planSound(ask: SoundAsk): SoundPlan {
   const music = ask.kind === "music";
@@ -95,8 +106,8 @@ export function planSound(ask: SoundAsk): SoundPlan {
     : {
         kind: "audio",
         draft: false,
-        // Suno effects have no length setting, so the length goes in the words.
-        prompt: /\bsecond/i.test(text) ? text : `${text}, about ${seconds} seconds`,
+        // Suno effects have no length setting, so the length goes in the words unless already there.
+        prompt: saysLength(text, seconds) ? text : `${text}, about ${seconds} seconds`,
         ...(ask.key ? { soundKey: ask.key.tonic + (ask.key.mode === "minor" ? "m" : "") } : {}),
         ...(ask.bpm ? { bpm: Math.round(ask.bpm) } : {}),
       };
@@ -105,6 +116,12 @@ export function planSound(ask: SoundAsk): SoundPlan {
   if (limits && (seconds < limits[0] || seconds > limits[1]))
     throw new Error(
       `Suno makes music of ${limits[0]} to ${limits[1]} s. Change seconds, or use service elevenlabs (3 to 600 s).`,
+    );
+  const { maxPrompt } = KIE_MODELS[model];
+  const added = request.prompt.length - text.length;
+  if (request.prompt.length > maxPrompt)
+    throw new Error(
+      `Suno takes ${maxPrompt} characters at most for ${music ? "music" : "an effect"}${added ? `, and the ${music ? "key or tempo" : "length"} words added to the prompt use ${added} of them` : ""}. This prompt is ${text.length}; shorten it to ${maxPrompt - added}.`,
     );
   checkRequest(model, request);
   return {

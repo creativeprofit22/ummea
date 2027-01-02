@@ -35,7 +35,9 @@ export function createSoundGenTools(ctx: VideoToolsContext): AgentTool[] {
         .string()
         .min(1)
         .max(1000)
-        .describe("one sound; say dry, single, no music as needed"),
+        .describe(
+          "one sound; say dry, single, no music as needed. Suno effects: 480 characters at most",
+        ),
       name: z.string().min(1).max(100),
       words: z.array(z.string().min(1).max(48)).max(32).optional().describe("more search words"),
       kind: z.enum(LIBRARY_KINDS),

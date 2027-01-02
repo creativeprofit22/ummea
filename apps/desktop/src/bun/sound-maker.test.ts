@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RATE, noteSound } from "@ummea/core/test-signals";
+import { appLockHeld } from "./app-lock";
 import { createElevenLabs } from "./elevenlabs";
 import type { Budget } from "./journal";
 import { createKie } from "./kie";
@@ -21,7 +22,7 @@ import { ELEVENLABS_KEY, KIE_KEY } from "./secrets";
 import { createSoundGenTools } from "./sound-gen-tools";
 import { createSoundLibrary, type LibrarySound, type SoundLibrary } from "./sound-library";
 import { createSoundMaker, type SoundMaker } from "./sound-maker";
-import type { SoundAsk } from "./sound-request";
+import { planSound, type SoundAsk } from "./sound-request";
 import { toolsDir } from "./video-tools-fixtures";
 
 const KEYS = { [KIE_KEY]: "kie-secret-key", [ELEVENLABS_KEY]: "eleven-secret-key" };
@@ -30,7 +31,11 @@ const fixture = (name: string) =>
   JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "suno", `${name}.json`), "utf8"));
 
 const root = mkdtempSync(join(tmpdir(), "ummea-maker-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const makers: SoundMaker[] = [];
+afterAll(() => {
+  for (const maker of makers) maker.close();
+  rmSync(root, { recursive: true, force: true });
+});
 const WAV = new Uint8Array(
   floatWav([noteSound([62], { decay: 0.4 }).filter((_, i) => i % 2 === 0)], RATE),
 );
@@ -145,6 +150,7 @@ function app(
       return more.waitMs ?? 20_000;
     },
   });
+  makers.push(maker);
   return { maker, budget };
 }
 
@@ -204,6 +210,31 @@ describe("a sound that works", () => {
     expect(files).toHaveLength(2);
     for (const { headers } of files) expect(headers.authorization).toBeUndefined();
     checkClean(outcome);
+  });
+
+  test("Suno without a reported price: the estimate is charged and kept as the list price", async () => {
+    on.status = () => finished({ ...fixture("sound"), creditsConsumed: null });
+    const library = shelf();
+    await app(library).maker.make("p1", suno());
+    expect(library.added.map((a) => a.origin.priceIs)).toEqual(["list price", "list price"]);
+    expect([library.added[0]!.origin.priceMicroUsd, charges]).toEqual([6_250, [12_500]]);
+  });
+
+  test.each([
+    ["The second hand of a clock sweeping past", 7, true],
+    ["a second knock", 7, true],
+    ["two soft ones", 1, true],
+    ["a 7 second whoosh", 7, false],
+    ["a 7-second whoosh", 7, false],
+    ["a whoosh, 1.5s", 1.5, false],
+    ["a whoosh of Two seconds", 2, false],
+    // Another length in the prompt may be one part of the sound, so the asked length is still said.
+    ["a 2 second whoosh", 7, true],
+    ["a 1.5 second whoosh", 5, true],
+  ])("Suno effect %p of %p s: length added %p", (prompt, seconds, added) => {
+    expect(planSound(suno({ prompt, seconds })).request.prompt).toBe(
+      added ? `${prompt}, about ${seconds} seconds` : prompt,
+    );
   });
 
   test("Suno music: length is a setting, key and tempo go in the words, no vocals", async () => {
@@ -323,10 +354,25 @@ describe("plain messages", () => {
       [suno({ kind: "music", seconds: 5 }), "10 to 360 s"],
       [suno({ kind: "music", seconds: 60, vocals: true }), "Use service elevenlabs"],
       [eleven({ vocals: true }), "music only"],
-      [suno({ prompt: "x".repeat(501) }), "over 500 characters"],
+      [
+        suno({ prompt: `2 seconds ${"x".repeat(491)}` }),
+        "Suno takes 500 characters at most for an effect. This prompt is 501; shorten it to 500.",
+      ],
     ] as const)
       expect(await errorOf(maker.make("p1", ask))).toContain(says);
     expect(calls).toEqual([]);
+  });
+
+  test("a prompt that fits only without the added words is refused, saying so", async () => {
+    const { maker } = app();
+    expect(await errorOf(maker.make("p1", suno({ prompt: "x".repeat(495) })))).toBe(
+      "Suno takes 500 characters at most for an effect, and the length words added to the prompt use 17 of them. This prompt is 495; shorten it to 483.",
+    );
+    const song = suno({ kind: "music", seconds: 60, bpm: 120, prompt: "x".repeat(995) });
+    expect(await errorOf(maker.make("p1", song))).toBe(
+      "Suno takes 1000 characters at most for music, and the key or tempo words added to the prompt use 9 of them. This prompt is 995; shorten it to 991.",
+    );
+    expect([calls, charges, jobs()]).toEqual([[], [], []]);
   });
 
   test("over the budget: the price and what is left, nothing sent", async () => {
@@ -409,6 +455,52 @@ describe("lost connections", () => {
     expect(again.outcome.sounds).toHaveLength(2);
     expect([paidCalls(), charges, jobs()]).toEqual([1, [12_500], []]);
     expect(budget.budget("p1")!.spentMicroUsd).toBe(12_500);
+  });
+
+  const asks = () => calls.filter((c) => c.url.includes("recordInfo")).length;
+  const noLink = () =>
+    finished({ ...fixture("sound"), resultJson: JSON.stringify({ data: [{}] }) });
+  const KEY_SAYS = "kie.ai rejected the key; check the kie.ai key in Settings";
+  const stuck: [string, Reply, string, number][] = [
+    ["HTTP 401", () => new Response("no", { status: 401 }), KEY_SAYS, 1],
+    ["HTTP 403", () => new Response("no", { status: 403 }), KEY_SAYS, 1],
+    ["a 401 in the body", () => Response.json({ code: 401, msg: "bad key" }), KEY_SAYS, 1],
+    ["no audio link", noLink, "kie.ai says the sound is finished but gave no audio link", 4],
+  ];
+  test.each(stuck)("%s rests soon with the reason; a later call collects it", async (...row) => {
+    const [, reply, says, times] = row;
+    on.status = reply;
+    const { maker } = app();
+    const { outcome } = await maker.make("p1", suno());
+    expect(outcome.failure).toStartWith(`${says}. The sound is paid for and not lost`);
+    expect([asks(), charges]).toEqual([times, []]);
+    expect(record()).toMatchObject({ state: "submitted", taskId: "task_1" });
+    checkClean(outcome.failure);
+    on.status = () => finished();
+    const again = await maker.make("p1", suno());
+    expect(again.outcome.sounds).toHaveLength(2);
+    expect([paidCalls(), charges, jobs()]).toEqual([1, [12_500], []]);
+  });
+
+  test("a rejected key does not give up a sound past its 14 days", async () => {
+    on.status = () => Response.json({ code: 401, msg: "bad key" });
+    const { maker } = app();
+    await maker.make("p1", suno());
+    clock += 16 * 24 * 60 * 60_000;
+    const { outcome } = await maker.make("p1", suno());
+    expect(outcome.failure).toStartWith(KEY_SAYS);
+    expect([charges, jobs().length]).toEqual([[], 1]);
+  });
+
+  test("server errors, rate limits and odd replies are still asked again", async () => {
+    const replies = [
+      ...[500, 500, 502, 429, 429, 429].map((status) => () => new Response("x", { status })),
+      ...[1, 2, 3, 4, 5].map(() => () => Response.json({ code: 500, msg: "busy" })),
+    ];
+    on.status = () => (replies.shift() ?? finished)();
+    const { outcome } = await app().maker.make("p1", suno());
+    expect(outcome.sounds).toHaveLength(2);
+    expect([replies.length, paidCalls(), charges]).toEqual([0, 1, [12_500]]);
   });
 });
 
@@ -510,18 +602,25 @@ describe("the app closes", () => {
     expect(told.earlier[0]!.sounds).toHaveLength(2);
   });
 
-  test("after the charge, during the downloads: not charged again", async () => {
+  test.each([
+    ["billed", 2.5],
+    ["list price", null],
+  ])("after the charge, during the downloads: not charged again, still %s", async (...row) => {
+    const [priceIs, creditsConsumed] = row;
     let n = 0;
-    on.status = () => finished();
+    on.status = () => finished({ ...fixture("sound"), creditsConsumed });
     on.file = (c, s) => (++n === 2 ? hang(c, s) : audio());
     app()
       .maker.make("p1", suno())
       .catch(() => {});
     await until(() => n === 2);
     expect(charges).toEqual([12_500]);
+    // The price was settled by the first answer, so a later one does not change it.
+    on.status = () => finished();
     const library = shelf();
     expect(await finish(app(library).maker)).toBe(1);
     expect([library.added.length, charges, paidCalls(), n]).toEqual([2, [12_500], 1, 3]);
+    expect(library.added.map((a) => a.origin.priceIs)).toEqual([priceIs, priceIs]);
   });
 
   test("before sending: dropped, free", async () => {
@@ -561,6 +660,53 @@ describe("the app closes", () => {
     }
     expect(await finish(app().maker)).toBe(0);
     expect([jobs().length, charges]).toEqual([2, []]);
+  });
+
+  test("another open app's sound is not ordered twice; once that app is gone it is collected", async () => {
+    const lockDir = join(dir, "jobs-open");
+    const code = `const { holdAppLock } = await import(${JSON.stringify(join(import.meta.dir, "app-lock.ts"))});
+      console.log(holdAppLock(${JSON.stringify(lockDir)}).id); setInterval(() => {}, 1000);`;
+    const other = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "inherit" });
+    try {
+      const { value } = await other.stdout.getReader().read();
+      const owner = new TextDecoder().decode(value).trim();
+      const folder = join(dir, "jobs", crypto.randomUUID());
+      mkdirSync(folder, { recursive: true });
+      const sent = { ...base(), ask: suno(), state: "submitted", taskId: "task_1", owner };
+      // The parent's pid stays alive throughout, as a reused pid would.
+      const text = JSON.stringify({ ...sent, pid: process.ppid });
+      writeFileSync(join(folder, "job.json"), text);
+      const library = shelf();
+      const { maker } = app(library);
+      expect(await errorOf(maker.make("p1", suno({ name: "Bell two" })))).toContain(
+        "already being made by another open ummea window",
+      );
+      expect([calls, charges]).toEqual([[], []]);
+      expect(readFileSync(join(folder, "job.json"), "utf8")).toBe(text);
+      expect((await maker.make("p1", eleven())).outcome.sounds).toHaveLength(1);
+      expect([paidCalls(), charges]).toEqual([1, [4_000]]);
+
+      other.kill();
+      await other.exited;
+      await until(() => !appLockHeld(lockDir, owner));
+      expect((await maker.make("p1", suno())).outcome.sounds).toHaveLength(2);
+      expect([paidCalls(), charges, jobs()]).toEqual([1, [4_000, 12_500], []]);
+      expect(library.added).toHaveLength(3);
+    } finally {
+      other.kill();
+    }
+  });
+
+  test("an older record with a live pid is left alone at first, then collected", async () => {
+    const folder = join(dir, "jobs", crypto.randomUUID());
+    mkdirSync(folder, { recursive: true });
+    const old = { ...base(), ask: suno(), state: "submitted", taskId: "task_1" };
+    writeFileSync(join(folder, "job.json"), JSON.stringify({ ...old, pid: process.ppid }));
+    const { maker } = app();
+    expect(await errorOf(maker.make("p1", suno()))).toContain("another open ummea window");
+    clock += 2 * 60 * 60_000;
+    expect(await finish(maker)).toBe(1);
+    expect([paidCalls(), charges, jobs()]).toEqual([0, [12_500], []]);
   });
 
   test("kie.ai no longer has it after its 14 days: counted as paid, folder gone", async () => {

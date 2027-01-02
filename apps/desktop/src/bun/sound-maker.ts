@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { errorText } from "@ummea/agent";
 import { DEFAULT_BUILD, endLevelDb, inputPath, soundNotes, type KeyQuery } from "@ummea/core";
 import { z } from "zod";
+import { appLockHeld, holdAppLock, type AppLock } from "./app-lock";
 import type { ElevenLabs } from "./elevenlabs";
 import { elapsed, runFfmpeg, toolsFor, type Log } from "./ffmpeg";
 import { KieError, chargedMicroUsd, type Kie } from "./kie";
@@ -31,6 +32,7 @@ const RETRY_MS = 15_000;
 // kie.ai keeps files 14 days.
 const EXPIRES_MS = 15 * 24 * 60 * 60_000;
 const DOWNLOAD_TRIES = 3;
+const NO_LINK_TRIES = 4;
 const LIBRARY_TRIES = 3;
 const MAX_BYTES = 128 * 1024 * 1024;
 const END_RATE = 16_000;
@@ -46,10 +48,14 @@ const recordSchema = z.object({
   taskId: z.string().optional(),
   // Null until the budget was charged, so a restart does not charge again.
   chargedMicroUsd: z.number().nullable(),
+  // Set when Suno's price was not reported and ours was charged. Missing in older records.
+  priceIs: z.literal("list price").optional(),
   files: z.array(z.object({ name: z.string(), soundId: z.string().optional() })),
   libraryTries: z.number(),
   // The app that works on it, so a second open app leaves it alone.
   pid: z.number(),
+  // Its app lock, as the pid may now be another program's. Missing in older records.
+  owner: z.uuid().optional(),
   at: z.iso.datetime(),
 });
 type JobRecord = z.infer<typeof recordSchema>;
@@ -86,6 +92,8 @@ export interface SoundMaker {
   resume(): number;
   /** Resolves when no job is running; for tests and scripts. */
   idle(): Promise<void>;
+  /** Lets go of the app lock; the system does it when the app ends. */
+  close(): void;
 }
 
 // Everything that changes what is made; a new name or words alone is the same sound.
@@ -139,6 +147,20 @@ export function createSoundMaker(deps: {
   // Money set aside per job, kept while an unfinished job rests.
   const held = new Map<string, () => void>();
   const untold = new Map<string, { projectId: string; outcome: SoundOutcome }>();
+  // Unfinished jobs of other open apps, as of the last resume().
+  let elsewhere: JobRecord[] = [];
+  const lockDir = `${dir}-open`;
+  let lock: AppLock | undefined;
+  const owner = () => {
+    lock ??= holdAppLock(lockDir);
+    return { pid: process.pid, owner: lock.id };
+  };
+  const ownedElsewhere = (record: JobRecord) => {
+    if (record.pid === process.pid || !alive(record.pid)) return false;
+    if (record.owner) return appLockHeld(lockDir, record.owner);
+    // An older record can't tell, so its app gets the time a job can take.
+    return now() - Date.parse(record.at) < COLLECT_MS;
+  };
 
   const save = (job: Job, change: Partial<JobRecord>) => {
     const next = { ...job.record, ...change };
@@ -162,14 +184,14 @@ export function createSoundMaker(deps: {
   const mediaPath = (job: Job, name: string) => join(job.folder, "media", name);
 
   // Charged as soon as the price is known, and marked at once in the same step.
-  function charge(job: Job, microUsd: number) {
+  function charge(job: Job, microUsd: number, priceIs?: "list price") {
     if (job.record.chargedMicroUsd !== null) return;
     try {
       if (microUsd > 0) budget.charge(job.record.projectId, microUsd);
     } catch (error) {
       log(`sound job ${job.record.id} not charged: ${errorText(error)}`);
     }
-    save(job, { chargedMicroUsd: microUsd });
+    save(job, { chargedMicroUsd: microUsd, ...(priceIs ? { priceIs } : {}) });
     release(job.record.id);
   }
 
@@ -236,6 +258,7 @@ export function createSoundMaker(deps: {
   async function collect(job: Job, estimate: number): Promise<TaskDone | SoundOutcome> {
     const until = now() + COLLECT_MS;
     const expired = now() - Date.parse(job.record.at) > EXPIRES_MS;
+    let noLink = 0;
     for (;;) {
       try {
         return await deps.kie.poll(job.record.taskId!, {
@@ -249,8 +272,14 @@ export function createSoundMaker(deps: {
           const why = `Suno couldn't make it: ${clean(job, error)}. Service elevenlabs may make it instead.`;
           return lost(job, why, chargedMicroUsd(credits, true, estimate));
         }
+        const problem = error instanceof KieError ? error.problem : undefined;
+        // Before the expiry check: a rejected key says nothing about the sound.
+        if (problem === "key_rejected")
+          return resting(job, "kie.ai rejected the key; check the kie.ai key in Settings");
         if (expired && code === "bad_reply")
           return lost(job, "kie.ai no longer has this sound; it keeps files 14 days.", estimate);
+        if (problem === "no_audio_link" && ++noLink >= NO_LINK_TRIES)
+          return resting(job, "kie.ai says the sound is finished but gave no audio link");
         if (code === "no_key" || code === "timeout" || now() + RETRY_MS > until)
           return resting(job, clean(job, error));
         await sleep(RETRY_MS);
@@ -323,7 +352,7 @@ export function createSoundMaker(deps: {
             prompt: plan.request.prompt,
             date: localDate(at),
             priceMicroUsd: Math.round((paid ?? 0) / files.length),
-            priceIs: plan.service === "suno" ? "billed" : "list price",
+            priceIs: plan.service === "suno" ? (job.record.priceIs ?? "billed") : "list price",
             terms: plan.terms,
           },
         });
@@ -350,7 +379,12 @@ export function createSoundMaker(deps: {
     if (job.record.state === "submitted") {
       const task = await collect(job, plan.estimateMicroUsd);
       if ("ask" in task) return task;
-      charge(job, chargedMicroUsd(task.creditsConsumed, true, plan.estimateMicroUsd));
+      const credits = task.creditsConsumed;
+      charge(
+        job,
+        chargedMicroUsd(credits, true, plan.estimateMicroUsd),
+        credits === null ? "list price" : undefined,
+      );
       const over = await download(job, task);
       if (over) return over;
     }
@@ -388,18 +422,19 @@ export function createSoundMaker(deps: {
     const path = join(folder, "job.json");
     if (!existsSync(path)) return false;
     const record = recordSchema.parse(JSON.parse(readFileSync(path, "utf8")));
-    if (record.pid !== process.pid && alive(record.pid)) return false;
     if (record.libraryTries >= LIBRARY_TRIES) return false;
+    const finished = record.files.length > 0 && record.files.every((f) => f.soundId);
+    if (ownedElsewhere(record)) {
+      if (!finished) elsewhere.push(record);
+      return false;
+    }
     const job = { record, folder } as Job;
     // Never sent, or finished but for removing its folder.
-    if (
-      record.state === "queued" ||
-      (record.files.length > 0 && record.files.every((f) => f.soundId))
-    ) {
+    if (record.state === "queued" || finished) {
       drop(job);
       return false;
     }
-    save(job, { pid: process.pid });
+    save(job, owner());
     // What was said about it last time is out of date now.
     untold.delete(id);
     const { estimateMicroUsd: estimate } = planSound(record.ask);
@@ -421,6 +456,7 @@ export function createSoundMaker(deps: {
   }
 
   function resume(): number {
+    elsewhere = [];
     if (!existsSync(dir)) return 0;
     let found = 0;
     for (const id of readdirSync(dir)) {
@@ -453,7 +489,7 @@ export function createSoundMaker(deps: {
         chargedMicroUsd: null,
         files: [],
         libraryTries: 0,
-        pid: process.pid,
+        ...owner(),
         at: new Date(now()).toISOString(),
       });
     } catch (error) {
@@ -510,6 +546,10 @@ export function createSoundMaker(deps: {
       if (match) return { outcome: match, earlier: told };
       try {
         const going = [...active.values()].find((j) => is(j.record, j.record.projectId));
+        if (!going && elsewhere.some((record) => is(record, record.projectId)))
+          throw new Error(
+            "This sound is already being made by another open ummea window. It goes into the library when it is ready; nothing new was ordered.",
+          );
         const outcome = await wait(going ?? begin(projectId, ask), signal);
         return { outcome, earlier: told };
       } catch (error) {
@@ -520,6 +560,10 @@ export function createSoundMaker(deps: {
     },
     idle: async () => {
       while (active.size) await Promise.all([...active.values()].map((job) => job.done));
+    },
+    close: () => {
+      lock?.close();
+      lock = undefined;
     },
   };
 }

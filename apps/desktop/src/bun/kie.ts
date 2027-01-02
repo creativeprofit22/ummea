@@ -1,5 +1,5 @@
-// kie.ai image and video generation: POST createTask, poll recordInfo with backoff under a total
-// wait cap, download the result without the key, charge the project budget once.
+// kie.ai images, video, Suno sounds: POST createTask, poll recordInfo with backoff under a total
+// wait cap, download the result without the key; generate charges the project budget once.
 // Mechanics after supa-video-produzah media-generation (kie.rs, http.rs, job.rs, cost_ledger.rs).
 // kie.ai has no cancel endpoint: cancel stops our side; a submitted task keeps running and bills.
 import { statSync } from "node:fs";
@@ -15,7 +15,7 @@ import {
   type KieModelId,
   type KieRequest,
 } from "./kie-models";
-import { parse, readTaskRecord, resultExt, scrub, type TaskDone } from "./kie-reply";
+import { keyRejected, parse, readTaskRecord, resultExt, scrub, type TaskDone } from "./kie-reply";
 import { checkRequest, invalid, modelFor, taskInput } from "./kie-request";
 
 export {
@@ -25,8 +25,6 @@ export {
   KIE_IMAGE_FINAL_REF,
   KIE_MICRO_USD_PER_CREDIT,
   KIE_MODELS,
-  KIE_MUSIC,
-  KIE_SOUND,
   KIE_VIDEO_DRAFT,
   KIE_VIDEO_FINAL,
   KIE_VIDEO_FROM_IMAGE,
@@ -243,7 +241,10 @@ export function createKie(deps: {
       );
       return text;
     } catch (error) {
-      throw fromNet(error, "kie.ai status check");
+      const failure = fromNet(error, "kie.ai status check");
+      if (error instanceof NetError && keyRejected(error.status))
+        throw new KieError(failure.code, failure.message, failure.billed, null, "key_rejected");
+      throw failure;
     }
   }
 
@@ -356,7 +357,7 @@ export function createKie(deps: {
     poll: async (taskId: string, opts: PollOptions = {}) => pollWith(await key(), taskId, opts),
     download,
 
-    // The only path that charges: once, with what kie.ai reports, else the estimate if sent.
+    // Charges once for pictures and video; callers of createTask charge for themselves.
     async generate(
       projectId: string,
       projectFolder: string,

@@ -7,7 +7,7 @@ export type KieRequest = {
   draft: boolean;
   /** Ignored by image-to-video: the start image sets the shape. */
   aspectRatio?: string;
-  /** Whole seconds; video only. */
+  /** Whole seconds; video and music only. */
   seconds?: number;
   /** Public https URL: the video's first frame, or the image's reference. */
   startImageUrl?: string;
@@ -181,6 +181,9 @@ export type KieErrorCode =
   | "bad_reply"
   | "network";
 
+/** Why a status check can't succeed by asking again, or not for long. */
+export type KieStatusProblem = "key_rejected" | "no_audio_link";
+
 // Messages never carry the key, the prompt or a URL.
 export class KieError extends Error {
   chargedMicroUsd = 0;
@@ -191,6 +194,7 @@ export class KieError extends Error {
     readonly billed: boolean,
     /** Credits kie.ai reported for a failed task, when it did. */
     readonly creditsConsumed: number | null = null,
+    readonly problem?: KieStatusProblem,
   ) {
     super(message);
     this.name = "KieError";
