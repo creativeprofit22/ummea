@@ -225,7 +225,6 @@ export {
   SuperFluxDetector,
   TONE_ANALYZER_VERSION,
   TONE_MAX_SECONDS,
-  readTone,
   readToneAndChords,
 } from "./audio-analysis";
 export type { SongChord } from "./chord-follow";

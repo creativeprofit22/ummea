@@ -1,7 +1,7 @@
 export type { KeyMode, KeyReading, PitchClass } from "./key";
 export { PITCH_CLASSES } from "./key";
 export type { ToneReading } from "./tone";
-export { TONE_ANALYZER_VERSION, readTone, readToneAndChords } from "./tone";
+export { TONE_ANALYZER_VERSION, readToneAndChords } from "./tone";
 export type { ChordSpan } from "./chords";
 export type { Voicing } from "./voicing";
 export { TONE_MAX_SECONDS } from "./spectrum";
