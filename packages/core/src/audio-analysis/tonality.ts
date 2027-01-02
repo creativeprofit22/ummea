@@ -4,8 +4,10 @@ export type ToneClass = "tonal" | "noise";
 
 export const BAND_LOW_HZ = 55;
 export const BAND_HIGH_HZ = 5_000;
-// Tonal when the median voiced frame has at least this share of its band power in peaks.
-const TONAL_PEAK_SHARE_MIN = 0.4;
+// Tonal when the median voiced frame has at least this share of its band power in peaks. Set on
+// SOUND-1's 58 real sounds: cups, pages, cafes, clicks and whooshes reach 0.003, hits and pads with
+// a clear note and some breath or drum in them start at 0.09.
+const TONAL_PEAK_SHARE_MIN = 0.05;
 // Fewer voiced frames than this read as noise.
 const MIN_VOICED_FRAMES = 3;
 const PEAK_OVER_SIDES = 100;
@@ -50,9 +52,12 @@ export function peakShare(power: Float64Array, low: number, high: number, peaks:
   return inPeaks / total;
 }
 
-// The class from the voiced frames' peak shares.
-export function classify(shares: number[]): ToneClass {
-  if (shares.length < MIN_VOICED_FRAMES) return "noise";
+// The median of the voiced frames' peak shares, 0..1; 0 with too few frames to say.
+export function tonality(shares: number[]): number {
+  if (shares.length < MIN_VOICED_FRAMES) return 0;
   const sorted = [...shares].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)]! >= TONAL_PEAK_SHARE_MIN ? "tonal" : "noise";
+  return sorted[Math.floor(sorted.length / 2)]!;
 }
+
+export const classify = (share: number): ToneClass =>
+  share >= TONAL_PEAK_SHARE_MIN ? "tonal" : "noise";

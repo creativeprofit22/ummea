@@ -25,7 +25,7 @@ import {
   songPlayback,
   songTempo,
 } from "./sound-tools";
-import { tune } from "./sound-notes";
+import { songChords, tune } from "./sound-notes";
 
 const toolsDir = resolve(import.meta.dir, "../../../../.gg/tools");
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -126,6 +126,8 @@ async function setup(
   wrap = (j: Journal) => j,
   project = startProject(),
   songIn: { tonic: string; mode: "major" | "minor" } = { tonic: "C", mode: "major" },
+  // [from second, chord]; the home chord throughout by default, which tunes like the key.
+  chords: [number, string, number?][] = [[0, songIn.tonic + (songIn.mode === "minor" ? "m" : "")]],
 ) {
   const journal = openJournal(":memory:");
   journal.createProject(project);
@@ -149,6 +151,13 @@ async function setup(
         key: { ...songIn, confidence: keyConfidence },
         tempo: { bpm: 120, confidence: 0.9 },
       },
+      chords: chords.map(([from, name, confidence = 0.95], i) => ({
+        startUs: from * 1e6,
+        endUs: (chords[i + 1]?.[0] ?? 8) * 1e6,
+        tonic: name.replace("m", ""),
+        mode: name.endsWith("m") ? "minor" : "major",
+        confidence,
+      })),
       onsetsUs: [],
       sectionsUs: [4_000_000],
     }),
@@ -270,6 +279,125 @@ describe("place_sounds", () => {
     expect(fx()).toEqual([]);
     journal.close();
   }, 30_000);
+
+  describe("following the song's chords", () => {
+    const sounds = (assetId: string, frames: number[], more = {}) =>
+      frames.map((frame) => ({ assetId, frame, ...more }));
+    const shifts = (items: TimelineItem[]) =>
+      items.map((i) => (i.kind === "audio" ? (i.pitchSemitones ?? 0) : null));
+    // Chords of 2 s (60 frames) in C major.
+    const SONG_CHORDS: [number, string, number?][] = [
+      [0, "C"],
+      [2, "F"],
+      [4, "G"],
+      [6, "Am", 0.5],
+    ];
+    const run = async (input: Record<string, unknown>, chords = SONG_CHORDS, sure = 0.9) => {
+      const { call, fx, journal } = await setup(sure, undefined, undefined, undefined, chords);
+      const out = await call("place_sounds", { ...base, ...input });
+      expect(out.isError).toBeUndefined();
+      const placed = { shifts: shifts(fx()), items: fx(), text: out.content };
+      const undone = await call("undo", {});
+      expect(undone.content).toStartWith("Undid 1 step.");
+      expect(fx()).toEqual([]);
+      journal.close();
+      return placed;
+    };
+
+    test("a note goes to the chord there, and tuneTo key keeps the home notes", async () => {
+      const frames = [30, 90, 150];
+      // D over C goes to C or E, over F to C, over G it is already in the chord.
+      const followed = await run({ sounds: sounds(NOTE, frames) });
+      expect(followed.shifts).toEqual([-2, -2, 0]);
+      expect(followed.text).toContain("-2 st over F");
+      expect(followed.text).toContain("over G");
+      expect(followed.text).not.toContain("Notes:");
+      const home = await run({ tuneTo: "key", sounds: sounds(NOTE, frames) });
+      expect(home.shifts).toEqual([-2, -2, -2]);
+      expect(home.text).not.toContain("over ");
+    }, 30_000);
+
+    test("a chord sound goes to the chord there", async () => {
+      const { shifts } = await run({ sounds: sounds(CHORD, [30, 90, 150]) });
+      expect(shifts).toEqual([0, 5, -5]);
+    }, 30_000);
+
+    test("a sound ringing over a change takes the shared note, or goes home", async () => {
+      // 0.6 s from f55 rings into F: only C is in both C and F.
+      const note = await run({ sounds: sounds(NOTE, [55]) });
+      expect(note.shifts).toEqual([-2]);
+      // F and G share nothing, so C's nearest home note.
+      const none = await run({ sounds: sounds(NOTE, [115]) });
+      expect(none.shifts).toEqual([-2]);
+      expect(none.text).not.toContain("over ");
+      const chord = await run({ sounds: sounds(CHORD, [115]) });
+      expect(chord.shifts).toEqual([0]);
+    }, 30_000);
+
+    test("an unclear chord falls back to the home notes and says where", async () => {
+      const some = await run({ sounds: sounds(NOTE, [150, 200, 225]) });
+      expect(some.shifts).toEqual([0, -2, -2]);
+      expect(some.text).toContain("Chord unclear at f200, f225: the key's home notes are used.");
+      const all = await run({ sounds: sounds(NOTE, [150]) }, []);
+      expect(all.shifts).toEqual([-2]);
+      expect(all.text).toContain(
+        "No clear chords measured for the song; the key's home notes are used.",
+      );
+    }, 30_000);
+
+    test("an unclear key still follows clear chords; with neither nothing is tuned", async () => {
+      const { shifts, text } = await run({ sounds: sounds(NOTE, [90, 200]) }, undefined, 0.3);
+      expect(shifts).toEqual([-2, 0]);
+      expect(text).toContain("Chord unclear at f200: no clear key either, so not tuned.");
+    }, 30_000);
+
+    test("an explicit semitones wins, and fits when it lands on the chord", async () => {
+      const fits = await run({ sounds: sounds(NOTE, [150], { semitones: -3 }) });
+      expect(fits.shifts).toEqual([-3]);
+      expect(fits.text).not.toContain("Notes:");
+      const clash = await run({ sounds: sounds(NOTE, [150], { semitones: 1 }) });
+      expect(clash.shifts).toEqual([1]);
+      expect(clash.text).toContain("D# is not a chord tone");
+    }, 30_000);
+
+    const rising = (frames: number[], assetId = NOTE) =>
+      frames.map((frame, step) => ({ assetId, frame, step }));
+
+    test("a set of three rises through the chords, rings over itself and is one undo step", async () => {
+      // D: C over C, then the next note of F (F), then of G (G).
+      const { shifts, items, text } = await run({ sounds: rising([50, 64, 122]) });
+      expect(shifts).toEqual([-2, 3, 5]);
+      const ends = items.map((i) => i.range.out.value);
+      expect(ends[0]!).toBeGreaterThan(items[1]!.range.in.value);
+      expect(text).not.toContain("Notes:");
+    }, 30_000);
+
+    test("falling steps fall, and the order given doesn't matter", async () => {
+      const set = [0, -1, -2].map((step, i) => ({ assetId: NOTE, frame: 10 + 12 * i, step }));
+      expect((await run({ sounds: set })).shifts).toEqual([-2, -7, -10]);
+      expect((await run({ sounds: [...set].reverse() })).shifts).toEqual([-2, -7, -10]);
+    }, 30_000);
+
+    test("without a song a set is built on the sound's own note", async () => {
+      const { shifts } = await run({ musicItemId: undefined, sounds: rising([10, 25, 40]) });
+      expect(shifts).toEqual([0, 4, 7]);
+    }, 30_000);
+
+    test("a chord's set steps by octaves, with a note", async () => {
+      const { shifts, text } = await run({ sounds: rising([5, 20], CHORD) });
+      expect(shifts).toEqual([0, 12]);
+      expect(text).toContain("steps by octaves; use a one-note sound for closer steps.");
+    }, 30_000);
+
+    test("a set names a chord only when it was tuned to it", async () => {
+      // A major has C#, outside C major, so a chord sound stays home while one note follows.
+      const chord = await run({ sounds: rising([5, 20], CHORD) }, [[0, "A"]]);
+      expect(chord.shifts).toEqual([0, 12]);
+      expect(chord.text).not.toContain("over ");
+      const note = await run({ sounds: rising([5, 20]) }, [[0, "A"]]);
+      expect(note.text).toContain("over A");
+    }, 30_000);
+  });
 
   describe("levels without gainDb", () => {
     const placed = async (change: (p: Project) => void, sounds: Record<string, unknown>[]) => {
@@ -627,7 +755,7 @@ describe("an unsure song key", () => {
   const unclear = "No clear key measured for the song (confidence below 0.5)";
 
   test("place_sounds places the hit untuned with a note", async () => {
-    const { call, fx, journal } = await setup(0.3);
+    const { call, fx, journal } = await setup(0.3, undefined, undefined, undefined, []);
     const out = await call("place_sounds", { ...base, sounds: [{ assetId: HIT, frame: 30 }] });
     expect(out.isError).toBeUndefined();
     expect(out.content).toContain(`${unclear}; sounds not tuned. Pass semitones to tune them.`);
@@ -638,11 +766,27 @@ describe("an unsure song key", () => {
   }, 30_000);
 
   test("score_tones places nothing and says why", async () => {
-    const { call, fx, journal } = await setup(0.3);
+    const { call, fx, journal } = await setup(0.3, undefined, undefined, undefined, []);
     const out = await call("score_tones", { ...base, assetIds: [HIT], toFrame: 120 });
     expect(out.content).toBe(
       `Nothing placed: ${unclear} (item ${SONG_ITEM}). Use place_sounds with semitones.`,
     );
+    expect(fx()).toEqual([]);
+    journal.close();
+  }, 30_000);
+
+  test("score_tones blames the key, not the sounds or beats, when only chords are clear", async () => {
+    const { call, fx, journal } = await setup(0.3, undefined, undefined, undefined, [
+      [0, "C", 0.5],
+      [4, "C"],
+    ]);
+    const long = await call("score_tones", { ...base, assetIds: [PAD] });
+    expect(long.content).toStartWith(
+      `Nothing placed: ${unclear}, so only tonal sounds under 1.5 s`,
+    );
+    const early = await call("score_tones", { ...base, assetIds: [NOTE], toFrame: 120 });
+    expect(early.content).toStartWith("Nothing placed: no free beat with a clear chord in f0-f120");
+    expect(early.content).toContain(unclear);
     expect(fx()).toEqual([]);
     journal.close();
   }, 30_000);
@@ -654,6 +798,7 @@ describe("re-measure notes", () => {
   const song = {
     frames: { beats: [], downbeats: [], sections: [] },
     key: null,
+    chords: [],
     detune: 0,
     tempoBpm: 120,
   };
@@ -737,6 +882,7 @@ describe("tune", () => {
   ) => {
     const tone: ToneReading = {
       class: "tonal",
+      tonality: 0.9,
       key: { tonic: "C", mode: "major", confidence: 0.9 },
       voicing,
       tempo: null,
@@ -779,6 +925,7 @@ describe("tune", () => {
     const at = (voicing: ToneReading["voicing"], semitones: number | undefined, detune: number) => {
       const tone: ToneReading = {
         class: "tonal",
+        tonality: 0.9,
         key: { tonic: "C", mode: "major", confidence: 0.9 },
         voicing,
         tempo: null,
@@ -846,6 +993,40 @@ describe("song reading", () => {
     expect(songKey(tone(0.1), 0)).toBeNull();
     expect(songKey(tone(0.9, null, "noise"), 0)).toBeNull();
     expect(songKey(null, 0)).toBeNull();
+  });
+
+  test("songChords: trimmed, stretched and shifted, with changes moved to a close beat", () => {
+    const span = (startS: number, endS: number, tonic: "C" | "B") => ({
+      startUs: startS * 1e6,
+      endUs: endS * 1e6,
+      tonic,
+      mode: "major" as const,
+      confidence: 0.9,
+    });
+    const chords = [span(0, 1.9, "C"), span(1.9, 4.3, "B"), span(4.3, 9, "C")];
+    // Plays source 1 s to 6 s at double length from frame 30: 30 + (s - 1) * 60.
+    const item = audio({
+      range: { in: t(30), out: t(330) },
+      sourceIn: t(30),
+      timeRatio: 2,
+    });
+    const read = songChords(chords, item, rate, [0, 1, 2, 3, 4], 2);
+    // 1.9 s moves to the beat at 2 s; 4.3 s has no beat within 0.15 s and stays.
+    expect(read.map((c) => [c.tonic, c.startFrame, c.endFrame])).toEqual([
+      ["D", 30, 90],
+      ["C#", 90, 228],
+      ["D", 228, 330],
+    ]);
+    // Past the last chord read (120 s of a long song) nothing is known.
+    expect(
+      songChords(
+        [span(0, 120, "C")],
+        audio({ range: { in: t(0), out: t(100) }, sourceIn: t(3700) }),
+        rate,
+        [],
+        0,
+      ),
+    ).toEqual([]);
   });
 
   test("songTempo: beats first, then the tone reading, scaled by the stretch", () => {

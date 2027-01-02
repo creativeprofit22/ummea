@@ -22,11 +22,16 @@ const CHORD_FRAMES_MIN = 0.5;
 const MOVED_FRAMES_MIN = 0.2;
 const STRAY_FRAMES_MAX = 0.1;
 
-export function frameVoicing(peaks: readonly FramePeak[], peakShare: number): FrameVoicing | null {
+// detune: semitones the sound plays off A = 440 Hz, taken out before naming the base.
+export function frameVoicing(
+  peaks: readonly FramePeak[],
+  peakShare: number,
+  detune = 0,
+): FrameVoicing | null {
   const strong = peaks.filter((p) => p.level >= STRONG_LEVEL);
   const lowest = strong[0];
   if (!lowest) return null;
-  const base = pitchClass(lowest.hz);
+  const base = pitchClass(lowest.hz * 2 ** (-detune / 12));
   let voicing: Voicing = peakShare < CLEAR_PEAK_SHARE ? "unclear" : "note";
   const highest = Math.max(PEAK_HIGH_HZ, THIRD_REACH * lowest.hz);
   for (const { hz, level } of strong) {
@@ -39,6 +44,17 @@ export function frameVoicing(peaks: readonly FramePeak[], peakShare: number): Fr
     if (cents > ON_MULTIPLE_CENTS || loudThird) voicing = "unclear";
   }
   return { voicing, base };
+}
+
+// The note a one-note sound holds: its commonest base, and the share of frames that agree.
+export function heldNote(frames: readonly (FrameVoicing | null)[]): {
+  base: number;
+  share: number;
+} {
+  const counts = Array.from({ length: 12 }, () => 0);
+  for (const frame of frames) if (frame) counts[frame.base]!++;
+  const most = Math.max(...counts);
+  return { base: counts.indexOf(most), share: frames.length ? most / frames.length : 0 };
 }
 
 export function readVoicing(frames: readonly (FrameVoicing | null)[]): Voicing {

@@ -159,6 +159,10 @@ export function barsFit(durationUs: number, tempoBpm: number, bars?: number) {
   return { bars: count, lengthUs, timeRatio: lengthUs / durationUs };
 }
 
+// How long a sound plays after its transient, in file time.
+export const soundTailUs = (kind: SoundKind, durationUs: number, transientUs: number) =>
+  Math.min(SOUND_TAIL_MAX_US[kind], durationUs - transientUs);
+
 export type SoundPlacement = {
   assetId: string;
   kind: SoundKind;
@@ -168,6 +172,10 @@ export type SoundPlacement = {
   semitones?: number;
   timeRatio?: number;
   gainDb?: number;
+  // Notes of one set ring over each other instead of cutting the one before off.
+  set?: string;
+  // The song's chord it was tuned to, such as Dm.
+  over?: string;
 };
 
 export type SoundCue = SoundPlacement &
@@ -193,7 +201,7 @@ export function effectGainDb(referenceLufs: number, headroomDb: number, ownLufs:
 
 // Lays sounds out by cue: pads on one lane, other kinds on another, no overlap within a lane. A
 // sound reaching back over the previous one starts a frame after the previous transient and the
-// previous is trimmed there. Cut tails get a 3-frame fade-out; nothing runs past `endFrame`.
+// previous is trimmed there, unless both are notes of one set. Cut tails get a 3-frame fade-out; nothing runs past `endFrame`.
 // Dropped: transient at or past the file end, a cue at or past `endFrame`, a cue within a frame of
 // the previous one on its lane. Sorted by cue, then asset id.
 export function layoutSounds(input: {
@@ -208,14 +216,15 @@ export function layoutSounds(input: {
     if (unplaceable(p, end)) continue;
     const lane = p.kind === "pad";
     const previous = lanes.get(lane);
-    const minStart = previous ? previous.cueFrame + 1 : 0;
-    if (p.cueFrame < minStart) continue;
+    if (previous && p.cueFrame <= previous.cueFrame) continue;
+    const together = previous?.set !== undefined && previous.set === p.set;
+    const minStart = !previous ? 0 : together ? previous.startFrame : previous.cueFrame + 1;
     const timeRatio = p.timeRatio ?? 1;
     const span = kindSpan(p, input.rate, timeRatio, minStart);
     if (!span) continue;
     const lengthFrames = Math.min(span.lengthFrames, end - span.startFrame);
     if (lengthFrames < 1) continue;
-    trimPrevious(previous, span.startFrame);
+    if (!together) trimPrevious(previous, span.startFrame);
     const cue = placedCue(p, span, lengthFrames, timeRatio);
     lanes.set(lane, cue);
     cues.push(cue);
@@ -300,13 +309,19 @@ export function soundCommands(
   });
 }
 
-// The sequence frame playing a source second of a video or audio item, or null outside it.
-export function itemFrameAt(item: TimelineItem, rate: FrameRate) {
+// The sequence frame a source second of a video or audio item falls on, also before and after it.
+export function itemFrame(item: TimelineItem, rate: FrameRate) {
   const fps = rate.numerator / rate.denominator;
   const ratio = item.kind === "audio" ? (item.timeRatio ?? 1) : 1;
   const sourceIn = item.kind === "audio" || item.kind === "video" ? item.sourceIn.value : 0;
+  return (s: number) => item.range.in.value + Math.round((s * fps - sourceIn) * ratio);
+}
+
+// The same, or null outside the item.
+export function itemFrameAt(item: TimelineItem, rate: FrameRate) {
+  const frameOf = itemFrame(item, rate);
   return (s: number): number | null => {
-    const frame = item.range.in.value + Math.round((s * fps - sourceIn) * ratio);
+    const frame = frameOf(s);
     return frame >= item.range.in.value && frame < item.range.out.value ? frame : null;
   };
 }

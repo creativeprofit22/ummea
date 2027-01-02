@@ -90,6 +90,16 @@ describe("planToneScore", () => {
     expect(full.notes.find((n) => n.frame === 60)!.underSpeech).toBe(true);
   });
 
+  test("two notes a bar spread over beats 1 and 3", () => {
+    const beats = new Map(grid.map((p) => [p.frame, p.pulseInBar]));
+    const beatsOf = (notesPerBar?: number) => [
+      ...new Set(plan({ words: [], notesPerBar }).notes.map((n) => beats.get(n.frame)!)),
+    ];
+    expect(beatsOf().sort()).toEqual([0, 2]);
+    expect(beatsOf(1)).toEqual([0]);
+    expect(beatsOf(4).sort()).toEqual([0, 1, 2, 3]);
+  });
+
   test("the melody walks the triad, resolves to the tonic and picks the smallest shift", () => {
     const score = plan();
     expect(score.notes.at(-1)!.pitchClass).toBe(0);
@@ -164,6 +174,60 @@ describe("planToneScore", () => {
     expect([pitch("major", key), pitch("minor", key)]).toEqual([0, 9]);
     const eMinor = { tonic: "E", mode: "minor" as const };
     expect([pitch("major", eMinor), pitch("minor", eMinor)]).toEqual([7, 4]);
+  });
+
+  // C until frame 240, then F; unclear from 360.
+  const chordAt = (frame: number) =>
+    frame < 240 ? key : frame < 360 ? { tonic: "F", mode: "major" as const } : null;
+
+  test("the melody walks the chord at each beat and goes home where the chord is unclear", () => {
+    const names = (score: ReturnType<typeof plan>, from: number, to: number) =>
+      [
+        ...new Set(
+          score.notes.filter((n) => n.frame >= from && n.frame < to).map((n) => n.pitchClass),
+        ),
+      ].sort((a, b) => a - b);
+    const score = plan({ words: [], chordAt });
+    expect(names(score, 0, 240)).toEqual([0, 4, 7]);
+    expect(names(score, 240, 360)).toEqual([0, 5, 9]);
+    expect(names(score, 360, 480)).toEqual([0, 4, 7]);
+    expect(score.notes.at(-1)!.pitchClass).toBe(0);
+    // Without chords the score is the key's, as before.
+    expect(plan({ chordAt: () => null })).toEqual(plan());
+  });
+
+  test("a section ends on the tonic when its chord has it, else on the chord's root", () => {
+    const last = (tonic: string) =>
+      plan({ words: [], chordAt: () => ({ tonic, mode: "major" }) }).notes.at(-1)!.pitchClass;
+    expect([last("F"), last("G")]).toEqual([0, 7]);
+  });
+
+  test("a note names its chord only when it was tuned to it", () => {
+    // A major has C#, outside C major, so a chord sound stays home while one note follows.
+    const over = (candidates: ToneCandidate[], tonic: string) => [
+      ...new Set(
+        plan({ words: [], candidates, chordAt: () => ({ tonic, mode: "major" }) }).notes.map(
+          (n) => n.over?.tonic ?? null,
+        ),
+      ),
+    ];
+    const cMajor = [chord("c1", "C", "major")];
+    expect([over(cMajor, "A"), over(cMajor, "F"), over(melody, "A")]).toEqual([
+      [null],
+      ["F"],
+      ["A"],
+    ]);
+  });
+
+  test("without a key only beats with a clear chord play, and no texture", () => {
+    const score = plan({
+      key: null,
+      words: [],
+      chordAt,
+      candidates: [...melody, tonal("t1", "G", 3_000_000)],
+    });
+    expect(score.notes.every((n) => n.frame < 360 && n.role === "melody")).toBe(true);
+    expect(score.notes.length).toBeGreaterThan(0);
   });
 
   test("equal input gives equal output, and noise or unsure sounds are never used", () => {

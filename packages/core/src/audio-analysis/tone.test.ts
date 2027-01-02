@@ -6,13 +6,18 @@ import {
   aMajorLoop120,
   cMinorLoop70,
   chordLoop,
+  cup,
   dMinorPad,
   firstSeconds,
   noiseClick,
+  noteSound,
+  page,
+  room,
   silence,
   whiteNoise,
   whoosh,
 } from "./test-signals";
+import { classify } from "./tonality";
 import { readTone } from "./tone";
 
 const read = (samples: Float32Array) => readTone(samples, CHANNELS, RATE);
@@ -26,6 +31,41 @@ const noises = [whiteNoise(3), whoosh(), noiseClick()];
 
 test("noises read as noise", () => {
   for (const samples of noises) expect(classOf(samples)).toBe("noise");
+});
+
+// Peak shares measured on SOUND-1's real files (today's highest cup and lowest clear hit).
+test("the tonal limit sits between real everyday noises and real hits with a clear note", () => {
+  expect(classify(0.003)).toBe("noise");
+  expect(classify(0.089)).toBe("tonal");
+});
+
+test("everyday noises stay noise: a cup, a page and a room", () => {
+  for (const samples of [cup(), page(), room()]) {
+    const reading = read(samples)!;
+    expect(reading.class).toBe("noise");
+    expect(reading.tonality).toBeLessThan(0.05);
+  }
+});
+
+test("a chord under breath and drum noise still reads as tonal, with less tonality", () => {
+  const clean = noteSound([50, 53, 57], { seconds: 2 });
+  const hiss = whiteNoise(2);
+  const mixed = read(clean.map((s, i) => s + 0.15 * hiss[i]!))!;
+  expect(mixed.class).toBe("tonal");
+  expect(mixed.key).toMatchObject({ tonic: "D", mode: "minor" });
+  expect(mixed.tonality).toBeLessThan(read(clean)!.tonality);
+});
+
+test("one note reads as the note it holds, with the share of frames that agree", () => {
+  for (const [note, name] of [
+    [50, "D"],
+    [66, "F#"],
+  ] as const) {
+    const reading = read(noteSound([note], { seconds: 1, partials: 8, decay: 0.3 }))!;
+    expect(reading.voicing).toBe("note");
+    expect(reading.key!.tonic).toBe(name);
+    expect(reading.key!.confidence).toBeGreaterThan(0.75);
+  }
 });
 
 test("chord loops and pads read as tonal", () => {

@@ -14,6 +14,8 @@ import {
   TONE_SCORE_TEXTURE_MIN_US,
   barsFit,
   beatGrid,
+  chordAt,
+  chordName,
   planToneScore,
   resolveSequence,
   type Project,
@@ -30,13 +32,13 @@ import { createSoundMeasure } from "./sound-measure";
 import {
   detuned,
   frameUsOf,
-  tune,
   unclearKey,
   unclearVoicing,
   withNotes,
   type SoundInfo,
 } from "./sound-notes";
 import { createSoundReaders } from "./sound-read";
+import { createTuner } from "./sound-tuning";
 import { MEDIA_TOOL_TIMEOUT_MS, uuid, type VideoToolsContext } from "./video-shared";
 
 export {
@@ -50,6 +52,7 @@ export {
 } from "./sound-notes";
 
 const MAX_SCORE_SOUNDS = 16;
+const SET_STEP_MAX = 12;
 const PAD_MIN_US = TONE_SCORE_TEXTURE_MIN_US;
 const secs = (us: number) => `${us / 1_000_000} s`;
 
@@ -75,11 +78,13 @@ export function createSoundTools(
   const { readSound, readSong, voiceWords } = createSoundReaders(ctx, analyse);
   const applyAndMeasure = createSoundMeasure(ctx);
 
+  const tuneTo = z.enum(["chord", "key"]).default("chord");
   const soundSchema = z.object({
     assetId: uuid,
     frame: z.int().nonnegative(),
     kind: z.enum(SOUND_KINDS).optional(),
     semitones: z.number().min(-48).max(48).optional(),
+    step: z.int().min(-SET_STEP_MAX).max(SET_STEP_MAX).optional(),
     bars: z.int().min(1).max(64).optional(),
     gainDb: z.number().min(ITEM_GAIN_DB_MIN).max(ITEM_GAIN_DB_MAX).optional(),
   });
@@ -114,11 +119,12 @@ export function createSoundTools(
 
   const placeSounds = soundTool(
     "place_sounds",
-    `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song key, pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. gainDb unset: the style's effect level. Misses come back as notes.`,
+    `Place sound effects so each attack lands in its \`frame\`, as one undo step (max ${SOUND_MAX_CUES}). With musicItemId: tuned to the song's chord there (home notes where unclear, or tuneTo key), pads (>= ${secs(PAD_MIN_US)}) stretched to whole bars, snap to beats. gainDb unset: the style's effect level. Related notes from one sound: same assetId, step 0, 1, 2 rises, falling numbers fall. Misses come back as notes.`,
     z.object({
       sequenceId: uuid,
       trackId: uuid,
       musicItemId: uuid.optional(),
+      tuneTo,
       snap: z.enum(["beat", "downbeat"]).optional(),
       sounds: z.array(soundSchema).min(1).max(SOUND_MAX_CUES),
     }),
@@ -129,8 +135,6 @@ export function createSoundTools(
       const song = args.musicItemId
         ? await readSong(project, sequence, args.musicItemId, signal)
         : null;
-      if (song && !song.key)
-        notes.push(`${unclearKey}; sounds not tuned. Pass semitones to tune them.`);
       const info = new Map<string, SoundInfo>();
       for (const { assetId } of args.sounds)
         if (!info.has(assetId)) info.set(assetId, await readSound(project, assetId, notes, signal));
@@ -145,14 +149,21 @@ export function createSoundTools(
       const levels = unset.length
         ? await levelsFor(project, sequence, args.trackId, mix, unset, notes, signal)
         : null;
-      const placements = args.sounds.map((s): SoundPlacement => {
+      const tuner = createTuner(song, args.tuneTo, frameUsOf(sequence), notes);
+      const snapped = args.sounds.map((s) => ({
+        ...s,
+        frame:
+          args.snap && grid.length
+            ? grid.reduce((a, b) => (Math.abs(b - s.frame) < Math.abs(a - s.frame) ? b : a))
+            : s.frame,
+      }));
+      // In time order, as a set's later notes count from the earlier ones.
+      snapped.sort((a, b) => a.frame - b.frame);
+      const placements = snapped.map((s): SoundPlacement => {
         const sound = info.get(s.assetId)!;
-        let frame = s.frame;
-        if (args.snap && grid.length)
-          frame = grid.reduce((a, b) => (Math.abs(b - s.frame) < Math.abs(a - s.frame) ? b : a));
+        const { frame } = s;
         const kind: SoundKind = s.kind ?? (sound.durationUs >= PAD_MIN_US ? "pad" : "hit");
         const label = `f${frame} ${s.assetId}`;
-        const semitones = tune(sound, song?.key ?? null, s.semitones, label, notes, song?.detune);
         let timeRatio = 1;
         if (kind === "pad" || s.bars !== undefined) {
           if (song?.tempoBpm)
@@ -160,17 +171,24 @@ export function createSoundTools(
           else if (s.bars !== undefined || song)
             notes.push(`${label}: no song tempo, length kept.`);
         }
+        timeRatio = Math.min(AUDIO_TIME_RATIO_MAX, Math.max(AUDIO_TIME_RATIO_MIN, timeRatio));
+        const { semitones, step } = s;
+        const tuned = tuner.shift(sound, { frame, kind, timeRatio, label, semitones, step });
         return {
           assetId: s.assetId,
           kind,
           cueFrame: frame,
           transientUs: sound.transientUs,
           durationUs: sound.durationUs,
-          semitones,
-          timeRatio: Math.min(AUDIO_TIME_RATIO_MAX, Math.max(AUDIO_TIME_RATIO_MIN, timeRatio)),
+          ...tuned,
+          timeRatio,
+          ...(step === undefined ? {} : { set: s.assetId }),
           gainDb: s.gainDb ?? levels!.at(s.assetId, frame),
         };
       });
+      tuner.finish(
+        args.sounds.flatMap((s) => (s.step === undefined ? [] : [info.get(s.assetId)!])),
+      );
       return applyAndMeasure(
         "place_sounds",
         revision,
@@ -188,11 +206,12 @@ export function createSoundTools(
 
   const scoreTones = soundTool(
     "score_tones",
-    `Place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its key, in the voice's pauses, off stressed words; under speech only on downbeats, 6 dB quieter.`,
+    `Place a tone score as one undo step: short tonal sounds (< ${secs(TONE_SCORE_MELODY_MAX_US)}) as melody notes on the song's beats, long ones (>= ${secs(TONE_SCORE_TEXTURE_MIN_US)}) as section textures, tuned to its chords (or tuneTo key), in the voice's pauses, off stressed words; under speech only on downbeats, 6 dB quieter.`,
     z.object({
       sequenceId: uuid,
       trackId: uuid,
       musicItemId: uuid,
+      tuneTo,
       assetIds: z.array(uuid).min(1).max(MAX_SCORE_SOUNDS),
       voiceItemId: uuid.optional(),
       fromFrame: z.int().nonnegative().optional(),
@@ -202,7 +221,8 @@ export function createSoundTools(
     async (args, { project, revision, sequence }, signal) => {
       const notes: string[] = [];
       const song = await readSong(project, sequence, args.musicItemId, signal);
-      if (!song.key)
+      const chords = args.tuneTo === "chord" ? song.chords : [];
+      if (!song.key && chords.length === 0)
         return `Nothing placed: ${unclearKey} (item ${args.musicItemId}). Use place_sounds with semitones.`;
       const info = new Map<string, SoundInfo>();
       for (const assetId of new Set(args.assetIds))
@@ -222,6 +242,7 @@ export function createSoundTools(
       const score = planToneScore({
         grid,
         key: song.key,
+        chordAt: (frame) => chordAt(chords, song.key, frame),
         sectionStartFrames: song.frames.sections,
         words,
         candidates: [...info.values()].map((s) => ({
@@ -233,7 +254,9 @@ export function createSoundTools(
       });
       if (score.usableCandidates === 0)
         return withNotes(
-          `Nothing placed: no sound in assetIds is tonal with a clear key and under ${secs(TONE_SCORE_MELODY_MAX_US)} or at least ${secs(TONE_SCORE_TEXTURE_MIN_US)} long.`,
+          song.key
+            ? `Nothing placed: no sound in assetIds is tonal with a clear key and under ${secs(TONE_SCORE_MELODY_MAX_US)} or at least ${secs(TONE_SCORE_TEXTURE_MIN_US)} long.`
+            : `Nothing placed: ${unclearKey}, so only tonal sounds under ${secs(TONE_SCORE_MELODY_MAX_US)} can follow its chords, and assetIds has none with a clear key.`,
           notes,
         );
       const { onStress, underSpeech, overCap } = score.skipped;
@@ -241,12 +264,17 @@ export function createSoundTools(
         notes.push(
           `Beats left empty: ${onStress} on stressed words, ${underSpeech} under speech, ${overCap} over the ${TONE_SCORE_MAX_NOTES}-note cap.`,
         );
+      const melody = score.notes.filter((n) => n.role === "melody");
+      const unclear = melody.filter((n) => !chordAt(chords, song.key, n.frame)).length;
+      if (args.tuneTo === "chord" && unclear > 0)
+        notes.push(
+          `Chord unclear at ${unclear} of ${melody.length} melody notes; the key's home notes are used there.`,
+        );
       const voicingOf = (assetId: string) => info.get(assetId)?.tone?.voicing;
       for (const assetId of new Set(score.notes.map((n) => n.candidateId))) {
         const key = info.get(assetId)?.tone?.key;
         if (key && voicingOf(assetId) === "unclear") notes.push(unclearVoicing(assetId, key.mode));
       }
-      const melody = score.notes.filter((n) => n.role === "melody");
       if (melody.length > 0 && melody.every((n) => voicingOf(n.candidateId) !== "note"))
         notes.push(
           "Every melody sound is a chord, so the melody stays on one or two notes; add a one-note sound for more.",
@@ -260,6 +288,7 @@ export function createSoundTools(
           transientUs: sound.transientUs,
           durationUs: sound.durationUs,
           semitones: detuned(n.semitones, song.detune),
+          ...(n.over ? { over: chordName(n.over) } : {}),
           ...(n.role === "texture" && song.tempoBpm
             ? { timeRatio: barsFit(sound.durationUs, song.tempoBpm).timeRatio }
             : {}),
@@ -269,7 +298,7 @@ export function createSoundTools(
       });
       if (placements.length === 0)
         return withNotes(
-          `Nothing placed: no free beat in f${from}-f${Number.isFinite(to) ? to : "end"} (${song.frames.beats.length} beats in the song item).`,
+          `Nothing placed: no free beat${song.key ? "" : " with a clear chord"} in f${from}-f${Number.isFinite(to) ? to : "end"} (${song.frames.beats.length} beats in the song item).${song.key ? "" : ` ${unclearKey}.`}`,
           notes,
         );
       return applyAndMeasure(

@@ -260,3 +260,102 @@ export function noteSound(
   });
   return stereo(out);
 }
+
+// The rate songWith is made at: the tone reader's own, so nothing is decimated.
+export const SONG_RATE = 12_000;
+// Buzzy like a saw synth: the 5th partial is a major third over its note, whatever the chord.
+const SONG_PARTIALS = 6;
+
+export type SongPart = { chord: number[]; seconds: number };
+
+// Mono song at SONG_RATE with known chords, struck twice a second: optional kick, snare and hats,
+// a bass on each chord's first note, and a melody stepping through `scale` every quarter second.
+export function songWith(
+  parts: readonly SongPart[],
+  { drums = 0, bass = false, melody }: { drums?: number; bass?: boolean; melody?: number[] } = {},
+): Float32Array {
+  const rate = SONG_RATE;
+  const total = Math.round(parts.reduce((sum, p) => sum + p.seconds, 0) * rate);
+  const out = new Float32Array(total);
+  const noise = new Noise(0x1357_9bdf_2468_acedn);
+  const add = (from: number, seconds: number, wave: (s: number) => number) => {
+    const end = Math.min(total, from + Math.round(seconds * rate));
+    for (let i = from; i < end; i++) out[i] = out[i]! + wave((i - from) / rate);
+  };
+  const tone = (from: number, seconds: number, note: number, level: number, decay: number) => {
+    const w = 2 * Math.PI * midiHz(note);
+    add(from, seconds, (s) => {
+      let body = 0;
+      for (let n = 1; n <= SONG_PARTIALS; n++) body += Math.sin(n * w * s) / n;
+      return level * Math.min(1, s / 0.005) * Math.exp(-s / decay) * body;
+    });
+  };
+  let at = 0;
+  for (const { chord, seconds } of parts) {
+    for (let s = 0; s < seconds - 1e-6; s += 0.5) {
+      const from = Math.round((at + s) * rate);
+      const ring = Math.min(0.5, seconds - s);
+      for (const note of chord) tone(from, ring, note, 0.1, 0.6);
+      if (bass) tone(from, ring, chord[0]! - 24, 0.2, 0.4);
+    }
+    at += seconds;
+  }
+  for (let beat = 0; beat * 0.25 * rate < total; beat++) {
+    const from = Math.round(beat * 0.25 * rate);
+    if (melody) tone(from, 0.25, melody[(beat * 3) % melody.length]!, 0.08, 0.3);
+    if (!drums) continue;
+    add(from, 0.05, (s) => drums * 0.3 * Math.exp(-s / 0.015) * noise.next());
+    if (beat % 2 === 0)
+      add(from, 0.2, (s) =>
+        beat % 4 === 0
+          ? drums *
+            Math.exp(-s / 0.08) *
+            Math.sin(2 * Math.PI * (45 * s + 4 * (1 - Math.exp(-s / 0.03))))
+          : drums * 0.6 * Math.exp(-s / 0.06) * noise.next(),
+      );
+  }
+  return out;
+}
+
+// A cup set down: a knock of noise and a few short, unrelated rings that bend a little.
+export function cup(): Float32Array {
+  const noise = new Noise(0x0c0f_fee0_0c0f_fee1n);
+  const knock = bandPass(900, RATE);
+  return stereo(
+    Float64Array.from({ length: frames(1) }, (_, i) => {
+      const s = i / RATE;
+      const body = knock(noise.next()) * Math.exp(-s / 0.03);
+      const rings = [487, 1013, 1122].reduce(
+        (sum, hz, n) =>
+          sum + Math.sin(2 * Math.PI * hz * s * (1 + 0.03 * Math.exp(-s / 0.02))) / (n + 2),
+        0,
+      );
+      return 0.6 * body + 0.05 * rings * Math.exp(-s / 0.025) + 0.002 * noise.next();
+    }),
+  );
+}
+
+// A page turning: crackling noise in uneven bursts.
+export function page(): Float32Array {
+  const noise = new Noise(0x0bad_0bad_1234_4321n);
+  const paper = bandPass(3_000, RATE);
+  let level = 0;
+  return stereo(
+    Float64Array.from({ length: frames(1.5) }, (_, i) => {
+      if (i % 960 === 0) level = Math.abs(noise.next()) * Math.sin((Math.PI * i) / frames(1.5));
+      return 0.5 * level * paper(noise.next());
+    }),
+  );
+}
+
+// Room sound: low rumble and soft hiss.
+export function room(): Float32Array {
+  const noise = new Noise(0x7777_1111_3333_5555n);
+  const rumble = bandPass(160, RATE);
+  return stereo(
+    Float64Array.from(
+      { length: frames(4) },
+      () => 0.1 * rumble(noise.next()) + 0.004 * noise.next(),
+    ),
+  );
+}

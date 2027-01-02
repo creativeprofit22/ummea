@@ -9,7 +9,8 @@ import {
   SuperFluxDetector,
   TONE_MAX_SECONDS,
   inputPath,
-  readTone,
+  readToneAndChords,
+  type ChordSpan,
   type ToneReading,
 } from "@ummea/core";
 import type { Runner } from "./analyse";
@@ -18,12 +19,14 @@ import { elapsed, runFfmpeg, type Log } from "./ffmpeg";
 export type MusicAnalysis = {
   // null when the audio is silent.
   tone: ToneReading | null;
+  // Source time, within the first TONE_MAX_SECONDS; unclear stretches are missing.
+  chords: ChordSpan[];
   onsetsUs: number[];
   sectionsUs: number[];
 };
 
 // Part of the music cache name: bump when the decode (downmix, rates, tone input) or this glue changes.
-export const MUSIC_PIPELINE_VERSION = "music-v1";
+export const MUSIC_PIPELINE_VERSION = "music-v2";
 
 type MusicOptions = {
   tmpDir: string;
@@ -107,7 +110,7 @@ export async function analyseMusic(
       kept += take;
     });
     const onsetsUs = detector.finish();
-    const tone = readTone(toneSamples, 1, ONSET_SAMPLE_RATE, options.detune);
+    const { tone, chords } = readToneAndChords(toneSamples, 1, ONSET_SAMPLE_RATE, options.detune);
 
     const segmenter = new FooteSegmenter();
     await streamF32(sectionPcm, signal, (samples) => segmenter.push(samples));
@@ -115,7 +118,7 @@ export async function analyseMusic(
     signal?.throwIfAborted();
 
     log?.(`music analysis done in ${elapsed(started)} ms`);
-    return { tone, onsetsUs, sectionsUs: sectionsUs ?? [] };
+    return { tone, chords, onsetsUs, sectionsUs: sectionsUs ?? [] };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

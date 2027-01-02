@@ -31,6 +31,11 @@ export type KeyMode = "major" | "minor";
 // confidence: best profile correlation, 0..1, rounded to 0.01.
 export type KeyReading = { tonic: PitchClass; mode: KeyMode; confidence: number };
 
+// The other mode's third decides when it has this share of the loudest note and this many times the
+// weight of the mode's own third.
+const THIRD_MIN = 0.1;
+const THIRD_LEAD = 3;
+
 // Pitch class (0 = C) of `hz`, to the nearest semitone.
 export function pitchClass(hz: number): number {
   const midi = 69 + 12 * Math.log2(hz / 440);
@@ -123,6 +128,15 @@ export function detectKey(chroma: ArrayLike<number>): KeyReading | null {
     }
   }
   if (!best || !(best.score > 0)) return null;
+  // A bare root and fifth correlates best with major even over a soft minor third, so the third
+  // that is really there settles the mode.
+  const third = (semitones: number) =>
+    chroma[(PITCH_CLASSES.indexOf(best.tonic) + semitones) % 12]!;
+  const [minor, major] = [third(3), third(4)];
+  const loudest = Math.max(...Array.from(chroma));
+  const [own, other] = best.mode === "major" ? [major, minor] : [minor, major];
+  if (other >= THIRD_MIN * loudest && other >= THIRD_LEAD * own)
+    best.mode = best.mode === "major" ? "minor" : "major";
   const confidence = Math.round(Math.min(1, Math.max(0, best.score)) * 100) / 100;
   return { tonic: best.tonic, mode: best.mode, confidence };
 }

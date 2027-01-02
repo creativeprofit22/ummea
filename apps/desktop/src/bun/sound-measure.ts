@@ -74,6 +74,7 @@ export function createSoundMeasure(ctx: VideoToolsContext) {
     const rows = cues.map((c, i) => {
       const extra = [
         c.semitones !== 0 ? signedSt(c.semitones) : "",
+        c.over ? `over ${c.over}` : "",
         c.timeRatio !== 1 ? `x${c.timeRatio.toFixed(3)}` : "",
         c.gainDb !== 0 ? `${c.gainDb} dB` : "",
       ].filter(Boolean);

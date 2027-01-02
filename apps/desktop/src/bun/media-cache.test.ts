@@ -122,7 +122,7 @@ test("each part runs once per source; the second call reads the cache", async ()
   expect(first.loudness).toMatchObject({ integratedLufs: -21.9 });
   expect(first.sceneCuts).toHaveLength(2);
   expect(existsSync((first.contactSheet as { path: string }).path)).toBe(true);
-  expect(first.music).toEqual({ tone: null, onsetsUs: [], sectionsUs: [] });
+  expect(first.music).toEqual({ tone: null, chords: [], onsetsUs: [], sectionsUs: [] });
   expect(lines.at(-1)).toMatch(/^analyse [0-9a-f]{12} \[transcript,.*\] done in \d+ ms$/);
 
   runs.length = 0;

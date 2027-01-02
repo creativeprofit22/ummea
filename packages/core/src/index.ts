@@ -214,7 +214,7 @@ export {
   stretchAudio,
   stretchNote,
 } from "./stretch";
-export type { ToneReading } from "./audio-analysis";
+export type { ChordSpan, ToneReading } from "./audio-analysis";
 export {
   FooteSegmenter,
   ONSET_DETECTOR_VERSION,
@@ -226,7 +226,10 @@ export {
   TONE_ANALYZER_VERSION,
   TONE_MAX_SECONDS,
   readTone,
+  readToneAndChords,
 } from "./audio-analysis";
+export type { SongChord } from "./chord-follow";
+export { chordAt, chordName, followTargets, stepPitch } from "./chord-follow";
 export type { KeyLike, SoundCue, SoundKind, SoundPlacement } from "./sound-cues";
 export {
   MIN_KEY_CONFIDENCE,
@@ -238,12 +241,14 @@ export {
   effectGainDb,
   effectHeadroomDb,
   homeFor,
+  itemFrame,
   itemFrameAt,
   layoutSounds,
   nearestShift,
   notesOutsideKey,
   pitchIndex,
   soundCommands,
+  soundTailUs,
   toneFitsKey,
   tuneTargets,
 } from "./sound-cues";

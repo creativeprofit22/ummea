@@ -13,6 +13,7 @@ import { CACHE_FILES } from "./media-cache";
 import {
   findItem,
   songAssetId,
+  songChords,
   songKey,
   songPlayback,
   songTempo,
@@ -74,6 +75,7 @@ export function createSoundReaders(ctx: VideoToolsContext, analyse: ViewFramesDe
     const tone = played?.tone ?? null;
     const { shift, detune, ratio } = songPlayback(item);
     const key = songKey(tone, shift);
+    const chords = songChords(played?.chords ?? [], item, sequence.rate, beats.beats, shift);
     return {
       frames: {
         beats: mapped(beats.beats),
@@ -81,7 +83,8 @@ export function createSoundReaders(ctx: VideoToolsContext, analyse: ViewFramesDe
         sections: played ? mapped(played.sectionsUs.map((us) => us / 1e6)) : [],
       },
       key,
-      detune: key ? detune : 0,
+      chords,
+      detune: key || chords.length ? detune : 0,
       tempoBpm: songTempo(beats.tempoBpm, tone, ratio),
     };
   };

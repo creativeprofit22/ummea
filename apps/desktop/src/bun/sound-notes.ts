@@ -5,14 +5,17 @@ import {
   barUs,
   chordTones,
   homeFor,
+  itemFrame,
   itemAssetId,
   nearestShift,
   notesOutsideKey,
   pitchIndex,
   toneFitsKey,
   tuneTargets,
+  type ChordSpan,
   type KeyLike,
   type Sequence,
+  type SongChord,
   type SoundCue,
   type TimelineItem,
   type ToneReading,
@@ -32,7 +35,9 @@ export type SoundInfo = {
 export type Song = {
   frames: { beats: number[]; downbeats: number[]; sections: number[] };
   key: KeyLike | null;
-  // Semitones the song plays above (+) or below (-) `key`'s notes, -0.5..0.5; 0 without a key.
+  // In sequence frames, as heard; unclear stretches are missing.
+  chords: SongChord[];
+  // Semitones the song plays above (+) or below (-) the notes of `key` and `chords`, -0.5..0.5.
   detune: number;
   tempoBpm: number | null;
 };
@@ -137,6 +142,36 @@ export function songKey(tone: ToneReading | null, shift: number): KeyLike | null
   return { tonic: PITCH_CLASSES[mod12(pitchIndex(read.tonic)! + shift)]!, mode: read.mode };
 }
 
+// A chord changes on a beat; the reading is this close to it or keeps its own time.
+const CHORD_SNAP_S = 0.15;
+
+// The song's chords as the item plays them: trimmed, stretched and shifted, changes moved to the
+// nearest beat when it is close. `beats` in source seconds.
+export function songChords(
+  chords: readonly ChordSpan[],
+  item: TimelineItem,
+  rate: Sequence["rate"],
+  beats: readonly number[],
+  shift: number,
+): SongChord[] {
+  const frameOf = itemFrame(item, rate);
+  const at = (us: number) => {
+    const s = us / 1e6;
+    const near = beats.reduce((a, b) => (Math.abs(b - s) < Math.abs(a - s) ? b : a), Infinity);
+    return frameOf(Math.abs(near - s) <= CHORD_SNAP_S ? near : s);
+  };
+  const [first, end] = [item.range.in.value, item.range.out.value];
+  return chords
+    .map((c) => ({
+      tonic: PITCH_CLASSES[mod12(pitchIndex(c.tonic)! + shift)]!,
+      mode: c.mode,
+      confidence: c.confidence,
+      startFrame: Math.max(first, at(c.startUs)),
+      endFrame: Math.min(end, at(c.endUs)),
+    }))
+    .filter((c) => c.endFrame > c.startFrame);
+}
+
 // Beat tracker tempo first, the tone reading's as fallback, scaled by the item's stretch.
 export function songTempo(
   beatBpm: number | null,
@@ -187,7 +222,11 @@ function shiftNote(
   return `${name} ${own.mode} has notes outside ${keyText(key)} (${outside.map((n) => PITCH_CLASSES[n]).join(" ")}); ${signedSt(fit)} (${home} ${own.mode}) would fit.`;
 }
 
-// Shift that keeps the sound in the song's key; an explicit `semitones` wins.
+// The note or chord a sound plays, when its reading is sure.
+export const ownNote = (sound: Pick<SoundInfo, "tone">) => sure(sound.tone);
+
+// Shift that keeps the sound in the song's key, or on `chordTargets` when it follows the chord
+// playing there; an explicit `semitones` wins.
 export function tune(
   sound: Pick<SoundInfo, "tone">,
   key: KeyLike | null,
@@ -195,15 +234,19 @@ export function tune(
   label: string,
   notes: string[],
   detune = 0,
+  chordTargets?: readonly number[] | null,
 ): number {
   const { tone } = sound;
   const own = sure(tone);
   if (semitones !== undefined) {
-    const note = key && tone && own && shiftNote(key, tone, own, semitones, detune);
+    const pitch = own && mod12(pitchIndex(own.tonic)! + Math.round(detuned(semitones, -detune)));
+    const whole = wholeShift(detuned(semitones, -detune)) !== null;
+    const fits = pitch !== null && whole && chordTargets?.includes(pitch);
+    const note = !fits && key && tone && own && shiftNote(key, tone, own, semitones, detune);
     if (note) notes.push(`${label}: ${note}`);
     return semitones;
   }
-  if (!key) return 0;
+  if (!key && !chordTargets) return 0;
   if (!tone || !own) {
     notes.push(
       tone?.class === "noise"
@@ -213,6 +256,6 @@ export function tune(
     return 0;
   }
   if (tone.voicing === "unclear") notes.push(unclearVoicing(label, own.mode));
-  const targets = tuneTargets(key, own.mode, tone.voicing);
+  const targets = chordTargets ?? tuneTargets(key!, own.mode, tone.voicing);
   return detuned(nearestShift(pitchIndex(own.tonic)!, targets).semitones, detune);
 }

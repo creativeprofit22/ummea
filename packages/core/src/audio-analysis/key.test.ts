@@ -16,6 +16,16 @@ test("a profile-shaped chroma reads its own key", () => {
   expect(detectKey(chroma)).toEqual({ tonic: "D", mode: "minor", confidence: 1 });
 });
 
+test("a soft minor third over a root and fifth reads as minor, a bare fifth keeps major", () => {
+  const notes = (third: number) => {
+    const chroma = new Float64Array(12);
+    [chroma[2], chroma[9], chroma[5]] = [99, 80, third];
+    return detectKey(chroma);
+  };
+  expect(notes(14)).toMatchObject({ tonic: "D", mode: "minor" });
+  expect(notes(0)).toMatchObject({ tonic: "D", mode: "major" });
+});
+
 test("an empty or flat chroma has no key", () => {
   expect(detectKey(new Float64Array(12))).toBeNull();
   expect(detectKey(new Float64Array(12).fill(1))).toBeNull();
