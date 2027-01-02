@@ -5,6 +5,8 @@ import {
   KIE_IMAGE_FINAL,
   KIE_IMAGE_FINAL_REF,
   KIE_MODELS,
+  KIE_MUSIC,
+  KIE_SOUND,
   KIE_VIDEO_DRAFT,
   KIE_VIDEO_FINAL,
   KIE_VIDEO_FROM_IMAGE,
@@ -16,7 +18,9 @@ import {
 } from "./kie-models";
 
 export const modelFor = (req: KieRequest) =>
-  resolveModel(req.kind, req.draft, req.startImageUrl ?? req.referencePath);
+  req.kind === "audio" && req.music
+    ? KIE_MUSIC
+    : resolveModel(req.kind, req.draft, req.startImageUrl ?? req.referencePath);
 
 export const invalid = (message: string) => new KieError("invalid", message, false);
 
@@ -41,13 +45,18 @@ function checkAspectRatio(model: KieModelId, spec: KieModel, ratio = ""): void {
 
 function checkSeconds(model: KieModelId, spec: KieModel, s: number | undefined): void {
   if (!spec.seconds) {
-    if (s !== undefined) throw invalid("Seconds are for video only");
+    if (s !== undefined)
+      throw invalid(
+        spec.kind === "audio" ? "Suno effects take no length" : "Seconds are for video only",
+      );
     return;
   }
   const [min, max] = spec.seconds;
   const whole = s !== undefined && Number.isInteger(s);
   if (!whole || s < min || s > max)
-    throw invalid(`Video length must be whole seconds from ${min} to ${max} for ${model}`);
+    throw invalid(
+      `${spec.kind === "audio" ? "Music" : "Video"} length must be whole seconds from ${min} to ${max} for ${model}`,
+    );
 }
 
 function checkReference(model: KieModelId, spec: KieModel, req: KieRequest): void {
@@ -71,6 +80,8 @@ export function checkRequest(model: KieModelId, req: KieRequest): void {
   checkSeconds(model, spec, req.seconds);
   checkReference(model, spec, req);
 }
+
+export const SUNO_VERSION = "V6_1";
 
 // Each model's own input fields (docs.kie.ai; supa tests/fixtures/kie).
 export function taskInput(model: KieModelId, req: KieRequest): Record<string, unknown> {
@@ -102,6 +113,24 @@ export function taskInput(model: KieModelId, req: KieRequest): Record<string, un
         resolution: "2K",
         quality: "high",
         output_format: "png",
+      };
+    case KIE_SOUND:
+      return {
+        model: SUNO_VERSION,
+        prompt,
+        sound_loop: false,
+        ...(req.soundKey ? { sound_key: req.soundKey } : {}),
+        ...(req.bpm ? { sound_tempo: req.bpm } : {}),
+      };
+    // Custom mode is what takes a length; without vocals it needs no lyrics.
+    case KIE_MUSIC:
+      return {
+        model: SUNO_VERSION,
+        custom_mode: true,
+        instrumental: true,
+        title: (req.title ?? "ummea").slice(0, 80),
+        style: prompt,
+        duration: req.seconds,
       };
     case KIE_VIDEO_DRAFT:
       return {

@@ -23,6 +23,7 @@ import {
   resolveModel,
   type KieRequest,
 } from "./kie";
+import { createPaidBudget } from "./paid-budget";
 import { createProjectStore, type ProjectStore } from "./projects";
 import { createProviderNet } from "./provider-net";
 import { KIE_KEY, type Secrets } from "./secrets";
@@ -159,7 +160,7 @@ const makeKie = (
   return createKie({
     net: createProviderNet({ log, fetch: localFetch, sleep: async () => {} }),
     secrets,
-    budget,
+    budget: createPaidBudget(budget),
     log,
     sleep: async (ms) => {
       clock += ms;
@@ -744,7 +745,7 @@ test("reference upload: local checks, refusals, network failures and bad URLs fa
       sleep: async () => {},
     }),
     secrets: { get: async () => KEY, set: async () => {}, delete: async () => false },
-    budget: mapBudget,
+    budget: createPaidBudget(mapBudget),
     log: () => {},
   });
   const net = await failure(offline.generate("p1", project, image({ referencePath: ref })));

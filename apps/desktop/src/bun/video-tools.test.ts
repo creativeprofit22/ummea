@@ -19,6 +19,7 @@ import { DEFAULT_BUILD, DEFAULT_STYLE_PRESET, lookPreset, type Command } from "@
 import type { Runner } from "./analyse";
 import * as ffmpeg from "./ffmpeg";
 import { KIE_MAX_WAIT_MS } from "./kie";
+import { SOUND_WAIT_MS } from "./sound-maker";
 import { resolveTools } from "./toolchain";
 import { TRANSCRIPT_DEADLINE_MS } from "./transcribe";
 import { notesFor } from "./video-tools";
@@ -205,6 +206,7 @@ describe("video tools", () => {
       fetch_sounds: "auto",
       keep_sounds: "auto",
       remove_sounds: "auto",
+      make_sound: "budget",
       place_sounds: "auto",
       score_tones: "auto",
       undo: "auto",
@@ -231,6 +233,7 @@ describe("video tools", () => {
       "fetch_stock",
       "generate_image",
       "keep_sounds",
+      "make_sound",
       "measure",
       "place_sounds",
       "read_transcript",
@@ -241,6 +244,7 @@ describe("video tools", () => {
     ]);
     for (const ms of limits.values()) if (ms !== undefined) expect(ms).toBeGreaterThan(120_000);
     expect(limits.get("generate_image")).toBeGreaterThan(KIE_MAX_WAIT_MS);
+    expect(limits.get("make_sound")).toBeGreaterThan(SOUND_WAIT_MS);
     expect(limits.get("read_transcript")).toBeGreaterThan(TRANSCRIPT_DEADLINE_MS);
   });
 
@@ -663,7 +667,7 @@ describe("video tools", () => {
   test("prompt and tool schemas stay under their ceilings", async () => {
     const { tools } = setup();
     const listed = await listTools(tools);
-    expect(listed.map((tool) => tool.name)).toHaveLength(27);
+    expect(listed.map((tool) => tool.name)).toHaveLength(28);
     // Raised from 18,000 for TRANS-1, to 21,000 for CORE-4's split and ripple and to 21,500 for
     // CAPTION-1's caption word timings, to 23,000 for CAPTION-2's per-item caption look, to 23,500
     // for AUDIO-2's pitch and time settings, to 24,000 for AUDIO-4's analyse_music, to 26,000 for

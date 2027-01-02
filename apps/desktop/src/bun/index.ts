@@ -10,13 +10,16 @@ import { DEFAULT_BUILD } from "@ummea/core";
 import { chooseEncoder, loadSettings, probeMedia, toolsFor } from "./ffmpeg";
 import { openCard } from "./gpu";
 import { openJournal } from "./journal";
+import { createElevenLabs } from "./elevenlabs";
 import { createKie } from "./kie";
 import { createCrashReporter, createLog } from "./main-log";
+import { createPaidBudget } from "./paid-budget";
 import { createProviderNet } from "./provider-net";
 import { createProjectStore } from "./projects";
 import { claudeAccount, readyMarker, shellBunRPCConfig } from "./rpc";
 import { ASSEMBLYAI_KEY, createProviderKeys, createSecrets } from "./secrets";
 import { createSoundLibrary } from "./sound-library";
+import { createSoundMaker } from "./sound-maker";
 import { createStock } from "./stock";
 
 const logFile = join(Utils.paths.userData, "logs", "main.log");
@@ -65,7 +68,7 @@ const claude = () =>
   }));
 
 const secrets = createSecrets();
-// One provider net for stock and kie.ai.
+// One provider net for stock, kie.ai and ElevenLabs.
 const net = createProviderNet({ log });
 const account = claudeAccount({
   claude,
@@ -83,6 +86,18 @@ const library = createSoundLibrary({
   log,
 });
 process.on("exit", () => library.close());
+// One budget guard and one kie.ai client, so pictures and sounds see each other's running jobs.
+const paid = createPaidBudget(journal);
+const kie = createKie({ net, secrets, budget: paid, log });
+const sounds = createSoundMaker({
+  dir: join(Utils.paths.userData, "sounds", "jobs"),
+  kie,
+  eleven: createElevenLabs({ net, secrets }),
+  budget: paid,
+  library,
+  toolsDir,
+  log,
+});
 const runs = createRunManager({
   journal,
   projects,
@@ -93,8 +108,10 @@ const runs = createRunManager({
     cacheDir,
     getKey: () => secrets.get(ASSEMBLYAI_KEY),
     stock: createStock({ net, secrets, log }),
-    kie: createKie({ net, secrets, budget: journal, log }),
+    kie,
     library,
+    sounds,
+    paid,
   },
   send: (event) => rpc.send.runEvent(event),
   signInUsed: account.signInUsed,
@@ -137,6 +154,9 @@ new BrowserWindow({
 });
 windowOpened = true;
 log(`window opened in ${sinceStart()} ms`);
+
+// Paid sounds that were still being made when the app last closed.
+if (!readyFile) sounds.resume();
 
 // Encoder probe runs off the startup path; the pinned FFmpeg is fetched here on first launch.
 const settings = loadSettings(join(Utils.paths.userData, "settings.json"), log);

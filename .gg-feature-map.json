@@ -535,6 +535,21 @@
         "packages/core/src/sound-search.ts"
       ],
       "links": ["sound-effects", "music-analysis", "media-analysis", "agent-tools"]
+    },
+    {
+      "id": "sound-making",
+      "name": "Sound Making",
+      "area": "Sound & Music",
+      "say": "Makes effects and music from a description inside the budget, and keeps every paid sound.",
+      "files": [
+        "apps/desktop/src/bun/sound-maker.ts",
+        "apps/desktop/src/bun/sound-request.ts",
+        "apps/desktop/src/bun/sound-gen-tools.ts",
+        "apps/desktop/src/bun/elevenlabs.ts",
+        "apps/desktop/src/bun/paid-budget.ts",
+        "packages/core/src/sound-check.ts"
+      ],
+      "links": ["sound-library", "sound-effects", "agent-tools"]
     }
   ],
   "hubs": [

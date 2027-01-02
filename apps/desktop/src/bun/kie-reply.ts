@@ -31,6 +31,16 @@ function resultUrl(data: Json): string {
   return url;
 }
 
+// Suno wraps its takes as data[].audio_url beside picture and streaming links.
+function audioUrls(data: Json): string[] {
+  const takes = parse(typeof data.resultJson === "string" ? data.resultJson : "")?.data;
+  const urls = (Array.isArray(takes) ? takes : [])
+    .map((take) => take?.audio_url)
+    .filter((url): url is string => typeof url === "string" && url.length > 0);
+  if (urls.length === 0) throw badReply("returned no audio link");
+  return urls;
+}
+
 function taskFailure(data: Json, apiKey: string): KieError {
   const code = data.failCode;
   const failCode =
@@ -40,11 +50,23 @@ function taskFailure(data: Json, apiKey: string): KieError {
   return new KieError("failed", message, true, reportedCredits(data));
 }
 
-export type TaskDone = { url: string; creditsConsumed: number | null };
+// urls: every take of an audio task; url is the first.
+export type TaskDone = { url: string; urls?: string[]; creditsConsumed: number | null };
 const stillRunning = () => null;
 // A Map, so a state like "toString" can't match an Object prototype key.
-const TASK_STATES = new Map<unknown, (data: Json, apiKey: string) => TaskDone | null>([
-  ["success", (data) => ({ url: resultUrl(data), creditsConsumed: reportedCredits(data) })],
+const TASK_STATES = new Map<
+  unknown,
+  (data: Json, apiKey: string, kind: KieKind) => TaskDone | null
+>([
+  [
+    "success",
+    (data, _apiKey, kind) => {
+      const creditsConsumed = reportedCredits(data);
+      if (kind !== "audio") return { url: resultUrl(data), creditsConsumed };
+      const urls = audioUrls(data);
+      return { url: urls[0]!, urls, creditsConsumed };
+    },
+  ],
   [
     "fail",
     (data, apiKey) => {
@@ -57,12 +79,16 @@ const TASK_STATES = new Map<unknown, (data: Json, apiKey: string) => TaskDone | 
 ]);
 
 /** One recordInfo reply: the result when done, null while running; throws on failure. */
-export function readTaskRecord(text: string, apiKey: string): TaskDone | null {
+export function readTaskRecord(
+  text: string,
+  apiKey: string,
+  kind: KieKind = "image",
+): TaskDone | null {
   const record = parse(text);
   if (record?.code !== 200) throw badReply("refused to report the task");
   const handle = TASK_STATES.get(record.data?.state);
   if (!handle) throw badReply("reported an unknown task state");
-  return handle(record.data, apiKey);
+  return handle(record.data, apiKey, kind);
 }
 
 export function resultExt(kind: KieKind, url: string): string {
@@ -71,5 +97,6 @@ export function resultExt(kind: KieKind, url: string): string {
   try {
     ext = new URL(url).pathname.split(".").pop()?.toLowerCase() ?? "";
   } catch {}
+  if (kind === "audio") return ["mp3", "wav", "m4a"].includes(ext) ? ext : "mp3";
   return ["png", "jpg", "jpeg", "webp"].includes(ext) ? ext : "png";
 }

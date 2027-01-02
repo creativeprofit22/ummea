@@ -1,0 +1,9 @@
+{
+  "taskId": "37fff2db81ba8dc9cda5466bb769135f",
+  "model": "ai-music-api/sounds",
+  "state": "success",
+  "resultJson": "{\"code\":200,\"data\":[{\"audio_url\":\"https://tempfile.aiquickdraw.com/r/c49562b8-5494-49fb-87d4-790ecacadb66.mp3\",\"createTime\":1798834461348,\"duration\":2.24,\"id\":\"c49562b8-5494-49fb-87d4-790ecacadb66\",\"image_url\":\"https://cdn2.suno.ai/image_c49562b8-5494-49fb-87d4-790ecacadb66.jpeg\",\"model_name\":\"chirp-junco\",\"prompt\":\"\",\"stream_audio_url\":\"https://audiostream.kie.ai/stream/c49562b8-5494-49fb-87d4-790ecacadb66.mp3\",\"tags\":\"One single fast airy whoosh, a quick swipe of air, about one second, dry, no music\",\"title\":\"One single fast airy whoosh, a quick swipe of air, about one second, dry, no ...\"},{\"audio_url\":\"https://tempfile.aiquickdraw.com/r/db0956d0-7c93-40f1-9fc6-7cd14f573271.mp3\",\"createTime\":1798834461348,\"duration\":2.4,\"id\":\"db0956d0-7c93-40f1-9fc6-7cd14f573271\",\"image_url\":\"https://cdn2.suno.ai/image_db0956d0-7c93-40f1-9fc6-7cd14f573271.jpeg\",\"model_name\":\"chirp-junco\",\"prompt\":\"\",\"stream_audio_url\":\"https://audiostream.kie.ai/stream/db0956d0-7c93-40f1-9fc6-7cd14f573271.mp3\",\"tags\":\"One single fast airy whoosh, a quick swipe of air, about one second, dry, no music\",\"title\":\"One single fast airy whoosh, a quick swipe of air, about one second, dry, no ...\"}],\"msg\":\"success\",\"task_id\":\"37fff2db81ba8dc9cda5466bb769135f\"}",
+  "failCode": null,
+  "failMsg": null,
+  "creditsConsumed": 2.5
+}

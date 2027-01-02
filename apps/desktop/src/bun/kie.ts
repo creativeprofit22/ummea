@@ -4,13 +4,14 @@
 // kie.ai has no cancel endpoint: cancel stops our side; a submitted task keeps running and bills.
 import { statSync } from "node:fs";
 import { extname } from "node:path";
-import type { Journal } from "./journal";
 import { NetError, type ProviderNet } from "./provider-net";
+import { OverBudgetError, type PaidBudget } from "./paid-budget";
 import { KIE_KEY, type Secrets } from "./secrets";
 import {
   KieError,
   chargedMicroUsd,
   estimateMicroUsd,
+  type KieKind,
   type KieModelId,
   type KieRequest,
 } from "./kie-models";
@@ -24,6 +25,8 @@ export {
   KIE_IMAGE_FINAL_REF,
   KIE_MICRO_USD_PER_CREDIT,
   KIE_MODELS,
+  KIE_MUSIC,
+  KIE_SOUND,
   KIE_VIDEO_DRAFT,
   KIE_VIDEO_FINAL,
   KIE_VIDEO_FROM_IMAGE,
@@ -49,6 +52,7 @@ export type KieResult = {
   chargedMicroUsd: number;
 };
 export type PollPolicy = { initialMs: number; maxMs: number; maxWaitMs: number };
+type PollOptions = { signal?: AbortSignal; maxWaitMs?: number; kind?: KieKind };
 type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 const BASE = "https://api.kie.ai/api/v1/jobs";
@@ -75,7 +79,6 @@ const REFUSALS: Record<number, string> = {
   429: "kie.ai is rate limiting; try again shortly",
 };
 const refusal = (code: number) => REFUSALS[code] ?? `kie.ai refused the task (code ${code})`;
-const usd = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(2)}`;
 
 const uploadRefused = (code: number) =>
   new KieError("refused", `kie.ai upload: ${refusal(code)}`, false);
@@ -120,7 +123,7 @@ const defaultSleep: Sleep = (ms) => Bun.sleep(ms);
 export function createKie(deps: {
   net: ProviderNet;
   secrets: Secrets;
-  budget: Pick<Journal, "budget" | "charge">;
+  budget: PaidBudget;
   log: (line: string) => void;
   sleep?: Sleep;
   now?: () => number;
@@ -170,6 +173,7 @@ export function createKie(deps: {
     model: KieModelId,
     req: KieRequest,
     signal?: AbortSignal,
+    onSent?: (sent: boolean) => void,
   ) {
     if (signal?.aborted) throw cancelled(false);
     let text: string;
@@ -179,6 +183,7 @@ export function createKie(deps: {
         json: { model, input: taskInput(model, req) },
         credential: bearer(apiKey),
         signal,
+        onSent,
       }));
     } catch (error) {
       // A 4xx answer means kie.ai refused it, so nothing ran.
@@ -192,12 +197,18 @@ export function createKie(deps: {
     const reply = parse(text);
     const code = reply?.code;
     if (typeof code === "number" && code !== 200)
-      throw new KieError("refused", refusal(code), false);
+      throw new KieError("refused", refusal(code) + reason(req, reply, apiKey), false);
     const taskId = reply?.data?.taskId;
     if (typeof taskId !== "string" || !TASK_ID.test(taskId))
       throw new KieError("bad_reply", "kie.ai returned no usable task id", true);
     return taskId;
   }
+
+  // What kie.ai says about a refused sound, often its prompt.
+  const reason = (req: KieRequest, reply: { msg?: unknown }, apiKey: string) =>
+    req.kind === "audio" && typeof reply.msg === "string" && reply.msg.trim()
+      ? `: ${scrub(reply.msg.slice(0, 160).trim(), [apiKey, req.prompt.trim()])}`
+      : "";
 
   // Free and before the task, so every failure here is unbilled. kie.ai deletes it after 24 hours.
   async function uploadWith(apiKey: string, path: string, signal?: AbortSignal): Promise<string> {
@@ -239,14 +250,14 @@ export function createKie(deps: {
   async function pollWith(
     apiKey: string,
     taskId: string,
-    opts: { signal?: AbortSignal; maxWaitMs?: number } = {},
+    opts: PollOptions = {},
   ): Promise<TaskDone> {
     const maxWait = opts.maxWaitMs ?? policy.maxWaitMs;
     const started = now();
     let interval = policy.initialMs;
     for (;;) {
       await pause(interval, opts.signal);
-      const done = readTaskRecord(await statusText(apiKey, taskId, opts.signal), apiKey);
+      const done = readTaskRecord(await statusText(apiKey, taskId, opts.signal), apiKey, opts.kind);
       if (done) return done;
       interval = Math.min(interval * 2, policy.maxMs);
       if (now() - started + interval > maxWait)
@@ -265,14 +276,13 @@ export function createKie(deps: {
     }
   }
 
-  function checkBudget(projectId: string, kind: KieRequest["kind"], estimate: number) {
-    const budget = deps.budget.budget(projectId);
-    const left = (budget?.limitMicroUsd ?? 0) - (budget?.spentMicroUsd ?? 0);
-    if (estimate <= left) return;
-    const has = budget
-      ? `the budget has ${usd(Math.max(0, left))} left`
-      : "set a budget for this project first";
-    throw new KieError("over_budget", `This ${kind} costs about ${usd(estimate)}; ${has}`, false);
+  function reserve(projectId: string, kind: KieRequest["kind"], estimate: number) {
+    try {
+      return deps.budget.reserve(projectId, kind, estimate);
+    } catch (error) {
+      if (error instanceof OverBudgetError) throw new KieError("over_budget", error.message, false);
+      throw error;
+    }
   }
 
   // Swaps a local reference file for its uploaded URL; a failed upload charges nothing.
@@ -336,15 +346,14 @@ export function createKie(deps: {
   }
 
   return {
-    createTask: async (req: KieRequest, signal?: AbortSignal) => {
+    createTask: async (req: KieRequest, signal?: AbortSignal, onSent?: (sent: boolean) => void) => {
       if (req.referencePath !== undefined)
         throw invalid("A reference file needs generate, which uploads it first");
       const model = modelFor(req);
       checkRequest(model, req);
-      return createWith(await key(), model, req, signal);
+      return createWith(await key(), model, req, signal, onSent);
     },
-    poll: async (taskId: string, opts: { signal?: AbortSignal; maxWaitMs?: number } = {}) =>
-      pollWith(await key(), taskId, opts),
+    poll: async (taskId: string, opts: PollOptions = {}) => pollWith(await key(), taskId, opts),
     download,
 
     // The only path that charges: once, with what kie.ai reports, else the estimate if sent.
@@ -358,14 +367,20 @@ export function createKie(deps: {
       const secs = () => ((performance.now() - started) / 1000).toFixed(1);
       const model = modelFor(req);
       checkRequest(model, req);
+      if (req.kind === "audio") throw invalid("Sounds are made with make_sound");
       const apiKey = await key();
       const estimate = estimateMicroUsd(model, req.seconds);
-      checkBudget(projectId, req.kind, estimate);
-      req = await attachReference(apiKey, req, secs, signal);
-
-      const run = await runTask(apiKey, model, req, projectFolder, signal);
-      const charged = chargedMicroUsd(run.credits, run.billed, estimate);
-      if (charged > 0) deps.budget.charge(projectId, charged);
+      const release = reserve(projectId, req.kind, estimate);
+      let run: TaskRun;
+      let charged: number;
+      try {
+        req = await attachReference(apiKey, req, secs, signal);
+        run = await runTask(apiKey, model, req, projectFolder, signal);
+        charged = chargedMicroUsd(run.credits, run.billed, estimate);
+        if (charged > 0) deps.budget.charge(projectId, charged);
+      } finally {
+        release();
+      }
       if (run.failure) {
         const { failure } = run;
         failure.chargedMicroUsd = charged;

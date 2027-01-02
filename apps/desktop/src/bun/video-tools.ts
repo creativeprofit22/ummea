@@ -21,6 +21,7 @@ import { analyseMedia } from "./media-cache";
 import { createAnalyseMusicTool } from "./music-tools";
 import { createReadTools, type MotionGuide } from "./read-tools";
 import { createReferenceTools } from "./reference-tools";
+import { createSoundGenTools } from "./sound-gen-tools";
 import { createSoundTools } from "./sound-tools";
 import { createStockTools } from "./stock-tools";
 import { createTraceShapeTool } from "./trace-tools";
@@ -97,6 +98,7 @@ export function createVideoTools(ctx: VideoToolsContext): AgentTool[] {
     edits.motionPreset,
     createMakeCaptionsTool(ctx, { analyse, load, styleOf }),
     ...createLibraryTools(ctx, { probeFor }),
+    ...createSoundGenTools(ctx),
     ...createSoundTools(ctx, { analyse, load }),
     edits.undo,
     renderDraft,

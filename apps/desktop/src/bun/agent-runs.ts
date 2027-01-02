@@ -35,6 +35,8 @@ export interface RunManagerOptions {
     | "stock"
     | "kie"
     | "library"
+    | "sounds"
+    | "paid"
   >;
   readonly send: (event: RunEvent) => void;
   // Whether Claude accepted the sign-in; not called when a run ends without showing it.
@@ -81,7 +83,7 @@ export function buildRunSetup(options: RunSetupOptions) {
     tools,
     projectId,
     roots: folder ? [folder, ctx.appDataDir] : [ctx.appDataDir],
-    budget: { get: journal.budget, charge: journal.charge },
+    budget: { get: (ctx.paid ?? journal).budget, charge: journal.charge },
   });
   return { tools, policy };
 }

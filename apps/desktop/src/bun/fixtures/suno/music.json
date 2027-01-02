@@ -1,0 +1,9 @@
+{
+  "taskId": "2f94d570d8dc61e0d237c7075dca0a9b",
+  "model": "ai-music-api/generate",
+  "state": "success",
+  "resultJson": "{\"code\":200,\"data\":[{\"audio_url\":\"https://tempfile.aiquickdraw.com/r/8b0fa0f4-bedf-4d7d-ab4f-c805ad23493c.mp3\",\"createTime\":1798835360864,\"duration\":56.0,\"id\":\"8b0fa0f4-bedf-4d7d-ab4f-c805ad23493c\",\"image_url\":\"https://cdn2.suno.ai/image_8b0fa0f4-bedf-4d7d-ab4f-c805ad23493c.jpeg\",\"model_name\":\"chirp-junco\",\"prompt\":\"\",\"stream_audio_url\":\"https://audiostream.kie.ai/stream/8b0fa0f4-bedf-4d7d-ab4f-c805ad23493c.mp3\",\"tags\":\"Driving modern electronic track, tight drums and pulsing bass, instrumental, in F sharp minor, 124 BPM\",\"title\":\"electronic\"},{\"audio_url\":\"https://tempfile.aiquickdraw.com/r/1cd4b3d7-39ba-49c4-b735-fd2ddd60b9d9.mp3\",\"createTime\":1798835360864,\"duration\":50.8,\"id\":\"1cd4b3d7-39ba-49c4-b735-fd2ddd60b9d9\",\"image_url\":\"https://cdn2.suno.ai/image_1cd4b3d7-39ba-49c4-b735-fd2ddd60b9d9.jpeg\",\"model_name\":\"chirp-junco\",\"prompt\":\"\",\"stream_audio_url\":\"https://audiostream.kie.ai/stream/1cd4b3d7-39ba-49c4-b735-fd2ddd60b9d9.mp3\",\"tags\":\"Driving modern electronic track, tight drums and pulsing bass, instrumental, in F sharp minor, 124 BPM\",\"title\":\"electronic\"}],\"msg\":\"success\",\"task_id\":\"2f94d570d8dc61e0d237c7075dca0a9b\"}",
+  "failCode": null,
+  "failMsg": null,
+  "creditsConsumed": 12
+}

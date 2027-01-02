@@ -18,12 +18,21 @@ Defaults, not rules. The user's choice wins.
 
 ## Sound effects
 
-- Look in the sound library first (`find_sounds`), then the user's own files, then generation. Search for the thing itself ("cup on table", "page"), not only for hits and whooshes: small real noises and a room under a scene are in there too.
+- Look in the sound library first (`find_sounds`), then the user's own files. Make a new sound only when nothing there fits (next section). Search for the thing itself ("cup on table", "page"), not only for hits and whooshes: small real noises and a room under a scene are in there too.
 - Put an effect on with `place_sounds`. A place (a cafe, a street) or a music bed runs under the scene: add it as an item with `edit_timeline`.
 - Library sounds differ a lot in level; read the LUFS in the list and set the gain to suit.
 - Place the transient on the event, not the file start: a sub drop at the opening, whooshes on cuts and flying graphics, a hit on a landing, an impact on an arc peak.
 - **Default** effects sit 14 dB under the dialogue level when calm and 6 dB under when excited (range 0–20 dB). Preset: `mix.sfxHeadroomCalmDb`, `sfxHeadroomExcitedDb`.
 - **Override when** a hit is the moment (the drop, the final hit) or sound design carries a section with no voice.
+
+## Making a sound
+
+- `make_sound` is paid and its result stays in the library for every project, so describe one reusable sound and name it plainly. Look with `find_sounds` first, in two or three wordings.
+- Leave `service` unset: whooshes and music go to Suno, everything else to ElevenLabs. In a blind test Suno made the better whooshes and failed at cafes, pages and cups; music was as good on both. Suno gives two takes, ElevenLabs one.
+- Write what is heard, how close and how dry: "One ceramic cup being set down on a wooden table, close up, dry, no music". Say "one single" for a hit, or several come back.
+- **Pads and tonal hits:** leave `key` out and let `place_sounds` tune them to the song. Asking for a key rarely worked.
+- **Music:** give `key` and `bpm`, and a few more `seconds` than the video needs. Suno often comes back a little short.
+- Notes on key, tempo, length or a cut-off ending each say what to try. A free fix (trim, fade, tune, `timeRatio`) comes before paying for another take.
 
 ## Mix
 

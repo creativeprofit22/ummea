@@ -10,6 +10,8 @@ import type { Journal } from "./journal";
 import type { Kie } from "./kie";
 import type { PartError } from "./media-cache";
 import type { SoundLibrary } from "./sound-library";
+import type { PaidBudget } from "./paid-budget";
+import type { SoundMaker } from "./sound-maker";
 import type { Stock } from "./stock";
 
 export interface VideoToolsContext {
@@ -39,6 +41,10 @@ export interface VideoToolsContext {
   readonly kie?: Kie;
   // The sounds shared by every project; missing in bench scripts and most tests.
   readonly library?: SoundLibrary;
+  // Makes paid sounds into the library; missing in bench scripts and most tests.
+  readonly sounds?: SoundMaker;
+  // Counts money set aside for running jobs; the journal's own budget when missing.
+  readonly paid?: PaidBudget;
 }
 
 // For tools that render a draft or read whole media files; a busy machine takes minutes.

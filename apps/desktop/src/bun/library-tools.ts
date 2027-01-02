@@ -30,7 +30,7 @@ const KEEP_DEADLINE_MS = MEDIA_TOOL_TIMEOUT_MS - 8 * 60_000;
 const originText = (s: LibrarySound) =>
   s.origin.from === "file" ? "user's file" : s.origin.service;
 
-function line(s: LibrarySound) {
+export function soundLine(s: LibrarySound) {
   const key =
     s.key && (s.voicing === "note" ? `note ${s.key.tonic}` : `${s.key.tonic} ${s.key.mode}`);
   return [
@@ -108,7 +108,7 @@ export function createLibraryTools(ctx: VideoToolsContext, { probeFor }: Deps): 
               : "The library is empty. Add sounds with keep_sounds.";
         }
         const shown = hits.slice(0, limit);
-        return [`${shown.length} of ${hits.length} found.`, ...shown.map(line)].join("\n");
+        return [`${shown.length} of ${hits.length} found.`, ...shown.map(soundLine)].join("\n");
       }),
   });
 
@@ -152,7 +152,7 @@ export function createLibraryTools(ctx: VideoToolsContext, { probeFor }: Deps): 
           const asset = assets.get(paths[i]!);
           const why = r.failed.find((f) => f.path === paths[i])?.reason;
           return asset
-            ? `asset ${asset.id} = ${line(s)}`
+            ? `asset ${asset.id} = ${soundLine(s)}`
             : `${s.id} failed: ${why ?? "unreadable"}`;
         });
         const text = [
@@ -201,7 +201,7 @@ export function createLibraryTools(ctx: VideoToolsContext, { probeFor }: Deps): 
             given.kind !== undefined && `kind ${before.kind}`,
             given.words !== undefined && `words ${before.words.join(" ") || "none"}`,
           ].filter(Boolean);
-          return `Corrected. Before: ${old.join("; ")}.\n${line(after)} | words ${after.words.join(" ")}`;
+          return `Corrected. Before: ${old.join("; ")}.\n${soundLine(after)} | words ${after.words.join(" ")}`;
         }
         if (!sources) return failed("Nothing to add: give paths or assetIds.");
         if (given.name !== undefined && sources > 1)
@@ -235,7 +235,7 @@ export function createLibraryTools(ctx: VideoToolsContext, { probeFor }: Deps): 
         const text = [
           `${head.join(", ")}.`,
           ...notes,
-          ...capped(fresh.map((r) => line(r.sound))),
+          ...capped(fresh.map((r) => soundLine(r.sound))),
           ...capped(run.failed.map((f) => `failed ${f.path}: ${f.reason}`)),
         ].join("\n");
         return run.results.length || run.left ? text : failed(text);

@@ -1,6 +1,6 @@
 // kie.ai model table, request types, errors and pricing.
 
-export type KieKind = "image" | "video";
+export type KieKind = "image" | "video" | "audio";
 export type KieRequest = {
   kind: KieKind;
   prompt: string;
@@ -13,6 +13,14 @@ export type KieRequest = {
   startImageUrl?: string;
   /** Local png/jpg/jpeg/webp reference; image only, uploaded to kie.ai inside generate. */
   referencePath?: string;
+  /** Audio only: a piece of music instead of an effect. */
+  music?: boolean;
+  /** Effects only, like "Dm" or "F#". */
+  soundKey?: string;
+  /** Effects only. */
+  bpm?: number;
+  /** Music only. */
+  title?: string;
 };
 
 // 1 credit = $0.005 (kie.ai/pricing, checked 2026-12-20).
@@ -25,7 +33,12 @@ export const KIE_IMAGE_FINAL_REF = "gpt-image-2-6/flare-image-to-image";
 export const KIE_VIDEO_DRAFT = "google/gemini-omni-flash-1-2";
 export const KIE_VIDEO_FINAL = "minimax-h3/text-to-video";
 export const KIE_VIDEO_FROM_IMAGE = "minimax-h3/image-to-video";
+// Suno; each task returns two takes.
+export const KIE_SOUND = "ai-music-api/sounds";
+export const KIE_MUSIC = "ai-music-api/generate";
 export type KieModelId =
+  | typeof KIE_SOUND
+  | typeof KIE_MUSIC
   | typeof KIE_IMAGE_DRAFT
   | typeof KIE_IMAGE_FINAL
   | typeof KIE_IMAGE_DRAFT_REF
@@ -36,7 +49,7 @@ export type KieModelId =
 
 export type KieModel = {
   kind: KieKind;
-  unit: "image" | "second";
+  unit: "image" | "second" | "task";
   microUsdPerUnit: number;
   maxPrompt: number;
   /** null: the model takes no aspect ratio. */
@@ -127,6 +140,25 @@ export const KIE_MODELS: Record<KieModelId, KieModel> = {
     seconds: [4, 15],
     startImage: "none",
   },
+  // Suno effects 2.5 credits and music 12, both as billed in SOUND-1 (2027-01-01).
+  [KIE_SOUND]: {
+    kind: "audio",
+    unit: "task",
+    microUsdPerUnit: 2.5 * KIE_MICRO_USD_PER_CREDIT,
+    maxPrompt: 500,
+    aspectRatios: null,
+    seconds: null,
+    startImage: "none",
+  },
+  [KIE_MUSIC]: {
+    kind: "audio",
+    unit: "task",
+    microUsdPerUnit: 12 * KIE_MICRO_USD_PER_CREDIT,
+    maxPrompt: 1_000,
+    aspectRatios: null,
+    seconds: [10, 360],
+    startImage: "none",
+  },
   [KIE_VIDEO_FROM_IMAGE]: {
     kind: "video",
     unit: "second",
@@ -174,13 +206,14 @@ export function resolveModel(kind: KieKind, draft: boolean, startImage?: string)
       : draft
         ? KIE_IMAGE_DRAFT
         : KIE_IMAGE_FINAL;
+  if (kind === "audio") return KIE_SOUND;
   if (draft) return KIE_VIDEO_DRAFT;
   return startImage ? KIE_VIDEO_FROM_IMAGE : KIE_VIDEO_FINAL;
 }
 
 export function estimateMicroUsd(model: KieModelId, seconds?: number): number {
   const spec = KIE_MODELS[model];
-  return spec.unit === "image" ? spec.microUsdPerUnit : spec.microUsdPerUnit * (seconds ?? 0);
+  return spec.unit === "second" ? spec.microUsdPerUnit * (seconds ?? 0) : spec.microUsdPerUnit;
 }
 
 export const creditsToMicroUsd = (credits: number) => Math.ceil(credits * KIE_MICRO_USD_PER_CREDIT);
